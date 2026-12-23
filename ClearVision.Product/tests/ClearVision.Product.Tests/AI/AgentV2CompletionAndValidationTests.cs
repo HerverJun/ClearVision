@@ -685,8 +685,9 @@ public sealed class AgentV2CompletionAndValidationTests
             hdrReq.ContainsKey("Authorization").Should().BeFalse();
             hdrReq["X-Fab-Key"].Should().Be("fab-secret-999");
 
-            // 4. ExtraHeaders["Authorization"] 位于 BeforeTransport 生效，不被 SDK 后置鉴权覆写
-            fakeUpstream.EnqueueSseText("ok-extra-auth");
+            // 4. ExtraHeaders["Authorization"] 位于 BeforeTransport 生效，且重试时 ExtraQuery 幂等不重复追加
+            fakeUpstream.EnqueueHttpStatus(503, """{"error":{"message":"temporary overload"}}""");
+            fakeUpstream.EnqueueSseText("ok-extra-auth-retry");
             var customAuthClient = AgentV2ChatClientFactory.CreateChatClient(new AiModelConfig
             {
                 Id = "m-extra",
@@ -696,10 +697,13 @@ public sealed class AgentV2CompletionAndValidationTests
                 BaseUrl = $"{fakeUpstream.BaseUrl}/v1",
                 AuthMode = AiModelConfig.AuthModeBearer,
                 ApiKey = "ignored-key",
-                ExtraHeaders = new Dictionary<string, string> { ["Authorization"] = "Custom fab-jwt-token" }
+                ExtraHeaders = new Dictionary<string, string> { ["Authorization"] = "Custom fab-jwt-token" },
+                ExtraQuery = new Dictionary<string, string> { ["api-version"] = "2025-01-01" }
             }, state, enableFunctionInvocation: false);
             await foreach (var _ in customAuthClient.GetStreamingResponseAsync([new AiChatMessage(ChatRole.User, "hi")])) { }
             fakeUpstream.CapturedHeaders.Last()["Authorization"].Should().Be("Custom fab-jwt-token");
+            fakeUpstream.CapturedUrls.Last().Should().EndWith("?api-version=2025-01-01");
+            fakeUpstream.CapturedUrls.Last().Split("api-version=").Should().HaveCount(2, "重试时 ExtraQuery 必须幂等，不得重复拼接");
         }
         finally
         {
@@ -938,10 +942,11 @@ public sealed class AgentV2CompletionAndValidationTests
         private readonly HttpListener _listener;
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _loopTask;
-        private readonly ConcurrentQueue<(string Payload, int DelayMs)> _responses = new();
+        private readonly ConcurrentQueue<(int StatusCode, string ContentType, string Payload, int DelayMs)> _responses = new();
         private readonly bool _strictToolPairing;
         public List<string> CapturedBodies { get; } = new();
         public List<Dictionary<string, string>> CapturedHeaders { get; } = new();
+        public List<string> CapturedUrls { get; } = new();
         public int StrictViolationCount { get; private set; }
         public string BaseUrl { get; }
 
@@ -1006,8 +1011,11 @@ public sealed class AgentV2CompletionAndValidationTests
                 model = "gpt-test",
                 choices = new[] { new { index = 0, delta = new { }, finish_reason = "tool_calls" } }
             });
-            _responses.Enqueue(($"data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n", 0));
+            _responses.Enqueue((200, "text/event-stream; charset=utf-8", $"data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n", 0));
         }
+
+        public void EnqueueHttpStatus(int statusCode, string jsonBody)
+            => _responses.Enqueue((statusCode, "application/json", jsonBody, 0));
 
         public void EnqueueSseText(string text) => EnqueueDelayedSseText(text, 0);
 
@@ -1029,7 +1037,7 @@ public sealed class AgentV2CompletionAndValidationTests
                 model = "gpt-test",
                 choices = new[] { new { index = 0, delta = new { }, finish_reason = "stop" } }
             });
-            _responses.Enqueue(($"data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n", delayMs));
+            _responses.Enqueue((200, "text/event-stream; charset=utf-8", $"data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n", delayMs));
         }
 
         private async Task ListenLoopAsync()
@@ -1062,6 +1070,7 @@ public sealed class AgentV2CompletionAndValidationTests
                         {
                             CapturedBodies.Add(body);
                             CapturedHeaders.Add(headerMap);
+                            CapturedUrls.Add(ctx.Request.RawUrl ?? string.Empty);
                         }
 
                         if (_strictToolPairing && HasUnpairedToolCalls(body))
@@ -1075,17 +1084,17 @@ public sealed class AgentV2CompletionAndValidationTests
                             return;
                         }
 
-                        var (payload, delayMs) = _responses.TryDequeue(out var next)
+                        var (statusCode, contentType, payload, delayMs) = _responses.TryDequeue(out var next)
                             ? next
-                            : ("data: {\"id\":\"chatcmpl-fallback\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"gpt-test\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", 0);
+                            : (200, "text/event-stream; charset=utf-8", "data: {\"id\":\"chatcmpl-fallback\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"gpt-test\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", 0);
                         if (delayMs > 0)
                         {
                             await Task.Delay(delayMs, _cts.Token);
                         }
 
                         var bytes = Encoding.UTF8.GetBytes(payload);
-                        ctx.Response.StatusCode = 200;
-                        ctx.Response.ContentType = "text/event-stream; charset=utf-8";
+                        ctx.Response.StatusCode = statusCode;
+                        ctx.Response.ContentType = contentType;
                         await ctx.Response.OutputStream.WriteAsync(bytes, _cts.Token);
                         ctx.Response.Close();
                     }

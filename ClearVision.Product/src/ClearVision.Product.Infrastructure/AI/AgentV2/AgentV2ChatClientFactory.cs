@@ -187,12 +187,32 @@ public static class AgentV2ChatClientFactory
                 var existing = string.IsNullOrWhiteSpace(builder.Query)
                     ? string.Empty
                     : builder.Query.TrimStart('?');
-                var additions = _config.ExtraQuery
+                var overrideEntries = _config.ExtraQuery
                     .Where(kv => !string.IsNullOrWhiteSpace(kv.Key))
-                    .Select(kv => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value ?? string.Empty)}");
-                var joined = string.Join("&", additions);
-                builder.Query = string.IsNullOrEmpty(existing) ? joined : $"{existing}&{joined}";
-                request.Uri = builder.Uri;
+                    .Select(kv => (Key: kv.Key.Trim(), EncodedKey: Uri.EscapeDataString(kv.Key.Trim()), Value: kv.Value ?? string.Empty))
+                    .ToList();
+                if (overrideEntries.Count > 0)
+                {
+                    var overrideKeySet = new HashSet<string>(overrideEntries.Select(e => e.EncodedKey), StringComparer.OrdinalIgnoreCase);
+                    foreach (var entry in overrideEntries)
+                    {
+                        overrideKeySet.Add(entry.Key);
+                    }
+
+                    // 幂等合并查询参数：重试再次经过 BeforeTransport 时先替换同名键，避免重复追加 api-version=...&api-version=...
+                    var keptExisting = existing
+                        .Split('&', StringSplitOptions.RemoveEmptyEntries)
+                        .Where(part =>
+                        {
+                            var eq = part.IndexOf('=');
+                            var rawKey = eq >= 0 ? part[..eq] : part;
+                            var decodedKey = Uri.UnescapeDataString(rawKey.Replace('+', ' '));
+                            return !overrideKeySet.Contains(rawKey) && !overrideKeySet.Contains(decodedKey);
+                        });
+                    var additions = overrideEntries.Select(e => $"{e.EncodedKey}={Uri.EscapeDataString(e.Value)}");
+                    builder.Query = string.Join("&", keptExisting.Concat(additions));
+                    request.Uri = builder.Uri;
+                }
             }
 
             ApplyJsonBodyOverrides(request);

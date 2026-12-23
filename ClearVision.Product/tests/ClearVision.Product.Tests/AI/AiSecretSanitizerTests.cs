@@ -51,6 +51,7 @@ public sealed class AiSecretSanitizerTests
     {
         var input = "err sk-proj-1234567890ab sk-ant-abcdef123456 AIzaSyA12345678901234567890 " +
                     "Bearer abcd Ocp-Apim-Subscription-Key: az-sub-secret " +
+                    "x-api-key: prefix&remaining-secret x-api-key: #whole-secret " +
                     "https://fabuser:fabpass@10.1.2.3/deployments/gpt-4o-mini-2024-07-18/chat?api-key=az-q-secret&api-version=2024-06-01 " +
                     "{\"client_secret\":\"cs-val\",\"password\":\"pw-val\"}";
 
@@ -61,6 +62,8 @@ public sealed class AiSecretSanitizerTests
         output.Should().NotContain("AIzaSyA12345678901234567890");
         output.Should().NotContain("Bearer abcd");
         output.Should().NotContain("az-sub-secret");
+        output.Should().NotContain("remaining-secret");
+        output.Should().NotContain("whole-secret");
         output.Should().NotContain("fabpass");
         output.Should().NotContain("az-q-secret");
         output.Should().NotContain("cs-val");

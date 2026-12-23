@@ -17,7 +17,7 @@ public static class AiSecretSanitizer
         RegexOptions.Compiled);
 
     private static readonly Regex HeaderSecretRegex = new(
-        @"(?i)\b(authorization|x-api-key|ocp-apim-subscription-key|x-auth-token|x-custom-auth|api-key|apikey|api_key|token|access_token|refresh_token|client_secret|client-secret|secret|password)\b\s*[:=]\s*[""']?[^""'\s,;{}&#]+",
+        @"(?i)(?<![?&])\b(authorization|x-api-key|ocp-apim-subscription-key|x-auth-token|x-custom-auth|api-key|apikey|api_key|token|access_token|refresh_token|client_secret|client-secret|secret|password)\b\s*[:=]\s*[""']?[^""'\s,;{}]+",
         RegexOptions.Compiled);
 
     private static readonly Regex JsonSecretRegex = new(
