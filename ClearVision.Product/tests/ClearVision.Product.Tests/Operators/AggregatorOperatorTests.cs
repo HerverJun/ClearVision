@@ -108,6 +108,90 @@ public class AggregatorOperatorTests
         Assert.Contains("Mode", result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_CaseInsensitivePorts_ShouldNormalizeAndAggregate()
+    {
+        var op = CreateOperator("Average");
+        var inputs = new Dictionary<string, object>
+        {
+            ["value1"] = 4,
+            ["VALUE2"] = 6,
+            ["Mode"] = "IgnoreInjectedParam"
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(2, Convert.ToInt32(result.OutputData!["NumericCount"]));
+        Assert.Equal(5d, Convert.ToDouble(result.OutputData["Result"]));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DuplicateCasePort_ShouldFail()
+    {
+        var op = CreateOperator("Merge");
+        var inputs = new Dictionary<string, object>
+        {
+            ["Value1"] = 1,
+            ["value1"] = 2
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Value1", result.ErrorMessage!);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ExplicitNonFiniteDoubleInput_ShouldFail()
+    {
+        var op = CreateOperator("Merge");
+        var inputs = new Dictionary<string, object>
+        {
+            ["Value1"] = 2.0,
+            ["Value2"] = double.NaN
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("non-finite", result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OverflowSum_ShouldFail()
+    {
+        var op = CreateOperator("Average");
+        var inputs = new Dictionary<string, object>
+        {
+            ["Value1"] = double.MaxValue,
+            ["Value2"] = double.MaxValue
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("overflow", result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_BoolAndThousandsSeparator_ShouldNotBeCountedAsNumbers()
+    {
+        var op = CreateOperator("Merge");
+        var inputs = new Dictionary<string, object>
+        {
+            ["Value1"] = true,
+            ["Value2"] = "1,000",
+            ["Value3"] = 5
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, Convert.ToInt32(result.OutputData!["NumericCount"]));
+        Assert.Equal(5d, Convert.ToDouble(result.OutputData["MaxValue"]));
+    }
+
     private static Operator CreateOperator(string mode)
     {
         var op = new Operator("agg", OperatorType.Aggregator, 0, 0);

@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `DataProcessing` |
 | 分类 (Category) | 数据处理 |
 | 分类顺序 (CategoryOrder) | 11 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -21,7 +21,7 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:第三方SDK` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于从列表中按索引或条件提取元素。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
@@ -29,15 +29,15 @@
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：将输入列表封装为保留原始下标的 IndexedItem 序列，可选按忽略大小写的 LabelFilter 过滤 DetectionResult 后，按指定下标、首尾位置或置信度/面积极值提取单个元素。
+- 核心实现策略：原位归一化 List 端口并拦截大小写冲突（不兼容旧键 Items），校验 Mode 与严格整数 Index 参数，可选按忽略大小写的 LabelFilter 过滤 DetectionResult 后，按指定下标、首尾位置或经有限性校验的置信度/面积极值提取单个元素，并对 ImageWrapper 执行 PreserveFlowValue 引用计数保持。
 - 先校验必填输入：`List`；缺失时通常返回失败结果。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `DetectionList / IEnumerable 线性封装 + SelectByMetric (Confidence/Area)`
-- `OperatorBase.Get*Param(...)`
+- `ArrayIndexerCore（端口大小写归一化 + 严格整数解析 + 有限度量校验）+ DetectionList / IEnumerable 线性封装`
+- `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -73,8 +73,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`50981B25010B719D88D21AC4A8932E6416EBB2879C0D820BB27720773BA65F9F`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`F30D9192036E32110B26F355143E94FA43725BDA5ED2BE1D12B7C3A87F50ABFB`
+- `type:ClearVision.Product.Infrastructure.Operators.ArrayIndexerCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -93,7 +93,7 @@
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 11 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：从深度学习或几何检测列表中提取最高置信度或最大面积目标。
@@ -104,11 +104,12 @@
 ## 已知限制 / Known Limitations
 1. 字符串类型不被视为可枚举集合输入，传入 string 会直接报错。
 2. Index 模式在非空过滤后若下标越界将返回执行失败，而空列表或标签未命中时返回 Found=false 且 Index=-1。
-3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+3. MaxConfidence/MaxArea/MinArea 模式下遇到 NaN/Infinity 度量或负面积时将直接返回失败。
+4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+6. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

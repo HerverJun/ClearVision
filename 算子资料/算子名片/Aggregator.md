@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `DataProcessing` |
 | 分类 (Category) | 数据处理 |
 | 分类顺序 (CategoryOrder) | 11 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -21,7 +21,7 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:第三方SDK` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于将多路输入数据合并为列表，并提取极值与均值。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
@@ -29,7 +29,7 @@
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：按序收集 Value1~Value3 中非空输入构建合并列表，利用不变区域文化解析有限双精度数值集合并计算最大值、最小值与算术均值，再按 Mode 路由主结果 Result。
+- 核心实现策略：原位归一化 Value1~Value3 端口并拦截大小写冲突，按序收集非空输入构建合并列表，使用 InvariantCulture（禁用 AllowThousands、拒绝 bool）解析有限双精度数值，拦截显式 NaN/Infinity 浮点值及求和/均值溢出，再按 Mode 路由主结果 Result。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Value1`、`Value2`、`Value3`。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -37,8 +37,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `List<object> 多路收集 + TryConvertToFiniteDouble + Enumerable.Max/Min/Average`
-- `OperatorBase.Get*Param(...)`
+- `AggregatorCore（端口大小写归一化 + 严格有限双精度解析 + 溢出安全极值与均值计算）`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -77,8 +76,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`93D473F0C11C26A740C566D733325C6FCF0784A79FD18889AE8562EC7EFAD416`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`CEA5DE9E67FBDBDA0B0C162D9732CBF71B4BEFB764ADF7CB8641F757D3ED32A5`
+- `type:ClearVision.Product.Infrastructure.Operators.AggregatorCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -94,7 +93,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：汇总多分支测量标量并提取极值或均值。
@@ -105,9 +104,10 @@
 ## 已知限制 / Known Limitations
 1. 仅遍历顶层 Value1~Value3 标量或对象，不自动展开传入的数组元素。
 2. 当 Mode 为 Max/Min/Average 且无任何有限数值输入时将返回失败。
-3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+3. 显式传入非有限浮点值（double/float 的 NaN 或 Infinity）或统计溢出时将返回失败。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

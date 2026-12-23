@@ -178,6 +178,102 @@ public class UnitConvertOperatorTests
         Assert.False(validation.IsValid);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_MixedCasePorts_NormalizesAndSucceeds()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FromUnit", "Pixel" },
+            { "ToUnit", "mm" },
+            { "UseCalibration", true }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "value", 20.0 },
+            { "pixelsize", 0.5 }
+        });
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(10.0, Convert.ToDouble(result.OutputData!["Result"]), 6);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DuplicateCaseVariantPorts_ShouldFail()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FromUnit", "Pixel" },
+            { "ToUnit", "mm" }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "Value", 10.0 },
+            { "value", 20.0 }
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Value", result.ErrorMessage!, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData("1,000")]
+    [InlineData("$100")]
+    public async Task ExecuteAsync_BoolOrDirtyValue_ShouldFail(object value)
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FromUnit", "mm" },
+            { "ToUnit", "um" }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "Value", value } });
+
+        Assert.False(result.IsSuccess);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(0.0)]
+    [InlineData(-0.1)]
+    public async Task ExecuteAsync_UseCalibrationInvalidPixelSize_ShouldFail(object pixelSize)
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FromUnit", "Pixel" },
+            { "ToUnit", "mm" },
+            { "UseCalibration", true }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "Value", 10.0 },
+            { "PixelSize", pixelSize }
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("PixelSize", result.ErrorMessage!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OverflowResult_ShouldFail()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FromUnit", "Pixel" },
+            { "ToUnit", "mm" },
+            { "Scale", 1e300 }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "Value", 1e300 } });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("finite", result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator("UnitConvert", OperatorType.UnitConvert, 0, 0);

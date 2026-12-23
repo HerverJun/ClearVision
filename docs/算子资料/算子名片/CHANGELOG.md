@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-23 15:17:34 +08:00`
+> 生成时间 / Generated At: `2026-12-23 08:53:54 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 当前版本快照 / Current Snapshot
@@ -125,21 +125,21 @@
 | `OperatorType.RansacPlaneSegmentation` | RANSAC平面分割 | `PointCloud3D` | 3D点云 | `Stable` | `1.1.0` |
 | `OperatorType.StatisticalOutlierRemoval` | 点云统计离群点去除（SOR） | `PointCloud3D` | 3D点云 | `Stable` | `1.1.0` |
 | `OperatorType.VoxelDownsample` | 体素下采样 | `PointCloud3D` | 3D点云 | `Stable` | `1.1.0` |
-| `OperatorType.Aggregator` | 数据聚合 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
-| `OperatorType.ArrayIndexer` | 数组索引器 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
+| `OperatorType.Aggregator` | 数据聚合 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
+| `OperatorType.ArrayIndexer` | 数组索引器 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
 | `OperatorType.BoxFilter` | 候选框筛选 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
 | `OperatorType.BoxNms` | 候选框抑制 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
-| `OperatorType.Comparator` | 数值比较 | `DataProcessing` | 数据处理 | `Stable` | `1.0.1` |
-| `OperatorType.JsonExtractor` | JSON 提取器 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
-| `OperatorType.LogicGate` | 逻辑门 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
-| `OperatorType.MathOperation` | 数值计算 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
+| `OperatorType.Comparator` | 数值比较 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
+| `OperatorType.JsonExtractor` | JSON 提取器 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
+| `OperatorType.LogicGate` | 逻辑门 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
+| `OperatorType.MathOperation` | 数值计算 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
 | `OperatorType.PointSetTool` | 点集工具 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
-| `OperatorType.ScriptOperator` | 脚本算子 | `DataProcessing` | 数据处理 | `Stable` | `1.0.1` |
-| `OperatorType.Statistics` | 统计分析 | `DataProcessing` | 数据处理 | `Stable` | `1.0.1` |
-| `OperatorType.StringFormat` | 字符串格式化 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
-| `OperatorType.TimerStatistics` | 计时统计 | `DataProcessing` | 数据处理 | `Stable` | `1.0.2` |
-| `OperatorType.TypeConvert` | 类型转换 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
-| `OperatorType.UnitConvert` | 单位换算 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
+| `OperatorType.ScriptOperator` | 脚本算子 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
+| `OperatorType.Statistics` | 统计分析 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
+| `OperatorType.StringFormat` | 字符串格式化 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
+| `OperatorType.TimerStatistics` | 计时统计 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
+| `OperatorType.TypeConvert` | 类型转换 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
+| `OperatorType.UnitConvert` | 单位换算 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
 | `OperatorType.VariableIncrement` | 变量递增 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
 | `OperatorType.VariableRead` | 变量读取 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
 | `OperatorType.VariableWrite` | 变量写入 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
@@ -210,6 +210,7 @@
 ### OperatorType.Aggregator / 数据聚合
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T08:53:54.8153590+00:00` | `CEA5DE9E67FB` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `93D473F0C11C` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `FF854B092E0E` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-06T21:35:46.7699945+08:00` | `3E69089FA1ED` | `legacy-source-only` |
@@ -325,6 +326,7 @@
 ### OperatorType.ArrayIndexer / 数组索引器
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T08:53:54.8153590+00:00` | `F30D9192036E` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `50981B25010B` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-07T22:02:09.7986765+08:00` | `D437A8A123D6` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `B3BB274D288E` | `operator-runtime-metadata-v2` |
@@ -705,6 +707,7 @@
 ### OperatorType.Comparator / 数值比较
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T08:53:54.8153590+00:00` | `196DDA6924AB` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `B0C365A9B348` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-08-31T21:08:42.6383451+08:00` | `3FD4BD6BB94D` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `30EF6DB53084` | `operator-runtime-metadata-v2` |
@@ -1794,6 +1797,7 @@
 ### OperatorType.JsonExtractor / JSON 提取器
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T08:53:54.8153590+00:00` | `902119C44A31` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `6CF6EA3070E8` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `88265F6416E4` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-06T21:35:46.7699945+08:00` | `944884BF6726` | `legacy-source-only` |
@@ -1925,6 +1929,7 @@
 ### OperatorType.LogicGate / 逻辑门
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T08:53:54.8153590+00:00` | `325C2DB61480` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `8D44B86D17DC` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `EBC0DC57AB54` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-06T21:35:46.7699945+08:00` | `155D870E2E00` | `legacy-source-only` |
@@ -1938,6 +1943,7 @@
 ### OperatorType.MathOperation / 数值计算
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T08:53:54.8153590+00:00` | `4D9AFD588A69` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `18C04D87B47C` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `7199E66A395C` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-06T21:35:46.7699945+08:00` | `B93BDAFECECF` | `legacy-source-only` |
@@ -2907,6 +2913,7 @@
 ### OperatorType.ScriptOperator / 脚本算子
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T08:53:54.8153590+00:00` | `9AF2FBEB0097` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `C14226653146` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-07T22:02:09.7986765+08:00` | `E4706C351B90` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-08-29T14:18:20.2419055+08:00` | `3429501138E2` | `operator-runtime-metadata-v2` |
@@ -3094,6 +3101,7 @@
 ### OperatorType.Statistics / 统计分析
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T08:53:54.8153590+00:00` | `A792D006A4D1` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `3702AC54EC69` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-08-31T19:13:00.8983064+08:00` | `710F28CB4814` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-08-31T19:06:29.2575855+08:00` | `BC2CAA721D81` | `operator-runtime-metadata-v2` |
@@ -3139,6 +3147,7 @@
 ### OperatorType.StringFormat / 字符串格式化
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T08:53:54.8153590+00:00` | `68F42D158F58` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-16T07:50:08.3274492+00:00` | `083C9A32577D` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `F41F46C7BB5C` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-08-29T14:18:20.2419055+08:00` | `8A52E735E09C` | `operator-runtime-metadata-v2` |
@@ -3306,6 +3315,7 @@
 ### OperatorType.TimerStatistics / 计时统计
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T08:53:54.8153590+00:00` | `9D9F059769F6` | `operator-runtime-metadata-v2` |
 | `1.0.2` | `2026-12-13T23:24:13.0645499+08:00` | `FD78C55D24FA` | `operator-runtime-metadata-v2` |
 | `1.0.2` | `2026-08-31T19:13:00.8983064+08:00` | `011A234C9471` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-08-31T19:06:29.2575855+08:00` | `65239208A618` | `operator-runtime-metadata-v2` |
@@ -3397,6 +3407,7 @@
 ### OperatorType.TypeConvert / 类型转换
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T08:53:54.8153590+00:00` | `839137C12DE7` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `34B142AFFFCF` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-07T22:02:09.7986765+08:00` | `2092A0F02D00` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `DD7EB17C6F31` | `operator-runtime-metadata-v2` |
@@ -3439,6 +3450,7 @@
 ### OperatorType.UnitConvert / 单位换算
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T08:53:54.8153590+00:00` | `13D784A326E0` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `991F704D5A0C` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `DEAF0E82CACF` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-06T21:35:46.7699945+08:00` | `8C3C63F1521B` | `legacy-source-only` |

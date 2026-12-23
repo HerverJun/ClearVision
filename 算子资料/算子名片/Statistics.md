@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `DataProcessing` |
 | 分类 (Category) | 数据处理 |
 | 分类顺序 (CategoryOrder) | 11 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -25,19 +25,18 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于基于滚动历史计算均值、标准差和 Cpk 统计结果。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `基于单调双端队列与增量平方和的滚动窗口 SPC 过程能力统计` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `基于平移双遍 Neumaier 补偿求和的滚动窗口 SPC 过程能力统计` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：按算子实例 ID 维护线程安全的滑动窗口队列、累加和/平方和及单调极值候选链表，O(1) 均摊更新均值、无偏样本标准差与极值；当同时配置 USL/LSL 且样本数 >= 2、标准差 > 0 时计算 Cpk 并以 1.33 判定过程能力，后台定期清理过期 TTL 状态。
+- 核心实现策略：前置严格执行输入端口原位大小写归一化与重键冲突拦截，并使用 InvariantCulture 严格校验 USL/LSL、WindowSize、StateTtlMinutes、Reset 与输入 Value（拒绝非有限值、bool 与越界参数，零静默夹紧）；按 ExecutionStateKey 隔离维护滑动窗口缓冲，基于首样本平移双遍 Neumaier 补偿求和计算均值、无偏样本标准差与极值，彻底消除大偏移滑窗淘汰漂移与负方差 NaN；仅当同时配置合法 USL > LSL、Count >= 2 且 StdDev > 0 时计算并校验有限的 Cp/Cpk 指标。TTL 清理采用无锁时间戳快照 + 单条目锁双检 + 条件 TryRemove，杜绝锁序反转。
 - 先校验必填输入：`Value`；缺失时通常返回失败结果。
 - 参数解析覆盖 5 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `ExecutionStateKey 状态隔离 + 单调链表 O(1) 极值维护 + 样本标准差与 Cp/Cpk 计算`
-- `OperatorBase.Get*Param(...)`
+- `StatisticsCore / RollingStatisticsStore / ExecutionStateKey`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -79,8 +78,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3702AC54EC6909174F9948D99C943AFFA936CCF64FCD75F6166BDDE629385EE8`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`A792D006A4D1A3B0A0F3EA6D2CDF3E090DFAD22E1D067A797FEAF224D295FF98`
+- `source:ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs`
+- `type:ClearVision.Product.Infrastructure.Operators.StatisticsCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -93,7 +93,7 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 单次样本更新均摊 O(1)；触发每 5 分钟一次的过期状态扫描时 O(M) |
+| 时间复杂度 (Time Complexity) | 单次样本更新与统计快照 O(W)，W 为当前窗口有效样本数（<= WindowSize） |
 | 典型耗时 (Typical Latency) | < 0.1 ms |
 | 内存特征 (Memory Profile) | O(W)，W 为滚动窗口容量 WindowSize |
 
@@ -101,13 +101,12 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 1 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：产线关键尺寸在线 SPC 滚动监控、均值漂移跟踪与 Cpk 过程能力实时评估。
-- 适合 (Suitable)：长周期连续检测下的滑动窗口极值与波动率（样本标准差）统计。
+- 适合 (Suitable)：高偏移量级微波动场景（如 1e12 + delta）下的高精度滑动窗口方差统计。
 - 不适合 (Not Suitable)：需要跨进程重启持久化的历史统计（内存状态在应用重启后清空）。
-- 不适合 (Not Suitable)：超大窗口且数值量级极高但波动极微小时的高精度方差分析（一趟平方和公式存在浮点灾难性抵消风险）。
 
 ## 已知限制 / Known Limitations
 1. 仅当同时配置合法 USL > LSL、样本数 Count >= 2 且 StdDev > 0 时，输出字典中才会包含 Cpk 与 IsCapable 字段。
@@ -120,4 +119,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

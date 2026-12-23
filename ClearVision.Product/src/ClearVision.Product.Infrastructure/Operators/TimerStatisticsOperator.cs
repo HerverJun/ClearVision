@@ -2,8 +2,6 @@
 // 计时统计算子
 // 统计流程或算子的耗时并输出指标
 // 作者：蘅芜君
-using System.Collections.Concurrent;
-using System.Diagnostics;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -18,12 +16,15 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.DataProcessing,
     IconName = "timer",
     Keywords = new[] { "timer", "elapsed", "cycle time", "ct", "statistics" },
-    Version = "1.0.2"
+    Version = "1.1.0"
 )]
+[OperatorGenerationDependency(typeof(TimerStatisticsCore))]
+[OperatorGenerationDependency(typeof(StatisticsCore))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs")]
 [AlgorithmInfo(
-    Name = "基于 Stopwatch 与实例状态隔离的触发周期计时统计",
-    CoreApi = "System.Diagnostics.Stopwatch + ExecutionStateKey 内存状态表 + TTL 过期清理",
-    ImplementationStrategy = "按算子实例 ID 维护独立 Stopwatch 状态机：首次触发启动计时器并输出 0ms，后续每次触发读取距上次触发的间隔毫秒数并重启秒表；在 Cumulative 模式下累加总耗时与平均节拍（CT），支持按定长次数自动归零或手动重置。",
+    Name = "基于 Stopwatch、Neumaier 补偿累加与实例状态隔离的触发周期计时统计",
+    CoreApi = "TimerStatisticsCore / TimerStatisticsStore / System.Diagnostics.Stopwatch / ExecutionStateKey",
+    ImplementationStrategy = "前置严格执行 Trigger 端口原位大小写归一化与重键冲突拦截，拒绝非有限浮点 Trigger 与非法/越界参数（零静默夹紧）；按 ExecutionStateKey 隔离维护独立 Stopwatch 状态机，Cumulative 模式使用 Neumaier 补偿求和累加总耗时与平均节拍（CT）并校验输出有限性，TTL 清理采用无锁原子时间戳快照 + 单条目锁双检 + 条件 TryRemove。",
     TimeComplexity = "单次计时 O(1)；附带惰性扫描过期实例状态 O(M)",
     TypicalLatency = "< 0.05 ms",
     SpaceComplexity = "O(1) 每算子实例",
@@ -42,7 +43,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("Reset", "Reset History", "bool", DefaultValue = false, Description = "为 true 时立即移除当前节点的计时器历史状态并输出全零统计结果。")]
 public class TimerStatisticsOperator : OperatorBase
 {
-    private readonly ConcurrentDictionary<ExecutionStateKey, TimerState> _states = new();
+    private readonly TimerStatisticsCore.TimerStatisticsStore _store = new();
 
     public override OperatorType OperatorType => OperatorType.TimerStatistics;
 
@@ -55,133 +56,45 @@ public class TimerStatisticsOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var mode = GetStringParam(@operator, "Mode", "SingleShot");
-        if (!IsValidMode(mode))
+        if (!TimerStatisticsCore.TryNormalizeInputPorts(inputs, out var normalizeError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Mode must be SingleShot or Cumulative"));
+            return Task.FromResult(OperatorExecutionOutput.Failure(normalizeError));
         }
 
-        var resetInterval = GetIntParam(@operator, "ResetInterval", 0);
-        if (resetInterval < 0)
+        if (!TimerStatisticsCore.TryValidateTriggerInput(inputs, out var triggerError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("ResetInterval must be >= 0"));
+            return Task.FromResult(OperatorExecutionOutput.Failure(triggerError));
         }
 
-        if (resetInterval > 1_000_000)
+        if (!TimerStatisticsCore.TryParseParameters(@operator, out var parameters, out var paramError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("ResetInterval must be <= 1000000"));
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
         }
 
-        var stateTtlMinutes = GetIntParam(@operator, "StateTtlMinutes", 120, min: 0, max: 10_080);
-        var reset = GetBoolParam(@operator, "Reset", false);
         var nowUtc = DateTime.UtcNow;
         var stateKey = ExecutionStateKey.ForOperator(@operator.Id);
-        CleanupStaleStates(nowUtc, stateKey);
 
-        if (reset)
+        if (!_store.TryRecord(stateKey, parameters, nowUtc, out var snapshot, out var recordError))
         {
-            _states.TryRemove(stateKey, out _);
-            return Task.FromResult(OperatorExecutionOutput.Success(CreateOutput(
-                elapsedMs: 0,
-                totalMs: 0,
-                averageMs: 0,
-                count: 0,
-                stateKey,
-                stateTtlMinutes,
-                resetApplied: true,
-                inputs)));
-        }
-
-        double elapsedMs;
-        double totalMs;
-        double averageMs;
-        int count;
-        var state = _states.GetOrAdd(stateKey, static _ => new TimerState());
-
-        lock (state.SyncRoot)
-        {
-            if (!state.Started)
-            {
-                state.IntervalStopwatch.Start();
-                state.Started = true;
-                elapsedMs = 0;
-            }
-            else
-            {
-                elapsedMs = state.IntervalStopwatch.Elapsed.TotalMilliseconds;
-                state.IntervalStopwatch.Restart();
-            }
-
-            if (mode.Equals("Cumulative", StringComparison.OrdinalIgnoreCase))
-            {
-                state.Count++;
-                state.TotalMs += elapsedMs;
-
-                totalMs = state.TotalMs;
-                count = state.Count;
-                averageMs = state.Count > 0 ? state.TotalMs / state.Count : 0;
-
-                if (resetInterval > 0 && state.Count >= resetInterval)
-                {
-                    state.Count = 0;
-                    state.TotalMs = 0;
-                    state.IntervalStopwatch.Restart();
-                }
-            }
-            else
-            {
-                totalMs = elapsedMs;
-                averageMs = elapsedMs;
-                count = 1;
-            }
-
-            state.LastTouchedUtc = nowUtc;
-            state.Ttl = TimeSpan.FromMinutes(stateTtlMinutes);
+            return Task.FromResult(OperatorExecutionOutput.Failure(recordError));
         }
 
         return Task.FromResult(OperatorExecutionOutput.Success(CreateOutput(
-            elapsedMs,
-            totalMs,
-            averageMs,
-            count,
+            snapshot.ElapsedMs,
+            snapshot.TotalMs,
+            snapshot.AverageMs,
+            snapshot.Count,
             stateKey,
-            stateTtlMinutes,
-            resetApplied: false,
+            parameters.StateTtlMinutes,
+            snapshot.ResetApplied,
             inputs)));
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var mode = GetStringParam(@operator, "Mode", "SingleShot");
-        if (!IsValidMode(mode))
-        {
-            return ValidationResult.Invalid("Mode must be SingleShot or Cumulative");
-        }
-
-        var resetInterval = GetIntParam(@operator, "ResetInterval", 0);
-        if (resetInterval < 0)
-        {
-            return ValidationResult.Invalid("ResetInterval must be >= 0");
-        }
-
-        if (resetInterval > 1_000_000)
-        {
-            return ValidationResult.Invalid("ResetInterval must be <= 1000000");
-        }
-
-        var stateTtlMinutes = GetIntParam(@operator, "StateTtlMinutes", 120);
-        if (stateTtlMinutes < 0 || stateTtlMinutes > 10_080)
-        {
-            return ValidationResult.Invalid("StateTtlMinutes must be between 0 and 10080.");
-        }
-
-        return ValidationResult.Valid();
-    }
-
-    private static bool IsValidMode(string mode)
-    {
-        return mode.Equals("SingleShot", StringComparison.OrdinalIgnoreCase)
-            || mode.Equals("Cumulative", StringComparison.OrdinalIgnoreCase);
+        return TimerStatisticsCore.TryParseParameters(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
     }
 
     private Dictionary<string, object> CreateOutput(
@@ -214,50 +127,17 @@ public class TimerStatisticsOperator : OperatorBase
             }
         };
 
-        if (inputs != null && inputs.TryGetValue("Trigger", out var trigger))
+        if (inputs != null && inputs.TryGetValue(TimerStatisticsCore.TriggerPortName, out var trigger))
         {
             if (trigger is ImageWrapper triggerImage)
             {
                 triggerImage.AddRef();
             }
 
-            output["Trigger"] = trigger;
+            output[TimerStatisticsCore.TriggerPortName] = trigger;
         }
 
         return output;
-    }
-
-    private void CleanupStaleStates(DateTime nowUtc, ExecutionStateKey currentStateKey)
-    {
-        foreach (var entry in _states)
-        {
-            if (entry.Key == currentStateKey)
-            {
-                continue;
-            }
-
-            var shouldRemove = false;
-            lock (entry.Value.SyncRoot)
-            {
-                shouldRemove = entry.Value.LastTouchedUtc <= nowUtc - entry.Value.Ttl;
-            }
-
-            if (shouldRemove)
-            {
-                _states.TryRemove(entry.Key, out _);
-            }
-        }
-    }
-
-    private sealed class TimerState
-    {
-        public object SyncRoot { get; } = new();
-        public Stopwatch IntervalStopwatch { get; } = new();
-        public bool Started { get; set; }
-        public double TotalMs { get; set; }
-        public int Count { get; set; }
-        public DateTime LastTouchedUtc { get; set; } = DateTime.UtcNow;
-        public TimeSpan Ttl { get; set; } = TimeSpan.FromMinutes(120);
     }
 }
 

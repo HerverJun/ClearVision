@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-23 15:17:34 +08:00`
+> 生成时间 / Generated At: `2026-12-23 08:53:54 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -192,21 +192,21 @@
 ### 数据处理 / `DataProcessing` (18)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
-| `OperatorType.Aggregator` | 数据聚合 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 6 | 1 | `1.0.0` | 多路数据列表合并与有限数值统计聚合 | [Aggregator](./Aggregator.md) |
-| `OperatorType.ArrayIndexer` | 数组索引器 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.0.0` | 集合索引寻址与检测目标度量择优提取 | [ArrayIndexer](./ArrayIndexer.md) |
+| `OperatorType.Aggregator` | 数据聚合 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 6 | 1 | `1.1.0` | 多路数据列表合并与有限数值统计聚合 | [Aggregator](./Aggregator.md) |
+| `OperatorType.ArrayIndexer` | 数组索引器 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.1.0` | 集合索引寻址与检测目标度量择优提取 | [ArrayIndexer](./ArrayIndexer.md) |
 | `OperatorType.BoxFilter` | 候选框筛选 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 9 | `1.1.0` | 检测边界框多维条件过滤与安全视口叠加可视化 | [BoxFilter](./BoxFilter.md) |
 | `OperatorType.BoxNms` | 候选框抑制 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 7 | 5 | `1.1.0` | 双精度贪心非极大值抑制与安全视口可视化（Double-Precision Greedy NMS） | [BoxNms](./BoxNms.md) |
-| `OperatorType.Comparator` | 数值比较 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 5 | `1.0.1` | 双精度标量关系比较与容差区间判定 | [Comparator](./Comparator.md) |
-| `OperatorType.JsonExtractor` | JSON 提取器 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 4 | `1.0.0` | 基于 JsonNode 的轻量级路径寻址与类型转换提取 | [JsonExtractor](./JsonExtractor.md) |
-| `OperatorType.LogicGate` | 逻辑门 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 1 | `1.0.0` | 布尔代数单目与双目逻辑门求值 | [LogicGate](./LogicGate.md) |
-| `OperatorType.MathOperation` | 数值计算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 1 | `1.0.0` | 有限双精度标量算术与初等函数运算 | [MathOperation](./MathOperation.md) |
+| `OperatorType.Comparator` | 数值比较 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 5 | `1.1.0` | 双精度标量关系比较与容差区间判定 | [Comparator](./Comparator.md) |
+| `OperatorType.JsonExtractor` | JSON 提取器 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 4 | `1.1.0` | 基于 JsonNode 的轻量级路径寻址与严格类型转换提取 | [JsonExtractor](./JsonExtractor.md) |
+| `OperatorType.LogicGate` | 逻辑门 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 1 | `1.1.0` | 布尔代数单目与双目逻辑门求值 | [LogicGate](./LogicGate.md) |
+| `OperatorType.MathOperation` | 数值计算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 1 | `1.1.0` | 有限双精度标量算术与初等函数运算 | [MathOperation](./MathOperation.md) |
 | `OperatorType.PointSetTool` | 点集工具 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 6 | `1.1.0` | 双精度二维点集合并、确定性排序、轴对齐裁剪与 Andrew 单调链凸包/包围盒计算 | [PointSetTool](./PointSetTool.md) |
-| `OperatorType.ScriptOperator` | 脚本算子 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 2 | 3 | `1.0.1` | 受限沙箱多语句赋值与 DataTable.Compute 算术逻辑表达式求值 | [ScriptOperator](./ScriptOperator.md) |
-| `OperatorType.Statistics` | 统计分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 7 | 5 | `1.0.1` | 基于单调双端队列与增量平方和的滚动窗口 SPC 过程能力统计 | [Statistics](./Statistics.md) |
-| `OperatorType.StringFormat` | 字符串格式化 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 4 | `1.0.0` | 占位符模板替换、多参数分隔拼接与本地日期时间格式化 | [StringFormat](./StringFormat.md) |
-| `OperatorType.TimerStatistics` | 计时统计 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 4 | `1.0.2` | 基于 Stopwatch 与实例状态隔离的触发周期计时统计 | [TimerStatistics](./TimerStatistics.md) |
-| `OperatorType.TypeConvert` | 类型转换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 6 | 2 | `1.0.0` | 多目标基础标量类型安全转换与格式化 | [TypeConvert](./TypeConvert.md) |
-| `OperatorType.UnitConvert` | 单位换算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 4 | `1.0.0` | 基于毫米中间基准的像素与物理长度双向线性换算 | [UnitConvert](./UnitConvert.md) |
+| `OperatorType.ScriptOperator` | 脚本算子 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 2 | 3 | `1.1.0` | 受限沙箱多语句赋值与纯托管递归下降表达式求值 | [ScriptOperator](./ScriptOperator.md) |
+| `OperatorType.Statistics` | 统计分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 7 | 5 | `1.1.0` | 基于平移双遍 Neumaier 补偿求和的滚动窗口 SPC 过程能力统计 | [Statistics](./Statistics.md) |
+| `OperatorType.StringFormat` | 字符串格式化 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 4 | `1.1.0` | 占位符模板替换、多参数分隔拼接与本地日期时间格式化 | [StringFormat](./StringFormat.md) |
+| `OperatorType.TimerStatistics` | 计时统计 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 4 | `1.1.0` | 基于 Stopwatch、Neumaier 补偿累加与实例状态隔离的触发周期计时统计 | [TimerStatistics](./TimerStatistics.md) |
+| `OperatorType.TypeConvert` | 类型转换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 6 | 2 | `1.1.0` | 多目标基础标量类型安全转换与格式化 | [TypeConvert](./TypeConvert.md) |
+| `OperatorType.UnitConvert` | 单位换算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 4 | `1.1.0` | 基于毫米中间基准的像素与物理长度双向线性换算 | [UnitConvert](./UnitConvert.md) |
 | `OperatorType.VariableIncrement` | 变量递增 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 0 | 5 | 7 | `1.0.0` | 单次运行与项目全局 Int64 计数器原子递增及阈值重置 | [VariableIncrement](./VariableIncrement.md) |
 | `OperatorType.VariableRead` | 变量读取 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 0 | 12 | 10 | `1.0.0` | 多作用域变量快照读取、嵌套字段寻址与受控类型转换 | [VariableRead](./VariableRead.md) |
 | `OperatorType.VariableWrite` | 变量写入 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 11 | 12 | `1.0.0` | 带上游状态门控的多作用域变量转换与受控写入 | [VariableWrite](./VariableWrite.md) |
