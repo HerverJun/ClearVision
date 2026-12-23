@@ -182,7 +182,7 @@ function handleSubmit(): void {
           >
             <span class="text-[13px] font-medium leading-tight">{{ preset.name }}</span>
             <span class="text-[11px] text-fg-subtle">
-              {{ preset.supportsAgentV2 ? '支持 AI 助手' : '仅流程生成' }}
+              {{ preset.supportsAgentV2 ? '支持 AI 助手' : '暂不支持 AI 助手' }}
             </span>
           </button>
         </div>

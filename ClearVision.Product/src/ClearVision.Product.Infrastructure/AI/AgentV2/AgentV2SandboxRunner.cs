@@ -279,6 +279,10 @@ public sealed class AgentV2SandboxRunner
             allImages);
 
         sessionState.RecordRun(record);
+        if (stopAtNodeId == null && record.IsSuccess)
+        {
+            sessionState.MarkSandboxRunVerified();
+        }
         return record;
     }
 

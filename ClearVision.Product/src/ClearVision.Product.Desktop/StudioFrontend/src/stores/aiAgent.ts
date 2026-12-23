@@ -1,11 +1,14 @@
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 import {
-  attachAgentV2FilePath, cancelAgentV2Turn,
+  attachAgentV2FilePath, bindAgentV2SampleImage, cancelAgentV2Turn,
   createAgentV2Session, deleteAgentV2Attachment, fetchAgentV2ImageBlobUrl, listAgentV2Models,
-  streamAgentV2Chat, uploadAgentV2AttachmentFile,
+  notifyAgentV2FlowApplied, streamAgentV2Chat, uploadAgentV2AttachmentFile,
 } from '@/lib/agentV2Client';
-import { cloneAgentFlowData, computeCanvasFlowHash, createAgentV2Turn } from '@/lib/agentV2Format';
+import {
+  cloneAgentFlowData, computeCanvasFlowHash, createAgentV2Turn,
+  injectSampleImagePathIntoFlow, needsSampleImageBinding,
+} from '@/lib/agentV2Format';
 import { ApiError, apiClient, describeApiError, isNotFoundError, isStaleSessionError } from '@/lib/apiClient';
 import { readPersistenceRevision, toUpdateFlowRequest } from '@/lib/utils';
 import { useProjectsStore } from '@/stores/projects';
@@ -42,6 +45,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   const lastApplied = ref<AppliedAiTurnRecord | null>(null);
   const applyingTurnId = ref<string | null>(null);
   const undoingTurnId = ref<string | null>(null);
+  const latestTurnSequence = ref(0);
 
   let sessionPromise: Promise<string> | null = null;
   let poolGeneration = 0;
@@ -137,7 +141,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     const ctx = getFlowContext();
     const promise = createAgentV2Session(ctx)
       .then((info) => {
-        if (!info?.sessionId) throw new ApiError('后端未返回有效的 AI 会话 ID');
+        if (!info?.sessionId) throw new ApiError('后端未返回有效的 AI 会话 ID', { status: 502, code: 'AI_V2_INVALID_SESSION' });
         sessionId.value = info.sessionId;
         boundProjectId.value = info.projectId ?? ctx.projectId;
         return info.sessionId;
@@ -250,7 +254,13 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
 
   function handleSseEvent(turn: AgentV2Turn, event: AgentV2SseEvent): void {
     switch (event.kind) {
-      case 'canvas_synced': case 'user_image_attached': case 'tool_call': case 'flow_draft_updated':
+      case 'flow_draft_updated': {
+        const draftRev = (event.data as { draftRevision?: unknown } | undefined)?.draftRevision;
+        if (typeof draftRev === 'number' && Number.isFinite(draftRev)) turn.draftRevision = draftRev;
+        appendStep(turn, event.kind, event.message);
+        break;
+      }
+      case 'canvas_synced': case 'user_image_attached': case 'tool_call':
         appendStep(turn, event.kind, event.message); break;
       case 'parameter_changed':
         if (event.change) turn.parameterChanges.push(event.change);
@@ -266,7 +276,20 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       case 'done':
         turn.status = 'done'; turn.retryable = false;
         if (event.data) {
-          turn.modelName = event.data.model || ''; turn.commitId = event.data.commitId ?? null; turn.flow = event.data.flow ?? null;
+          turn.modelName = event.data.model || '';
+          turn.commitId = event.data.commitId ?? null;
+          turn.flow = event.data.flow ?? null;
+          turn.draftRevision = event.data.draftRevision ?? turn.draftRevision ?? 0;
+          turn.effectiveParameters = Array.isArray(event.data.effectiveParameters) ? event.data.effectiveParameters : [];
+          turn.lintWarnings = Array.isArray(event.data.lintWarnings) ? event.data.lintWarnings : [];
+          turn.completionStatus = event.data.completionStatus ?? 'completed';
+          turn.completionNotice = event.data.completionNotice ?? null;
+          if (typeof event.data.turnSequence === 'number' && event.data.turnSequence > latestTurnSequence.value) {
+            latestTurnSequence.value = event.data.turnSequence;
+          }
+          turn.toolIterationsUsed = event.data.toolIterationsUsed ?? 0;
+          turn.maxToolIterations = event.data.maxToolIterations ?? 0;
+          turn.sourceProjectId = event.data.projectId ?? turn.sourceProjectId ?? null;
           if (!turn.text && event.data.assistantText) turn.text = event.data.assistantText;
         }
         break;
@@ -331,11 +354,29 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     if (!trimmed || streaming.value || !isSupportedModel(targetModelId)) return null;
     const attachment = options.imageId !== undefined ? attachments.value.find((a) => a.imageId === options.imageId) ?? null : activeAttachment.value;
     const effectiveImageId = options.imageId !== undefined ? options.imageId : attachment?.imageId ?? null;
+    const currentProjectId = useWorkspaceStore().currentProject?.id ?? null;
     turns.value.push(createAgentV2Turn('user', { text: trimmed, attachment: attachment ? { ...attachment } : null }));
-    turns.value.push(createAgentV2Turn('assistant', { promptText: trimmed, imageId: effectiveImageId, modelId: targetModelId }));
+    turns.value.push(createAgentV2Turn('assistant', {
+      promptText: trimmed,
+      imageId: effectiveImageId,
+      modelId: targetModelId,
+      sourceProjectId: currentProjectId,
+    }));
     const assistantTurn = turns.value[turns.value.length - 1]!;
     await executeTurnStream(assistantTurn, false);
     return assistantTurn;
+  }
+
+  async function continueTurn(turnId: string): Promise<AgentV2Turn | null> {
+    if (streaming.value) return null;
+    const turn = turns.value.find((item) => item.id === turnId && item.role === 'assistant');
+    const targetImageId = turn?.imageId && attachments.value.some((a) => a.imageId === turn.imageId)
+      ? turn.imageId
+      : activeAttachment.value?.imageId ?? null;
+    return await sendMessage(
+      '请基于当前流程草稿继续完成尚未执行的调整与沙盒试跑验证，并输出最终实测结果与生效参数总结。',
+      { imageId: targetImageId }
+    );
   }
 
   async function retryTurn(turnId: string): Promise<AgentV2Turn | null> {
@@ -356,7 +397,12 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       if (activeAttachment.value) turn.imageId = activeAttachment.value.imageId;
       else { markTurnError(turn, EXPIRED_IMAGE_RETRY_HINT); return turn; }
     }
-    Object.assign(turn, { status: 'streaming', errorMessage: '', retryable: false, text: '', steps: [], parameterChanges: [], runs: [], images: [], flow: null, commitId: null });
+    Object.assign(turn, {
+      status: 'streaming', errorMessage: '', retryable: false, text: '', steps: [],
+      parameterChanges: [], runs: [], images: [], flow: null, commitId: null,
+      draftRevision: 0, effectiveParameters: [], lintWarnings: [],
+      completionStatus: undefined, completionNotice: null, toolIterationsUsed: 0, maxToolIterations: 0,
+    });
     await executeTurnStream(turn, true);
     return turn;
   }
@@ -390,31 +436,95 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   async function applyTurnFlow(turnId: string): Promise<AppliedAiTurnRecord> {
     const turn = turns.value.find((item) => item.id === turnId && item.role === 'assistant');
     if (!turn?.flow || !Array.isArray(turn.flow.operators) || turn.flow.operators.length === 0) {
-      throw new ApiError('当前轮次没有可应用的有效流程草稿');
+      throw new ApiError('当前轮次没有可应用的有效流程草稿', { status: 400, code: 'AI_V2_EMPTY_FLOW' });
     }
     const workspace = useWorkspaceStore();
     const projectsStore = useProjectsStore();
     applyingTurnId.value = turnId;
     try {
-      if (workspace.currentProject) {
-        const baseProject = workspace.currentProject;
-        const previousFlow = cloneAgentFlowData(baseProject.flow);
-        const appliedRevision = await putProjectFlowAndSync(baseProject, cloneAgentFlowData(turn.flow), workspace.persistenceRevision);
-        const record: AppliedAiTurnRecord = { turnId, projectId: baseProject.id, previousFlow, appliedRevision: appliedRevision ?? workspace.persistenceRevision };
+      // 在任何异步绑定前捕获目标工程、持久化版本与会话轮次序号，防止等待期间切工程误覆写或乱序同步
+      const targetProject = workspace.currentProject;
+      const targetProjectId = targetProject?.id ?? null;
+      const targetRevision = workspace.persistenceRevision;
+      const syncSessionId = sessionId.value;
+      const expectedTurnSequence = latestTurnSequence.value > 0 ? latestTurnSequence.value : null;
+      let flowToApply = cloneAgentFlowData(turn.flow);
+      let boundSamplePath: string | null = null;
+      const preferredImageId = turn.imageId ?? activeAttachmentId.value ?? null;
+
+      if (syncSessionId && preferredImageId && needsSampleImageBinding(flowToApply)) {
+        const bound = await bindAgentV2SampleImage(syncSessionId, {
+          projectId: targetProjectId,
+          imageId: preferredImageId,
+        });
+        if (!bound?.bound || !bound.filePath) {
+          throw new ApiError(bound?.error || '参考样本图绑定失败，请重新选择样本图后再应用。', {
+            status: 400,
+            code: 'AI_V2_SAMPLE_BIND_FAILED',
+          });
+        }
+        const injected = injectSampleImagePathIntoFlow(flowToApply, bound.filePath);
+        flowToApply = injected.flow;
+        if (injected.updated) boundSamplePath = bound.filePath;
+      }
+
+      if ((workspace.currentProject?.id ?? null) !== targetProjectId) {
+        throw new ApiError('应用过程中当前工程已切换，已取消写入以防误覆盖，请重新确认后再应用。', {
+          status: 400,
+          code: 'AI_V2_PROJECT_SWITCHED',
+        });
+      }
+
+      if (targetProject) {
+        const previousFlow = cloneAgentFlowData(targetProject.flow);
+        const appliedRevision = await putProjectFlowAndSync(targetProject, flowToApply, targetRevision);
+        const record: AppliedAiTurnRecord = {
+          turnId,
+          projectId: targetProject.id,
+          previousFlow,
+          appliedRevision: appliedRevision ?? targetRevision,
+          boundSamplePath,
+        };
         lastApplied.value = record;
-        turn.appliedProjectId = baseProject.id;
+        turn.appliedProjectId = targetProject.id;
+        boundProjectId.value = targetProject.id;
+        if (syncSessionId && sessionId.value === syncSessionId) {
+          const syncedFlow = (workspace.currentProject?.id === targetProject.id ? workspace.currentProject.flow : null) ?? flowToApply;
+          await notifyAgentV2FlowApplied(syncSessionId, {
+            projectId: targetProject.id,
+            canvasFlowHash: computeCanvasFlowHash(syncedFlow),
+            appliedFlow: syncedFlow,
+            expectedTurnSequence,
+          }).catch(() => {});
+        }
         return record;
       }
       const created = await projectsStore.createProject({
         name: `AI流程_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`,
         description: '由 Vision Agent V2 生成并验证。',
-        flow: cloneAgentFlowData(turn.flow),
+        flow: flowToApply,
       });
       await workspace.openProject(created.id);
-      const record: AppliedAiTurnRecord = { turnId, projectId: created.id, previousFlow: { operators: [], connections: [] }, appliedRevision: workspace.persistenceRevision };
+      const record: AppliedAiTurnRecord = {
+        turnId,
+        projectId: created.id,
+        previousFlow: { operators: [], connections: [] },
+        appliedRevision: workspace.persistenceRevision,
+        boundSamplePath,
+      };
       lastApplied.value = record;
       turn.appliedProjectId = created.id;
       boundProjectId.value = created.id;
+      if (syncSessionId && sessionId.value === syncSessionId) {
+        const openedProject = useWorkspaceStore().currentProject as ProjectDetail | null;
+        const syncedFlow = openedProject?.flow ?? flowToApply;
+        await notifyAgentV2FlowApplied(syncSessionId, {
+          projectId: created.id,
+          canvasFlowHash: computeCanvasFlowHash(syncedFlow),
+          appliedFlow: syncedFlow,
+          expectedTurnSequence,
+        }).catch(() => {});
+      }
       return record;
     } finally {
       if (applyingTurnId.value === turnId) applyingTurnId.value = null;
@@ -450,6 +560,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
 
   function clearConversationState(nextProjectId: string | null): void {
     sessionId.value = null; sessionPromise = null; boundProjectId.value = nextProjectId;
+    latestTurnSequence.value = 0;
     attachments.value = []; activeAttachmentId.value = null; turns.value = []; lastApplied.value = null;
     revokeAllObjectUrls();
   }
@@ -471,7 +582,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     selectedModelId, modelInvalidatedNotice, sessionId, boundProjectId, attachments, activeAttachmentId, activeAttachment,
     turns, streaming, activeAbortController, lastApplied, applyingTurnId, undoingTurnId,
     loadModels, ensureSession, loadAuthenticatedImage, uploadAttachmentFile, attachFilePath,
-    removeAttachment, sendMessage, retryTurn, cancelStream,
+    removeAttachment, sendMessage, continueTurn, retryTurn, cancelStream,
     applyTurnFlow, canUndoTurn, undoAppliedTurn, startNewSession, reset,
   };
 });

@@ -185,12 +185,89 @@ export function cloneAgentFlowData(flow: ProjectFlowData | null | undefined): Pr
   return JSON.parse(JSON.stringify(flow ?? { operators: [], connections: [] })) as ProjectFlowData;
 }
 
+type LooseRecord = Record<string, unknown>;
+
+function getParamName(param: LooseRecord): string {
+  return String(param.name ?? param.Name ?? '').trim().toLowerCase();
+}
+
+function getParamValue(param: LooseRecord): string {
+  const raw = param.value !== undefined ? param.value : param.Value;
+  return raw === null || raw === undefined ? '' : String(raw).trim();
+}
+
+function isUnboundFileAcquisition(op: LooseRecord): boolean {
+  const opType = String(op.type ?? op.Type ?? '').trim().toLowerCase();
+  if (opType !== 'imageacquisition') return false;
+  const params = (Array.isArray(op.parameters) ? op.parameters : Array.isArray(op.Parameters) ? op.Parameters : []) as LooseRecord[];
+  const sourceParam = params.find((p) => getParamName(p) === 'sourcetype');
+  const sourceVal = sourceParam ? getParamValue(sourceParam).toLowerCase() : '';
+  if (sourceVal && sourceVal !== 'file') return false;
+  const fileParam = params.find((p) => getParamName(p) === 'filepath');
+  return !fileParam || !getParamValue(fileParam);
+}
+
+/** 判断流程是否包含采用 File 模式但未配置 FilePath 的图像采集算子。 */
+export function needsSampleImageBinding(flow: ProjectFlowData | null | undefined): boolean {
+  if (!flow || !Array.isArray(flow.operators)) return false;
+  return flow.operators.some((op) => isUnboundFileAcquisition(op as LooseRecord));
+}
+
+/** 仅向 File 模式且 FilePath 为空的 ImageAcquisition 节点回填样本路径，绝不覆盖 Camera 或已有路径。 */
+export function injectSampleImagePathIntoFlow(
+  flow: ProjectFlowData,
+  filePath: string
+): { flow: ProjectFlowData; updated: boolean } {
+  const cloned = cloneAgentFlowData(flow);
+  const trimmedPath = String(filePath ?? '').trim();
+  if (!trimmedPath || !Array.isArray(cloned.operators)) {
+    return { flow: cloned, updated: false };
+  }
+
+  let updated = false;
+  for (const rawOp of cloned.operators) {
+    const op = rawOp as LooseRecord;
+    if (!isUnboundFileAcquisition(op)) continue;
+
+    const paramsKey = Array.isArray(op.Parameters) && !Array.isArray(op.parameters) ? 'Parameters' : 'parameters';
+    const params = Array.isArray(op[paramsKey]) ? (op[paramsKey] as LooseRecord[]) : [];
+    op[paramsKey] = params;
+
+    const sourceParam = params.find((p) => getParamName(p) === 'sourcetype');
+    if (sourceParam && !getParamValue(sourceParam)) {
+      if ('Value' in sourceParam && !('value' in sourceParam)) sourceParam.Value = 'File';
+      else sourceParam.value = 'File';
+    }
+
+    const fileParam = params.find((p) => getParamName(p) === 'filepath');
+    if (fileParam) {
+      if ('Value' in fileParam && !('value' in fileParam)) fileParam.Value = trimmedPath;
+      else fileParam.value = trimmedPath;
+    } else {
+      params.push({
+        name: 'FilePath',
+        displayName: '文件路径',
+        dataType: 'file',
+        value: trimmedPath,
+        defaultValue: '',
+      });
+    }
+    updated = true;
+  }
+
+  return { flow: cloned, updated };
+}
+
 let turnCounter = 0;
 export function createAgentV2Turn(role: 'user' | 'assistant', overrides: Partial<AgentV2Turn>): AgentV2Turn {
   return {
     id: `${role === 'user' ? 'u' : 'a'}_${Date.now()}_${++turnCounter}`,
     role, status: role === 'user' ? 'done' : 'streaming', text: '', steps: [],
     parameterChanges: [], runs: [], images: [], errorMessage: '', retryable: false,
-    modelName: '', commitId: null, flow: null, appliedProjectId: null, ...overrides,
+    modelName: '', commitId: null, flow: null, appliedProjectId: null,
+    draftRevision: 0, effectiveParameters: [], lintWarnings: [],
+    completionStatus: undefined, completionNotice: null,
+    toolIterationsUsed: 0, maxToolIterations: 0, sourceProjectId: null,
+    ...overrides,
   };
 }

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
 using Microsoft.Extensions.AI;
@@ -167,24 +168,66 @@ public sealed class AgentV2VisionTools
         return JsonSerializer.Serialize(new { totalMatched = all.Count, operators = items }, JsonOptions);
     }
 
-    [Description("查询单个算子的完整输入/输出端口定义及全部参数（名称、数据类型、默认值、范围、枚举值与说明）。")]
+    [Description("查询一个或多个算子的完整输入/输出端口定义、参数（名称、数据类型、默认值、范围、枚举值）及参数生效依赖规则。支持逗号分隔批量查询，例如 'ImageAcquisition, Thresholding, BlobAnalysis' 以节省轮次。")]
     public string GetOperatorSpec(
-        [Description("算子枚举类型名，例如 ImageAcquisition、Thresholding、MorphologicalOperation、BlobAnalysis")]
+        [Description("算子枚举类型名，支持单个（如 BlobAnalysis）或逗号分隔多个（如 'ImageAcquisition, Filtering, Thresholding, MorphologicalOperation, BlobAnalysis'）")]
         string operatorType)
     {
         Notify(new AgentV2ProgressEvent("tool_call", $"get_operator_spec({operatorType})"));
 
-        if (!Enum.TryParse<OperatorType>(operatorType?.Trim(), ignoreCase: true, out var parsed) ||
-            _operatorFactory.GetMetadata(parsed) is not { } meta)
+        var names = (operatorType ?? string.Empty)
+            .Split([',', '，', ';', '；', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(8)
+            .ToList();
+
+        if (names.Count <= 1)
         {
-            return JsonSerializer.Serialize(new
+            var singleName = names.FirstOrDefault() ?? operatorType;
+            if (!Enum.TryParse<OperatorType>(singleName?.Trim(), ignoreCase: true, out var parsed) ||
+                _operatorFactory.GetMetadata(parsed) is not { } meta)
             {
-                found = false,
-                error = $"未找到算子类型 '{operatorType}'，请先调用 search_operators。"
-            }, JsonOptions);
+                return JsonSerializer.Serialize(new
+                {
+                    found = false,
+                    error = $"未找到算子类型 '{operatorType}'，请先调用 search_operators。"
+                }, JsonOptions);
+            }
+
+            return JsonSerializer.Serialize(BuildOperatorSpecDto(meta), JsonOptions);
+        }
+
+        var foundSpecs = new List<object>();
+        var notFound = new List<string>();
+        foreach (var rawName in names)
+        {
+            if (Enum.TryParse<OperatorType>(rawName, ignoreCase: true, out var parsed) &&
+                _operatorFactory.GetMetadata(parsed) is { } meta)
+            {
+                foundSpecs.Add(BuildOperatorSpecDto(meta));
+            }
+            else
+            {
+                notFound.Add(rawName);
+            }
         }
 
         return JsonSerializer.Serialize(new
+        {
+            found = foundSpecs.Count > 0,
+            count = foundSpecs.Count,
+            notFound,
+            operators = foundSpecs
+        }, JsonOptions);
+    }
+
+    private static object BuildOperatorSpecDto(OperatorMetadata meta)
+    {
+        var constraintsByParam = meta.ParameterConstraints
+            .GroupBy(c => c.Parameter, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+        return new
         {
             found = true,
             operatorType = meta.Type.ToString(),
@@ -215,10 +258,49 @@ public sealed class AgentV2VisionTools
                 p.MaxValue,
                 p.IsRequired,
                 p.Description,
-                options = p.Options?.Select(o => $"{o.Value}({o.Label})").ToArray()
+                options = p.Options?.Select(o => $"{o.Value}({o.Label})").ToArray(),
+                constraints = constraintsByParam.TryGetValue(p.Name, out var cList)
+                    ? cList.Select(FormatConstraintSummary).ToArray()
+                    : null
             })
-        }, JsonOptions);
+        };
     }
+
+    private static object FormatConstraintSummary(OperatorParameterConstraint c)
+    {
+        return new
+        {
+            reasonCode = c.ReasonCode,
+            deprecated = c.Deprecated ? (bool?)true : null,
+            aliasFor = c.AliasFor,
+            requiredWhen = FormatConditionSet(c.RequiredWhen),
+            enabledWhen = FormatConditionSet(c.EnabledWhen),
+            disabledWhen = FormatConditionSet(c.DisabledWhen),
+            ignoredWhen = FormatConditionSet(c.IgnoredWhen)
+        };
+    }
+
+    private static string? FormatConditionSet(OperatorParameterConditionSet? set)
+    {
+        if (set == null)
+        {
+            return null;
+        }
+
+        var parts = new List<string>();
+        if (set.All is { Count: > 0 })
+        {
+            parts.Add("ALL(" + string.Join(" && ", set.All.Select(FormatCondition)) + ")");
+        }
+        if (set.Any is { Count: > 0 })
+        {
+            parts.Add("ANY(" + string.Join(" || ", set.Any.Select(FormatCondition)) + ")");
+        }
+        return parts.Count > 0 ? string.Join(" && ", parts) : null;
+    }
+
+    private static string FormatCondition(OperatorParameterCondition cond)
+        => cond.Value != null ? $"{cond.Parameter} {cond.Comparison} {cond.Value}" : $"{cond.Parameter} {cond.Comparison}";
 
     [Description("创建或替换当前沙盒流程草稿。建图会经过 ClearVision 的端口类型、重复连线与环路检查，若有错误会精确返回原因。")]
     public string SetFlowDraft(
@@ -235,7 +317,11 @@ public sealed class AgentV2VisionTools
         List<DraftConnectionInput>? connections;
         try
         {
-            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var opts = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true,
+                UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+            };
             nodes = JsonSerializer.Deserialize<List<DraftNodeInput>>(nodesJson, opts);
             connections = string.IsNullOrWhiteSpace(connectionsJson)
                 ? []
@@ -243,7 +329,11 @@ public sealed class AgentV2VisionTools
         }
         catch (Exception ex)
         {
-            return JsonSerializer.Serialize(new { success = false, errors = new[] { $"JSON 解析失败: {ex.Message}" } }, JsonOptions);
+            return JsonSerializer.Serialize(new
+            {
+                success = false,
+                errors = new[] { $"JSON 解析失败（请检查字段名，节点仅接受 alias/operatorType/name/parameters，连线仅接受 sourceNode/sourcePort/targetNode/targetPort）: {ex.Message}" }
+            }, JsonOptions);
         }
 
         var result = _draftBuilder.BuildDraft(
@@ -271,17 +361,27 @@ public sealed class AgentV2VisionTools
             parameters = op.Parameters.ToDictionary(p => p.Name, p => p.GetValue())
         }).ToList();
 
+        var effectiveParams = AgentV2FlowDraftBuilder.BuildEffectiveNonDefaultParameters(result.Flow, _sessionState);
+
         Notify(new AgentV2ProgressEvent(
             "flow_draft_updated",
-            $"草稿已构建：{result.Flow.Operators.Count} 个算子，{result.Flow.Connections.Count} 条连线",
-            summary));
+            $"草稿已构建 (v{_sessionState.DraftBuildRevision})：{result.Flow.Operators.Count} 个算子，{result.Flow.Connections.Count} 条连线",
+            new
+            {
+                draftRevision = _sessionState.DraftBuildRevision,
+                nodes = summary,
+                effectiveParameters = effectiveParams,
+                warnings = result.Warnings
+            }));
 
         return JsonSerializer.Serialize(new
         {
             success = true,
+            draftRevision = _sessionState.DraftBuildRevision,
             operatorCount = result.Flow.Operators.Count,
             connectionCount = result.Flow.Connections.Count,
             nodes = summary,
+            effectiveParameters = effectiveParams,
             warnings = result.Warnings
         }, JsonOptions);
     }
@@ -333,7 +433,8 @@ public sealed class AgentV2VisionTools
                 c.NodeName,
                 c.ParameterName,
                 c.OldValue,
-                c.NewValue
+                c.NewValue,
+                c.DraftRevision
             }),
             errors,
             warnings

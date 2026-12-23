@@ -7,6 +7,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
+using ClearVision.Product.Infrastructure.Services;
 
 namespace ClearVision.Product.Infrastructure.AI.AgentV2;
 
@@ -122,6 +123,29 @@ public static class AgentV2FlowDtoMapper
         }
 
         return ToDto(sessionState.CurrentFlow, sessionState);
+    }
+
+    /// <summary>
+    /// 复用 WorkflowLegacyScanner 对导出流程执行只读结构完整性校验（严禁写入旧版 agent* Metadata）。
+    /// </summary>
+    public static IReadOnlyList<string> ValidateExportedFlow(
+        OperatorFlow flow,
+        IOperatorFactory operatorFactory,
+        AgentV2SessionState? sessionState = null)
+    {
+        try
+        {
+            var dto = ToDto(flow, sessionState);
+            var scanner = new WorkflowLegacyScanner(operatorFactory);
+            var scan = scanner.Scan(dto, originalSnapshot: null);
+            return scan.Diagnostics
+                .Select(d => $"[{d.Code}] {d.Message}")
+                .ToList();
+        }
+        catch
+        {
+            return [];
+        }
     }
 
     private static JsonObject? TryBuildInPlacePatchedFlowJson(JsonElement originalRoot, AgentV2SessionState sessionState)

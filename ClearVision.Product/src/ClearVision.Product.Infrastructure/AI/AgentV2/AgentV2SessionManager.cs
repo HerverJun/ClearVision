@@ -4,7 +4,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.Services;
+using ClearVision.Product.Infrastructure.Services;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,7 +18,8 @@ namespace ClearVision.Product.Infrastructure.AI.AgentV2;
 /// <summary>
 /// 桌面端多轮视觉 Agent 会话管理器（Singleton）：
 /// 复用 Microsoft.Agents.AI.ChatClientAgent + AgentSession 保持多轮上下文，
-/// 支持附件/选图（严格收口到本会话已注册 imageId）、工程与手改画布权威同步、实时 SSE 事件推流、运行取消与结果图安全访问。
+/// 支持附件/选图（严格收口到本会话已注册 imageId）、工程与手改画布权威同步、实时 SSE 事件推流、
+/// 迭代终态诚实检测与无工具收口补救、应用样本图持久化绑定与结果图安全访问。
 /// </summary>
 public sealed class AgentV2SessionManager
 {
@@ -24,6 +27,7 @@ public sealed class AgentV2SessionManager
     private readonly IOperatorFactory _operatorFactory;
     private readonly AiConfigStore _aiConfigStore;
     private readonly string _sessionsRootDir;
+    private readonly string _projectSamplesRootDir;
     private readonly ConcurrentDictionary<string, ManagedAgentSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
 
     public AgentV2SessionManager(
@@ -38,6 +42,7 @@ public sealed class AgentV2SessionManager
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "ClearVision",
             "agent-v2-artifacts");
+        _projectSamplesRootDir = Path.Combine(AppContext.BaseDirectory, "App_Data", "ProjectSamples");
         Directory.CreateDirectory(_sessionsRootDir);
     }
 
@@ -96,6 +101,143 @@ public sealed class AgentV2SessionManager
         var artifact = managed.State.RegisterSampleImageFromFile(localFilePath, displayFileName);
         managed.Touch();
         return artifact;
+    }
+
+    /// <summary>
+    /// 将会话中的参考样本图绑定为应用到画布时可长期使用的本地文件路径：
+    /// - 若来自本机文件选择器且原文件存在，优先回填原始本地路径；
+    /// - 若为拖拽/粘贴上传进临时目录的图片，持久化拷贝到 App_Data/ProjectSamples 目录避免 2 小时会话清理失效。
+    /// </summary>
+    public async Task<(bool Bound, string? FilePath, string Source, AgentV2ImageArtifact? Artifact, string? Error)> BindSampleImageForApplyAsync(
+        ManagedAgentSession managed,
+        string? projectId = null,
+        string? imageId = null,
+        CancellationToken cancellationToken = default)
+    {
+        managed.Touch();
+        AgentV2ImageArtifact? artifact = null;
+
+        if (!string.IsNullOrWhiteSpace(imageId))
+        {
+            var trimmed = imageId.Trim();
+            if (managed.State.SessionSampleImages.TryGetValue(trimmed, out var sessionImg) && File.Exists(sessionImg.FilePath))
+            {
+                artifact = sessionImg;
+            }
+            else if (managed.State.ImageIndex.TryGetValue(trimmed, out var histImg) &&
+                     histImg.Role == AgentV2ImageRole.Input &&
+                     File.Exists(histImg.FilePath))
+            {
+                artifact = histImg;
+            }
+        }
+        else if (managed.State.TryResolveSessionSampleImage(null, out var defaultImg, out _))
+        {
+            artifact = defaultImg;
+        }
+
+        if (artifact == null)
+        {
+            return (false, null, "none", null, "当前会话没有可绑定的参考样本图。");
+        }
+
+        if (!string.IsNullOrWhiteSpace(artifact.OriginalSourcePath) && File.Exists(artifact.OriginalSourcePath))
+        {
+            return (true, Path.GetFullPath(artifact.OriginalSourcePath), "original_file", artifact, null);
+        }
+
+        if (!File.Exists(artifact.FilePath))
+        {
+            return (false, null, "missing", artifact, "参考样本图缓存文件已失效，请重新上传图片。");
+        }
+
+        var safeProjectFolder = SanitizePathSegment(
+            !string.IsNullOrWhiteSpace(projectId) ? projectId : managed.State.BoundProjectId,
+            "shared");
+        var targetDir = Path.GetFullPath(Path.Combine(_projectSamplesRootDir, safeProjectFolder));
+        var rootFull = Path.GetFullPath(_projectSamplesRootDir);
+        if (!targetDir.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase))
+        {
+            targetDir = Path.Combine(rootFull, "shared");
+        }
+
+        Directory.CreateDirectory(targetDir);
+
+        var rawExt = Path.GetExtension(artifact.FilePath);
+        var ext = string.IsNullOrWhiteSpace(rawExt) ? ".png" : rawExt.ToLowerInvariant();
+        var safeBaseName = SanitizePathSegment(Path.GetFileNameWithoutExtension(artifact.NodeName), "sample");
+        if (safeBaseName.Length > 40)
+        {
+            safeBaseName = safeBaseName[..40];
+        }
+
+        var targetPath = Path.Combine(targetDir, $"{artifact.ImageId}_{safeBaseName}{ext}");
+        await Task.Run(() => File.Copy(artifact.FilePath, targetPath, overwrite: true), cancellationToken);
+        return (true, targetPath, "persisted_upload", artifact, null);
+    }
+
+    public async Task<bool> MarkFlowAppliedAsync(
+        ManagedAgentSession managed,
+        string? projectId,
+        string? canvasFlowHash,
+        JsonElement? appliedFlow = null,
+        int? expectedTurnSequence = null,
+        CancellationToken cancellationToken = default)
+    {
+        // 与正在运行的对话轮次串行化：若已有新轮次运行中（锁忙）或通知序号已过时，直接忽略避免冲毁新轮次草稿
+        if (!await managed.TurnLock.WaitAsync(0, cancellationToken))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (expectedTurnSequence.HasValue && managed.State.TurnSequence > expectedTurnSequence.Value)
+            {
+                return false;
+            }
+
+            var flowSynchronized = false;
+            string? resolvedHash = canvasFlowHash;
+
+            if (appliedFlow is { ValueKind: JsonValueKind.Object })
+            {
+                AgentV2FlowDtoMapper.TryLoadCanvasFlowIntoSession(appliedFlow, _operatorFactory, managed.State);
+                resolvedHash = ResolveCanvasHash(canvasFlowHash, appliedFlow);
+                flowSynchronized = true;
+            }
+
+            managed.State.MarkFlowApplied(projectId, resolvedHash, flowSynchronized);
+            managed.Touch();
+            return true;
+        }
+        finally
+        {
+            managed.TurnLock.Release();
+        }
+    }
+
+    public bool MarkFlowApplied(
+        ManagedAgentSession managed,
+        string? projectId,
+        string? canvasFlowHash,
+        JsonElement? appliedFlow = null,
+        int? expectedTurnSequence = null)
+        => MarkFlowAppliedAsync(managed, projectId, canvasFlowHash, appliedFlow, expectedTurnSequence, CancellationToken.None)
+            .GetAwaiter().GetResult();
+
+    private static string SanitizePathSegment(string? raw, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return fallback;
+        }
+
+        var cleaned = new string(raw.Trim()
+            .Select(c => char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '_')
+            .ToArray())
+            .Trim('_');
+        return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
     }
 
     private static void ValidateLocalImagePath(string? path)
@@ -216,7 +358,7 @@ public sealed class AgentV2SessionManager
         string? projectId = null,
         string? canvasFlowHash = null,
         string? modelId = null,
-        int maxToolIterations = 12,
+        int maxToolIterations = AgentV2ChatClientFactory.DefaultMaxToolIterations,
         [EnumeratorCancellation] CancellationToken requestAborted = default)
     {
         managed.Touch();
@@ -247,8 +389,22 @@ public sealed class AgentV2SessionManager
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
             var executionService = scope.ServiceProvider.GetRequiredService<IFlowExecutionService>();
+            var executors = scope.ServiceProvider.GetServices<IOperatorExecutor>();
+            var flowLinter = scope.ServiceProvider.GetService<FlowLinter>();
 
-            managed.State.ActiveProgressSink = ev => channel.Writer.TryWrite(ev);
+            var textBuilder = new StringBuilder();
+            var hadNonTextEventSinceLastDelta = false;
+            AgentV2FlowRollbackSnapshot? rollbackSnapshot = null;
+
+            managed.State.ActiveProgressSink = ev =>
+            {
+                if (!string.Equals(ev.Kind, "text_delta", StringComparison.Ordinal) && textBuilder.Length > 0)
+                {
+                    hadNonTextEventSinceLastDelta = true;
+                }
+                channel.Writer.TryWrite(ev);
+            };
+
             try
             {
                 // 1. 权威同步工程上下文与最新画布流程（区分切工程、手改画布与未改动连续追问）
@@ -273,19 +429,42 @@ public sealed class AgentV2SessionManager
                     managed.State.DefaultSampleImagePath = resolvedSampleArtifact.FilePath;
                 }
 
+                // 3. 在同步完成后、执行本轮工具前递增轮次号、清空上轮观察缓存并拍摄回滚快照
+                var turnSequence = managed.State.NextTurnSequence();
+                managed.State.ClearRetainedTurnObservations();
+                rollbackSnapshot = managed.State.CaptureFlowRollbackSnapshot();
                 var beforeParamCount = managed.State.ParameterChanges.Count;
                 var beforeRunCount = managed.State.RunHistory.Count;
                 var beforeDraftBuildRev = managed.State.DraftBuildRevision;
+                var beforeFlowMutationRev = managed.State.FlowMutationRevision;
 
-                // 3. 确保 ChatClientAgent 与 AgentSession 就绪（同工程复用 AgentSession，切工程已在上方重置）
-                var agent = await managed.EnsureAgentAsync(
+                var clampedMaxIterations = Math.Clamp(maxToolIterations, 1, AgentV2ChatClientFactory.MaxAllowedToolIterations);
+                var tracker = new AgentV2TurnExecutionTracker(clampedMaxIterations);
+                var draftBuilder = new AgentV2FlowDraftBuilder(_operatorFactory, executors, flowLinter);
+
+                // 4. 确保 ChatClientAgent 与 AgentSession 就绪（同工程同模型复用，切工程或切模型重置）
+                var (agent, modelSwitched) = await managed.EnsureAgentAsync(
                     selectedModel,
                     _operatorFactory,
                     executionService,
-                    maxToolIterations,
+                    draftBuilder,
+                    clampedMaxIterations,
+                    tracker,
                     linkedCts.Token);
 
                 var messageContents = new List<AIContent>();
+                if (modelSwitched)
+                {
+                    channel.Writer.TryWrite(new AgentV2ProgressEvent(
+                        "canvas_synced",
+                        $"已切换模型为 {selectedModel.Model}，已重建对话上下文"));
+                    if (managed.State.CurrentFlow != null)
+                    {
+                        messageContents.Add(new TextContent(
+                            "[系统同步：用户已切换 AI 模型，会话上下文已重置但当前流程草稿已保留。如需查看或修改流程，请先调用 get_current_flow。]"));
+                    }
+                }
+
                 if (!string.IsNullOrWhiteSpace(syncNotice))
                 {
                     messageContents.Add(new TextContent(syncNotice));
@@ -311,44 +490,108 @@ public sealed class AgentV2SessionManager
                 }
 
                 var userMessage = new AiChatMessage(ChatRole.User, messageContents);
-                var textBuilder = new StringBuilder();
 
                 await foreach (var update in agent.RunStreamingAsync(userMessage, managed.AgentSession!, cancellationToken: linkedCts.Token))
                 {
                     if (!string.IsNullOrEmpty(update.Text))
                     {
-                        textBuilder.Append(update.Text);
-                        channel.Writer.TryWrite(new AgentV2ProgressEvent("text_delta", update.Text));
+                        AppendTextDeltaWithBreak(update.Text, textBuilder, ref hadNonTextEventSinceLastDelta, channel.Writer);
                     }
+                }
+
+                // 5. 终态检测与无工具收口补救（避免迭代触顶/悬空工具调用/长度截断/未看最后一张结果图时草率结束）
+                var hitMaxIterations = tracker.HitToolsStrippedFinalPass ||
+                                       (tracker.ToolRoundCount >= tracker.MaxToolIterations && tracker.HasUnexecutedFunctionCalls);
+                var truncatedByLength = tracker.LastFinishReason == ChatFinishReason.Length;
+                var endedWithUnexecutedTool = tracker.HasUnexecutedFunctionCalls;
+                var hasPendingVisionObs = !managed.State.PendingVisualObservations.IsEmpty;
+                var needsSummaryFallback = !linkedCts.IsCancellationRequested &&
+                    (endedWithUnexecutedTool ||
+                     truncatedByLength ||
+                     hasPendingVisionObs ||
+                     (hitMaxIterations && string.IsNullOrWhiteSpace(tracker.LastPassText)) ||
+                     textBuilder.Length == 0);
+
+                string? summaryFallbackError = null;
+                if (needsSummaryFallback)
+                {
+                    summaryFallbackError = await RunFinalSummaryFallbackAsync(
+                        managed,
+                        selectedModel,
+                        textBuilder,
+                        channel.Writer,
+                        linkedCts.Token);
                 }
 
                 var newParamChanges = managed.State.ParameterChanges.Skip(beforeParamCount).ToList();
                 var newRuns = managed.State.RunHistory.Skip(beforeRunCount).ToList();
-                var hasFlowMutation = newParamChanges.Count > 0 || managed.State.DraftBuildRevision > beforeDraftBuildRev;
+                var hasFlowMutation = newParamChanges.Count > 0 ||
+                                      managed.State.DraftBuildRevision > beforeDraftBuildRev ||
+                                      managed.State.FlowMutationRevision > beforeFlowMutationRev;
+                var shouldExportFlow = managed.State.CurrentFlow != null &&
+                                       (hasFlowMutation || (newRuns.Count > 0 && managed.State.HasUnappliedDraft));
 
-                var exportedFlow = hasFlowMutation && managed.State.CurrentFlow != null
+                var exportedFlow = shouldExportFlow
                     ? AgentV2FlowDtoMapper.ExportFlowForFrontend(managed.State)
                     : null;
 
+                var effectiveParameters = managed.State.CurrentFlow != null
+                    ? AgentV2FlowDraftBuilder.BuildEffectiveNonDefaultParameters(managed.State.CurrentFlow, managed.State)
+                    : [];
+
+                var lintWarnings = new List<string>();
+                if (shouldExportFlow && managed.State.CurrentFlow != null)
+                {
+                    lintWarnings.AddRange(draftBuilder.CollectFlowLintWarnings(managed.State.CurrentFlow, managed.State.NodeIdToAlias));
+                    lintWarnings.AddRange(AgentV2FlowDtoMapper.ValidateExportedFlow(managed.State.CurrentFlow, _operatorFactory, managed.State));
+                    lintWarnings = lintWarnings.Distinct(StringComparer.Ordinal).ToList();
+                }
+
+                var (completionStatus, completionNotice) = EvaluateCompletionStatus(
+                    tracker,
+                    managed.State,
+                    hitMaxIterations,
+                    truncatedByLength,
+                    endedWithUnexecutedTool,
+                    summaryFallbackError);
+
                 var commitId = exportedFlow != null ? Guid.NewGuid().ToString("N") : null;
-                channel.Writer.TryWrite(new AgentV2ProgressEvent("done", "完成", new
+                channel.Writer.TryWrite(new AgentV2ProgressEvent("done", completionNotice ?? "完成", new
                 {
                     sessionId = managed.State.SessionId,
                     projectId = managed.State.BoundProjectId,
                     model = selectedModel.Model,
                     commitId,
                     flow = exportedFlow,
+                    draftRevision = managed.State.DraftBuildRevision,
                     parameterChanges = newParamChanges,
+                    effectiveParameters,
+                    lintWarnings,
                     runCount = newRuns.Count,
-                    assistantText = textBuilder.ToString()
+                    assistantText = textBuilder.ToString(),
+                    completionStatus,
+                    completionNotice,
+                    turnSequence,
+                    toolIterationsUsed = tracker.ToolRoundCount,
+                    maxToolIterations = tracker.MaxToolIterations
                 }));
             }
             catch (OperationCanceledException)
             {
-                channel.Writer.TryWrite(new AgentV2ProgressEvent("cancelled", "已停止当前生成。"));
+                if (rollbackSnapshot != null)
+                {
+                    managed.State.RestoreFlowRollbackSnapshot(rollbackSnapshot);
+                    managed.ResetConversationSession();
+                }
+                channel.Writer.TryWrite(new AgentV2ProgressEvent("cancelled", "已停止当前生成，本轮未完成的流程改动已回滚。"));
             }
             catch (Exception ex)
             {
+                if (rollbackSnapshot != null)
+                {
+                    managed.State.RestoreFlowRollbackSnapshot(rollbackSnapshot);
+                    managed.ResetConversationSession();
+                }
                 channel.Writer.TryWrite(new AgentV2ProgressEvent("error", $"运行失败: {ex.Message}"));
             }
             finally
@@ -366,6 +609,182 @@ public sealed class AgentV2SessionManager
         }
 
         await runTask;
+    }
+
+    private static void AppendTextDeltaWithBreak(
+        string delta,
+        StringBuilder textBuilder,
+        ref bool hadNonTextEventSinceLastDelta,
+        ChannelWriter<AgentV2ProgressEvent> writer)
+    {
+        if (hadNonTextEventSinceLastDelta && textBuilder.Length > 0)
+        {
+            hadNonTextEventSinceLastDelta = false;
+            var endsWithNewline = textBuilder[^1] == '\n';
+            var startsWithNewline = delta.StartsWith('\n');
+            if (!endsWithNewline && !startsWithNewline)
+            {
+                const string sep = "\n\n";
+                textBuilder.Append(sep);
+                writer.TryWrite(new AgentV2ProgressEvent("text_delta", sep));
+            }
+        }
+
+        textBuilder.Append(delta);
+        writer.TryWrite(new AgentV2ProgressEvent("text_delta", delta));
+    }
+
+    private static async Task<string?> RunFinalSummaryFallbackAsync(
+        ManagedAgentSession managed,
+        AiModelConfig selectedModel,
+        StringBuilder textBuilder,
+        ChannelWriter<AgentV2ProgressEvent> writer,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var summaryClient = AgentV2ChatClientFactory.CreateChatClient(
+                selectedModel,
+                managed.State,
+                maxToolIterations: 1,
+                enableFunctionInvocation: false);
+
+            var summaryAgent = new ChatClientAgent(
+                summaryClient,
+                new ChatClientAgentOptions
+                {
+                    Name = "ClearVisionAgentV2Summary",
+                    Description = "ClearVision 视觉调试无工具收口总结器",
+                    ChatOptions = new ChatOptions
+                    {
+                        Instructions = VisionAgentV2Runner.DefaultSystemInstructions
+                    }
+                });
+
+            var summaryPrompt = BuildFinalSummaryPrompt(managed.State);
+            if (textBuilder.Length > 0 && textBuilder[^1] != '\n')
+            {
+                const string sep = "\n\n";
+                textBuilder.Append(sep);
+                writer.TryWrite(new AgentV2ProgressEvent("text_delta", sep));
+            }
+
+            var promptMsg = new AiChatMessage(ChatRole.User, [new TextContent(summaryPrompt)]);
+            await foreach (var update in summaryAgent.RunStreamingAsync(promptMsg, managed.AgentSession!, cancellationToken: cancellationToken))
+            {
+                if (!string.IsNullOrEmpty(update.Text))
+                {
+                    textBuilder.Append(update.Text);
+                    writer.TryWrite(new AgentV2ProgressEvent("text_delta", update.Text));
+                }
+            }
+
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return $"收口总结补全失败（{ex.Message}）";
+        }
+    }
+
+    private static string BuildFinalSummaryPrompt(AgentV2SessionState state)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("[系统收口指令：本轮工具调用已结束，禁止再调用或宣布后续工具操作。请基于下方当前实际生效的流程与最近一次真实试跑结果，立即向用户输出完整、诚实的最终三段式总结（【实测结果】【最终流程与生效参数】【验证状态与说明】）：]");
+
+        if (state.CurrentFlow != null)
+        {
+            var nodeDesc = string.Join(" -> ", state.CurrentFlow.GetExecutionOrder()
+                .Select(op => $"{op.Name}({state.GetNodeAlias(op.Id)}:{op.Type})"));
+            sb.AppendLine($"- 当前生效流程（v{state.DraftBuildRevision}）：{nodeDesc}");
+
+            var effectiveParams = AgentV2FlowDraftBuilder.BuildEffectiveNonDefaultParameters(state.CurrentFlow, state);
+            if (effectiveParams.Count > 0)
+            {
+                var paramDesc = string.Join("；", effectiveParams.Take(20)
+                    .Select(p => $"{p.NodeAlias}.{p.ParameterName}={p.Value}"));
+                sb.AppendLine($"- 当前非默认生效参数：{paramDesc}");
+            }
+
+            sb.AppendLine($"- 当前是否存在修改后尚未试跑验证的改动：{(state.HasUnverifiedDraftChanges ? "是（未验证）" : "否（已试跑验证）")}");
+        }
+        else
+        {
+            sb.AppendLine("- 当前尚未生成流程草稿。");
+        }
+
+        var lastRun = state.RunHistory.LastOrDefault();
+        if (lastRun != null)
+        {
+            sb.AppendLine($"- 最近一次沙盒试跑：#{lastRun.RunIndex}，状态={(lastRun.IsSuccess ? "成功" : "失败")}，耗时={lastRun.ExecutionTimeMs}ms{(string.IsNullOrWhiteSpace(lastRun.ErrorMessage) ? "" : $"，错误={lastRun.ErrorMessage}")}");
+            foreach (var node in lastRun.Nodes.TakeLast(4))
+            {
+                if (node.Outputs.Count > 0)
+                {
+                    var outText = string.Join(", ", node.Outputs.Take(6).Select(kv => $"{kv.Key}={kv.Value}"));
+                    sb.AppendLine($"  * {node.NodeName}({node.NodeAlias}): {outText}");
+                }
+            }
+        }
+        else
+        {
+            sb.AppendLine("- 尚未执行过沙盒试跑。");
+        }
+
+        return sb.ToString();
+    }
+
+    private static (string Status, string? Notice) EvaluateCompletionStatus(
+        AgentV2TurnExecutionTracker tracker,
+        AgentV2SessionState state,
+        bool hitMaxIterations,
+        bool truncatedByLength,
+        bool endedWithUnexecutedTool,
+        string? summaryFallbackError)
+    {
+        var extraErr = string.IsNullOrWhiteSpace(summaryFallbackError) ? string.Empty : $"；{summaryFallbackError}";
+
+        if (hitMaxIterations)
+        {
+            var verifyHint = state.HasUnverifiedDraftChanges
+                ? "当前草稿包含尚未复跑验证的改动，"
+                : string.Empty;
+            return (
+                AgentV2CompletionStatus.MaxIterationsReached,
+                $"已达本轮工具调试步数上限（{tracker.ToolRoundCount}/{tracker.MaxToolIterations} 步），{verifyHint}可点击「继续调试」在当前草稿基础上接着优化{extraErr}。");
+        }
+
+        if (truncatedByLength)
+        {
+            return (
+                AgentV2CompletionStatus.IncompleteUnverified,
+                $"模型响应达到输出长度上限，已自动补充当前实测总结；如需进一步优化可点击「继续调试」{extraErr}。");
+        }
+
+        if (endedWithUnexecutedTool)
+        {
+            return (
+                AgentV2CompletionStatus.IncompleteUnverified,
+                $"本轮存在未执行的尾部工具调用，已基于当前实际生效草稿补充收口总结，可点击「继续调试」继续执行{extraErr}。");
+        }
+
+        if (state.HasUnverifiedDraftChanges)
+        {
+            return (
+                AgentV2CompletionStatus.IncompleteUnverified,
+                $"当前流程草稿在最后一次修改后尚未通过完整沙盒试跑验证，建议点击「继续调试」完成试跑验证后再应用{extraErr}。");
+        }
+
+        if (!string.IsNullOrWhiteSpace(summaryFallbackError))
+        {
+            return (AgentV2CompletionStatus.IncompleteUnverified, summaryFallbackError);
+        }
+
+        return (AgentV2CompletionStatus.Completed, null);
     }
 
     private string? SynchronizeCanvasAndProject(
@@ -566,6 +985,7 @@ public sealed class AgentV2SessionManager
         public void ResetConversationSession()
         {
             AgentSession = null;
+            State.ClearRetainedTurnObservations();
             while (State.PendingVisualObservations.TryDequeue(out _))
             {
             }
@@ -607,21 +1027,30 @@ public sealed class AgentV2SessionManager
             }
         }
 
-        public async Task<ChatClientAgent> EnsureAgentAsync(
+        public async Task<(ChatClientAgent Agent, bool ModelSwitched)> EnsureAgentAsync(
             AiModelConfig modelConfig,
             IOperatorFactory operatorFactory,
             IFlowExecutionService executionService,
+            AgentV2FlowDraftBuilder draftBuilder,
             int maxToolIterations,
+            AgentV2TurnExecutionTracker tracker,
             CancellationToken cancellationToken)
         {
-            var fingerprint = $"{modelConfig.Id}|{modelConfig.Model}|{modelConfig.BaseUrl}|{modelConfig.WireApi}|{modelConfig.UpdatedAt}";
-            // 每轮使用当前 DI Scope 的 executionService 重建工具与 Agent，同工程复用同一个 AgentSession 保留完整多轮对话历史
+            var fingerprint = $"{modelConfig.Id}|{modelConfig.Model}|{modelConfig.BaseUrl}|{AiModelConfig.NormalizeWireApi(modelConfig.WireApi)}|{modelConfig.UpdatedAt:O}";
+            var modelSwitched = !string.IsNullOrEmpty(_boundModelFingerprint) &&
+                                !string.Equals(_boundModelFingerprint, fingerprint, StringComparison.Ordinal);
+
+            if (modelSwitched)
+            {
+                ResetConversationSession();
+            }
+
             var chatClient = AgentV2ChatClientFactory.CreateChatClient(
                 modelConfig,
                 State,
-                maxToolIterations);
+                maxToolIterations,
+                tracker: tracker);
 
-            var draftBuilder = new AgentV2FlowDraftBuilder(operatorFactory);
             var sandboxRunner = new AgentV2SandboxRunner(executionService);
             var tools = new AgentV2VisionTools(operatorFactory, draftBuilder, sandboxRunner, State);
 
@@ -644,7 +1073,7 @@ public sealed class AgentV2SessionManager
             }
 
             _boundModelFingerprint = fingerprint;
-            return Agent;
+            return (Agent, modelSwitched);
         }
     }
 }

@@ -244,7 +244,7 @@ public static class VisionAgentV2Endpoints
                 req.ProjectId,
                 req.CanvasFlowHash,
                 req.ModelId,
-                maxToolIterations: 12,
+                maxToolIterations: AgentV2ChatClientFactory.DefaultMaxToolIterations,
                 requestAborted: ct))
             {
                 var payload = BuildSseEventPayload(sessionId, ev);
@@ -260,6 +260,69 @@ public static class VisionAgentV2Endpoints
             var ownerUserId = ResolveCurrentOwnerUserId(httpContext);
             var cancelled = manager.CancelActiveTurn(sessionId, ownerUserId);
             return Results.Ok(new { cancelled });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
+
+        group.MapPost("/sessions/{sessionId}/bind-sample-image", async (
+            string sessionId,
+            BindSampleImageRequest? req,
+            HttpContext httpContext,
+            AgentV2SessionManager manager,
+            CancellationToken ct) =>
+        {
+            var ownerUserId = ResolveCurrentOwnerUserId(httpContext);
+            var managed = manager.GetSession(sessionId, ownerUserId);
+            if (managed == null)
+            {
+                return Results.NotFound(new { error = "会话不存在或已过期。" });
+            }
+
+            var (bound, filePath, source, artifact, error) = await manager.BindSampleImageForApplyAsync(
+                managed,
+                req?.ProjectId,
+                req?.ImageId,
+                ct);
+
+            return Results.Ok(new
+            {
+                bound,
+                filePath,
+                source,
+                imageId = artifact?.ImageId,
+                fileName = artifact?.NodeName,
+                error
+            });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
+
+        group.MapPost("/sessions/{sessionId}/applied", async (
+            string sessionId,
+            MarkAppliedRequest? req,
+            HttpContext httpContext,
+            AgentV2SessionManager manager,
+            CancellationToken ct) =>
+        {
+            var ownerUserId = ResolveCurrentOwnerUserId(httpContext);
+            var managed = manager.GetSession(sessionId, ownerUserId);
+            if (managed == null)
+            {
+                return Results.NotFound(new { error = "会话不存在或已过期。" });
+            }
+
+            var synced = await manager.MarkFlowAppliedAsync(
+                managed,
+                req?.ProjectId,
+                req?.CanvasFlowHash,
+                req?.AppliedFlow,
+                req?.ExpectedTurnSequence,
+                ct);
+            return Results.Ok(new
+            {
+                ok = true,
+                synced,
+                projectId = managed.State.BoundProjectId,
+                hasUnappliedDraft = managed.State.HasUnappliedDraft
+            });
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
@@ -397,5 +460,19 @@ public static class VisionAgentV2Endpoints
         public JsonElement? CurrentFlow { get; set; }
         public string? CanvasFlowHash { get; set; }
         public string? ModelId { get; set; }
+    }
+
+    public sealed class BindSampleImageRequest
+    {
+        public string? ProjectId { get; set; }
+        public string? ImageId { get; set; }
+    }
+
+    public sealed class MarkAppliedRequest
+    {
+        public string? ProjectId { get; set; }
+        public string? CanvasFlowHash { get; set; }
+        public JsonElement? AppliedFlow { get; set; }
+        public int? ExpectedTurnSequence { get; set; }
     }
 }

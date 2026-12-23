@@ -14,9 +14,11 @@ import type {
   AgentV2SessionInfo,
   AgentV2SseEvent,
   AgentV2SseEventKind,
+  BindAgentV2SampleImageResponse,
   CreateAgentV2SessionPayload,
   DeleteAgentV2AttachmentResponse,
 } from '@/types/agentV2';
+import type { ProjectFlowData } from '@/types/studio';
 
 function linkSignals(signals: Array<AbortSignal | undefined>): { signal: AbortSignal; cleanup: () => void } {
   const controller = new AbortController();
@@ -153,6 +155,39 @@ export async function cancelAgentV2Turn(sessionId: string): Promise<{ cancelled:
   return await apiClient.post<{ cancelled: boolean }>(
     `/ai-v2/sessions/${encodeURIComponent(sessionId)}/cancel`,
     {}
+  );
+}
+
+export async function bindAgentV2SampleImage(
+  sessionId: string,
+  payload: { projectId?: string | null; imageId?: string | null } = {}
+): Promise<BindAgentV2SampleImageResponse> {
+  return await apiClient.post<BindAgentV2SampleImageResponse>(
+    `/ai-v2/sessions/${encodeURIComponent(sessionId)}/bind-sample-image`,
+    {
+      projectId: payload.projectId ?? null,
+      imageId: payload.imageId ?? null,
+    }
+  );
+}
+
+export async function notifyAgentV2FlowApplied(
+  sessionId: string,
+  payload: {
+    projectId?: string | null;
+    canvasFlowHash?: string | null;
+    appliedFlow?: ProjectFlowData | null;
+    expectedTurnSequence?: number | null;
+  } = {}
+): Promise<{ ok: boolean; synced?: boolean; projectId?: string | null; hasUnappliedDraft?: boolean }> {
+  return await apiClient.post<{ ok: boolean; synced?: boolean; projectId?: string | null; hasUnappliedDraft?: boolean }>(
+    `/ai-v2/sessions/${encodeURIComponent(sessionId)}/applied`,
+    {
+      projectId: payload.projectId ?? null,
+      canvasFlowHash: payload.canvasFlowHash ?? null,
+      appliedFlow: payload.appliedFlow ?? null,
+      expectedTurnSequence: payload.expectedTurnSequence ?? null,
+    }
   );
 }
 
