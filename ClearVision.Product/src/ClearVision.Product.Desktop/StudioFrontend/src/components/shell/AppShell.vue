@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, provide } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { m } from 'motion-v';
+import { SPRING_SNAPPY } from '@/lib/motion';
 import {
   Sun,
   Moon,
@@ -54,7 +56,7 @@ const trailingNavItems = [
 
 function navButtonClass(active: boolean): string {
   return active
-    ? 'border-action/65 bg-action-soft text-action-soft-fg font-semibold'
+    ? 'border-transparent text-action-soft-fg font-semibold'
     : 'border-transparent text-fg-muted hover:bg-surface-2 hover:text-fg';
 }
 
@@ -101,41 +103,65 @@ function handleToggleTheme(): void {
           <UiBadge tone="action" class="hidden 2xl:inline-flex font-semibold">Studio</UiBadge>
         </div>
 
-        <!-- Primary Nav (Cinnabar outlined active pill, zero dead routes) -->
+        <!-- Primary Nav (Cinnabar outlined active sliding pill, zero dead routes) -->
         <nav class="flex flex-nowrap items-center gap-0.5 2xl:gap-1 shrink-0" aria-label="主导航">
           <button
             type="button"
-            class="inline-flex h-9 shrink-0 items-center gap-1 2xl:gap-1.5 whitespace-nowrap rounded-md border px-2 2xl:px-2.5 text-[13px] 2xl:text-sm font-medium transition-colors duration-100 cursor-pointer"
+            class="relative inline-flex h-9 shrink-0 items-center gap-1 2xl:gap-1.5 whitespace-nowrap rounded-md border px-2 2xl:px-2.5 text-[13px] 2xl:text-sm font-medium transition-colors duration-100 cursor-pointer"
             :class="navButtonClass(isProjectsActive)"
             @click="router.push({ name: 'projects' })"
           >
-            <FolderKanban class="size-4 shrink-0" />
-            <span>工程</span>
+            <m.span
+              v-if="isProjectsActive"
+              layout-id="shell-nav-pill"
+              :transition="SPRING_SNAPPY"
+              aria-hidden="true"
+              data-testid="nav-active-pill"
+              class="pointer-events-none absolute -inset-px rounded-md border border-action/65 bg-action-soft"
+            />
+            <FolderKanban class="relative z-10 size-4 shrink-0" />
+            <span class="relative z-10">工程</span>
           </button>
 
           <button
             type="button"
-            class="inline-flex h-9 shrink-0 items-center gap-1 2xl:gap-1.5 whitespace-nowrap rounded-md border px-2 2xl:px-2.5 text-[13px] 2xl:text-sm font-medium transition-colors duration-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            class="relative inline-flex h-9 shrink-0 items-center gap-1 2xl:gap-1.5 whitespace-nowrap rounded-md border px-2 2xl:px-2.5 text-[13px] 2xl:text-sm font-medium transition-colors duration-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             :disabled="!workspace.currentProject"
             :title="workspace.currentProject ? `打开流程工作台：${workspace.currentProject.name}` : '请先在工程列表中打开工程'"
             :class="navButtonClass(isWorkspaceActive)"
             @click="workspace.currentProject && router.push({ name: 'workspace', params: { id: workspace.currentProject.id } })"
           >
-            <Workflow class="size-4 shrink-0" />
-            <span>流程</span>
+            <m.span
+              v-if="isWorkspaceActive"
+              layout-id="shell-nav-pill"
+              :transition="SPRING_SNAPPY"
+              aria-hidden="true"
+              data-testid="nav-active-pill"
+              class="pointer-events-none absolute -inset-px rounded-md border border-action/65 bg-action-soft"
+            />
+            <Workflow class="relative z-10 size-4 shrink-0" />
+            <span class="relative z-10">流程</span>
           </button>
 
           <button
             v-for="item in trailingNavItems"
             :key="item.name"
             type="button"
-            class="inline-flex h-9 shrink-0 items-center gap-1 2xl:gap-1.5 whitespace-nowrap rounded-md border px-2 2xl:px-2.5 text-[13px] 2xl:text-sm font-medium transition-colors duration-100 cursor-pointer"
+            class="relative inline-flex h-9 shrink-0 items-center gap-1 2xl:gap-1.5 whitespace-nowrap rounded-md border px-2 2xl:px-2.5 text-[13px] 2xl:text-sm font-medium transition-colors duration-100 cursor-pointer"
             :class="navButtonClass(route.name === item.name)"
             :data-testid="item.testId"
             @click="router.push({ name: item.name })"
           >
-            <component :is="item.icon" class="size-4 shrink-0" />
-            <span>{{ item.label }}</span>
+            <m.span
+              v-if="route.name === item.name"
+              layout-id="shell-nav-pill"
+              :transition="SPRING_SNAPPY"
+              aria-hidden="true"
+              data-testid="nav-active-pill"
+              class="pointer-events-none absolute -inset-px rounded-md border border-action/65 bg-action-soft"
+            />
+            <component :is="item.icon" class="relative z-10 size-4 shrink-0" />
+            <span class="relative z-10">{{ item.label }}</span>
           </button>
         </nav>
 

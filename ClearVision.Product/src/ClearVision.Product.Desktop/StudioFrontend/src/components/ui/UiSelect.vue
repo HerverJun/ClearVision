@@ -86,7 +86,7 @@ function handleUpdate(val: unknown): void {
       :data-testid="testId"
       :class="
         cn(
-          'inline-flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-toolbar text-fg',
+          'group inline-flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-toolbar text-fg',
           'hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15',
           'disabled:opacity-55 disabled:cursor-not-allowed transition-colors cursor-pointer select-none',
           size === 'sm' ? 'h-8 px-2.5 text-xs' : 'h-9 px-3 text-[13px]',
@@ -100,7 +100,7 @@ function handleUpdate(val: unknown): void {
           <template v-if="selectedLabel">{{ selectedLabel }}</template>
         </SelectValue>
       </span>
-      <ChevronDown class="size-4 shrink-0 text-fg-subtle" />
+      <ChevronDown class="size-4 shrink-0 text-fg-subtle transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
     </SelectTrigger>
 
     <SelectPortal>

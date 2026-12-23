@@ -124,7 +124,7 @@
   display: none;
 }
 
-/* Subtle, high-precision Reka UI & Vue transitions (120-160ms, no bounce) */
+/* Subtle, high-precision Reka UI & Vue transitions (Token-driven, no bounce) */
 @keyframes cv-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -141,13 +141,37 @@
   from { opacity: 1; transform: translateY(0) scale(1); }
   to { opacity: 0; transform: translateY(6px) scale(0.98); }
 }
-@keyframes cv-popover-in {
-  from { opacity: 0; transform: translateY(-2px) scale(0.98); }
+@keyframes cv-popover-in-bottom {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
-@keyframes cv-popover-out {
+@keyframes cv-popover-out-bottom {
   from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: 0; transform: translateY(-2px) scale(0.98); }
+  to { opacity: 0; transform: translateY(-4px) scale(0.98); }
+}
+@keyframes cv-popover-in-top {
+  from { opacity: 0; transform: translateY(4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes cv-popover-out-top {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(4px) scale(0.98); }
+}
+@keyframes cv-popover-in-left {
+  from { opacity: 0; transform: translateX(4px) scale(0.98); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes cv-popover-out-left {
+  from { opacity: 1; transform: translateX(0) scale(1); }
+  to { opacity: 0; transform: translateX(4px) scale(0.98); }
+}
+@keyframes cv-popover-in-right {
+  from { opacity: 0; transform: translateX(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes cv-popover-out-right {
+  from { opacity: 1; transform: translateX(0) scale(1); }
+  to { opacity: 0; transform: translateX(-4px) scale(0.98); }
 }
 @keyframes cv-drawer-right-in {
   from { opacity: 0; transform: translateX(24px); }
@@ -157,32 +181,117 @@
   from { opacity: 1; transform: translateX(0); }
   to { opacity: 0; transform: translateX(24px); }
 }
+@keyframes cv-view-fade-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 @keyframes cv-shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
+@keyframes cv-edge-flow {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes cv-node-run-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cv-info) 28%, transparent), var(--cv-shadow-float);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--cv-info) 12%, transparent), var(--cv-shadow-float);
+  }
+}
+@keyframes cv-node-flash-ok {
+  0% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--cv-ok) 55%, transparent), var(--cv-shadow-card); }
+  100% { box-shadow: 0 0 0 0 transparent, var(--cv-shadow-card); }
+}
+@keyframes cv-node-flash-ng {
+  0% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--cv-ng) 60%, transparent), var(--cv-shadow-card); }
+  100% { box-shadow: 0 0 0 0 transparent, var(--cv-shadow-card); }
+}
+@keyframes cv-verdict-pop {
+  0% { transform: scale(0.94); opacity: 0.72; }
+  55% { transform: scale(1.04); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes cv-stage-ng-pulse {
+  0% { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--cv-ng) 75%, transparent); }
+  100% { box-shadow: inset 0 0 0 0 transparent; }
+}
 
-.cv-overlay-anim[data-state="open"] { animation: cv-fade-in 140ms ease-out; }
-.cv-overlay-anim[data-state="closed"] { animation: cv-fade-out 110ms ease-in; }
+.cv-overlay-anim[data-state="open"] { animation: cv-fade-in var(--cv-dur-fast) ease-out; }
+.cv-overlay-anim[data-state="closed"] { animation: cv-fade-out var(--cv-dur-instant) ease-in; }
 
-.cv-dialog-anim[data-state="open"] { animation: cv-dialog-in 150ms cubic-bezier(0.16, 1, 0.3, 1); }
-.cv-dialog-anim[data-state="closed"] { animation: cv-dialog-out 110ms ease-in; }
+.cv-dialog-anim[data-state="open"] { animation: cv-dialog-in var(--cv-dur-base) var(--cv-ease-out); }
+.cv-dialog-anim[data-state="closed"] { animation: cv-dialog-out var(--cv-dur-instant) ease-in; }
 
-.cv-popover-anim[data-state="open"] { animation: cv-popover-in 130ms cubic-bezier(0.16, 1, 0.3, 1); }
-.cv-popover-anim[data-state="closed"] { animation: cv-popover-out 100ms ease-in; }
+/* Direction-aware Reka Popover / Select / Tooltip transitions */
+.cv-popover-anim[data-state="open"],
+.cv-popover-anim[data-state="delayed-open"],
+.cv-popover-anim[data-state="instant-open"] { animation: cv-popover-in-bottom var(--cv-dur-fast) var(--cv-ease-out); }
+.cv-popover-anim[data-state="closed"] { animation: cv-popover-out-bottom var(--cv-dur-instant) ease-in; }
 
-.cv-drawer-right-anim[data-state="open"] { animation: cv-drawer-right-in 170ms cubic-bezier(0.16, 1, 0.3, 1); }
-.cv-drawer-right-anim[data-state="closed"] { animation: cv-drawer-right-out 130ms ease-in; }
+.cv-popover-anim[data-side="top"][data-state="open"],
+.cv-popover-anim[data-side="top"][data-state="delayed-open"],
+.cv-popover-anim[data-side="top"][data-state="instant-open"] { animation: cv-popover-in-top var(--cv-dur-fast) var(--cv-ease-out); }
+.cv-popover-anim[data-side="top"][data-state="closed"] { animation: cv-popover-out-top var(--cv-dur-instant) ease-in; }
 
-.cv-toast-enter-active { transition: opacity 150ms ease-out, transform 150ms cubic-bezier(0.16, 1, 0.3, 1); }
-.cv-toast-leave-active { transition: opacity 120ms ease-in, transform 120ms ease-in; }
+.cv-popover-anim[data-side="left"][data-state="open"],
+.cv-popover-anim[data-side="left"][data-state="delayed-open"],
+.cv-popover-anim[data-side="left"][data-state="instant-open"] { animation: cv-popover-in-left var(--cv-dur-fast) var(--cv-ease-out); }
+.cv-popover-anim[data-side="left"][data-state="closed"] { animation: cv-popover-out-left var(--cv-dur-instant) ease-in; }
+
+.cv-popover-anim[data-side="right"][data-state="open"],
+.cv-popover-anim[data-side="right"][data-state="delayed-open"],
+.cv-popover-anim[data-side="right"][data-state="instant-open"] { animation: cv-popover-in-right var(--cv-dur-fast) var(--cv-ease-out); }
+.cv-popover-anim[data-side="right"][data-state="closed"] { animation: cv-popover-out-right var(--cv-dur-instant) ease-in; }
+
+.cv-drawer-right-anim[data-state="open"] { animation: cv-drawer-right-in var(--cv-dur-base) var(--cv-ease-out); }
+.cv-drawer-right-anim[data-state="closed"] { animation: cv-drawer-right-out var(--cv-dur-fast) ease-in; }
+
+.cv-toast-enter-active { transition: opacity var(--cv-dur-base) ease-out, transform var(--cv-dur-base) var(--cv-ease-out); }
+.cv-toast-leave-active { transition: opacity var(--cv-dur-fast) ease-in, transform var(--cv-dur-fast) ease-in; }
+.cv-toast-move { transition: transform var(--cv-dur-base) var(--cv-ease-out); }
 .cv-toast-enter-from { opacity: 0; transform: translateY(8px) scale(0.98); }
 .cv-toast-leave-to { opacity: 0; transform: translateX(16px); }
 
-.cv-flyout-enter-active { transition: opacity 140ms ease-out, transform 140ms cubic-bezier(0.16, 1, 0.3, 1); }
-.cv-flyout-leave-active { transition: opacity 100ms ease-in, transform 100ms ease-in; }
+.cv-flyout-enter-active { transition: opacity var(--cv-dur-fast) ease-out, transform var(--cv-dur-fast) var(--cv-ease-out); }
+.cv-flyout-leave-active { transition: opacity var(--cv-dur-instant) ease-in, transform var(--cv-dur-instant) ease-in; }
 .cv-flyout-enter-from,
 .cv-flyout-leave-to { opacity: 0; transform: translateX(-8px); }
+
+.cv-view-enter {
+  animation: cv-view-fade-in 115ms var(--cv-ease-snappy) both;
+}
+
+.cv-node-running {
+  animation: cv-node-run-pulse 1.4s ease-in-out infinite;
+}
+.cv-node-flash-ok {
+  animation: cv-node-flash-ok 420ms var(--cv-ease-out);
+}
+.cv-node-flash-ng {
+  animation: cv-node-flash-ng 420ms var(--cv-ease-out);
+}
+.cv-edge-flow-overlay {
+  stroke-dasharray: 6 6;
+  animation: cv-edge-flow 0.65s linear infinite;
+  pointer-events: none;
+}
+
+.cv-verdict-pop {
+  animation: cv-verdict-pop 220ms var(--cv-ease-out);
+}
+.cv-stage-ng-pulse {
+  animation: cv-stage-ng-pulse 360ms var(--cv-ease-out);
+}
+
+/* Native WebView2 / Chromium theme crossfade via View Transitions API */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: ease-out;
+}
 
 .cv-skeleton {
   background: linear-gradient(90deg, var(--cv-surface-2) 25%, var(--cv-surface-hover) 50%, var(--cv-surface-2) 75%);
@@ -219,13 +328,13 @@
   grid-template-rows: 0fr;
   opacity: 0;
   visibility: hidden;
-  transition: grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, visibility 0s linear 240ms;
+  transition: grid-template-rows var(--cv-dur-panel) var(--cv-ease-snappy), opacity 200ms ease, visibility 0s linear var(--cv-dur-panel);
 }
 .cv-ai-collapse[data-open="true"] {
   grid-template-rows: 1fr;
   opacity: 1;
   visibility: visible;
-  transition: grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, visibility 0s linear 0s;
+  transition: grid-template-rows var(--cv-dur-panel) var(--cv-ease-snappy), opacity 200ms ease, visibility 0s linear 0s;
 }
 .cv-ai-collapse-inner {
   overflow: hidden;
@@ -233,17 +342,30 @@
 }
 
 .cv-ai-step-enter {
-  animation: cv-ai-step-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: cv-ai-step-in 180ms var(--cv-ease-snappy) both;
 }
 
 .cv-ai-composer {
-  transition: border-color 160ms ease;
+  transition: border-color var(--cv-dur-base) ease;
 }
 .cv-ai-composer:focus-within {
   border-color: var(--cv-border-strong);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cv-overlay-anim,
+  .cv-dialog-anim,
+  .cv-popover-anim,
+  .cv-drawer-right-anim,
+  .cv-view-enter,
+  .cv-skeleton,
+  .cv-node-running,
+  .cv-node-flash-ok,
+  .cv-node-flash-ng,
+  .cv-edge-flow-overlay,
+  .cv-verdict-pop,
+  .cv-stage-ng-pulse,
+  .cv-vf-handle-compatible.vue-flow__handle,
   .cv-ai-shimmer-text,
   .cv-ai-step-enter {
     animation: none !important;
@@ -252,8 +374,17 @@
     background: none;
     color: var(--cv-fg-muted);
   }
+  .cv-toast-enter-active,
+  .cv-toast-leave-active,
+  .cv-toast-move,
+  .cv-flyout-enter-active,
+  .cv-flyout-leave-active,
   .cv-ai-collapse {
-    transition: none;
+    transition: none !important;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0ms !important;
   }
 }
 

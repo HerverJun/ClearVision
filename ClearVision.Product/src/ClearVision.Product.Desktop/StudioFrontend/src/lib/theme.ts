@@ -1,12 +1,16 @@
 export type StudioTheme = 'light' | 'dark';
 
 const THEME_STORAGE_KEY = 'cv_theme';
+let pendingTheme: StudioTheme | null = null;
+let themeTransitionSeq = 0;
 
 export function getCurrentTheme(): StudioTheme {
-  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+  return pendingTheme ?? (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
 }
 
 export function applyStudioTheme(next: StudioTheme, options: { persist?: boolean } = {}): StudioTheme {
+  themeTransitionSeq += 1;
+  pendingTheme = null;
   const normalized: StudioTheme = next === 'dark' ? 'dark' : 'light';
   document.documentElement.dataset.theme = normalized;
   document.documentElement.style.colorScheme = normalized;
@@ -24,7 +28,31 @@ export function applyStudioTheme(next: StudioTheme, options: { persist?: boolean
   return normalized;
 }
 
+function canUseThemeViewTransition(): boolean {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return false;
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+  if (typeof doc.startViewTransition !== 'function') return false;
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return false;
+  }
+  return true;
+}
+
 export function toggleStudioTheme(): StudioTheme {
   const next: StudioTheme = getCurrentTheme() === 'dark' ? 'light' : 'dark';
+  if (canUseThemeViewTransition()) {
+    const seq = ++themeTransitionSeq;
+    pendingTheme = next;
+    try {
+      const doc = document as Document & { startViewTransition: (cb: () => void) => unknown };
+      doc.startViewTransition(() => {
+        if (seq !== themeTransitionSeq) return;
+        applyStudioTheme(next, { persist: true });
+      });
+      return next;
+    } catch {
+      pendingTheme = null;
+    }
+  }
   return applyStudioTheme(next, { persist: true });
 }

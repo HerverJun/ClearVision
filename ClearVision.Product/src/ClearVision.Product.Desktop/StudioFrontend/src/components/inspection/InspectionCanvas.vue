@@ -19,12 +19,14 @@ const props = withDefaults(
     error?: string | null;
     outcomeLabel?: string | null;
     outcomeTone?: string | null;
+    resultKey?: string | null;
   }>(),
   {
     loading: false,
     error: null,
     outcomeLabel: null,
     outcomeTone: null,
+    resultKey: null,
   }
 );
 
@@ -34,6 +36,24 @@ const probeText = ref(PIXEL_PROBE_NO_IMAGE_MESSAGE);
 const imageSize = ref<{ width: number; height: number } | null>(null);
 const zoomPercent = ref<number>(100);
 const canvasLoadError = ref<string | null>(null);
+const verdictPulseActive = ref(false);
+const stageNgPulseActive = ref(false);
+
+const PULSE_MIN_INTERVAL_MS = 450;
+let lastPulseAt = 0;
+let verdictPulseTimer: number | null = null;
+let stageNgPulseTimer: number | null = null;
+
+function clearPulseTimers(): void {
+  if (verdictPulseTimer !== null) {
+    window.clearTimeout(verdictPulseTimer);
+    verdictPulseTimer = null;
+  }
+  if (stageNgPulseTimer !== null) {
+    window.clearTimeout(stageNgPulseTimer);
+    stageNgPulseTimer = null;
+  }
+}
 
 let imageCanvas: ImageCanvas | null = null;
 let stageResizeObserver: ResizeObserver | null = null;
@@ -232,7 +252,41 @@ watch(
   }
 );
 
+watch(
+  () => props.resultKey,
+  (nextKey, prevKey) => {
+    if (!nextKey) {
+      clearPulseTimers();
+      verdictPulseActive.value = false;
+      stageNgPulseActive.value = false;
+      return;
+    }
+    if (nextKey === prevKey) return;
+    const now = Date.now();
+    if (now - lastPulseAt < PULSE_MIN_INTERVAL_MS) return;
+    lastPulseAt = now;
+    clearPulseTimers();
+
+    verdictPulseActive.value = true;
+    verdictPulseTimer = window.setTimeout(() => {
+      verdictPulseActive.value = false;
+      verdictPulseTimer = null;
+    }, 240);
+
+    if (props.outcomeTone === 'ng' || props.outcomeTone === 'error' || props.outcomeTone === 'invalid') {
+      stageNgPulseActive.value = true;
+      stageNgPulseTimer = window.setTimeout(() => {
+        stageNgPulseActive.value = false;
+        stageNgPulseTimer = null;
+      }, 380);
+    } else {
+      stageNgPulseActive.value = false;
+    }
+  }
+);
+
 onBeforeUnmount(() => {
+  clearPulseTimers();
   loadGeneration += 1;
   stageResizeObserver?.disconnect();
   stageResizeObserver = null;
@@ -254,7 +308,7 @@ onBeforeUnmount(() => {
         <span
           v-if="outcomeLabel"
           class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold"
-          :class="outcomeBadgeClass"
+          :class="[outcomeBadgeClass, verdictPulseActive && 'cv-verdict-pop']"
           data-testid="canvas-outcome-badge"
         >
           {{ outcomeLabel }}
@@ -321,6 +375,12 @@ onBeforeUnmount(() => {
       @wheel="syncZoomPercent"
     >
       <canvas :id="canvasId" class="block h-full w-full" data-testid="inspection-image-canvas" />
+
+      <div
+        v-if="stageNgPulseActive"
+        class="cv-stage-ng-pulse pointer-events-none absolute inset-0 z-10"
+        data-testid="canvas-ng-pulse"
+      />
 
       <div
         v-if="loading"
