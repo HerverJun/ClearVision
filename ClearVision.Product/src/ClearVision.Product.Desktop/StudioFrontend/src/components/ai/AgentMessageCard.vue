@@ -1,23 +1,23 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  ChevronRight,
   ExternalLink,
   Eye,
   Image as ImageIcon,
+  Layers,
   Loader2,
   Play,
   RefreshCw,
   ShieldAlert,
-  Sparkles,
   Undo2,
-  Wrench,
 } from 'lucide-vue-next';
+import AgentExecutionTimeline from '@/components/ai/AgentExecutionTimeline.vue';
 import UiButton from '@/components/ui/UiButton.vue';
-import { formatOutputsSummary, renderSafeMarkdown, roleLabel } from '@/lib/agentV2Format';
+import { renderSafeMarkdown, roleLabel } from '@/lib/agentV2Format';
+import { resolveTurnPresentation } from '@/lib/agentV2Timeline';
 import type { AgentV2LightboxImage, AgentV2Turn, AgentV2TurnImage } from '@/types/agentV2';
 
 const props = defineProps<{
@@ -47,8 +47,46 @@ const isIncompleteDone = computed(
   () => props.turn.status === 'done' && Boolean(props.turn.completionStatus && props.turn.completionStatus !== 'completed')
 );
 
+// 方案 A：运行中或异常/未完成时展开实时展示，正常完成后自动平滑折叠为摘要条
+const timelineOpen = ref(props.turn.status !== 'done' || isIncompleteDone.value);
+const userToggledTimeline = ref(false);
+
+watch(
+  () => [props.turn.status, isIncompleteDone.value] as const,
+  ([nextStatus, nextIncomplete], prev) => {
+    const prevStatus = prev?.[0];
+    if (nextStatus === 'streaming') {
+      timelineOpen.value = true;
+      userToggledTimeline.value = false;
+      return;
+    }
+    if (prevStatus === 'streaming' && nextStatus === 'done' && !nextIncomplete && !userToggledTimeline.value) {
+      timelineOpen.value = false;
+      return;
+    }
+    if ((nextStatus === 'error' || nextStatus === 'cancelled' || nextIncomplete) && !userToggledTimeline.value) {
+      timelineOpen.value = true;
+    }
+  }
+);
+
+function handleTimelineToggle(nextOpen: boolean): void {
+  timelineOpen.value = nextOpen;
+  userToggledTimeline.value = true;
+}
+
+const presentation = computed(() => resolveTurnPresentation(props.turn));
+
+const imagesById = computed<Record<string, AgentV2TurnImage>>(() => {
+  const map: Record<string, AgentV2TurnImage> = {};
+  for (const img of props.turn.images) {
+    map[img.imageId] = img;
+  }
+  return map;
+});
+
 const statusLabel = computed(() => {
-  if (props.turn.status === 'streaming') return 'Agent 正在思考并执行工具...';
+  if (props.turn.status === 'streaming') return 'Agent 正在视觉调试';
   if (props.turn.status === 'error') return '运行中断';
   if (props.turn.status === 'cancelled') return '已停止';
   const suffix = props.turn.modelName ? ` · ${props.turn.modelName}` : '';
@@ -58,7 +96,6 @@ const statusLabel = computed(() => {
 });
 
 const statusDotClass = computed(() => {
-  if (props.turn.status === 'streaming') return 'bg-info animate-pulse';
   if (props.turn.status === 'error') return 'bg-ng';
   if (props.turn.status === 'cancelled' || isIncompleteDone.value) return 'bg-warn';
   return 'bg-ok';
@@ -66,14 +103,19 @@ const statusDotClass = computed(() => {
 
 const progressSummary = computed(() => {
   const parts: string[] = [];
-  if (props.turn.steps.length > 0) parts.push(`步骤 ${props.turn.steps.length}`);
+  const stepCount = presentation.value.processItems.length || props.turn.steps.length;
+  if (stepCount > 0) parts.push(`步骤 ${stepCount}`);
   if (props.turn.runs.length > 0) parts.push(`试跑 ${props.turn.runs.length} 次`);
   if (props.turn.parameterChanges.length > 0) parts.push(`调参 ${props.turn.parameterChanges.length} 项`);
   if (props.turn.images.length > 0) parts.push(`图像 ${props.turn.images.length} 张`);
   return parts.join(' · ') || (isStreamingTurn.value ? '准备中' : '');
 });
 
-const renderedMarkdown = computed(() => renderSafeMarkdown(props.turn.text));
+const renderedFinalMarkdown = computed(() => renderSafeMarkdown(presentation.value.finalAnswerText));
+
+const showCollapsedImagePreview = computed(
+  () => presentation.value.latestKeyImages.length > 0 && (!presentation.value.hasProcess || !timelineOpen.value)
+);
 
 const flowOperatorCount = computed(() =>
   Array.isArray(props.turn.flow?.operators) ? props.turn.flow.operators.length : 0
@@ -113,17 +155,6 @@ const skippedSideEffectSummary = computed(() => {
   return Array.from(names);
 });
 
-function formatRunMetrics(run: AgentV2Turn['runs'][number]): string {
-  const summary = (run.nodes ?? [])
-    .map((node) => {
-      const out = formatOutputsSummary(node.outputs);
-      return out ? `${node.nodeAlias}(${out})` : '';
-    })
-    .filter(Boolean)
-    .join(' | ');
-  return summary || run.errorMessage || '无标量输出';
-}
-
 function roleBadgeClass(role?: string | null): string {
   const tone = roleLabel(role).tone;
   if (tone === 'overlay') return 'border-action/30 bg-action-soft text-action-soft-fg';
@@ -154,10 +185,10 @@ function openUserAttachment(): void {
   <!-- User Message -->
   <article
     v-if="turn.role === 'user'"
-    class="flex justify-end"
+    class="cv-ai-step-enter flex justify-end"
     :data-testid="`turn-user-${turn.id}`"
   >
-    <div class="max-w-[78%] space-y-2 rounded-lg border border-action/25 bg-action-soft/65 px-3.5 py-2.5 text-fg">
+    <div class="max-w-[78%] space-y-2 rounded-xl rounded-tr-sm border border-action/25 bg-action-soft/65 px-3.5 py-2.5 text-fg">
       <button
         v-if="turn.attachment"
         type="button"
@@ -180,46 +211,43 @@ function openUserAttachment(): void {
   <!-- Assistant Message -->
   <article
     v-else
-    class="min-w-0 overflow-hidden rounded-lg border border-border bg-surface p-3.5 cv-shadow-card space-y-3"
+    class="cv-ai-step-enter min-w-0 overflow-hidden rounded-xl border border-border bg-surface p-4 cv-shadow-card space-y-3"
     :data-testid="`turn-assistant-${turn.id}`"
   >
-    <!-- Header Status -->
+    <!-- 1. 头部状态栏 -->
     <div class="flex items-center justify-between gap-2 text-xs">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="size-2 shrink-0 rounded-full" :class="statusDotClass" />
+      <div class="flex min-w-0 items-center gap-2">
+        <span v-if="isStreamingTurn && !presentation.hasProcess" class="cv-ai-aperture shrink-0" aria-hidden="true">
+          <span class="cv-ai-aperture-ring" />
+          <span class="cv-ai-aperture-core" />
+        </span>
+        <span v-else class="size-2 shrink-0 rounded-full" :class="isStreamingTurn ? 'bg-info' : statusDotClass" />
         <span class="truncate font-medium text-fg">{{ statusLabel }}</span>
       </div>
-      <span v-if="progressSummary" class="shrink-0 font-mono text-xs text-fg-subtle tabular-nums">{{ progressSummary }}</span>
+      <span
+        v-if="progressSummary && !presentation.hasProcess"
+        class="shrink-0 font-mono text-[11px] text-fg-subtle tabular-nums"
+      >
+        {{ progressSummary }}
+      </span>
     </div>
 
-    <!-- Collapsible Execution Steps -->
-    <details
-      v-if="turn.steps.length > 0"
-      :open="isStreamingTurn || turn.steps.length <= 5"
-      class="group rounded-md border border-border bg-toolbar/50"
-      data-testid="agent-steps-trace"
-    >
-      <summary class="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-fg-muted select-none hover:text-fg">
-        <span class="inline-flex items-center gap-1.5">
-          <ChevronRight class="size-3.5 transition-transform group-open:rotate-90" />
-          <Wrench class="size-3.5 text-info" />
-          <span>工具调用与执行轨迹（{{ turn.steps.length }}）</span>
-        </span>
-        <span class="font-mono text-xs text-fg-subtle">{{ progressSummary }}</span>
-      </summary>
-      <ul class="divide-y divide-border/60 border-t border-border px-3 py-1.5 text-xs">
-        <li
-          v-for="(step, idx) in turn.steps"
-          :key="`${step.kind}-${idx}`"
-          class="flex items-start justify-between gap-2 py-1"
-        >
-          <span class="min-w-0 break-all font-mono text-fg-muted">{{ step.message }}</span>
-          <span class="shrink-0 font-mono text-xs text-fg-subtle tabular-nums">{{ step.ts }}</span>
-        </li>
-      </ul>
-    </details>
+    <!-- 2. 分层内嵌式思维链与调试时间线 -->
+    <AgentExecutionTimeline
+      v-if="presentation.hasProcess"
+      :items="presentation.processItems"
+      :images-by-id="imagesById"
+      :streaming="isStreamingTurn"
+      :incomplete="isIncompleteDone"
+      :status="turn.status"
+      :active-hint="presentation.activeStatusHint"
+      :summary-text="progressSummary"
+      :open="timelineOpen"
+      @update:open="handleTimelineToggle"
+      @open-image="openTurnImage"
+    />
 
-    <!-- Skipped Side-Effect Nodes Notice -->
+    <!-- 副作用节点跳过安全提示 -->
     <div
       v-if="skippedSideEffectSummary.length > 0"
       class="flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg"
@@ -232,33 +260,84 @@ function openUserAttachment(): void {
       </span>
     </div>
 
-    <!-- Sandbox Run Cards -->
-    <div v-if="turn.runs.length > 0" class="min-w-0 space-y-1.5" data-testid="sandbox-run-summary">
-      <div class="text-xs font-semibold text-fg-muted">沙盒试跑摘要</div>
-      <div class="grid min-w-0 grid-cols-1 gap-1.5">
-        <div
-          v-for="run in turn.runs"
-          :key="run.runIndex"
-          class="flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-md border px-2.5 py-1.5 text-xs"
-          :class="run.isSuccess ? 'border-ok/30 bg-ok-soft/50' : 'border-ng/30 bg-ng-soft/50'"
-          :data-testid="`sandbox-run-row-${run.runIndex}`"
+    <!-- 3. 最终正式回复（仅呈现收口结论，不混入过程过渡碎语） -->
+    <div v-if="presentation.finalAnswerText" class="min-w-0">
+      <div
+        class="cv-aiv2-markdown min-w-0 max-w-full break-words text-[13px] leading-relaxed text-fg"
+        data-testid="agent-markdown-body"
+        v-html="renderedFinalMarkdown"
+      />
+      <span v-if="isStreamingTurn" class="cv-ai-cursor" aria-hidden="true" />
+    </div>
+    <div
+      v-else-if="isStreamingTurn && !presentation.hasProcess"
+      class="inline-flex items-center gap-2 text-xs"
+    >
+      <span class="cv-ai-shimmer-text font-medium">{{ presentation.activeStatusHint || '正在分析样本图并调用视觉算子工具…' }}</span>
+    </div>
+
+    <!-- 方案 A 配套：时间线折叠后在最终回复下方保留最新一轮关键标注图快捷预览 -->
+    <div
+      v-if="showCollapsedImagePreview"
+      class="cv-ai-step-enter space-y-1.5 rounded-lg border border-border/85 bg-toolbar/35 p-2.5"
+      data-testid="agent-latest-result-images"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="font-medium text-fg-muted">
+          最终试跑标注效果（#{{ presentation.latestKeyImages[0]?.runIndex }} · 点击放大）
+        </span>
+        <button
+          v-if="presentation.hasProcess && turn.images.length > presentation.latestKeyImages.length"
+          type="button"
+          class="cursor-pointer text-[11px] font-medium text-info-soft-fg transition-colors hover:text-fg"
+          @click="handleTimelineToggle(true)"
         >
-          <span
-            class="shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-xs font-semibold"
-            :class="run.isSuccess ? 'bg-ok-soft text-ok-soft-fg' : 'bg-ng-soft text-ng-soft-fg'"
-          >
-            #{{ run.runIndex }} {{ run.isSuccess ? '成功' : '失败' }}
-          </span>
-          <span class="shrink-0 whitespace-nowrap font-mono text-fg-subtle tabular-nums">{{ run.executionTimeMs }} ms</span>
-          <span class="min-w-0 flex-1 truncate font-mono text-fg" :title="formatRunMetrics(run)">{{ formatRunMetrics(run) }}</span>
-        </div>
+          展开过程查看全部 {{ turn.images.length }} 张
+        </button>
+      </div>
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <button
+          v-for="img in presentation.latestKeyImages"
+          :key="img.imageId"
+          type="button"
+          class="group flex items-center gap-2.5 overflow-hidden rounded-md border border-border bg-surface p-1.5 text-left transition-colors hover:border-action/50 cursor-pointer"
+          :data-testid="`agent-latest-image-${img.imageId}`"
+          @click="openTurnImage(img)"
+        >
+          <div class="relative flex h-20 w-28 shrink-0 items-center justify-center overflow-hidden rounded bg-[#101216]">
+            <img
+              v-if="img.objectUrl"
+              :src="img.objectUrl"
+              :alt="img.nodeName || img.nodeAlias"
+              class="h-full w-full object-contain transition-transform duration-200 ease-out group-hover:scale-[1.04]"
+            />
+            <div v-else-if="img.loading" class="cv-skeleton h-full w-full" />
+            <span v-else class="text-[11px] text-fg-subtle">{{ img.loadError ? '加载失败' : '等待预览' }}</span>
+          </div>
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex flex-wrap items-center gap-1">
+              <span class="rounded border px-1.5 py-0.5 text-[10px] leading-none" :class="roleBadgeClass(img.role)">
+                {{ roleLabel(img.role).text }}
+              </span>
+              <span
+                v-if="img.sentToModel"
+                class="inline-flex items-center gap-0.5 rounded border border-ok/30 bg-ok-soft px-1.5 py-0.5 text-[10px] leading-none text-ok-soft-fg"
+              >
+                <Eye class="size-2.5" />
+                模型已看
+              </span>
+            </div>
+            <div class="truncate text-xs font-medium text-fg">#{{ img.runIndex }} {{ img.nodeName || img.nodeAlias }}</div>
+            <div class="font-mono text-[11px] text-fg-subtle tabular-nums">{{ img.width }}×{{ img.height }}</div>
+          </div>
+        </button>
       </div>
     </div>
 
-    <!-- Parameter Change Table -->
+    <!-- 4. 保留：参数调整汇总明细（当前版本 + 历史被重建覆盖项） -->
     <div v-if="turn.parameterChanges.length > 0" class="min-w-0 space-y-1.5" data-testid="agent-param-changes">
       <div class="text-xs font-semibold text-fg-muted">
-        {{ supersededParamChanges.length > 0 ? `当前版本参数调整明细（v${turn.draftRevision}）` : '参数调整明细' }}
+        {{ supersededParamChanges.length > 0 ? `当前版本参数调整汇总（v${turn.draftRevision}）` : '参数调整汇总明细' }}
       </div>
       <div v-if="activeParamChanges.length > 0" class="overflow-x-auto rounded-md border border-border">
         <table class="w-full border-collapse text-left text-xs">
@@ -307,63 +386,6 @@ function openUserAttachment(): void {
       </details>
     </div>
 
-    <!-- Annotated Sandbox Images Gallery -->
-    <div v-if="turn.images.length > 0" class="space-y-1.5">
-      <div class="text-xs font-semibold text-fg-muted">试跑标注结果图（点击放大）</div>
-      <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-        <button
-          v-for="img in turn.images"
-          :key="img.imageId"
-          type="button"
-          class="group flex flex-col overflow-hidden rounded-md border border-border bg-toolbar/40 text-left transition-colors hover:border-action/50 cursor-pointer"
-          :data-testid="`agent-image-thumb-${img.imageId}`"
-          @click="openTurnImage(img)"
-        >
-          <div class="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-[#101216]">
-            <img
-              v-if="img.objectUrl"
-              :src="img.objectUrl"
-              :alt="img.nodeName || img.nodeAlias"
-              class="h-full w-full object-contain transition-transform duration-150 group-hover:scale-[1.03]"
-            />
-            <span v-else class="text-xs text-fg-subtle">
-              {{ img.loadError ? '加载失败' : '加载中...' }}
-            </span>
-          </div>
-          <div class="space-y-1 p-2">
-            <div class="flex flex-wrap items-center gap-1">
-              <span class="rounded border px-1.5 py-0.5 text-xs" :class="roleBadgeClass(img.role)">
-                {{ roleLabel(img.role).text }}
-              </span>
-              <span
-                v-if="img.sentToModel"
-                class="inline-flex items-center gap-0.5 rounded border border-ok/30 bg-ok-soft px-1.5 py-0.5 text-xs text-ok-soft-fg"
-              >
-                <Eye class="size-2.5" />
-                模型已看
-              </span>
-            </div>
-            <div class="truncate text-xs font-medium text-fg">
-              #{{ img.runIndex }} {{ img.nodeName || img.nodeAlias }}
-            </div>
-            <div class="font-mono text-xs text-fg-subtle tabular-nums">{{ img.width }}×{{ img.height }}</div>
-          </div>
-        </button>
-      </div>
-    </div>
-
-    <!-- Safe Markdown Body -->
-    <div
-      v-if="turn.text"
-      class="cv-aiv2-markdown min-w-0 max-w-full break-words text-[13px] leading-relaxed text-fg"
-      data-testid="agent-markdown-body"
-      v-html="renderedMarkdown"
-    />
-    <div v-else-if="isStreamingTurn" class="inline-flex items-center gap-1.5 text-xs text-fg-subtle">
-      <Loader2 class="size-3.5 animate-spin text-info" />
-      <span>正在分析样本图并调用视觉算子工具...</span>
-    </div>
-
     <!-- Incomplete / Max-Iterations Notice + Continue -->
     <div
       v-if="isIncompleteDone"
@@ -393,7 +415,7 @@ function openUserAttachment(): void {
       :class="turn.status === 'error' ? 'border-ng/35 bg-ng-soft text-ng-soft-fg' : 'border-warn/35 bg-warn-soft text-warn-soft-fg'"
       data-testid="agent-turn-error-banner"
     >
-      <div class="flex items-start gap-2 min-w-0">
+      <div class="flex min-w-0 items-start gap-2">
         <AlertTriangle class="mt-0.5 size-3.5 shrink-0" />
         <span class="break-words">{{ turn.errorMessage || '当前轮次已中断，已保留上述工具与试跑步骤。' }}</span>
       </div>
@@ -413,12 +435,12 @@ function openUserAttachment(): void {
     <!-- Apply / Undo / Go To Canvas Action Bar -->
     <div
       v-if="hasApplicableFlow"
-      class="space-y-2 rounded-md border border-action/25 bg-toolbar/60 px-3 py-2.5"
+      class="space-y-2 rounded-lg border border-action/25 bg-toolbar/60 px-3 py-2.5"
       data-testid="agent-flow-action-bar"
     >
       <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div class="flex min-w-0 items-center gap-2">
-          <Sparkles class="size-4 shrink-0 text-action" />
+          <Layers class="size-4 shrink-0 text-action" />
           <div class="min-w-0">
             <div class="text-xs font-semibold text-fg">可应用视觉流程草稿</div>
             <div class="text-xs text-fg-muted tabular-nums">

@@ -290,7 +290,7 @@ let turnCounter = 0;
 export function createAgentV2Turn(role: 'user' | 'assistant', overrides: Partial<AgentV2Turn>): AgentV2Turn {
   return {
     id: `${role === 'user' ? 'u' : 'a'}_${Date.now()}_${++turnCounter}`,
-    role, status: role === 'user' ? 'done' : 'streaming', text: '', steps: [],
+    role, status: role === 'user' ? 'done' : 'streaming', text: '', steps: [], timeline: [],
     parameterChanges: [], runs: [], images: [], errorMessage: '', retryable: false,
     modelName: '', commitId: null, flow: null, appliedProjectId: null,
     draftRevision: 0, effectiveParameters: [], lintWarnings: [],

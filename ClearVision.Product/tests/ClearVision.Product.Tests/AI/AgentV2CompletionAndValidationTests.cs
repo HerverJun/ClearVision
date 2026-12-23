@@ -1473,4 +1473,62 @@ public sealed class AgentV2CompletionAndValidationTests
             _cts.Dispose();
         }
     }
+
+    [Fact]
+    public async Task ReasoningDeltaAndStructuredToolMetadata_ShouldEmitCleanlyWithoutLeakingProtectedData()
+    {
+        // 1. 仅转发 TextReasoningContent.Text，跳过空文本与 ProtectedData-only 块
+        var emitted = new List<AgentV2ProgressEvent>();
+        var contents = new List<AIContent>
+        {
+            new TextReasoningContent("先观察样本图孔洞分布，决定采用局部动态阈值"),
+            new TextReasoningContent(string.Empty) { ProtectedData = "opaque-provider-signature" },
+            new TextContent("正文文本不走 reasoning_delta")
+        };
+
+        AgentV2SessionManager.EmitReasoningDeltas(contents, emitted.Add);
+        emitted.Should().ContainSingle();
+        emitted[0].Kind.Should().Be("reasoning_delta");
+        emitted[0].Message.Should().Be("先观察样本图孔洞分布，决定采用局部动态阈值");
+
+        // 2. 工具调用在保留原始 Message 兼容性的同时，附带结构化 tool/label/detail 元数据
+        var tempDir = CreateTempDir();
+        try
+        {
+            await using var provider = CreateCoreProvider();
+            var factory = provider.GetRequiredService<IOperatorFactory>();
+            var executionService = provider.GetRequiredService<IFlowExecutionService>();
+            var state = new AgentV2SessionState(tempDir);
+            var toolEvents = new List<AgentV2ProgressEvent>();
+            var tools = new AgentV2VisionTools(
+                factory,
+                new AgentV2FlowDraftBuilder(factory),
+                new AgentV2SandboxRunner(executionService),
+                state,
+                toolEvents.Add);
+
+            tools.SearchOperators("Blob");
+            tools.GetOperatorSpec("BlobAnalysis");
+
+            toolEvents.Should().HaveCount(2);
+            toolEvents[0].Kind.Should().Be("tool_call");
+            toolEvents[0].Message.Should().Contain("search_operators");
+            using (var meta0 = JsonDocument.Parse(JsonSerializer.Serialize(toolEvents[0].Data)))
+            {
+                meta0.RootElement.GetProperty("tool").GetString().Should().Be("SearchOperators");
+                meta0.RootElement.GetProperty("label").GetString().Should().Contain("检索");
+                meta0.RootElement.GetProperty("detail").GetString().Should().Contain("Blob");
+            }
+
+            using (var meta1 = JsonDocument.Parse(JsonSerializer.Serialize(toolEvents[1].Data)))
+            {
+                meta1.RootElement.GetProperty("tool").GetString().Should().Be("GetOperatorSpec");
+                meta1.RootElement.GetProperty("detail").GetString().Should().Be("BlobAnalysis");
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

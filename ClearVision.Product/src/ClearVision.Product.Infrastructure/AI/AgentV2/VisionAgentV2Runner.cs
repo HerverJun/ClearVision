@@ -117,6 +117,7 @@ public sealed class VisionAgentV2Runner
 
         await foreach (var update in agent.RunStreamingAsync(userMessage, session, cancellationToken: cancellationToken))
         {
+            AgentV2SessionManager.EmitReasoningDeltas(update.Contents, onProgress);
             if (!string.IsNullOrEmpty(update.Text))
             {
                 textBuilder.Append(update.Text);

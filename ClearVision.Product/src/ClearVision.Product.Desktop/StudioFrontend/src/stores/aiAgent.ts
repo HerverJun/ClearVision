@@ -6,6 +6,7 @@ import {
   notifyAgentV2FlowApplied, streamAgentV2Chat, uploadAgentV2AttachmentFile,
 } from '@/lib/agentV2Client';
 import { createAgentV2ImagePool } from '@/lib/agentV2ImagePool';
+import { appendTimelineEvent } from '@/lib/agentV2Timeline';
 import {
   cloneAgentFlowData, computeCanvasFlowHash, createAgentV2Turn,
   injectSampleImagePathIntoFlow, needsSampleImageBinding,
@@ -222,8 +223,9 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     }
   }
 
-  const appendStep = (turn: AgentV2Turn, kind: string, message: string): void => {
-    if (message) turn.steps.push({ kind, message, ts: new Date().toLocaleTimeString('zh-CN', { hour12: false }) });
+  const nowTime = (): string => new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  const appendStep = (turn: AgentV2Turn, kind: string, message: string, ts = nowTime()): void => {
+    if (message) turn.steps.push({ kind, message, ts });
   };
 
   function upsertTurnImage(turn: AgentV2Turn, img: AgentV2ImageArtifact, sentToModel: boolean): void {
@@ -240,24 +242,28 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   }
 
   function handleSseEvent(turn: AgentV2Turn, event: AgentV2SseEvent): void {
+    const ts = nowTime();
+    if (event.kind !== 'error') appendTimelineEvent(turn, event, ts);
     switch (event.kind) {
+      case 'reasoning_delta':
+        break;
       case 'flow_draft_updated': {
         const draftRev = (event.data as { draftRevision?: unknown } | undefined)?.draftRevision;
         if (typeof draftRev === 'number' && Number.isFinite(draftRev)) turn.draftRevision = draftRev;
-        appendStep(turn, event.kind, event.message);
+        appendStep(turn, event.kind, event.message, ts);
         break;
       }
       case 'canvas_synced': case 'user_image_attached': case 'tool_call':
-        appendStep(turn, event.kind, event.message); break;
+        appendStep(turn, event.kind, event.message, ts); break;
       case 'parameter_changed':
         if (event.change) turn.parameterChanges.push(event.change);
-        appendStep(turn, event.kind, event.message || '已调整节点参数'); break;
+        appendStep(turn, event.kind, event.message || '已调整节点参数', ts); break;
       case 'sandbox_run_completed':
         if (event.run) { turn.runs.push(event.run); (event.run.images ?? []).forEach((img) => upsertTurnImage(turn, img, false)); }
-        appendStep(turn, event.kind, event.message || '沙盒试跑完成'); break;
+        appendStep(turn, event.kind, event.message || '沙盒试跑完成', ts); break;
       case 'vision_image_sent':
         if (event.image) upsertTurnImage(turn, event.image, true);
-        appendStep(turn, event.kind, event.message || '已将结果图发送给视觉模型审阅'); break;
+        appendStep(turn, event.kind, event.message || '已将结果图发送给视觉模型审阅', ts); break;
       case 'text_delta':
         turn.text += event.message; break;
       case 'done':
@@ -281,7 +287,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
         }
         break;
       case 'cancelled':
-        turn.status = 'cancelled'; turn.retryable = true; appendStep(turn, event.kind, event.message || '已停止当前生成。'); break;
+        turn.status = 'cancelled'; turn.retryable = true; appendStep(turn, event.kind, event.message || '已停止当前生成。', ts); break;
       case 'error': {
         const errMsg = event.message || '发生未知错误';
         markTurnError(turn, errMsg);
@@ -292,10 +298,12 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   }
 
   const markTurnError = (turn: AgentV2Turn, message: string): void => {
+    const ts = nowTime();
     turn.status = 'error';
     turn.errorMessage = message;
     turn.retryable = true;
-    appendStep(turn, 'error', message);
+    appendTimelineEvent(turn, { kind: 'error', message }, ts);
+    appendStep(turn, 'error', message, ts);
   };
 
   async function executeTurnStream(turn: AgentV2Turn, allowRecreateSession = false): Promise<void> {
@@ -320,7 +328,9 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       if (isNotFoundError(error)) {
         invalidateExpiredSession();
         if (allowRecreateSession && !turn.imageId) {
-          appendStep(turn, 'canvas_synced', '会话已过期，已自动重建会话并重新发送');
+          const ts = nowTime();
+          appendTimelineEvent(turn, { kind: 'canvas_synced', message: '会话已过期，已自动重建会话并重新发送' }, ts);
+          appendStep(turn, 'canvas_synced', '会话已过期，已自动重建会话并重新发送', ts);
           await executeTurnStream(turn, false);
           return;
         }
@@ -328,7 +338,13 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
         return;
       }
       if (error instanceof DOMException && error.name === 'AbortError') {
-        if (turn.status === 'streaming') { turn.status = 'cancelled'; turn.retryable = true; appendStep(turn, 'cancelled', '已主动停止当前生成。'); }
+        if (turn.status === 'streaming') {
+          const ts = nowTime();
+          turn.status = 'cancelled';
+          turn.retryable = true;
+          appendTimelineEvent(turn, { kind: 'cancelled', message: '已主动停止当前生成。' }, ts);
+          appendStep(turn, 'cancelled', '已主动停止当前生成。', ts);
+        }
       } else {
         // 读流中途异常退出时先等待后端中止当前轮次再释放 streaming，附带 clientTurnId 防止延迟 /cancel 误杀紧随其后的重试
         if (turn.status === 'streaming' && sessionId.value) {
@@ -402,7 +418,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     }
     const wasBusyConflict = /正在运行中/.test(turn.errorMessage || '');
     Object.assign(turn, {
-      status: 'streaming', errorMessage: '', retryable: false, text: '', steps: [],
+      status: 'streaming', errorMessage: '', retryable: false, text: '', steps: [], timeline: [],
       parameterChanges: [], runs: [], images: [], flow: null, commitId: null,
       draftRevision: 0, effectiveParameters: [], lintWarnings: [],
       completionStatus: undefined, completionNotice: null, toolIterationsUsed: 0, maxToolIterations: 0,
@@ -484,28 +500,27 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
         });
       }
 
+      const notifySessionApplied = async (appliedProjectId: string, syncedFlow: ProjectFlowData) => {
+        if (!syncSessionId || sessionId.value !== syncSessionId) return;
+        await notifyAgentV2FlowApplied(syncSessionId, {
+          projectId: appliedProjectId,
+          canvasFlowHash: computeCanvasFlowHash(syncedFlow),
+          appliedFlow: syncedFlow,
+          expectedTurnSequence,
+        }).catch(() => {});
+      };
+
       if (targetProject) {
         const previousFlow = cloneAgentFlowData(targetProject.flow);
         const appliedRevision = await putProjectFlowAndSync(targetProject, flowToApply, targetRevision);
         const record: AppliedAiTurnRecord = {
-          turnId,
-          projectId: targetProject.id,
-          previousFlow,
-          appliedRevision: appliedRevision ?? targetRevision,
-          boundSamplePath,
+          turnId, projectId: targetProject.id, previousFlow,
+          appliedRevision: appliedRevision ?? targetRevision, boundSamplePath,
         };
         lastApplied.value = record;
         turn.appliedProjectId = targetProject.id;
         boundProjectId.value = targetProject.id;
-        if (syncSessionId && sessionId.value === syncSessionId) {
-          const syncedFlow = (workspace.currentProject?.id === targetProject.id ? workspace.currentProject.flow : null) ?? flowToApply;
-          await notifyAgentV2FlowApplied(syncSessionId, {
-            projectId: targetProject.id,
-            canvasFlowHash: computeCanvasFlowHash(syncedFlow),
-            appliedFlow: syncedFlow,
-            expectedTurnSequence,
-          }).catch(() => {});
-        }
+        await notifySessionApplied(targetProject.id, (workspace.currentProject?.id === targetProject.id ? workspace.currentProject.flow : null) ?? flowToApply);
         return record;
       }
       const created = await projectsStore.createProject({
@@ -515,25 +530,13 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       });
       await workspace.openProject(created.id);
       const record: AppliedAiTurnRecord = {
-        turnId,
-        projectId: created.id,
-        previousFlow: { operators: [], connections: [] },
-        appliedRevision: workspace.persistenceRevision,
-        boundSamplePath,
+        turnId, projectId: created.id, previousFlow: { operators: [], connections: [] },
+        appliedRevision: workspace.persistenceRevision, boundSamplePath,
       };
       lastApplied.value = record;
       turn.appliedProjectId = created.id;
       boundProjectId.value = created.id;
-      if (syncSessionId && sessionId.value === syncSessionId) {
-        const openedProject = useWorkspaceStore().currentProject as ProjectDetail | null;
-        const syncedFlow = openedProject?.flow ?? flowToApply;
-        await notifyAgentV2FlowApplied(syncSessionId, {
-          projectId: created.id,
-          canvasFlowHash: computeCanvasFlowHash(syncedFlow),
-          appliedFlow: syncedFlow,
-          expectedTurnSequence,
-        }).catch(() => {});
-      }
+      await notifySessionApplied(created.id, (useWorkspaceStore().currentProject as ProjectDetail | null)?.flow ?? flowToApply);
       return record;
     } finally {
       if (applyingTurnId.value === turnId) applyingTurnId.value = null;

@@ -131,6 +131,7 @@ export interface AgentV2DonePayload {
 export type AgentV2SseEventKind =
   | 'canvas_synced'
   | 'user_image_attached'
+  | 'reasoning_delta'
   | 'tool_call'
   | 'flow_draft_updated'
   | 'parameter_changed'
@@ -144,6 +145,7 @@ export type AgentV2SseEventKind =
 export type AgentV2SseEvent =
   | { kind: 'canvas_synced'; message: string; data?: unknown }
   | { kind: 'user_image_attached'; message: string; data?: unknown }
+  | { kind: 'reasoning_delta'; message: string; data?: unknown }
   | { kind: 'tool_call'; message: string; data?: unknown }
   | { kind: 'flow_draft_updated'; message: string; data?: unknown }
   | { kind: 'parameter_changed'; message: string; change?: AgentV2ParameterChange; data?: unknown }
@@ -160,6 +162,71 @@ export interface AgentV2StepItem {
   ts: string;
 }
 
+export type AgentV2TimelineStatus = 'running' | 'done' | 'error';
+
+export type AgentV2TimelineItem =
+  | {
+      id: string;
+      kind: 'reasoning';
+      text: string;
+      ts: string;
+    }
+  | {
+      id: string;
+      kind: 'text';
+      text: string;
+      ts: string;
+    }
+  | {
+      id: string;
+      kind: 'tool';
+      toolName: string;
+      title: string;
+      detail: string;
+      status: AgentV2TimelineStatus;
+      draftRevision?: number;
+      operatorCount?: number;
+      connectionCount?: number;
+      ts: string;
+    }
+  | {
+      id: string;
+      kind: 'param_patch';
+      title: string;
+      detail: string;
+      changes: AgentV2ParameterChange[];
+      status: AgentV2TimelineStatus;
+      ts: string;
+    }
+  | {
+      id: string;
+      kind: 'sandbox_run';
+      title: string;
+      detail: string;
+      runIndex?: number;
+      run?: AgentV2SandboxRun;
+      imageIds: string[];
+      status: AgentV2TimelineStatus;
+      ts: string;
+    }
+  | {
+      id: string;
+      kind: 'inspect_image';
+      title: string;
+      detail: string;
+      imageIds: string[];
+      status: AgentV2TimelineStatus;
+      ts: string;
+    }
+  | {
+      id: string;
+      kind: 'notice';
+      tone: 'info' | 'warn' | 'error';
+      title: string;
+      detail: string;
+      ts: string;
+    };
+
 export type AgentV2TurnStatus = 'streaming' | 'done' | 'cancelled' | 'error';
 
 export interface AgentV2Turn {
@@ -172,6 +239,7 @@ export interface AgentV2Turn {
   modelId?: string;
   attachment?: AgentV2Attachment | null;
   steps: AgentV2StepItem[];
+  timeline?: AgentV2TimelineItem[];
   parameterChanges: AgentV2ParameterChange[];
   runs: AgentV2SandboxRun[];
   images: AgentV2TurnImage[];

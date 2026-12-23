@@ -507,7 +507,9 @@ public sealed class AgentV2SessionManager
 
                 managed.State.ActiveProgressSink = ev =>
                 {
-                    if (!string.Equals(ev.Kind, "text_delta", StringComparison.Ordinal) && textBuilder.Length > 0)
+                    if (!string.Equals(ev.Kind, "text_delta", StringComparison.Ordinal) &&
+                        !string.Equals(ev.Kind, "reasoning_delta", StringComparison.Ordinal) &&
+                        textBuilder.Length > 0)
                     {
                         hadNonTextEventSinceLastDelta = true;
                     }
@@ -603,6 +605,7 @@ public sealed class AgentV2SessionManager
 
                 await foreach (var update in agent.RunStreamingAsync(userMessage, managed.AgentSession!, cancellationToken: linkedCts.Token))
                 {
+                    EmitReasoningDeltas(update.Contents, ev => channel.Writer.TryWrite(ev));
                     if (!string.IsNullOrEmpty(update.Text))
                     {
                         AppendTextDeltaWithBreak(update.Text, textBuilder, ref hadNonTextEventSinceLastDelta, channel.Writer);
@@ -781,6 +784,22 @@ public sealed class AgentV2SessionManager
         }
     }
 
+    internal static void EmitReasoningDeltas(IList<AIContent>? contents, Action<AgentV2ProgressEvent>? emit)
+    {
+        if (contents == null || contents.Count == 0 || emit == null)
+        {
+            return;
+        }
+
+        foreach (var content in contents)
+        {
+            if (content is TextReasoningContent reasoning && !string.IsNullOrEmpty(reasoning.Text))
+            {
+                emit(new AgentV2ProgressEvent("reasoning_delta", reasoning.Text));
+            }
+        }
+    }
+
     private static void AppendTextDeltaWithBreak(
         string delta,
         StringBuilder textBuilder,
@@ -849,6 +868,7 @@ public sealed class AgentV2SessionManager
             var promptMsg = new AiChatMessage(ChatRole.User, [new TextContent(summaryPrompt)]);
             await foreach (var update in summaryAgent.RunStreamingAsync(promptMsg, targetSession, cancellationToken: cancellationToken))
             {
+                EmitReasoningDeltas(update.Contents, ev => writer.TryWrite(ev));
                 if (!string.IsNullOrEmpty(update.Text))
                 {
                     textBuilder.Append(update.Text);
