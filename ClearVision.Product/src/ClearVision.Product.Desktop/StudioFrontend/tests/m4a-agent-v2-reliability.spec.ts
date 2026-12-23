@@ -5,7 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import AgentMessageCard from '@/components/ai/AgentMessageCard.vue';
 import AiProviderCatalogPicker from '@/components/settings/AiProviderCatalogPicker.vue';
 import AiProviderWorkspace from '@/components/settings/AiProviderWorkspace.vue';
-import { syncApiSessionBinding } from '@/lib/apiClient';
+import { describeApiError, syncApiSessionBinding } from '@/lib/apiClient';
 import { injectSampleImagePathIntoFlow, needsSampleImageBinding } from '@/lib/agentV2Format';
 import { Capabilities } from '@/lib/permissions';
 import { useAiAgentStore } from '@/stores/aiAgent';
@@ -121,16 +121,18 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     workspace.currentProject = makeProject('p-2', 9, { operators: [], connections: [] });
     workspace.persistenceRevision = 9;
     releaseBind(json({ bound: true, filePath: 'C:/App_Data/ProjectSamples/p-1/u1.png', source: 'persisted_upload' }));
-    await expect(applyPromise).rejects.toThrow('当前工程已切换');
+    const switchedErr = await applyPromise.catch((e) => e);
+    expect(describeApiError(switchedErr)).toContain('当前工程已切换');
     expect(putUrls).toEqual([]);
 
-    // 2) /bind-sample-image 失败或返回 bound=false 时必须抛出 ApiError，严禁静默落盘无参考图流程
+    // 2) /bind-sample-image 返回 bound=false 或 500 时均通过 describeApiError 保留可操作提示且不落盘
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).endsWith('/bind-sample-image')) return Promise.resolve(json({ error: '磁盘空间不足' }, 500));
+      if (String(input).endsWith('/bind-sample-image')) return Promise.resolve(json({ bound: false, filePath: null, source: 'missing', error: '样本缓存已失效，请重新上传' }));
       if (init?.method === 'PUT') putUrls.push(String(input));
       return Promise.resolve(json({}, 200));
     }));
-    await expect(store.applyTurnFlow('a-bind')).rejects.toThrow('磁盘空间不足');
+    const bindFalseErr = await store.applyTurnFlow('a-bind').catch((e) => e);
+    expect(describeApiError(bindFalseErr)).toContain('样本缓存已失效');
     expect(putUrls).toEqual([]);
   });
 

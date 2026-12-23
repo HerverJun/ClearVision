@@ -141,7 +141,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     const ctx = getFlowContext();
     const promise = createAgentV2Session(ctx)
       .then((info) => {
-        if (!info?.sessionId) throw new ApiError('后端未返回有效的 AI 会话 ID');
+        if (!info?.sessionId) throw new ApiError('后端未返回有效的 AI 会话 ID', { status: 502, code: 'AI_V2_INVALID_SESSION' });
         sessionId.value = info.sessionId;
         boundProjectId.value = info.projectId ?? ctx.projectId;
         return info.sessionId;
@@ -436,7 +436,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   async function applyTurnFlow(turnId: string): Promise<AppliedAiTurnRecord> {
     const turn = turns.value.find((item) => item.id === turnId && item.role === 'assistant');
     if (!turn?.flow || !Array.isArray(turn.flow.operators) || turn.flow.operators.length === 0) {
-      throw new ApiError('当前轮次没有可应用的有效流程草稿');
+      throw new ApiError('当前轮次没有可应用的有效流程草稿', { status: 400, code: 'AI_V2_EMPTY_FLOW' });
     }
     const workspace = useWorkspaceStore();
     const projectsStore = useProjectsStore();
@@ -458,7 +458,10 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
           imageId: preferredImageId,
         });
         if (!bound?.bound || !bound.filePath) {
-          throw new ApiError(bound?.error || '参考样本图绑定失败，请重新选择样本图后再应用。');
+          throw new ApiError(bound?.error || '参考样本图绑定失败，请重新选择样本图后再应用。', {
+            status: 400,
+            code: 'AI_V2_SAMPLE_BIND_FAILED',
+          });
         }
         const injected = injectSampleImagePathIntoFlow(flowToApply, bound.filePath);
         flowToApply = injected.flow;
@@ -466,7 +469,10 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       }
 
       if ((workspace.currentProject?.id ?? null) !== targetProjectId) {
-        throw new ApiError('应用过程中当前工程已切换，已取消写入以防误覆盖，请重新确认后再应用。');
+        throw new ApiError('应用过程中当前工程已切换，已取消写入以防误覆盖，请重新确认后再应用。', {
+          status: 400,
+          code: 'AI_V2_PROJECT_SWITCHED',
+        });
       }
 
       if (targetProject) {
