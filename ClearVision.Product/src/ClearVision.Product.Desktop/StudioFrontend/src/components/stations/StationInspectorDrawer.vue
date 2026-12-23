@@ -18,6 +18,7 @@ import {
 import UiBadge from '@/components/ui/UiBadge.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDrawer from '@/components/ui/UiDrawer.vue';
+import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
 import StationResultsSection from '@/components/stations/StationResultsSection.vue';
 import StationSensitivePanels from '@/components/stations/StationSensitivePanels.vue';
 import {
@@ -56,6 +57,24 @@ const props = defineProps<{
   canDeployPackages: boolean;
   canCreateTestPackages: boolean;
 }>();
+
+const productionPackageOptions = computed<UiSelectOption[]>(() =>
+  props.productionPackages.map((pkg) => ({
+    value: pkg.packageId,
+    label: pkg.packageName,
+    description: pkg.packageId,
+    badge: `v${pkg.packageVersion}`,
+  }))
+);
+
+const testPackageOptions = computed<UiSelectOption[]>(() =>
+  props.testPackages.map((pkg) => ({
+    value: pkg.packageId,
+    label: pkg.packageName,
+    description: pkg.packageId,
+    badge: `v${pkg.packageVersion}`,
+  }))
+);
 
 const emit = defineEmits<{
   'update:open': [value: boolean];
@@ -372,17 +391,17 @@ function triggerHighRisk(
                   </span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <select
-                    v-model="selectedProdId"
-                    aria-label="选择正式运行包"
-                    :disabled="!canReadPackages || productionPackages.length === 0"
-                    class="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none disabled:opacity-50"
-                  >
-                    <option v-if="productionPackages.length === 0" value="">暂无正式运行包</option>
-                    <option v-for="pkg in productionPackages" :key="pkg.packageId" :value="pkg.packageId">
-                      [正式包] {{ pkg.packageName }} ({{ pkg.packageVersion }}) · {{ pkg.packageId }}
-                    </option>
-                  </select>
+                  <div class="min-w-0 flex-1">
+                    <UiSelect
+                      v-model="selectedProdId"
+                      :options="productionPackageOptions"
+                      size="sm"
+                      aria-label="选择正式运行包"
+                      :placeholder="productionPackages.length === 0 ? '暂无正式运行包' : '选择正式运行包...'"
+                      :disabled="!canReadPackages || productionPackages.length === 0"
+                      trigger-class="bg-surface"
+                    />
+                  </div>
                   <UiButton
                     size="sm"
                     variant="primary"
@@ -408,17 +427,17 @@ function triggerHighRisk(
                   </span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <select
-                    v-model="selectedTestId"
-                    aria-label="选择测试运行包"
-                    :disabled="!canReadPackages || testPackages.length === 0"
-                    class="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none disabled:opacity-50"
-                  >
-                    <option v-if="testPackages.length === 0" value="">暂无已有测试包</option>
-                    <option v-for="pkg in testPackages" :key="pkg.packageId" :value="pkg.packageId">
-                      [测试包] {{ pkg.packageName }} ({{ pkg.packageVersion }}) · {{ pkg.packageId }}
-                    </option>
-                  </select>
+                  <div class="min-w-0 flex-1">
+                    <UiSelect
+                      v-model="selectedTestId"
+                      :options="testPackageOptions"
+                      size="sm"
+                      aria-label="选择测试运行包"
+                      :placeholder="testPackages.length === 0 ? '暂无已有测试包' : '选择测试运行包...'"
+                      :disabled="!canReadPackages || testPackages.length === 0"
+                      trigger-class="bg-surface"
+                    />
+                  </div>
                   <UiButton
                     size="sm"
                     variant="secondary"

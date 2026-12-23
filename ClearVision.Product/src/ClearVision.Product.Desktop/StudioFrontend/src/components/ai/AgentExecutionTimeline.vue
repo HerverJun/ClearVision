@@ -228,7 +228,7 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
                     :data-testid="`agent-image-thumb-${img.imageId}`"
                     @click="emit('open-image', img)"
                   >
-                    <div class="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-[#101216]">
+                    <div class="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-stage-bg">
                       <img
                         v-if="img.objectUrl"
                         :src="img.objectUrl"
@@ -270,7 +270,7 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
                     :data-testid="`agent-image-thumb-${img.imageId}`"
                     @click="emit('open-image', img)"
                   >
-                    <div class="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-[#101216]">
+                    <div class="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-stage-bg">
                       <img
                         v-if="img.objectUrl"
                         :src="img.objectUrl"

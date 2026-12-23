@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import {
-  getCategoryIconPath,
-  getOperatorColor,
-  getOperatorIconPath,
-} from '@/engine/shared/operatorVisuals.js';
+  resolveCategoryVisualPreset,
+  resolveNodeVisualPreset,
+} from '@/lib/flowNodeVisuals';
 
 const props = withDefaults(
   defineProps<{
@@ -31,32 +30,33 @@ const props = withDefaults(
   }
 );
 
-const resolvedPath = computed(() => {
-  if (props.iconPath && props.iconPath.trim()) {
-    return props.iconPath.trim();
-  }
-  if (props.kind === 'category') {
-    return getCategoryIconPath(props.category);
-  }
-  return getOperatorIconPath(props.type, props.category, props.iconName);
+const customSvgPath = computed(() => {
+  const trimmed = props.iconPath?.trim();
+  return trimmed ? trimmed : null;
 });
+
+const preset = computed(() =>
+  props.kind === 'category'
+    ? resolveCategoryVisualPreset(props.category)
+    : resolveNodeVisualPreset(props.type, props.category)
+);
 
 const resolvedColor = computed(() => {
   if (props.color && /^#[0-9a-f]{3,8}$/i.test(props.color.trim())) {
     return props.color.trim();
   }
-  return getOperatorColor(props.type, props.category);
+  return preset.value.accent;
 });
 
 const iconSizeClass = computed(() => {
   if (props.size === 'sm') return 'size-3.5';
-  if (props.size === 'lg') return 'size-4';
+  if (props.size === 'lg') return props.badged ? 'size-4' : 'size-5';
   return 'size-3.5';
 });
 
 const badgeSizeClass = computed(() => {
   if (props.size === 'sm') return 'size-5 rounded';
-  if (props.size === 'lg') return 'size-7 rounded-md';
+  if (props.size === 'lg') return 'size-7 rounded-lg';
   return 'size-6 rounded-md';
 });
 
@@ -75,12 +75,13 @@ const badgeStyle = computed(() => ({
     :style="badgeStyle"
     aria-hidden="true"
   >
-    <svg viewBox="0 0 24 24" :class="iconSizeClass" fill="currentColor">
-      <path :d="resolvedPath" />
+    <svg v-if="customSvgPath" viewBox="0 0 24 24" :class="iconSizeClass" fill="currentColor">
+      <path :d="customSvgPath" />
     </svg>
+    <component v-else :is="preset.icon" :class="iconSizeClass" class="stroke-[1.9]" />
   </span>
   <svg
-    v-else
+    v-else-if="customSvgPath"
     viewBox="0 0 24 24"
     class="shrink-0"
     :class="iconSizeClass"
@@ -88,6 +89,14 @@ const badgeStyle = computed(() => ({
     fill="currentColor"
     aria-hidden="true"
   >
-    <path :d="resolvedPath" />
+    <path :d="customSvgPath" />
   </svg>
+  <component
+    v-else
+    :is="preset.icon"
+    class="shrink-0 stroke-[1.9]"
+    :class="iconSizeClass"
+    :style="monochrome ? undefined : { color: resolvedColor }"
+    aria-hidden="true"
+  />
 </template>

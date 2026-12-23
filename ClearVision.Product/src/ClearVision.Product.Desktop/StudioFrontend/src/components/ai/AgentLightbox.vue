@@ -83,7 +83,7 @@ function handleWheel(event: WheelEvent): void {
         </div>
 
         <div
-          class="relative flex flex-1 items-center justify-center overflow-auto bg-[#0d0f12] p-4"
+          class="relative flex flex-1 items-center justify-center overflow-auto bg-stage-bg p-4"
           @wheel.prevent="handleWheel"
         >
           <img

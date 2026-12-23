@@ -7,11 +7,8 @@ import {
   resolveCanonicalPortType,
   type IncompatibleFlowEdgeDiagnostic,
 } from '@/engine/core/canvas/portTypeCompatibility.mjs';
-import { getRefinedPortColor } from '@/lib/flowNodeVisuals';
-import {
-  buildOperatorNodeConfig,
-  getOperatorColor,
-} from '@/engine/shared/operatorVisuals.js';
+import { getRefinedPortColor, resolveNodeVisualPreset } from '@/lib/flowNodeVisuals';
+import { buildOperatorNodeConfig } from '@/engine/shared/operatorVisuals.js';
 import type {
   FlowOperatorNode,
   OperatorMetadata,
@@ -178,11 +175,7 @@ export function deserializeFlowToGraph(
     const color = String(
       op.color ??
         meta?.color ??
-        (operatorType === 'ImageAcquisition'
-          ? '#52c41a'
-          : operatorType === 'ResultOutput'
-            ? '#595959'
-            : getOperatorColor(operatorType, meta?.category))
+        resolveNodeVisualPreset(operatorType, meta?.category).accent
     );
 
     const node: StudioFlowNode = {
@@ -419,7 +412,7 @@ export function createOperatorFlowNode(
       title: String(config.title ?? operator.displayName ?? canonicalType),
       operatorType: canonicalType,
       category: String(operator.category ?? ''),
-      color: String(config.color ?? operator.color ?? getOperatorColor(canonicalType, operator.category)),
+      color: String(config.color ?? operator.color ?? resolveNodeVisualPreset(canonicalType, operator.category).accent),
       iconName: operator.iconName ?? null,
       iconPath: (config.iconPath as string | undefined) ?? operator.iconPath ?? null,
       disabled: false,

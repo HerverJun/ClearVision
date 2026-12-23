@@ -10,6 +10,7 @@ import {
 } from 'reka-ui';
 import { GitCompareArrows, History, AlertTriangle, Loader2, X, CheckCircle2, Info } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
 import type {
   PreviousSuccessResult,
   ResultComparisonResult,
@@ -38,6 +39,15 @@ const manualBaselineId = ref('');
 
 const selectableCandidates = computed(() =>
   props.candidates.filter((c) => c.source === 'project' && c.id !== props.target?.id)
+);
+
+const candidateOptions = computed<UiSelectOption[]>(() =>
+  selectableCandidates.value.map((c) => ({
+    value: c.id,
+    label: c.id.slice(0, 8),
+    description: formatTime(c.timestamp),
+    badge: c.outcomeLabel,
+  }))
 );
 
 watch(
@@ -121,17 +131,18 @@ function handleManualCompare(): void {
           </div>
 
           <div class="flex flex-wrap items-center gap-1.5">
-            <select
-              v-model="manualBaselineId"
-              class="h-8 max-w-[260px] rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none"
-              :disabled="selectableCandidates.length === 0 || loadingComparison"
-              data-testid="compare-manual-select"
-            >
-              <option v-if="selectableCandidates.length === 0" value="">当前页无其他候选记录</option>
-              <option v-for="c in selectableCandidates" :key="c.id" :value="c.id">
-                [{{ c.outcomeLabel }}] {{ c.id.slice(0, 8) }} · {{ formatTime(c.timestamp) }}
-              </option>
-            </select>
+            <div class="w-[260px] max-w-full">
+              <UiSelect
+                v-model="manualBaselineId"
+                :options="candidateOptions"
+                size="sm"
+                :placeholder="selectableCandidates.length === 0 ? '当前页无其他候选记录' : '选择基线记录...'"
+                :disabled="selectableCandidates.length === 0 || loadingComparison"
+                aria-label="手选基线记录"
+                test-id="compare-manual-select"
+                trigger-class="bg-surface"
+              />
+            </div>
             <UiButton
               variant="secondary"
               size="sm"

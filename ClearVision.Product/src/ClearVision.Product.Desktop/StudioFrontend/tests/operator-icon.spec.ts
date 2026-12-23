@@ -1,30 +1,29 @@
 import { describe, it, expect } from 'vitest';
 import { createApp, nextTick } from 'vue';
 import {
-  getCategoryIconPath,
-  getOperatorColor,
-  getOperatorIconPath,
-  OPERATOR_ICON_PATHS,
-  CATEGORY_ICON_PATHS,
-} from '@/engine/shared/operatorVisuals.js';
+  resolveCategoryVisualPreset,
+  resolveNodeVisualPreset,
+} from '@/lib/flowNodeVisuals';
 import OperatorIcon from '@/components/ui/OperatorIcon.vue';
 
-describe('OperatorIcon preserves legacy ClearVision SVG assets', () => {
-  it('resolves distinct built-in SVG paths for core vision operators and categories', () => {
-    expect(Object.keys(OPERATOR_ICON_PATHS).length).toBeGreaterThanOrEqual(150);
-    expect(Object.keys(CATEGORY_ICON_PATHS).length).toBeGreaterThanOrEqual(40);
+describe('OperatorIcon unified visual preset authority', () => {
+  it('resolves distinct Lucide presets and refined accents for core operators and categories', () => {
+    const acq = resolveNodeVisualPreset('ImageAcquisition', '采集');
+    const thr = resolveNodeVisualPreset('Thresholding', '分割与区域');
+    const match = resolveNodeVisualPreset('TemplateMatching', '匹配与定位');
+    const ai = resolveNodeVisualPreset('DeepLearning', 'AI推理');
 
-    const acq = getOperatorIconPath('ImageAcquisition', '采集');
-    const thr = getOperatorIconPath('Thresholding', '分割与区域');
-    const blob = getOperatorIconPath('BlobAnalysis', '分割与区域');
-    const match = getOperatorIconPath('TemplateMatching', '匹配与定位');
+    expect(new Set([acq.icon, thr.icon, match.icon, ai.icon]).size).toBe(4);
+    expect(new Set([acq.accent, thr.accent, match.accent, ai.accent]).size).toBe(4);
+    expect(acq.accent).toMatch(/^#[0-9a-f]{6}$/i);
 
-    expect(new Set([acq, thr, blob, match]).size).toBe(4);
-    expect(getCategoryIconPath('采集')).not.toBe(getCategoryIconPath('测量'));
-    expect(getOperatorColor('ImageAcquisition', '采集')).toMatch(/^#[0-9a-f]{6}$/i);
+    const catAcq = resolveCategoryVisualPreset('采集');
+    const catMeasure = resolveCategoryVisualPreset('测量');
+    expect(catAcq.icon).not.toBe(catMeasure.icon);
+    expect(catAcq.accent).not.toBe(catMeasure.accent);
   });
 
-  it('renders native inline SVG path with badged tint in OperatorIcon component', async () => {
+  it('renders unified linear Lucide SVG with badged tint matching flowNodeVisuals', async () => {
     const container = document.createElement('div');
     const app = createApp(OperatorIcon, {
       type: 'Thresholding',
@@ -34,9 +33,29 @@ describe('OperatorIcon preserves legacy ClearVision SVG assets', () => {
     app.mount(container);
     await nextTick();
 
+    const badge = container.querySelector('span');
+    const svg = container.querySelector('svg');
+    expect(badge).not.toBeNull();
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute('fill')).toBe('none');
+    expect(svg?.getAttribute('stroke')).toBe('currentColor');
+
+    app.unmount();
+  });
+
+  it('keeps custom SVG iconPath fallback when explicitly provided', async () => {
+    const customPath = 'M4 4h16v16H4z';
+    const container = document.createElement('div');
+    const app = createApp(OperatorIcon, {
+      type: 'CustomExtOp',
+      iconPath: customPath,
+      badged: true,
+    });
+    app.mount(container);
+    await nextTick();
+
     const pathEl = container.querySelector('svg path');
-    expect(pathEl).not.toBeNull();
-    expect(pathEl?.getAttribute('d')).toBe(getOperatorIconPath('Thresholding', '分割与区域'));
+    expect(pathEl?.getAttribute('d')).toBe(customPath);
 
     app.unmount();
   });

@@ -71,8 +71,10 @@ const ISSUE_MESSAGES: Readonly<Record<string, string>> = {
 
 const INPUT_CLASS =
   'h-8 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
+const SELECT_SM_CLASS =
+  'cv-native-select h-8 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
 const SELECT_LG_CLASS =
-  'h-9 w-full rounded-md border border-border bg-surface px-3 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
+  'cv-native-select h-9 w-full rounded-md border border-border bg-surface px-3 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
 
 const bindingDraft = ref<FinalDecisionBindingDto | null>(null);
 const missingDecisionPolicy = ref<MissingDecisionPolicy>('Undetermined');
@@ -356,7 +358,7 @@ async function handleApply(): Promise<void> {
               </div>
               <select
                 id="decision-rule-select" :value="bindingDraft.rule" :disabled="readOnly || validating"
-                data-testid="decision-rule-select" :class="INPUT_CLASS"
+                data-testid="decision-rule-select" :class="SELECT_SM_CLASS"
                 @change="handleRuleChange(($event.target as HTMLSelectElement).value as DecisionRuleKind)"
               >
                 <option v-for="opt in RULE_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
@@ -367,7 +369,7 @@ async function handleApply(): Promise<void> {
               <label for="decision-boolean-select" class="text-xs font-medium text-fg-muted">布尔极性</label>
               <select
                 id="decision-boolean-select" :value="String(bindingDraft.trueMeansOk !== false)" :disabled="readOnly || validating"
-                data-testid="decision-boolean-select" :class="INPUT_CLASS"
+                data-testid="decision-boolean-select" :class="SELECT_SM_CLASS"
                 @change="handleBooleanChange(($event.target as HTMLSelectElement).value)"
               >
                 <option value="true">true = OK，false = NG</option>
@@ -396,7 +398,7 @@ async function handleApply(): Promise<void> {
                 <label for="decision-comparator-select" class="text-xs font-medium text-fg-muted">OK 比较符</label>
                 <select
                   id="decision-comparator-select" :value="bindingDraft.comparator ?? ''" :disabled="readOnly || validating"
-                  data-testid="decision-comparator-select" :class="INPUT_CLASS"
+                  data-testid="decision-comparator-select" :class="SELECT_SM_CLASS"
                   @change="handleComparatorChange(($event.target as HTMLSelectElement).value)"
                 >
                   <option value="">请选择比较符</option>

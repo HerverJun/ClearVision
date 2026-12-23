@@ -289,7 +289,7 @@ async function handleSubmit(): Promise<void> {
               <label for="user-dlg-role" class="text-xs font-medium text-fg-muted">用户角色</label>
               <select
                 id="user-dlg-role" v-model="role" :disabled="submitting"
-                data-testid="user-dialog-role" :class="INPUT_CLS"
+                data-testid="user-dialog-role" class="cv-native-select" :class="INPUT_CLS"
               >
                 <option v-for="item in USER_ROLES" :key="item" :value="item">
                   {{ USER_ROLE_LABELS[item] }} ({{ item }})
