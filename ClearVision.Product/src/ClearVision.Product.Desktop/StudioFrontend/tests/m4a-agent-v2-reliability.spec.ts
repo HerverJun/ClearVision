@@ -315,5 +315,24 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     }));
     await store.attachFilePath('D:/wafer/b.png', 'b.png');
     expect([attachedProjectId, store.attachments.map((a) => a.imageId), store.activeAttachmentId]).toEqual(['proj-B', ['img-b'], 'img-b']);
+
+    // 切到 proj-C 未上传新图时点击继续调试，不应携带已清理的旧工程 img-b
+    workspace.currentProject = makeProject('proj-C', 1, { operators: [], connections: [] });
+    store.turns = [{
+      id: 'turn-incomplete', role: 'assistant', status: 'done', text: '未完成', promptText: '检测',
+      imageId: 'img-b', modelId: 'm1', modelName: 'M1', sourceProjectId: 'proj-B', steps: [], parameterChanges: [],
+      runs: [], images: [], flow: null, commitId: null, appliedProjectId: null, errorMessage: '',
+      retryable: false, completionStatus: 'max_iterations_reached',
+    }];
+    let continuedImageId: string | null | undefined = 'unset';
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/chat/stream')) {
+        continuedImageId = (JSON.parse(String(init?.body)) as { imageId: string | null }).imageId;
+        return Promise.resolve(new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode(`event: done\ndata: ${JSON.stringify({ kind: 'done', message: '完成', data: { sessionId: 'sess-ctid', projectId: 'proj-C', model: 'm1', commitId: null, flow: null, parameterChanges: [], runCount: 0, assistantText: '继续完成' } })}\n\n`)); c.close(); } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+      }
+      return Promise.resolve(json({}, 404));
+    }));
+    await store.continueTurn('turn-incomplete');
+    expect([continuedImageId, store.attachments.length]).toEqual([null, 0]);
   });
 });

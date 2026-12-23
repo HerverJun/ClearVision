@@ -365,8 +365,10 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     if (!trimmed || streaming.value || !isSupportedModel(targetModelId)) return null;
     const currentProjectId = useWorkspaceStore().currentProject?.id ?? null;
     syncProjectAttachmentScope(currentProjectId);
-    const attachment = options.imageId !== undefined ? attachments.value.find((a) => a.imageId === options.imageId) ?? null : activeAttachment.value;
-    const effectiveImageId = options.imageId !== undefined ? options.imageId : attachment?.imageId ?? null;
+    const attachment = options.imageId !== undefined
+      ? (options.imageId ? attachments.value.find((a) => a.imageId === options.imageId) ?? null : null)
+      : activeAttachment.value;
+    const effectiveImageId = attachment?.imageId ?? null;
     turns.value.push(createAgentV2Turn('user', { text: trimmed, attachment: attachment ? { ...attachment } : null }));
     turns.value.push(createAgentV2Turn('assistant', {
       promptText: trimmed,
@@ -381,18 +383,15 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
 
   async function continueTurn(turnId: string): Promise<AgentV2Turn | null> {
     if (streaming.value) return null;
+    syncProjectAttachmentScope(useWorkspaceStore().currentProject?.id ?? null);
     const turn = turns.value.find((item) => item.id === turnId && item.role === 'assistant');
-    const targetImageId = turn?.imageId && attachments.value.some((a) => a.imageId === turn.imageId)
-      ? turn.imageId
-      : activeAttachment.value?.imageId ?? null;
-    return await sendMessage(
-      '请基于当前流程草稿继续完成尚未执行的调整与沙盒试跑验证，并输出最终实测结果与生效参数总结。',
-      { imageId: targetImageId }
-    );
+    const targetImageId = turn?.imageId && attachments.value.some((a) => a.imageId === turn.imageId) ? turn.imageId : activeAttachment.value?.imageId ?? null;
+    return await sendMessage('请基于当前流程草稿继续完成尚未执行的调整与沙盒试跑验证，并输出最终实测结果与生效参数总结。', { imageId: targetImageId });
   }
 
   async function retryTurn(turnId: string): Promise<AgentV2Turn | null> {
     if (streaming.value) return null;
+    syncProjectAttachmentScope(useWorkspaceStore().currentProject?.id ?? null);
     const turn = turns.value.find((item) => item.id === turnId && item.role === 'assistant');
     if (!turn?.promptText) return null;
     const origModelId = (turn.modelId ?? '').trim();
