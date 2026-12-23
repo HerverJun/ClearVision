@@ -59,6 +59,30 @@ const VISUAL_GROUPS = {
   generic: { accent: '#5b6675', softBg: 'rgba(91, 102, 117, 0.12)', icon: Wrench, groupLabel: '算子' },
 } as const satisfies Record<string, NodeVisualPreset>;
 
+export function resolveCategoryVisualPreset(category?: string | null): NodeVisualPreset {
+  const cat = String(category || '').trim();
+
+  if (/采集|输入/.test(cat)) return VISUAL_GROUPS.acquisition;
+  if (/AI|推理|深度学习/i.test(cat)) return VISUAL_GROUPS.ai;
+  if (/检测|缺陷|识别|特征/.test(cat)) return VISUAL_GROUPS.detect;
+  if (/定位|匹配/.test(cat)) return VISUAL_GROUPS.locate;
+  if (/测量|几何/.test(cat)) return VISUAL_GROUPS.measure;
+  if (/标定|坐标/.test(cat)) return VISUAL_GROUPS.calibration;
+  if (/区域|分割|形态/.test(cat)) return VISUAL_GROUPS.region;
+  if (/颜色/.test(cat)) return VISUAL_GROUPS.color;
+  if (/通信/.test(cat)) return VISUAL_GROUPS.comm;
+  if (/控制|逻辑/.test(cat)) return VISUAL_GROUPS.logic;
+  if (/变量/.test(cat)) return VISUAL_GROUPS.variable;
+  if (/输出|判定/.test(cat)) return VISUAL_GROUPS.judgment;
+  if (/脚本/.test(cat)) return VISUAL_GROUPS.script;
+  if (/存储|保存|数据/.test(cat)) return VISUAL_GROUPS.storage;
+  if (/频域/.test(cat)) return VISUAL_GROUPS.frequency;
+  if (/3D|点云/i.test(cat)) return VISUAL_GROUPS.cloud3d;
+  if (/预处理|图像|纹理/.test(cat)) return VISUAL_GROUPS.preprocess;
+
+  return { ...VISUAL_GROUPS.generic, icon: Cpu };
+}
+
 export function resolveNodeVisualPreset(
   operatorType: string,
   category?: string | null
@@ -94,22 +118,7 @@ export function resolveNodeVisualPreset(
     return VISUAL_GROUPS.preprocess;
   }
 
-  if (/采集|输入/.test(cat)) return VISUAL_GROUPS.acquisition;
-  if (/AI|推理|深度学习/i.test(cat)) return VISUAL_GROUPS.ai;
-  if (/检测|缺陷|识别/.test(cat)) return VISUAL_GROUPS.detect;
-  if (/定位|匹配/.test(cat)) return VISUAL_GROUPS.locate;
-  if (/测量|几何/.test(cat)) return VISUAL_GROUPS.measure;
-  if (/标定|坐标/.test(cat)) return VISUAL_GROUPS.calibration;
-  if (/区域|分割|形态/.test(cat)) return VISUAL_GROUPS.region;
-  if (/颜色/.test(cat)) return VISUAL_GROUPS.color;
-  if (/通信/.test(cat)) return VISUAL_GROUPS.comm;
-  if (/控制|逻辑/.test(cat)) return VISUAL_GROUPS.logic;
-  if (/变量/.test(cat)) return VISUAL_GROUPS.variable;
-  if (/输出|判定/.test(cat)) return VISUAL_GROUPS.judgment;
-  if (/3D|点云/i.test(cat)) return VISUAL_GROUPS.cloud3d;
-  if (/预处理|图像|纹理|频域/.test(cat)) return VISUAL_GROUPS.preprocess;
-
-  return { ...VISUAL_GROUPS.generic, icon: Cpu };
+  return resolveCategoryVisualPreset(cat);
 }
 
 /**

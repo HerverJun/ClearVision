@@ -157,7 +157,7 @@ describe('Wave 3 AI UI, permissions, markdown safety & settings polish', () => {
       modelName: 'M1', steps: [], parameterChanges: [], runs: [], images: [], commitId: null, appliedProjectId: null,
       errorMessage: '', retryable: false, flow: { operators: [{ id: 'f1', type: 'Thresholding', parameters: [] }], connections: [] },
     }];
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const nativeConfirmSpy = vi.spyOn(window, 'confirm');
     const wrapper = await mountView();
 
     await wrapper.get('[data-testid="ai-assistant-view"]').trigger('drop', {
@@ -168,7 +168,10 @@ describe('Wave 3 AI UI, permissions, markdown safety & settings polish', () => {
     clearToasts();
     await wrapper.get('[data-testid="btn-apply-flow"]').trigger('click');
     await flushPromises();
-    expect(confirmSpy.mock.calls[0]?.[0]).toContain('相机采集源（Camera）');
+    expect(nativeConfirmSpy).not.toHaveBeenCalled();
+    expect(wrapper.get('[data-testid="ai-confirm-dialog"]').text()).toContain('相机采集源（Camera）');
+    await wrapper.get('[data-testid="btn-ai-confirm-proceed"]').trigger('click');
+    await flushPromises();
     const conflictToast = useToasts().items.find((t) => t.message.includes('草稿已保留'))?.message ?? '';
     expect(conflictToast).not.toContain('。，');
     wrapper.unmount();

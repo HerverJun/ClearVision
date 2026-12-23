@@ -9,6 +9,7 @@ import webMessageBridge from '@/engine/core/messaging/webMessageBridge.js';
 import AgentLightbox from '@/components/ai/AgentLightbox.vue';
 import AgentMessageCard from '@/components/ai/AgentMessageCard.vue';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiConfirmDialog from '@/components/ui/UiConfirmDialog.vue';
 import { QUICK_PROMPTS, flowHasCameraSource } from '@/lib/agentV2Format';
 import { describeApiError, isPersistenceConflictError } from '@/lib/apiClient';
 import {
@@ -16,6 +17,7 @@ import {
   isWebView2HostAvailable, unwrapBridgePayload,
 } from '@/lib/filePicker';
 import { pushToast } from '@/lib/toast';
+import { useConfirmDialog } from '@/lib/useConfirmDialog';
 import { useAiAgentStore } from '@/stores/aiAgent';
 import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
@@ -34,6 +36,7 @@ const pendingAttachmentOps = ref(0);
 const attachmentBusy = computed(() => pendingAttachmentOps.value > 0);
 const lightboxOpen = ref(false);
 const lightboxImage = ref<AgentV2LightboxImage | null>(null);
+const { state: confirmState, requestConfirm, resolve: resolveConfirm } = useConfirmDialog();
 
 let pickCounter = 0;
 let pendingPickParamName: string | null = null;
@@ -232,9 +235,12 @@ async function handleRetryTurn(turnId: string): Promise<void> {
     turn?.imageId && !aiStore.attachments.some((a) => a.imageId === turn.imageId)
   );
   if (needsRebind && aiStore.activeAttachment) {
-    const confirmed = window.confirm(
-      `原样本图已失效或被移除，是否改用当前选中的样本图「${aiStore.activeAttachment.fileName}」重试本轮？`
-    );
+    const confirmed = await requestConfirm({
+      title: '切换样本图并重试',
+      message: `原样本图已失效或被移除，是否改用当前选中的样本图「${aiStore.activeAttachment.fileName}」重试本轮？`,
+      tone: 'default',
+      confirmLabel: '确认重试',
+    });
     if (!confirmed) return;
     await aiStore.retryTurn(turnId, { useActiveAttachment: true });
     return;
@@ -276,14 +282,17 @@ async function handleRefreshModels(): Promise<void> {
   else if (!aiStore.modelsError) pushToast(`已刷新模型列表（可用 ${aiStore.supportedModels.length} 个）`, 'success');
 }
 
-function confirmOverwriteUnsavedWorkspace(actionLabel: string): boolean {
+async function confirmOverwriteUnsavedWorkspace(actionLabel: string): Promise<boolean> {
   const project = workspaceStore.currentProject;
   if (!project) return true;
   const hasLocalDraft = workspaceStore.pendingLocalDraft?.projectId === project.id;
   if (!workspaceStore.dirty && !hasLocalDraft) return true;
-  return window.confirm(
-    `工程「${project.name}」当前存在未保存修改或本机草稿，${actionLabel}将覆盖服务端流程并丢弃未保存内容，是否继续？`
-  );
+  return requestConfirm({
+    title: '覆盖未保存修改',
+    message: `工程「${project.name}」当前存在未保存修改或本机草稿，${actionLabel}将覆盖服务端流程并丢弃未保存内容，是否继续？`,
+    tone: 'warning',
+    confirmLabel: '继续覆盖',
+  });
 }
 
 async function handleApplyFlow(turnId: string): Promise<void> {
@@ -291,14 +300,18 @@ async function handleApplyFlow(turnId: string): Promise<void> {
   const currentProject = workspaceStore.currentProject;
   if (turn?.sourceProjectId && currentProject && turn.sourceProjectId !== currentProject.id) {
     const cameraWarning = flowHasCameraSource(currentProject.flow)
-      ? '\n注意：目标工程当前使用相机采集源（Camera），应用此草稿可能覆盖原相机绑定配置。'
+      ? '注意：目标工程当前使用相机采集源（Camera），应用此草稿可能覆盖原相机绑定配置。'
       : '';
-    const confirmed = window.confirm(
-      `该 AI 草稿生成于另一工程，继续应用将覆盖当前打开的工程「${currentProject.name}」的流程，是否继续？${cameraWarning}`
-    );
+    const confirmed = await requestConfirm({
+      title: '跨工程覆盖确认',
+      message: `该 AI 草稿生成于另一工程，继续应用将覆盖当前打开的工程「${currentProject.name}」的流程，是否继续？`,
+      detail: cameraWarning,
+      tone: 'warning',
+      confirmLabel: '确认应用',
+    });
     if (!confirmed) return;
   }
-  if (!confirmOverwriteUnsavedWorkspace('应用 AI 流程')) return;
+  if (!(await confirmOverwriteUnsavedWorkspace('应用 AI 流程'))) return;
   try {
     const rec = await aiStore.applyTurnFlow(turnId);
     const revText = rec.appliedRevision !== null ? `（Rev ${rec.appliedRevision}）` : '';
@@ -312,7 +325,7 @@ async function handleApplyFlow(turnId: string): Promise<void> {
 }
 
 async function handleUndoFlow(turnId: string): Promise<void> {
-  if (!confirmOverwriteUnsavedWorkspace('撤销本次 AI 流程应用')) return;
+  if (!(await confirmOverwriteUnsavedWorkspace('撤销本次 AI 流程应用'))) return;
   try {
     const undone = await aiStore.undoAppliedTurn(turnId);
     pushToast(undone ? '已撤销本次 AI 流程应用，恢复至先前版本' : '工程已有后续保存或切换，无法撤销本次应用', undone ? 'info' : 'warning');
@@ -565,5 +578,18 @@ async function handleUndoFlow(turnId: string): Promise<void> {
     </div>
 
     <AgentLightbox v-model:open="lightboxOpen" :image="lightboxImage" />
+    <UiConfirmDialog
+      :open="confirmState.open"
+      :title="confirmState.title"
+      :message="confirmState.message"
+      :detail="confirmState.detail"
+      :tone="confirmState.tone"
+      :confirm-label="confirmState.confirmLabel"
+      test-id="ai-confirm-dialog"
+      confirm-test-id="btn-ai-confirm-proceed"
+      cancel-test-id="btn-ai-confirm-cancel"
+      @confirm="resolveConfirm(true)"
+      @cancel="resolveConfirm(false)"
+    />
   </div>
 </template>

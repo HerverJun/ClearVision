@@ -292,7 +292,7 @@ function openUserAttachment(): void {
           :data-testid="`agent-latest-image-${img.imageId}`"
           @click="openTurnImage(img)"
         >
-          <div class="relative flex h-20 w-28 shrink-0 items-center justify-center overflow-hidden rounded bg-[#101216]">
+          <div class="relative flex h-20 w-28 shrink-0 items-center justify-center overflow-hidden rounded bg-stage-bg">
             <img
               v-if="img.objectUrl"
               :src="img.objectUrl"

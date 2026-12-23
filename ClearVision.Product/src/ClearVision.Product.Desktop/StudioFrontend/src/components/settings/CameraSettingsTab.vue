@@ -9,6 +9,7 @@ import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiConfirmDialog from '@/components/ui/UiConfirmDialog.vue';
 import CameraDiscoveryPanel from '@/components/settings/CameraDiscoveryPanel.vue';
 import CameraParametersPanel from '@/components/settings/CameraParametersPanel.vue';
 import CameraPreviewPanel from '@/components/settings/CameraPreviewPanel.vue';
@@ -30,6 +31,7 @@ const workspaceStore = useWorkspaceStore();
 const loadError = ref('');
 const showDiscoveryPanel = ref(false);
 const showPlanarWizard = ref(false);
+const pendingDeleteBinding = ref<CameraBindingConfig | null>(null);
 const paramsPanelRef = ref<InstanceType<typeof CameraParametersPanel> | null>(null);
 
 const canEditBindings = computed(() => auth.hasCapability(Capabilities.CAMERA_BINDINGS_UPDATE));
@@ -103,8 +105,13 @@ async function handleBindDiscovered(payload: {
   }
 }
 
-async function handleRemoveBinding(binding: CameraBindingConfig): Promise<void> {
-  if (!window.confirm(`确定删除相机绑定“${binding.displayName || binding.serialNumber}”吗？`)) return;
+function handleRemoveBinding(binding: CameraBindingConfig): void {
+  pendingDeleteBinding.value = binding;
+}
+
+async function confirmRemoveBinding(): Promise<void> {
+  const binding = pendingDeleteBinding.value;
+  if (!binding) return;
   if (cameraStore.previewRunning && cameraStore.previewSession?.cameraBindingId === binding.id) {
     await cameraStore.stopContinuousPreview();
   }
@@ -114,8 +121,10 @@ async function handleRemoveBinding(binding: CameraBindingConfig): Promise<void> 
       bindings: nextBindings,
       activeCameraId: nextBindings[0]?.id ?? '',
     });
+    pendingDeleteBinding.value = null;
     pushToast(`已删除相机绑定：${binding.displayName}`, 'success');
   } catch (err) {
+    pendingDeleteBinding.value = null;
     if (isStaleSessionError(err)) return;
     pushToast(describeApiError(err, '删除相机绑定失败'), 'error');
   }
@@ -425,6 +434,21 @@ onBeforeUnmount(() => {
       :can-edit-project="auth.canEditProject"
       @capture-frame="handleSoftCapture"
       @saved="handlePlanarCalibrationSaved"
+    />
+
+    <UiConfirmDialog
+      :open="Boolean(pendingDeleteBinding)"
+      title="删除相机绑定"
+      :message="`确定删除相机绑定「${pendingDeleteBinding?.displayName || pendingDeleteBinding?.serialNumber || ''}」吗？`"
+      detail="删除后将同步移除该相机的绑定配置，正在运行的实时预览也会自动停止。"
+      tone="danger"
+      confirm-label="确认删除"
+      :loading="cameraStore.savingBindings"
+      test-id="camera-delete-confirm-dialog"
+      confirm-test-id="btn-camera-delete-confirm"
+      cancel-test-id="btn-camera-delete-cancel"
+      @update:open="(v) => { if (!v) pendingDeleteBinding = null; }"
+      @confirm="confirmRemoveBinding"
     />
   </div>
 </template>

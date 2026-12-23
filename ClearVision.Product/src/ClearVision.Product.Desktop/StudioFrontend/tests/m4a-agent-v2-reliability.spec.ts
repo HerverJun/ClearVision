@@ -177,12 +177,12 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     expect(plainDone.text()).not.toContain('准备中');
     plainDone.unmount();
 
-    // 跨工程应用取消确认时不发起 PUT
+    // 跨工程应用取消确认时不发起 PUT（走统一 UiConfirmDialog，不再触发浏览器原生 window.confirm）
     const workspace = useWorkspaceStore();
     workspace.currentProject = makeProject('proj-cur', 1, { operators: [], connections: [] });
     const store = useAiAgentStore();
     store.turns = [turn];
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const nativeConfirmSpy = vi.spyOn(window, 'confirm');
     const putSpy = vi.fn((_input: RequestInfo | URL) => Promise.resolve(json({ models: [] })));
     vi.stubGlobal('fetch', putSpy);
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/ai', component: AiAssistantView }] });
@@ -190,7 +190,11 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     const view = mount(AiAssistantView, { global: { plugins: [router], stubs: { DialogPortal: { template: '<div><slot /></div>' } } } });
     await flushPromises();
     await view.get('[data-testid="btn-apply-flow"]').trigger('click');
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    await flushPromises();
+    expect(nativeConfirmSpy).not.toHaveBeenCalled();
+    expect(view.get('[data-testid="ai-confirm-dialog"]').text()).toContain('跨工程覆盖确认');
+    await view.get('[data-testid="btn-ai-confirm-cancel"]').trigger('click');
+    await flushPromises();
     expect(putSpy.mock.calls.some((c) => String(c[0]).includes('/flow'))).toBe(false);
     view.unmount();
   });

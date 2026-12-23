@@ -75,6 +75,7 @@ function handleOpenChange(next: boolean): void {
             <DialogDescription v-if="description" class="mt-1 text-[13px] leading-relaxed text-fg-muted">
               {{ description }}
             </DialogDescription>
+            <DialogDescription v-else class="sr-only">{{ title }}</DialogDescription>
           </div>
           <button
             v-if="dismissible"

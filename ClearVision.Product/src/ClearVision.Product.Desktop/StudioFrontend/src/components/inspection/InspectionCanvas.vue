@@ -45,13 +45,13 @@ const displayError = computed(() => props.error || canvasLoadError.value);
 const outcomeBadgeClass = computed(() => {
   switch (props.outcomeTone) {
     case 'ok':
-      return 'bg-ok/25 text-[#70c3ad] border-ok/40';
+      return 'bg-ok/25 text-stage-ok border-ok/40';
     case 'ng':
     case 'error':
     case 'invalid':
-      return 'bg-ng/25 text-[#ff8592] border-ng/40';
+      return 'bg-ng/25 text-stage-ng border-ng/40';
     case 'warning':
-      return 'bg-warn/25 text-[#f0c784] border-warn/40';
+      return 'bg-warn/25 text-stage-warn border-warn/40';
     default:
       return 'bg-white/10 text-slate-300 border-white/15';
   }
@@ -244,11 +244,11 @@ onBeforeUnmount(() => {
 
 <template>
   <section
-    class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-[#0b0e14]"
+    class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-stage-bg"
     data-testid="inspection-canvas-panel"
   >
     <!-- Top Canvas Toolbar -->
-    <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#12161f] px-3 text-xs text-slate-200">
+    <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-stage-chrome px-3 text-xs text-slate-200">
       <div class="flex items-center gap-2 min-w-0">
         <span class="font-medium tracking-tight text-slate-100">检测图像</span>
         <span
@@ -314,7 +314,7 @@ onBeforeUnmount(() => {
     <!-- ImageCanvas Stage -->
     <div
       ref="stageRef"
-      class="relative flex-1 min-h-[240px] w-full overflow-hidden bg-[#0b0e14]"
+      class="relative flex-1 min-h-[240px] w-full overflow-hidden bg-stage-bg"
       data-testid="inspection-canvas-stage"
       @mousemove="handlePointerMove"
       @mouseleave="handlePointerLeave"
@@ -324,7 +324,7 @@ onBeforeUnmount(() => {
 
       <div
         v-if="loading"
-        class="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-[#090b0f]/70 text-xs text-slate-200"
+        class="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-stage-canvas/70 text-xs text-slate-200"
       >
         <Loader2 class="size-4 animate-spin text-action" />
         <span>正在加载检测图像...</span>
@@ -332,7 +332,7 @@ onBeforeUnmount(() => {
 
       <div
         v-else-if="displayError"
-        class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#090b0f]/85 px-6 text-center text-xs text-[#ff8592]"
+        class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-stage-canvas/85 px-6 text-center text-xs text-stage-ng"
         data-testid="inspection-canvas-error"
       >
         <ImageOff class="size-6" />
@@ -351,7 +351,7 @@ onBeforeUnmount(() => {
 
     <!-- Bottom Pixel Probe Bar -->
     <div
-      class="flex min-h-[30px] shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-[#12161f] px-3 py-1 font-mono text-[11px] tabular-nums text-slate-300"
+      class="flex min-h-[30px] shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-stage-chrome px-3 py-1 font-mono text-[11px] tabular-nums text-slate-300"
       data-testid="inspection-pixel-probe"
     >
       <span class="truncate" :title="probeText">{{ probeText }}</span>

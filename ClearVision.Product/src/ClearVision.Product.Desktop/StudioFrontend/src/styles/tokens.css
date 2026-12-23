@@ -47,6 +47,14 @@
   --cv-shadow-card: 0 1px 2px rgba(16, 18, 22, 0.06);
   --cv-shadow-float: 0 10px 28px rgba(16, 18, 22, 0.12), 0 1px 3px rgba(16, 18, 22, 0.06);
 
+  /* Optical darkroom stage tokens (theme-invariant for industrial image contrast) */
+  --cv-stage-bg: #0b0e14;
+  --cv-stage-canvas: #090b0f;
+  --cv-stage-chrome: #12161f;
+  --cv-stage-ok: #70c3ad;
+  --cv-stage-ng: #ff8592;
+  --cv-stage-warn: #f0c784;
+
   /* 100% offline local typography stack */
   --cv-font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
   --cv-font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;

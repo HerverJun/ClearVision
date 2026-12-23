@@ -141,9 +141,6 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
         <OperatorIcon
           :type="node.type"
           :category="metadata?.category"
-          :icon-name="metadata?.iconName"
-          :icon-path="node.iconPath || metadata?.iconPath"
-          :color="node.color || metadata?.color"
           size="lg"
           badged
         />

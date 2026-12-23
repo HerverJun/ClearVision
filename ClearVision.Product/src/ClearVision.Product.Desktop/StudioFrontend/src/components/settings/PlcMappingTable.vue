@@ -160,7 +160,7 @@ function handleAccessChange(index: number, event: Event): void {
                 :disabled="disabled"
                 aria-label="数据类型"
                 :data-testid="`plc-mapping-datatype-${index}`"
-                class="h-9 w-full rounded-md border bg-surface px-2 text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+                class="cv-native-select h-9 w-full rounded-md border bg-surface px-2 text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
                 :class="getRowFieldErrors(index, 'dataType').length ? 'border-ng' : 'border-border'"
                 @change="handleDataTypeChange(index, $event)"
               >

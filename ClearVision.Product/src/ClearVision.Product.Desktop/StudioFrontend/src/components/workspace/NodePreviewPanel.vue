@@ -287,16 +287,16 @@ function handleImagePointerLeave(): void {
     <!-- Scrollable Preview Workbench Body -->
     <div class="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5">
       <!-- Dedicated 16:9 Pure-Black Vision Image Stage -->
-      <div class="overflow-hidden rounded-md border border-border bg-[#0d1015]">
+      <div class="overflow-hidden rounded-md border border-border bg-stage-bg">
         <!-- Stage Top Bar: Source Tag + Fit / 1:1 -->
-        <div class="flex h-8 items-center justify-between border-b border-white/10 bg-[#141820] px-2.5 text-xs">
+        <div class="flex h-8 items-center justify-between border-b border-white/10 bg-stage-chrome px-2.5 text-xs">
           <span
             class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold"
             :class="
               sourceBadge.tone === 'ok'
-                ? 'bg-[#16866f]/25 text-[#70c3ad]'
+                ? 'bg-ok/25 text-stage-ok'
                 : sourceBadge.tone === 'warn'
-                  ? 'bg-[#d29a4a]/25 text-[#f0c784]'
+                  ? 'bg-warn/25 text-stage-warn'
                   : 'bg-white/10 text-slate-300'
             "
             data-testid="preview-source-badge"
@@ -336,7 +336,7 @@ function handleImagePointerLeave(): void {
 
         <!-- Stage Canvas Area -->
         <div
-          class="relative aspect-[4/3] min-h-[228px] max-h-[52vh] w-full bg-[#090b0f]"
+          class="relative aspect-[4/3] min-h-[228px] max-h-[52vh] w-full bg-stage-canvas"
           :class="imageMode === 'actual' ? 'overflow-auto' : 'flex items-center justify-center overflow-hidden'"
           data-testid="preview-image-stage"
           @mousemove="handleImagePointerMove"
@@ -381,7 +381,7 @@ function handleImagePointerLeave(): void {
 
         <!-- Bottom Constant Pixel Coordinate & RGB Probe Readout (powered by legacy imagePixelProbe.mjs) -->
         <div
-          class="flex min-h-[26px] items-center border-t border-white/10 bg-[#141820] px-2.5 py-1 font-mono text-xs tabular-nums text-slate-300"
+          class="flex min-h-[26px] items-center border-t border-white/10 bg-stage-chrome px-2.5 py-1 font-mono text-xs tabular-nums text-slate-300"
           data-testid="pixel-probe-readout"
         >
           <span class="truncate" :title="probeText">{{ probeText }}</span>

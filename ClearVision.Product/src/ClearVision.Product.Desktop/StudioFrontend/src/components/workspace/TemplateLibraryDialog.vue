@@ -407,7 +407,7 @@ async function handleSaveTemplate(): Promise<void> {
               v-model="selectedIndustry"
               aria-label="行业筛选"
               data-testid="template-industry-select"
-              class="h-8 rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none cursor-pointer"
+              class="cv-native-select h-8 rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none"
             >
               <option value="">全部行业</option>
               <option v-for="ind in industries" :key="ind" :value="ind">{{ ind }}</option>
@@ -543,7 +543,7 @@ async function handleSaveTemplate(): Promise<void> {
 
           <div v-if="saveMode === 'update'" class="grid gap-1">
             <label for="tpl-update-target" class="text-xs font-medium text-fg-muted">选择要更新的自定义模板</label>
-            <select id="tpl-update-target" v-model="updateTargetId" data-testid="template-update-target-select" class="h-9 rounded-md border border-border bg-surface px-3 text-xs text-fg focus:border-action focus:outline-none">
+            <select id="tpl-update-target" v-model="updateTargetId" data-testid="template-update-target-select" class="cv-native-select h-9 rounded-md border border-border bg-surface px-3 text-xs text-fg focus:border-action focus:outline-none">
               <option v-for="tpl in customTemplates" :key="tpl.id" :value="tpl.id">{{ tpl.name }}{{ tpl.industry ? ` (${tpl.industry})` : '' }}</option>
             </select>
           </div>

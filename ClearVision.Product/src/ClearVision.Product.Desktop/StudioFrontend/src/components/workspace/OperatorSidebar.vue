@@ -399,9 +399,6 @@ onUnmounted(() => {
               <OperatorIcon
                 :type="op.type"
                 :category="op.category"
-                :icon-name="op.iconName"
-                :icon-path="op.iconPath"
-                :color="op.color"
                 size="md"
                 badged
               />

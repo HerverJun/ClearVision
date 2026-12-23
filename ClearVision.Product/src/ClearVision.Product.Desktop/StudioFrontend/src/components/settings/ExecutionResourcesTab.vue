@@ -179,7 +179,7 @@ onMounted(() => {
               <span class="text-fg-muted">协议</span>
               <select
                 v-model="profile.protocol"
-                class="rounded border border-border bg-surface px-2 py-1 text-fg"
+                class="cv-native-select rounded border border-border bg-surface px-2 py-1 text-fg focus:border-action focus:outline-none"
                 :disabled="!canEdit"
                 @change="handleProtocolChange(profile)"
               >
@@ -227,7 +227,7 @@ onMounted(() => {
                 <span class="text-fg-muted">CPU 型号</span>
                 <select
                   v-model="profile.cpuType"
-                  class="rounded border border-border bg-surface px-2 py-1 text-fg"
+                  class="cv-native-select rounded border border-border bg-surface px-2 py-1 text-fg focus:border-action focus:outline-none"
                   :disabled="!canEdit"
                   @change="store.markChanged()"
                 >
@@ -440,7 +440,7 @@ onMounted(() => {
             <span class="text-fg-muted">波特率</span>
             <select
               v-model.number="serial.baudRate"
-              class="rounded border border-border bg-surface px-2 py-1 text-fg"
+              class="cv-native-select rounded border border-border bg-surface px-2 py-1 text-fg focus:border-action focus:outline-none"
               :disabled="!canEdit"
               @change="store.markChanged()"
             >
@@ -465,7 +465,7 @@ onMounted(() => {
             <span class="text-fg-muted">停止位</span>
             <select
               v-model="serial.stopBits"
-              class="rounded border border-border bg-surface px-2 py-1 text-fg"
+              class="cv-native-select rounded border border-border bg-surface px-2 py-1 text-fg focus:border-action focus:outline-none"
               :disabled="!canEdit"
               @change="store.markChanged()"
             >
@@ -478,7 +478,7 @@ onMounted(() => {
             <span class="text-fg-muted">校验位</span>
             <select
               v-model="serial.parity"
-              class="rounded border border-border bg-surface px-2 py-1 text-fg"
+              class="cv-native-select rounded border border-border bg-surface px-2 py-1 text-fg focus:border-action focus:outline-none"
               :disabled="!canEdit"
               @change="store.markChanged()"
             >

@@ -316,7 +316,7 @@ onBeforeUnmount(() => disposeCanvas());
             </div>
           </div>
 
-          <div ref="stageRef" class="relative flex-1 min-h-0 w-full overflow-hidden bg-[#0b0e14]" data-testid="roi-modal-stage">
+          <div ref="stageRef" class="relative flex-1 min-h-0 w-full overflow-hidden bg-stage-bg" data-testid="roi-modal-stage">
             <canvas v-if="modalOpen && imageSrc" :id="canvasId" class="block h-full w-full" data-testid="roi-editor-canvas" />
 
             <div
@@ -328,12 +328,12 @@ onBeforeUnmount(() => disposeCanvas());
               <p class="text-xs font-medium">{{ ROI_MISSING_IMAGE_MESSAGE }}</p>
             </div>
 
-            <div v-else-if="loadingImage" class="absolute inset-0 flex items-center justify-center gap-2 bg-[#101318]/80 text-xs text-slate-200">
+            <div v-else-if="loadingImage" class="absolute inset-0 flex items-center justify-center gap-2 bg-stage-bg/80 text-xs text-slate-200">
               <Loader2 class="size-4 animate-spin text-action" />
               <span>正在加载底图...</span>
             </div>
 
-            <div v-else-if="imageError" class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#101318]/90 px-6 text-center text-xs text-ng-soft-fg">
+            <div v-else-if="imageError" class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-stage-bg/90 px-6 text-center text-xs text-ng-soft-fg">
               <ImageOff class="size-6 text-ng" />
               <span>{{ imageError }}</span>
             </div>
