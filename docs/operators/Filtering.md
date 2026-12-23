@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `ImagePreprocessing` |
 | 分类 (Category) | 图像预处理 |
 | 分类顺序 (CategoryOrder) | 2 |
-| 版本 (Version) | `1.2.0` |
+| 版本 (Version) | `1.3.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -38,14 +38,11 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `SpatialFilterKernel.Apply -> Cv2.GaussianBlur / Cv2.Blur / Cv2.MedianBlur / Cv2.BilateralFilter`
-- `OperatorBase.Get*Param(...)`
 - `Cv2.GaussianBlur`
 - `Cv2.Blur`
 - `Cv2.MedianBlur`
 - `Cv2.BilateralFilter`
 - `SpatialFilterKernel.Apply`
-- `SpatialFilterKernel.TryParseMode`
-- `SpatialFilterKernel.TryValidate`
 - `SpatialFilterKernel.TryValidateInput`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -120,7 +117,8 @@
 | `Image` | - | `FILTERING_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`357D399ADAC70D4EBECCB99EC1A61EB7162915C22EAC65108A579CE581C3F1A1`
+- 组合指纹 (Generation Fingerprint)：`99B864BB3472B9DC4DA2CB9C9CA0C5BA8FFA12222683B386341CA6F83D06E4D9`
+- `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterCore`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel`
 
@@ -161,4 +159,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

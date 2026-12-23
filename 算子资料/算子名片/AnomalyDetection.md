@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `AiInference` |
 | 分类 (Category) | AI推理 |
 | 分类顺序 (CategoryOrder) | 9 |
-| 版本 (Version) | `1.2.0` |
+| 版本 (Version) | `1.3.0` |
 | 生命周期 (Lifecycle) | 实验 `Experimental` |
 | 生命周期说明 (Lifecycle Note) | 简化 PatchCore 风格实现，部署前必须使用现场数据验证特征库、阈值和稳定性。 |
 | 默认隐藏 (Default Hidden) | No |
@@ -122,7 +122,10 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`4F6804D8ED2AC2500452A0D35DBB4BE1A083564A9652CFB0E47E4CFC871759B3`
+- 组合指纹 (Generation Fingerprint)：`B3CE0634C635F41FF624A445B6597DF796851BD5506655997E1784C7353624B9`
+- `type:ClearVision.Product.Infrastructure.AI.Anomaly.OnnxPatchEmbeddingExtractor`
+- `type:ClearVision.Product.Infrastructure.AI.Anomaly.SimplePatchCoreDetector`
+- `type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionCore`
 - `type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -158,4 +161,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

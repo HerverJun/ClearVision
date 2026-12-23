@@ -71,6 +71,34 @@ public class MedianBlurOperatorTests
         output.At<byte>(2, 2).Should().Be(0);
     }
 
+    [Fact]
+    public void ValidateParameters_WithOutOfRangeKernel_ShouldBeInvalid()
+    {
+        var op = new Operator("median", OperatorType.MedianBlur, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("KernelSize", 32, "int"));
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithConflictingImagePorts_ShouldReturnFailure()
+    {
+        var op = new Operator("median", OperatorType.MedianBlur, 0, 0);
+        using var image1 = TestHelpers.CreateTestImage();
+        using var image2 = TestHelpers.CreateTestImage();
+        image1.AddRef();
+        image2.AddRef();
+        var inputs = new Dictionary<string, object>
+        {
+            ["Image"] = image1,
+            ["image"] = image2
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("冲突");
+    }
+
     private static ImageWrapper CreateSaltAndPepperImage()
     {
         var mat = new Mat(5, 5, MatType.CV_8UC1, Scalar.Black);

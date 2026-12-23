@@ -77,4 +77,79 @@ public sealed class VoxelDownsampleOperatorTests
         outIdx[0, 1].Should().BeApproximately(20_000.1875f, 0.002f);
         outIdx[0, 2].Should().BeApproximately(30_000.1875f, 0.002f);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithLowercasePortKey_ShouldSucceed()
+    {
+        var sut = new VoxelDownsampleOperator(Substitute.For<ILogger<VoxelDownsampleOperator>>());
+        var op = new Operator("voxel-lower", OperatorType.VoxelDownsample, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "LeafSize", "LeafSize", string.Empty, "double", 0.5));
+
+        using var points = new OpenCvSharp.Mat(2, 3, OpenCvSharp.MatType.CV_32FC1);
+        var idx = points.GetGenericIndexer<float>();
+        idx[0, 0] = 0f; idx[0, 1] = 0f; idx[0, 2] = 0f;
+        idx[1, 0] = 0.1f; idx[1, 1] = 0.1f; idx[1, 2] = 0.1f;
+
+        using var cloud = new PointCloudModel(points.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["pointcloud"] = cloud });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var outCloud = result.OutputData!["PointCloud"].Should().BeOfType<PointCloudModel>().Subject;
+        outCloud.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCaseConflictKeys_ShouldFail()
+    {
+        var sut = new VoxelDownsampleOperator(Substitute.For<ILogger<VoxelDownsampleOperator>>());
+        var op = new Operator("voxel-conflict", OperatorType.VoxelDownsample, 0, 0);
+
+        using var points = new OpenCvSharp.Mat(1, 3, OpenCvSharp.MatType.CV_32FC1);
+        using var cloud = new PointCloudModel(points.Clone());
+        var inputs = new Dictionary<string, object>
+        {
+            ["PointCloud"] = cloud,
+            ["pointcloud"] = cloud
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("冲突");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDisposedPointCloud_ShouldFail()
+    {
+        var sut = new VoxelDownsampleOperator(Substitute.For<ILogger<VoxelDownsampleOperator>>());
+        var op = new Operator("voxel-disposed", OperatorType.VoxelDownsample, 0, 0);
+
+        var points = new OpenCvSharp.Mat(1, 3, OpenCvSharp.MatType.CV_32FC1);
+        var cloud = new PointCloudModel(points);
+        cloud.Dispose();
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["PointCloud"] = cloud });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("释放");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithTinyLeafSizeCausingVoxelOverflow_ShouldFail()
+    {
+        var sut = new VoxelDownsampleOperator(Substitute.For<ILogger<VoxelDownsampleOperator>>());
+        var op = new Operator("voxel-overflow", OperatorType.VoxelDownsample, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "LeafSize", "LeafSize", string.Empty, "double", 1e-6));
+
+        using var points = new OpenCvSharp.Mat(2, 3, OpenCvSharp.MatType.CV_32FC1);
+        var idx = points.GetGenericIndexer<float>();
+        idx[0, 0] = 0f; idx[0, 1] = 0f; idx[0, 2] = 0f;
+        idx[1, 0] = 5000f; idx[1, 1] = 0f; idx[1, 2] = 0f;
+
+        using var cloud = new PointCloudModel(points.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["PointCloud"] = cloud });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("超出安全范围");
+    }
 }

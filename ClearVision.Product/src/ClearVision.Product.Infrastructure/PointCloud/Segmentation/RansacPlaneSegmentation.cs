@@ -1,5 +1,6 @@
 using System.Numerics;
 using ClearVision.Product.Infrastructure.Memory;
+using ClearVision.Product.Infrastructure.Operators;
 using OpenCvSharp;
 
 namespace ClearVision.Product.Infrastructure.PointCloud.Segmentation;
@@ -15,14 +16,6 @@ public readonly record struct RansacPlaneResult(Vector3 Normal, float D, int[] I
 /// </summary>
 public sealed class RansacPlaneSegmentation
 {
-    private const int CoarseEvaluationThreshold = 200_000;
-    private const int MaxCoarseSamples = 32_768;
-    private const int MaxCandidatePlanes = 8;
-    private const int MaxSeedHashSamples = 1_024;
-    private const uint FnvOffset = 2166136261;
-    private const uint FnvPrime = 16777619;
-    private const int SeedFallback = 20260419;
-
     private readonly int? _seed;
     private readonly MatPool _pool;
 
@@ -36,487 +29,149 @@ public sealed class RansacPlaneSegmentation
         PointCloud cloud,
         float distanceThreshold = 0.01f,
         int maxIterations = 1000,
-        int minInliers = 100)
+        int minInliers = 100) =>
+        Segment(cloud, distanceThreshold, maxIterations, minInliers, CancellationToken.None);
+
+    public RansacPlaneResult Segment(
+        PointCloud cloud,
+        float distanceThreshold,
+        int maxIterations,
+        int minInliers,
+        CancellationToken cancellationToken)
     {
-        if (cloud == null)
-            throw new ArgumentNullException(nameof(cloud));
-        if (distanceThreshold <= 0 || !float.IsFinite(distanceThreshold))
+        ArgumentNullException.ThrowIfNull(cloud);
+        ObjectDisposedException.ThrowIf(cloud.IsDisposed, cloud);
+
+        if (distanceThreshold <= 0f || !float.IsFinite(distanceThreshold))
         {
             throw new ArgumentOutOfRangeException(nameof(distanceThreshold), "distanceThreshold must be positive and finite.");
         }
-        if (maxIterations <= 0)
-            throw new ArgumentOutOfRangeException(nameof(maxIterations), "maxIterations must be > 0.");
-        if (minInliers <= 0)
-            throw new ArgumentOutOfRangeException(nameof(minInliers), "minInliers must be > 0.");
 
-        var n = cloud.Count;
-        if (n < 3 || minInliers > n)
+        if (maxIterations <= 0)
         {
-            return new RansacPlaneResult(Vector3.Zero, 0, Array.Empty<int>());
+            throw new ArgumentOutOfRangeException(nameof(maxIterations), "maxIterations must be > 0.");
         }
 
+        if (minInliers <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(minInliers), "minInliers must be > 0.");
+        }
+
+        int n = cloud.Count;
+        if (n < 3 || minInliers > n)
+        {
+            return new RansacPlaneResult(Vector3.Zero, 0f, Array.Empty<int>());
+        }
+
+        var buffer = new Vector3[n];
         unsafe
         {
             var points = (float*)cloud.Points.DataPointer;
-            var pointStep = (int)cloud.Points.Step() / sizeof(float);
-            var rng = new Random(ResolveSeed(cloud, points, pointStep, distanceThreshold, maxIterations, minInliers));
-
-            var scratch = new int[n];
-            int bestCount = 0;
-            var bestInliers = Array.Empty<int>();
-            var bestNormal = Vector3.UnitZ;
-            float bestD = 0;
-
-            // Early stop once we have a very dominant plane.
-            var earlyStop = Math.Max(minInliers, (int)(n * 0.95));
-            var useCoarseEvaluation = n >= CoarseEvaluationThreshold && maxIterations > 16;
-            var coarseIndices = useCoarseEvaluation ? BuildCoarseSampleIndices(n) : Array.Empty<int>();
-            var candidatePlanes = useCoarseEvaluation ? new List<CandidatePlane>(MaxCandidatePlanes) : null;
-
-            for (int iter = 0; iter < maxIterations; iter++)
+            int pointStep = (int)cloud.Points.Step() / sizeof(float);
+            for (int i = 0; i < n; i++)
             {
-                if (!TrySample3Distinct(rng, n, out var i1, out var i2, out var i3))
-                {
-                    continue;
-                }
-
-                var p1 = ReadPoint(points, pointStep, i1);
-                var p2 = ReadPoint(points, pointStep, i2);
-                var p3 = ReadPoint(points, pointStep, i3);
-
-                var v1 = p2 - p1;
-                var v2 = p3 - p1;
-                var normal = Vector3.Cross(v1, v2);
-                var len2 = normal.LengthSquared();
-                if (len2 < 1e-18f)
-                {
-                    // Degenerate sample.
-                    continue;
-                }
-
-                normal = Vector3.Normalize(normal);
-                var d = -Vector3.Dot(normal, p1);
-                (normal, d) = CanonicalizePlane(normal, d);
-
-                if (useCoarseEvaluation)
-                {
-                    var coarseCount = CountInliers(points, pointStep, coarseIndices, normal, d, distanceThreshold);
-                    AddCandidate(candidatePlanes!, new CandidatePlane(normal, d, coarseCount));
-
-                    if (coarseCount >= coarseIndices.Length * 0.94)
-                    {
-                        break;
-                    }
-
-                    continue;
-                }
-
-                var count = CollectInliers(points, pointStep, n, normal, d, distanceThreshold, scratch);
-
-                if (count > bestCount ||
-                    (count == bestCount && IsPreferredPlane(normal, d, bestNormal, bestD)))
-                {
-                    bestCount = count;
-                    bestNormal = normal;
-                    bestD = d;
-                    bestInliers = scratch.AsSpan(0, count).ToArray();
-
-                    if (bestCount >= earlyStop)
-                    {
-                        break;
-                    }
-                }
-            }
-
-            if (useCoarseEvaluation)
-            {
-                foreach (var candidate in candidatePlanes!
-                             .OrderByDescending(x => x.InlierCount)
-                             .ThenBy(x => PlaneStableScore(x.Normal, x.D))
-                             .Take(MaxCandidatePlanes))
-                {
-                    var count = CollectInliers(points, pointStep, n, candidate.Normal, candidate.D, distanceThreshold, scratch);
-                    if (count > bestCount ||
-                        (count == bestCount && IsPreferredPlane(candidate.Normal, candidate.D, bestNormal, bestD)))
-                    {
-                        bestCount = count;
-                        bestNormal = candidate.Normal;
-                        bestD = candidate.D;
-                        bestInliers = scratch.AsSpan(0, count).ToArray();
-
-                        if (bestCount >= earlyStop)
-                        {
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (bestCount < minInliers)
-            {
-                return new RansacPlaneResult(Vector3.Zero, 0, Array.Empty<int>());
-            }
-
-            // Refine using PCA on inliers (smallest eigenvector of covariance matrix).
-            (bestNormal, bestD) = RefinePlanePca(points, pointStep, bestInliers, bestNormal);
-            (bestNormal, bestD) = CanonicalizePlane(bestNormal, bestD);
-
-            // Recompute inliers with refined model (keeps behavior consistent with threshold).
-            int refinedCount = CollectInliers(points, pointStep, n, bestNormal, bestD, distanceThreshold, scratch);
-
-            var refinedInliers = scratch.AsSpan(0, refinedCount).ToArray();
-            if (refinedInliers.Length < minInliers)
-            {
-                // Fall back to original inliers if refinement makes it worse.
-                refinedInliers = bestInliers;
-            }
-
-            return new RansacPlaneResult(bestNormal, bestD, refinedInliers);
-        }
-    }
-
-    private int[] BuildCoarseSampleIndices(int totalCount)
-    {
-        if (totalCount <= MaxCoarseSamples)
-        {
-            return Enumerable.Range(0, totalCount).ToArray();
-        }
-
-        var indices = new int[MaxCoarseSamples];
-        var step = totalCount / (double)MaxCoarseSamples;
-        for (int i = 0; i < indices.Length; i++)
-        {
-            indices[i] = Math.Min(totalCount - 1, (int)Math.Round(i * step));
-        }
-
-        return indices;
-    }
-
-    private static unsafe Vector3 ReadPoint(float* points, int pointStep, int index)
-    {
-        var row = points + index * pointStep;
-        return new Vector3(row[0], row[1], row[2]);
-    }
-
-    private static unsafe int CountInliers(float* points, int pointStep, int[] indices, Vector3 normal, float d, float distanceThreshold)
-    {
-        var nx = normal.X;
-        var ny = normal.Y;
-        var nz = normal.Z;
-        int count = 0;
-        for (int t = 0; t < indices.Length; t++)
-        {
-            var row = points + indices[t] * pointStep;
-            var signedDistance = nx * row[0] + ny * row[1] + nz * row[2] + d;
-            if (signedDistance <= distanceThreshold && signedDistance >= -distanceThreshold)
-            {
-                count++;
+                var row = points + i * pointStep;
+                buffer[i] = new Vector3(row[0], row[1], row[2]);
             }
         }
 
-        return count;
-    }
+        var coreResult = RansacPlaneSegmentationCore.Segment(
+            buffer,
+            distanceThreshold,
+            maxIterations,
+            minInliers,
+            _seed,
+            cancellationToken);
 
-    private static unsafe int CollectInliers(float* points, int pointStep, int pointCount, Vector3 normal, float d, float distanceThreshold, int[] scratch)
-    {
-        var nx = normal.X;
-        var ny = normal.Y;
-        var nz = normal.Z;
-        int count = 0;
-        for (int i = 0; i < pointCount; i++)
-        {
-            var row = points + i * pointStep;
-            var signedDistance = nx * row[0] + ny * row[1] + nz * row[2] + d;
-            if (signedDistance <= distanceThreshold && signedDistance >= -distanceThreshold)
-            {
-                scratch[count++] = i;
-            }
-        }
-
-        return count;
-    }
-
-    private static void AddCandidate(List<CandidatePlane> candidates, CandidatePlane candidate)
-    {
-        if (candidates.Count < MaxCandidatePlanes)
-        {
-            candidates.Add(candidate);
-            return;
-        }
-
-        int minIndex = 0;
-        for (int i = 1; i < candidates.Count; i++)
-        {
-            if (candidates[i].InlierCount < candidates[minIndex].InlierCount)
-            {
-                minIndex = i;
-            }
-        }
-
-        if (candidate.InlierCount > candidates[minIndex].InlierCount ||
-            (candidate.InlierCount == candidates[minIndex].InlierCount &&
-             IsPreferredPlane(candidate.Normal, candidate.D, candidates[minIndex].Normal, candidates[minIndex].D)))
-        {
-            candidates[minIndex] = candidate;
-        }
+        return new RansacPlaneResult(coreResult.Normal, coreResult.D, coreResult.Inliers);
     }
 
     public PointCloud ExtractInlierCloud(PointCloud input, ReadOnlySpan<int> inliers)
     {
-        if (input == null)
-            throw new ArgumentNullException(nameof(input));
+        ArgumentNullException.ThrowIfNull(input);
+        ObjectDisposedException.ThrowIf(input.IsDisposed, input);
 
-        var n = inliers.Length;
-        var hasColors = input.Colors != null;
-        var hasNormals = input.Normals != null;
+        int n = inliers.Length;
+        bool hasColors = input.Colors != null;
+        bool hasNormals = input.Normals != null;
 
         if (n == 0)
         {
-            return new PointCloud(
-                new Mat(0, 3, MatType.CV_32FC1),
-                hasColors ? new Mat(0, 3, MatType.CV_8UC1) : null,
-                hasNormals ? new Mat(0, 3, MatType.CV_32FC1) : null,
-                isOrganized: false,
-                pool: _pool);
-        }
-
-        var outPoints = _pool.Rent(width: 3, height: n, type: MatType.CV_32FC1);
-        var outColors = hasColors ? _pool.Rent(width: 3, height: n, type: MatType.CV_8UC1) : null;
-        var outNormals = hasNormals ? _pool.Rent(width: 3, height: n, type: MatType.CV_32FC1) : null;
-
-        var srcP = input.Points.GetGenericIndexer<float>();
-        var dstP = outPoints.GetGenericIndexer<float>();
-        var srcC = input.Colors?.GetGenericIndexer<byte>();
-        var dstC = outColors?.GetGenericIndexer<byte>();
-        var srcN = input.Normals?.GetGenericIndexer<float>();
-        var dstN = outNormals?.GetGenericIndexer<float>();
-
-        for (int r = 0; r < n; r++)
-        {
-            var i = inliers[r];
-            dstP[r, 0] = srcP[i, 0];
-            dstP[r, 1] = srcP[i, 1];
-            dstP[r, 2] = srcP[i, 2];
-
-            if (dstC != null && srcC != null)
+            Mat? emptyPoints = null;
+            Mat? emptyColors = null;
+            Mat? emptyNormals = null;
+            try
             {
-                dstC[r, 0] = srcC[i, 0];
-                dstC[r, 1] = srcC[i, 1];
-                dstC[r, 2] = srcC[i, 2];
+                emptyPoints = new Mat(0, 3, MatType.CV_32FC1);
+                emptyColors = hasColors ? new Mat(0, 3, MatType.CV_8UC1) : null;
+                emptyNormals = hasNormals ? new Mat(0, 3, MatType.CV_32FC1) : null;
+                return new PointCloud(emptyPoints, emptyColors, emptyNormals, isOrganized: false, pool: _pool);
             }
-
-            if (dstN != null && srcN != null)
+            catch
             {
-                dstN[r, 0] = srcN[i, 0];
-                dstN[r, 1] = srcN[i, 1];
-                dstN[r, 2] = srcN[i, 2];
+                emptyPoints?.Dispose();
+                emptyColors?.Dispose();
+                emptyNormals?.Dispose();
+                throw;
             }
         }
 
-        return new PointCloud(outPoints, outColors, outNormals, isOrganized: false, pool: _pool);
-    }
-
-    private static bool TrySample3Distinct(Random rng, int n, out int i1, out int i2, out int i3)
-    {
-        // Avoid unbounded loops on tiny n.
-        for (int attempt = 0; attempt < 16; attempt++)
+        Mat? outPoints = null;
+        Mat? outColors = null;
+        Mat? outNormals = null;
+        bool transferred = false;
+        try
         {
-            i1 = rng.Next(n);
-            i2 = rng.Next(n);
-            i3 = rng.Next(n);
-            if (i1 != i2 && i1 != i3 && i2 != i3)
+            outPoints = _pool.Rent(width: 3, height: n, type: MatType.CV_32FC1);
+            outColors = hasColors ? _pool.Rent(width: 3, height: n, type: MatType.CV_8UC1) : null;
+            outNormals = hasNormals ? _pool.Rent(width: 3, height: n, type: MatType.CV_32FC1) : null;
+
+            var srcP = input.Points.GetGenericIndexer<float>();
+            var dstP = outPoints.GetGenericIndexer<float>();
+            var srcC = input.Colors?.GetGenericIndexer<byte>();
+            var dstC = outColors?.GetGenericIndexer<byte>();
+            var srcN = input.Normals?.GetGenericIndexer<float>();
+            var dstN = outNormals?.GetGenericIndexer<float>();
+
+            for (int r = 0; r < n; r++)
             {
-                return true;
-            }
-        }
+                int i = inliers[r];
+                if ((uint)i >= (uint)input.Count)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(inliers), $"Inlier index {i} is out of range [0, {input.Count}).");
+                }
 
-        i1 = i2 = i3 = 0;
-        return false;
-    }
+                dstP[r, 0] = srcP[i, 0];
+                dstP[r, 1] = srcP[i, 1];
+                dstP[r, 2] = srcP[i, 2];
 
-    private static unsafe (Vector3 Normal, float D) RefinePlanePca(
-        float* points,
-        int pointStep,
-        int[] inliers,
-        Vector3 fallbackNormal)
-    {
-        if (inliers.Length < 3)
-        {
-            return (fallbackNormal, 0);
-        }
+                if (dstC != null && srcC != null)
+                {
+                    dstC[r, 0] = srcC[i, 0];
+                    dstC[r, 1] = srcC[i, 1];
+                    dstC[r, 2] = srcC[i, 2];
+                }
 
-        // Centroid
-        double cx = 0, cy = 0, cz = 0;
-        for (int t = 0; t < inliers.Length; t++)
-        {
-            var row = points + inliers[t] * pointStep;
-            cx += row[0];
-            cy += row[1];
-            cz += row[2];
-        }
-
-        var inv = 1.0 / inliers.Length;
-        cx *= inv;
-        cy *= inv;
-        cz *= inv;
-
-        // Covariance
-        double xx = 0, xy = 0, xz = 0, yy = 0, yz = 0, zz = 0;
-        for (int t = 0; t < inliers.Length; t++)
-        {
-            var row = points + inliers[t] * pointStep;
-            var x = row[0] - cx;
-            var y = row[1] - cy;
-            var z = row[2] - cz;
-            xx += x * x;
-            xy += x * y;
-            xz += x * z;
-            yy += y * y;
-            yz += y * z;
-            zz += z * z;
-        }
-
-        xx *= inv;
-        xy *= inv;
-        xz *= inv;
-        yy *= inv;
-        yz *= inv;
-        zz *= inv;
-
-        using var cov = new Mat(3, 3, MatType.CV_64FC1);
-        cov.Set(0, 0, xx);
-        cov.Set(0, 1, xy);
-        cov.Set(0, 2, xz);
-        cov.Set(1, 0, xy);
-        cov.Set(1, 1, yy);
-        cov.Set(1, 2, yz);
-        cov.Set(2, 0, xz);
-        cov.Set(2, 1, yz);
-        cov.Set(2, 2, zz);
-
-        using var eigenValues = new Mat();
-        using var eigenVectors = new Mat();
-        if (!Cv2.Eigen(cov, eigenValues, eigenVectors))
-        {
-            return (fallbackNormal, 0);
-        }
-
-        // OpenCV returns eigenvalues in descending order and eigenvectors as rows.
-        var ev = eigenVectors.GetGenericIndexer<double>();
-        var normal = new Vector3((float)ev[2, 0], (float)ev[2, 1], (float)ev[2, 2]);
-        if (normal.LengthSquared() < 1e-18f)
-        {
-            normal = fallbackNormal;
-        }
-        else
-        {
-            normal = Vector3.Normalize(normal);
-        }
-
-        // Keep normal direction consistent with the original best normal to avoid sign flips.
-        if (Vector3.Dot(normal, fallbackNormal) < 0)
-        {
-            normal = -normal;
-        }
-
-        var centroid = new Vector3((float)cx, (float)cy, (float)cz);
-        var d = -Vector3.Dot(normal, centroid);
-        return (normal, d);
-    }
-
-    private unsafe int ResolveSeed(
-        PointCloud cloud,
-        float* points,
-        int pointStep,
-        float distanceThreshold,
-        int maxIterations,
-        int minInliers)
-    {
-        if (_seed.HasValue)
-        {
-            return _seed.Value;
-        }
-
-        unchecked
-        {
-            uint hash = FnvOffset;
-            Mix(ref hash, (uint)cloud.Count);
-            Mix(ref hash, (uint)maxIterations);
-            Mix(ref hash, (uint)minInliers);
-            Mix(ref hash, (uint)BitConverter.SingleToInt32Bits(distanceThreshold));
-
-            int sampleCount = Math.Min(cloud.Count, MaxSeedHashSamples);
-            int step = Math.Max(1, cloud.Count / Math.Max(1, sampleCount));
-
-            for (int i = 0; i < cloud.Count; i += step)
-            {
-                var row = points + i * pointStep;
-                Mix(ref hash, (uint)BitConverter.SingleToInt32Bits(row[0]));
-                Mix(ref hash, (uint)BitConverter.SingleToInt32Bits(row[1]));
-                Mix(ref hash, (uint)BitConverter.SingleToInt32Bits(row[2]));
+                if (dstN != null && srcN != null)
+                {
+                    dstN[r, 0] = srcN[i, 0];
+                    dstN[r, 1] = srcN[i, 1];
+                    dstN[r, 2] = srcN[i, 2];
+                }
             }
 
-            var last = cloud.Count - 1;
-            if (last >= 0 && last % step != 0)
+            var cloud = new PointCloud(outPoints, outColors, outNormals, isOrganized: false, pool: _pool);
+            transferred = true;
+            return cloud;
+        }
+        finally
+        {
+            if (!transferred)
             {
-                var row = points + last * pointStep;
-                Mix(ref hash, (uint)BitConverter.SingleToInt32Bits(row[0]));
-                Mix(ref hash, (uint)BitConverter.SingleToInt32Bits(row[1]));
-                Mix(ref hash, (uint)BitConverter.SingleToInt32Bits(row[2]));
+                if (outPoints != null) _pool.Return(outPoints);
+                if (outColors != null) _pool.Return(outColors);
+                if (outNormals != null) _pool.Return(outNormals);
             }
-
-            var seed = (int)(hash & 0x7fffffff);
-            return seed == 0 ? SeedFallback : seed;
         }
     }
-
-    private static void Mix(ref uint hash, uint value)
-    {
-        hash ^= value;
-        hash *= FnvPrime;
-    }
-
-    private static bool IsPreferredPlane(Vector3 candidateNormal, float candidateD, Vector3 currentNormal, float currentD)
-    {
-        return PlaneStableScore(candidateNormal, candidateD) < PlaneStableScore(currentNormal, currentD);
-    }
-
-    private static double PlaneStableScore(Vector3 normal, float d)
-    {
-        var (cn, cd) = CanonicalizePlane(normal, d);
-        return
-            Math.Round(Math.Abs(cd), 9) * 1_000_000_000_000.0 +
-            Math.Round(cn.Z, 9) * 1_000_000.0 +
-            Math.Round(cn.Y, 9) * 1_000.0 +
-            Math.Round(cn.X, 9);
-    }
-
-    private static (Vector3 Normal, float D) CanonicalizePlane(Vector3 normal, float d)
-    {
-        if (normal.LengthSquared() < 1e-18f)
-        {
-            return (normal, d);
-        }
-
-        normal = Vector3.Normalize(normal);
-
-        var ax = MathF.Abs(normal.X);
-        var ay = MathF.Abs(normal.Y);
-        var az = MathF.Abs(normal.Z);
-
-        bool flip = (az >= ay && az >= ax && normal.Z < 0f) ||
-                    (ay > az && ay >= ax && normal.Y < 0f) ||
-                    (ax > az && ax > ay && normal.X < 0f);
-
-        if (flip)
-        {
-            normal = -normal;
-            d = -d;
-        }
-
-        return (normal, d);
-    }
-
-    private readonly record struct CandidatePlane(Vector3 Normal, float D, int InlierCount);
 }
-

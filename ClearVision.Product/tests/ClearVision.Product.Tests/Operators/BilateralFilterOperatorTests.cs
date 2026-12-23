@@ -52,4 +52,32 @@ public class BilateralFilterOperatorTests
         var op = new Operator("测试", OperatorType.BilateralFilter, 0, 0);
         _operator.ValidateParameters(op).IsValid.Should().BeTrue();
     }
+
+    [Fact]
+    public void ValidateParameters_WithInvalidSigmaColor_ShouldBeInvalid()
+    {
+        var op = new Operator("测试", OperatorType.BilateralFilter, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("SigmaColor", "NaN", "double"));
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithConflictingImagePorts_ShouldReturnFailure()
+    {
+        var op = new Operator("测试", OperatorType.BilateralFilter, 0, 0);
+        using var image1 = TestHelpers.CreateTestImage();
+        using var image2 = TestHelpers.CreateTestImage();
+        image1.AddRef();
+        image2.AddRef();
+        var inputs = new Dictionary<string, object>
+        {
+            ["Image"] = image1,
+            ["image"] = image2
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("冲突");
+    }
 }

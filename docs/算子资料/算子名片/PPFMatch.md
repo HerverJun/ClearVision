@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `PointCloud3D` |
 | 分类 (Category) | 3D点云 |
 | 分类顺序 (CategoryOrder) | 10 |
-| 版本 (Version) | `1.0.5` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -38,7 +38,6 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `PPFMatcher.Match (Quantized 4D PPF ModelHashCache -> Scene Sampling Hash Lookup -> 3D RANSAC Rigid SVD -> Symmetry/Stability/Normal Verification)`
-- `OperatorBase.Get*Param(...)`
 - `PPFMatcher.Match`
 - `PPFMatcher.MinimumRecommendedStabilityScore`
 - `PPFMatcher.MinimumRecommendedNormalConsistency`
@@ -98,8 +97,11 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`64C1481E58AE01423A270C4BC01CD0E681D05FEC081E9DA27F4A9314920261FB`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`2A88FF6823F6E9992811EF8AF5D00A0B123B3EFAEF2DCAD0A812CD4F3BC4B2F1`
+- `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs`
+- `type:ClearVision.Product.Infrastructure.Operators.PPFEstimationCore`
+- `type:ClearVision.Product.Infrastructure.Operators.PPFMatchCore`
+- `type:ClearVision.Product.Infrastructure.PointCloud.Matching.PPFMatcher`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -115,7 +117,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 9 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：无初始位姿先验的三维散乱工件抓取引导粗定位（为下游 ICP 精配准提供初始 4x4 刚体变换矩阵）。
@@ -132,4 +134,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.5 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

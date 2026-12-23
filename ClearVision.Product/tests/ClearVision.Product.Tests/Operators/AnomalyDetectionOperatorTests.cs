@@ -375,6 +375,85 @@ public sealed class AnomalyDetectionOperatorTests
         validation.IsValid.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task ExecuteAsync_TrainModeWithLowercasePorts_ShouldNormalizeAndSucceed()
+    {
+        var sut = new AnomalyDetectionOperator(Substitute.For<ILogger<AnomalyDetectionOperator>>());
+        var featureBankPath = Path.Combine(Path.GetTempPath(), $"anomaly-bank-lower-{Guid.NewGuid():N}.json");
+        var op = CreateTrainOperator(featureBankPath);
+
+        using var normalA = CreateUniformImage(new Scalar(90, 90, 90));
+        using var normalB = CreateUniformImage(new Scalar(100, 100, 100));
+        using var preview = CreateUniformImage(new Scalar(95, 95, 95));
+        normalA.AddRef();
+        normalB.AddRef();
+        preview.AddRef();
+
+        try
+        {
+            var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+            {
+                ["image"] = preview,
+                ["normalimages"] = new[] { normalA, normalB }
+            });
+
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            File.Exists(featureBankPath).Should().BeTrue();
+            DisposeOutputs(result.OutputData);
+        }
+        finally
+        {
+            if (File.Exists(featureBankPath))
+            {
+                File.Delete(featureBankPath);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDuplicateCasePorts_ShouldFail()
+    {
+        var sut = new AnomalyDetectionOperator(Substitute.For<ILogger<AnomalyDetectionOperator>>());
+        var op = CreateTrainOperator(Path.Combine(Path.GetTempPath(), $"anomaly-bank-dup-{Guid.NewGuid():N}.json"));
+
+        using var normalA = CreateUniformImage(new Scalar(90, 90, 90));
+        normalA.AddRef();
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["NormalImages"] = new[] { normalA },
+            ["normalimages"] = new[] { normalA }
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("NormalImages");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNaNThreshold_ShouldFailSafely()
+    {
+        var sut = new AnomalyDetectionOperator(Substitute.For<ILogger<AnomalyDetectionOperator>>());
+        var op = new Operator("anomaly_train_nan", OperatorType.AnomalyDetection, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Mode", "train", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("SaveFeatureBankPath", Path.Combine(Path.GetTempPath(), $"anomaly-bank-nan-{Guid.NewGuid():N}.json"), "file"));
+        op.AddParameter(TestHelpers.CreateParameter("Backbone", "simple_patchcore", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("PatchSize", 24, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("PatchStride", 12, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("CoresetRatio", 1.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", double.NaN, "double"));
+
+        using var normalA = CreateUniformImage(new Scalar(90, 90, 90));
+        normalA.AddRef();
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["NormalImages"] = new[] { normalA }
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("Threshold");
+    }
+
     private static Operator CreateTrainOperator(string featureBankPath)
     {
         var op = new Operator("anomaly_train", OperatorType.AnomalyDetection, 0, 0);

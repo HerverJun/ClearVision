@@ -20,7 +20,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.ImagePreprocessing,
     IconName = "filter",
     Keywords = new[] { "双边", "滤波", "边缘保留", "平滑", "纹理", "Bilateral", "Edge-preserving" },
-    Version = "1.1.0"
+    Version = "1.2.0"
 )]
 [AlgorithmInfo(
     Name = "保边双边平滑滤波",
@@ -35,6 +35,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [OperatorImageContractProvider(typeof(SpatialFilterImageContractProvider))]
+[OperatorGenerationDependency(typeof(SpatialFilterCore))]
 [OperatorGenerationDependency(typeof(SpatialFilterKernel))]
 [InputPort("Image", "图像", PortDataType.Image, IsRequired = true, Description = "待执行保边平滑的输入图像，仅支持 CV_8U 或 CV_32F 位深的单通道灰度图或三通道彩色图（拒绝含 NaN/Infinity 的浮点图）。")]
 [OutputPort("Image", "图像", PortDataType.Image, Description = "双边滤波去噪后的输出图像，完整保留输入图像的分辨率、通道数与数值位深。")]
@@ -54,14 +55,20 @@ public class BilateralFilterOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
+        if (!SpatialFilterCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!SpatialFilterCore.TryBuildAndValidateSettings(@operator, SpatialFilterMode.Bilateral, out var settings, out var validationError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
+        }
+
+        if (!TryGetInputImage(inputs, SpatialFilterCore.ImagePortName, out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
         }
-
-        var diameter = GetIntParam(@operator, "Diameter", 9, min: 1, max: 25);
-        var sigmaColor = GetDoubleParam(@operator, "SigmaColor", 75.0, min: 1, max: 255);
-        var sigmaSpace = GetDoubleParam(@operator, "SigmaSpace", 75.0, min: 1, max: 255);
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
@@ -69,14 +76,7 @@ public class BilateralFilterOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("无法解码输入图像"));
         }
 
-        var settings = new SpatialFilterSettings(
-            SpatialFilterMode.Bilateral,
-            BorderType: 4,
-            Diameter: diameter,
-            SigmaColor: sigmaColor,
-            SigmaSpace: sigmaSpace);
-        if (!SpatialFilterKernel.TryValidate(settings, out var validationError) ||
-            !SpatialFilterKernel.TryValidateInput(src, settings, OperatorType.BilateralFilter, out validationError))
+        if (!SpatialFilterKernel.TryValidateInput(src, settings, OperatorType.BilateralFilter, out validationError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
         }
@@ -97,27 +97,13 @@ public class BilateralFilterOperator : OperatorBase
         return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(dst, new Dictionary<string, object>
         {
             ["FilterMode"] = applied.Mode.ToString(),
-            ["DiameterRequested"] = diameter,
+            ["DiameterRequested"] = settings.Diameter,
             ["DiameterApplied"] = applied.Diameter,
             ["SigmaColorApplied"] = applied.SigmaColor,
             ["SigmaSpaceApplied"] = applied.SigmaSpace
         })));
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var diameter = GetIntParam(@operator, "Diameter", 9);
-        var sigmaColor = GetDoubleParam(@operator, "SigmaColor", 75.0);
-        var sigmaSpace = GetDoubleParam(@operator, "SigmaSpace", 75.0);
-
-        var settings = new SpatialFilterSettings(
-            SpatialFilterMode.Bilateral,
-            BorderType: 4,
-            Diameter: diameter,
-            SigmaColor: sigmaColor,
-            SigmaSpace: sigmaSpace);
-        return SpatialFilterKernel.TryValidate(settings, out var error)
-            ? ValidationResult.Valid()
-            : ValidationResult.Invalid(error);
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        SpatialFilterCore.ValidateParameters(@operator, SpatialFilterMode.Bilateral);
 }

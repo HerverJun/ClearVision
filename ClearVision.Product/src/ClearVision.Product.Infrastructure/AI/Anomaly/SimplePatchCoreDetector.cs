@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ClearVision.Product.Infrastructure.Operators;
 using OpenCvSharp;
 
 namespace ClearVision.Product.Infrastructure.AI.Anomaly;
@@ -139,9 +140,8 @@ public static class SimplePatchCoreDetector
         }
 
         var selected = SelectCoreset(allFeatures, options.CoresetRatio);
-        var distances = ComputeNearestNeighborDistances(selected, includeSelf: false);
-        var mean = distances.Count == 0 ? 0d : distances.Average();
-        var variance = distances.Count == 0 ? 0d : distances.Average(x => Math.Pow(x - mean, 2));
+        var distances = AnomalyDetectionCore.ComputeNearestNeighborDistances(selected, includeSelf: false);
+        var stats = AnomalyDetectionCore.ComputeDistanceStats(distances);
 
         var featureSchemaVersion = GetFeatureSchemaVersion(options);
         return new SimplePatchCoreFeatureBank
@@ -160,8 +160,8 @@ public static class SimplePatchCoreDetector
             PreprocessFingerprint = options.PreprocessFingerprint,
             FeatureBankIdentitySha256 = ComputeFeatureBankIdentity(options, featureSchemaVersion),
             TrainingImageCount = trainingImageCount,
-            MeanNearestDistance = mean,
-            StdNearestDistance = Math.Sqrt(variance)
+            MeanNearestDistance = stats.Mean,
+            StdNearestDistance = stats.Std
         };
     }
 
@@ -209,15 +209,15 @@ public static class SimplePatchCoreDetector
         var maxScore = 0f;
         foreach (var patch in patches)
         {
-            var distance = ComputeNearestDistance(patch.Feature, bank.Features);
-            var normalized = NormalizeDistance(distance, bank);
+            var distance = AnomalyDetectionCore.ComputeNearestDistance(patch.Feature, bank.Features);
+            var normalized = AnomalyDetectionCore.NormalizeDistance(distance, bank.MeanNearestDistance, bank.StdNearestDistance);
             maxScore = Math.Max(maxScore, normalized);
 
             using var roi = new Mat(patchScoreMap, patch.Region);
             roi.SetTo(Math.Max(normalized, (float)roi.Mean().Val0));
         }
 
-        var clampedThreshold = (float)Math.Clamp(threshold, 0d, 1d);
+        var clampedThreshold = AnomalyDetectionCore.ClampThreshold(threshold);
 
         using var blurred = new Mat();
         Cv2.GaussianBlur(patchScoreMap, blurred, new Size(0, 0), 3.0);
@@ -234,7 +234,7 @@ public static class SimplePatchCoreDetector
         return new SimplePatchCoreAnalysisResult
         {
             Score = maxScore,
-            IsAnomaly = maxScore >= clampedThreshold,
+            IsAnomaly = AnomalyDetectionCore.IsScoreAnomaly(maxScore, clampedThreshold),
             Heatmap = heatmap,
             ScoreMap = blurred.Clone(),
             Mask = mask,
@@ -336,19 +336,10 @@ public static class SimplePatchCoreDetector
 
     private static List<PatchFeature> ExtractOnnxEmbeddingFeatures(Mat image, SimplePatchCoreOptions options)
     {
-        var patchSize = Math.Min(Math.Min(options.PatchSize, image.Rows), image.Cols);
-        var stride = Math.Max(1, options.PatchStride);
-        var positionsY = EnumeratePatchPositions(image.Rows, patchSize, stride);
-        var positionsX = EnumeratePatchPositions(image.Cols, patchSize, stride);
-
-        var regions = new List<Rect>();
-        foreach (var y in positionsY)
-        {
-            foreach (var x in positionsX)
-            {
-                regions.Add(new Rect(x, y, patchSize, patchSize));
-            }
-        }
+        var regions = AnomalyDetectionCore
+            .ComputePatchRegions(image.Cols, image.Rows, options.PatchSize, options.PatchStride)
+            .Select(r => new Rect(r.X, r.Y, r.Width, r.Height))
+            .ToList();
 
         if (regions.Count == 0)
         {
@@ -415,61 +406,32 @@ public static class SimplePatchCoreDetector
         Cv2.Sobel(gray, gradY, MatType.CV_32FC1, 0, 1, 3);
         Cv2.Magnitude(gradX, gradY, gradMagnitude);
 
-        var patchSize = Math.Min(Math.Min(options.PatchSize, image.Rows), image.Cols);
-        var stride = Math.Max(1, options.PatchStride);
-        var positionsY = EnumeratePatchPositions(image.Rows, patchSize, stride);
-        var positionsX = EnumeratePatchPositions(image.Cols, patchSize, stride);
-
-        var features = new List<PatchFeature>();
-        foreach (var y in positionsY)
+        var regions = AnomalyDetectionCore.ComputePatchRegions(image.Cols, image.Rows, options.PatchSize, options.PatchStride);
+        var features = new List<PatchFeature>(regions.Count);
+        foreach (var r in regions)
         {
-            foreach (var x in positionsX)
+            var region = new Rect(r.X, r.Y, r.Width, r.Height);
+            using var labPatch = new Mat(lab, region);
+            using var gradientPatch = new Mat(gradMagnitude, region);
+
+            Cv2.MeanStdDev(labPatch, out var mean, out var stddev);
+            var gradientMean = Cv2.Mean(gradientPatch).Val0;
+
+            var feature = new float[]
             {
-                var region = new Rect(x, y, patchSize, patchSize);
-                using var labPatch = new Mat(lab, region);
-                using var gradientPatch = new Mat(gradMagnitude, region);
+                (float)(mean.Val0 / 255.0),
+                (float)(mean.Val1 / 255.0),
+                (float)(mean.Val2 / 255.0),
+                (float)(stddev.Val0 / 255.0),
+                (float)(stddev.Val1 / 255.0),
+                (float)(stddev.Val2 / 255.0),
+                (float)(gradientMean / 255.0)
+            };
 
-                Cv2.MeanStdDev(labPatch, out var mean, out var stddev);
-                var gradientMean = Cv2.Mean(gradientPatch).Val0;
-
-                var feature = new float[]
-                {
-                    (float)(mean.Val0 / 255.0),
-                    (float)(mean.Val1 / 255.0),
-                    (float)(mean.Val2 / 255.0),
-                    (float)(stddev.Val0 / 255.0),
-                    (float)(stddev.Val1 / 255.0),
-                    (float)(stddev.Val2 / 255.0),
-                    (float)(gradientMean / 255.0)
-                };
-
-                features.Add(new PatchFeature(region, feature));
-            }
+            features.Add(new PatchFeature(region, feature));
         }
 
         return features;
-    }
-
-    private static List<int> EnumeratePatchPositions(int length, int patchSize, int stride)
-    {
-        var positions = new List<int>();
-        if (length <= patchSize)
-        {
-            positions.Add(0);
-            return positions;
-        }
-
-        for (var start = 0; start <= length - patchSize; start += stride)
-        {
-            positions.Add(start);
-        }
-
-        if (positions[^1] != length - patchSize)
-        {
-            positions.Add(length - patchSize);
-        }
-
-        return positions;
     }
 
     private static SimplePatchCoreOptions CreateAnalysisOptions(SimplePatchCoreFeatureBank bank, SimplePatchCoreOptions? overrideOptions)
@@ -577,150 +539,14 @@ public static class SimplePatchCoreDetector
 
     private static List<float[]> SelectCoreset(IReadOnlyList<float[]> features, double ratio)
     {
-        if (features.Count == 0)
+        var indices = AnomalyDetectionCore.SelectCoresetIndices(features, ratio);
+        var selected = new List<float[]>(indices.Count);
+        foreach (var index in indices)
         {
-            throw new InvalidOperationException("Feature collection is empty.");
-        }
-
-        var sampleCount = Math.Clamp((int)Math.Round(features.Count * Math.Clamp(ratio, 1d / features.Count, 1d)), 1, features.Count);
-        if (sampleCount >= features.Count)
-        {
-            return features.Select(CloneFeature).ToList();
-        }
-
-        var selected = new List<float[]>(sampleCount);
-        var selectedIndices = new bool[features.Count];
-        var minDistancesToSelected = new double[features.Count];
-        Array.Fill(minDistancesToSelected, double.PositiveInfinity);
-
-        var seedIndex = Enumerable.Range(0, features.Count)
-            .OrderByDescending(i => SquaredNorm(features[i]))
-            .First();
-
-        selectedIndices[seedIndex] = true;
-        selected.Add(CloneFeature(features[seedIndex]));
-        UpdateMinDistances(features, selectedIndices, minDistancesToSelected, features[seedIndex]);
-
-        while (selected.Count < sampleCount)
-        {
-            var bestIndex = -1;
-            var bestDistance = double.NegativeInfinity;
-
-            for (var i = 0; i < features.Count; i++)
-            {
-                if (selectedIndices[i])
-                {
-                    continue;
-                }
-
-                if (minDistancesToSelected[i] > bestDistance)
-                {
-                    bestDistance = minDistancesToSelected[i];
-                    bestIndex = i;
-                }
-            }
-
-            if (bestIndex < 0)
-            {
-                break;
-            }
-
-            selectedIndices[bestIndex] = true;
-            selected.Add(CloneFeature(features[bestIndex]));
-            UpdateMinDistances(features, selectedIndices, minDistancesToSelected, features[bestIndex]);
+            selected.Add(CloneFeature(features[index]));
         }
 
         return selected;
-    }
-
-    private static void UpdateMinDistances(
-        IReadOnlyList<float[]> features,
-        IReadOnlyList<bool> selectedIndices,
-        double[] minDistancesToSelected,
-        IReadOnlyList<float> selectedFeature)
-    {
-        for (var i = 0; i < features.Count; i++)
-        {
-            if (selectedIndices[i])
-            {
-                minDistancesToSelected[i] = 0d;
-                continue;
-            }
-
-            var distance = SquaredDistance(features[i], selectedFeature);
-            if (distance < minDistancesToSelected[i])
-            {
-                minDistancesToSelected[i] = distance;
-            }
-        }
-    }
-
-    private static List<double> ComputeNearestNeighborDistances(IReadOnlyList<float[]> features, bool includeSelf)
-    {
-        var distances = new List<double>(features.Count);
-        for (var i = 0; i < features.Count; i++)
-        {
-            var best = double.PositiveInfinity;
-            for (var j = 0; j < features.Count; j++)
-            {
-                if (!includeSelf && i == j)
-                {
-                    continue;
-                }
-
-                best = Math.Min(best, Math.Sqrt(SquaredDistance(features[i], features[j])));
-            }
-
-            if (!double.IsInfinity(best))
-            {
-                distances.Add(best);
-            }
-        }
-
-        return distances;
-    }
-
-    private static float NormalizeDistance(double distance, SimplePatchCoreFeatureBank bank)
-    {
-        var baseline = bank.MeanNearestDistance;
-        var span = Math.Max(1e-6, bank.StdNearestDistance * 3.0 + baseline);
-        var normalized = (distance - baseline) / span;
-        return (float)Math.Clamp(normalized, 0d, 1d);
-    }
-
-    private static double ComputeNearestDistance(float[] feature, IReadOnlyList<float[]> bank)
-    {
-        var best = double.PositiveInfinity;
-        foreach (var candidate in bank)
-        {
-            best = Math.Min(best, Math.Sqrt(SquaredDistance(feature, candidate)));
-        }
-
-        return best;
-    }
-
-    private static double SquaredNorm(IReadOnlyList<float> feature)
-    {
-        double sum = 0;
-        for (var i = 0; i < feature.Count; i++)
-        {
-            sum += feature[i] * feature[i];
-        }
-
-        return sum;
-    }
-
-    private static double SquaredDistance(IReadOnlyList<float> left, IReadOnlyList<float> right)
-    {
-        double sum = 0;
-        var length = Math.Min(left.Count, right.Count);
-        for (var i = 0; i < length; i++)
-        {
-            var delta = left[i] - right[i];
-            sum += delta * delta;
-        }
-
-        return sum;
     }
 
     private static float[] CloneFeature(float[] feature)

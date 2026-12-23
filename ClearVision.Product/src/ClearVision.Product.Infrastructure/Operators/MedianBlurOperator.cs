@@ -20,7 +20,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.ImagePreprocessing,
     IconName = "filter",
     Keywords = new[] { "中值", "滤波", "椒盐噪声", "去噪", "Median", "Filter", "Salt and pepper" },
-    Version = "1.1.0"
+    Version = "1.2.0"
 )]
 [AlgorithmInfo(
     Name = "非线性顺序统计中值平滑滤波",
@@ -35,6 +35,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [OperatorImageContractProvider(typeof(SpatialFilterImageContractProvider))]
+[OperatorGenerationDependency(typeof(SpatialFilterCore))]
 [OperatorGenerationDependency(typeof(SpatialFilterKernel))]
 [InputPort("Image", "图像", PortDataType.Image, IsRequired = true, Description = "待去除脉冲/椒盐噪声的输入图像（1/3/4 通道，拒绝 NaN/Infinity；核 3/5 支持 8U/16U/32F，核 >=7 仅支持 8U）。")]
 [OutputPort("Image", "图像", PortDataType.Image, Description = "经邻域中位数非线性平滑后的输出图像，完整保留输入图像的分辨率、通道数与数值位深。")]
@@ -52,12 +53,20 @@ public class MedianBlurOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
+        if (!SpatialFilterCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!SpatialFilterCore.TryBuildAndValidateSettings(@operator, SpatialFilterMode.Median, out var settings, out var validationError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
+        }
+
+        if (!TryGetInputImage(inputs, SpatialFilterCore.ImagePortName, out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
         }
-
-        var kernelSize = GetIntParam(@operator, "KernelSize", 5, min: 1, max: 31);
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
@@ -65,11 +74,7 @@ public class MedianBlurOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("无法解码输入图像"));
         }
 
-        var settings = new SpatialFilterSettings(
-            SpatialFilterMode.Median,
-            KernelSize: kernelSize);
-        if (!SpatialFilterKernel.TryValidate(settings, out var validationError) ||
-            !SpatialFilterKernel.TryValidateInput(src, settings, OperatorType.MedianBlur, out validationError))
+        if (!SpatialFilterKernel.TryValidateInput(src, settings, OperatorType.MedianBlur, out validationError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
         }
@@ -94,12 +99,6 @@ public class MedianBlurOperator : OperatorBase
         })));
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var kernelSize = GetIntParam(@operator, "KernelSize", 5);
-        var settings = new SpatialFilterSettings(SpatialFilterMode.Median, KernelSize: kernelSize);
-        return SpatialFilterKernel.TryValidate(settings, out var error)
-            ? ValidationResult.Valid()
-            : ValidationResult.Invalid(error);
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        SpatialFilterCore.ValidateParameters(@operator, SpatialFilterMode.Median);
 }

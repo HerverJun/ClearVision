@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `PointCloud3D` |
 | 分类 (Category) | 3D点云 |
 | 分类顺序 (CategoryOrder) | 10 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：每次迭代随机抽取 3 个不共线点叉积求解规范化平面方程 ax+by+cz+d=0；对 >=20 万点的大规模点云自动启用最多 32,768 点的粗采样预筛并保留前 8 个最优候选平面进行全量精评，支持 95% 占优平面早停与基于输入点云 FNV 哈希的确定性种子（RandomSeed=0），最终提取满足最小内点数的主平面系数、内点索引及内点子点云。
+- 核心实现策略：每次迭代随机抽取 3 个不共线点在双精度下叉积求解规范化平面方程 ax+by+cz+d=0（自动过滤 NaN/Infinity 点并保持原始索引对齐）；对 >=20 万点的大规模点云自动启用最多 32,768 点的粗采样预筛并保留前 8 个最优候选平面进行全量精评，支持 95% 占优平面早停与基于输入点云 FNV 哈希的确定性种子（RandomSeed=0），最终使用双精度中心化协方差与 3x3 对称 Jacobi 特征分解精修主平面系数并提取内点子点云。
 - 先校验必填输入：`PointCloud`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -38,7 +38,6 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `RansacPlaneSegmentation.Segment -> RansacPlaneSegmentation.ExtractInlierCloud`
-- `OperatorBase.Get*Param(...)`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -80,8 +79,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`6B2A07A8D2C8691271C71733D20B8D31A1F349CEBAE14462C94FD1C20411C03A`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`F9AADD001BB38E7D723B5538853D91AFBD366981EB44BD3CC405D60EC6D6531E`
+- `type:ClearVision.Product.Infrastructure.Operators.RansacPlaneSegmentationCore`
+- `type:ClearVision.Product.Infrastructure.PointCloud.Segmentation.RansacPlaneSegmentation`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -97,7 +97,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：3D 料框抓取、桌面工件检测前快速拟合工作台/底面基准平面方程并提取平面内点。
@@ -114,4 +114,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

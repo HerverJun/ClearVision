@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `ImagePreprocessing` |
 | 分类 (Category) | 图像预处理 |
 | 分类顺序 (CategoryOrder) | 2 |
-| 版本 (Version) | `1.1.0` |
+| 版本 (Version) | `1.2.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：通过共享空间滤波内核校验图像准入契约与边界类型，保留用户配置的奇偶方形窗口尺寸 KernelSize×KernelSize，调用 OpenCV 可分离归一化方框滤波 Cv2.Blur 计算邻域算术平均值。
+- 核心实现策略：通过共享空间滤波内核校验图像准入契约与边界类型，保留用户配置的奇偶方形窗口尺寸 KernelSize×KernelSize，从 MatPool 租借目标缓冲区并调用 OpenCV 可分离归一化方框滤波 Cv2.Blur 计算邻域算术平均值。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 2 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -38,10 +38,8 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `SpatialFilterKernel.Apply -> Cv2.Blur`
-- `OperatorBase.Get*Param(...)`
 - `Cv2.Blur`
 - `SpatialFilterKernel.Apply`
-- `SpatialFilterKernel.TryValidate`
 - `SpatialFilterKernel.TryValidateInput`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -50,7 +48,7 @@
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
 | `KernelSize` | 核大小 | `int` | 5 | [1, 63] | Yes | 方形均值滤波窗口边长（单位 px，范围 1~63）；同时支持奇数和偶数尺寸，保留原始配置边长执行。 |
-| `BorderType` | 边界类型 | `enum` | 4 | 0/常量填充(Constant)；1/边缘复制(Replicate)；2/镜像反射(Reflect)；3/周期环绕(Wrap)；4/默认反射(Default) | Yes | 图像边缘邻域外推填充策略（对应 OpenCV BorderTypes 整数值；当前共享内核仅允许 0/1/2/4，选择 3 会校验失败）。 |
+| `BorderType` | 边界类型 | `enum` | 4 | 0/常量填充(Constant)；1/边缘复制(Replicate)；2/镜像反射(Reflect)；4/默认反射(Default) | Yes | 图像边缘邻域外推填充策略（对应 OpenCV BorderTypes 整数值，仅允许 0/1/2/4）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -86,7 +84,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`974DC6659953087F752809F3D33725E94C3C99A38C55E1873D1EE44008AF9E44`
+- 组合指纹 (Generation Fingerprint)：`4D712CD5BDA18182DE53EB22A21EE8BBE74EAA2182816D96AA377367157A0A44`
+- `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterCore`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel`
 
@@ -110,7 +109,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：对实时节拍要求严苛的快速均匀随机背景噪声平滑与粗略背景亮度估计
@@ -120,7 +119,7 @@
 
 ## 已知限制 / Known Limitations
 1. 支持 CV_8U、CV_16U、CV_16S、CV_32F、CV_64F 位深的 1/3/4 通道图像（拒绝 NaN/Infinity），但偶数核不会自动转为奇数核
-2. BorderType 虽在选项中列出 3（Wrap），但共享内核 SpatialFilterKernel.TryValidate 仅允许 0、1、2、4，配置为 3 时会校验失败
+2. BorderType 仅支持 OpenCV 边界模式 0（Constant）、1（Replicate）、2（Reflect）与 4（Default）
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -128,4 +127,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -14,7 +14,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.PointCloud3D,
     IconName = "ppf",
     Keywords = new[] { "PointCloud", "PPF", "Feature", "3D" },
-    Version = "1.0.0"
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
     Name = "三维点云法线估计与规范化四维点对特征（PPF）提取",
@@ -35,6 +35,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("NormalRadius", "Normal Radius", "double", DefaultValue = 0.03, Min = 1e-6, Description = "表面法线局部邻域拟合的搜索半径（单位与点云坐标一致，如 m，默认 0.03，须大于 0）。")]
 [OperatorParam("FeatureRadius", "Feature Radius", "double", DefaultValue = 0.05, Min = 1e-6, Description = "构建参考点与邻域点对特征（PPF）的最大配对搜索半径（单位同点云坐标，默认 0.05，须大于 0）。")]
 [OperatorParam("UseExistingNormals", "Use Existing Normals", "bool", DefaultValue = true, Description = "当输入点云已包含 Normals 法线矩阵时是否直接复用；设为 false 时强制按 NormalRadius 重新计算法线。")]
+[OperatorGenerationDependency(typeof(PPFEstimationCore))]
+[OperatorGenerationDependency(typeof(PPFEstimation))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs")]
 public sealed class PPFEstimationOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.PPFEstimation;
@@ -48,43 +51,60 @@ public sealed class PPFEstimationOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (inputs == null || !inputs.TryGetValue("PointCloud", out var cloudObj) || cloudObj is null)
+        if (!PPFEstimationCore.TryNormalizeInputPorts(inputs, out var normalizeError))
         {
-            return OperatorExecutionOutput.Failure("PointCloud input is required.");
+            return OperatorExecutionOutput.Failure(normalizeError);
+        }
+
+        if (inputs == null || !inputs.TryGetValue(PPFEstimationCore.PointCloudPortName, out var cloudObj) || cloudObj is null)
+        {
+            return OperatorExecutionOutput.Failure("缺少必需输入端口 'PointCloud'。");
         }
 
         if (cloudObj is not PointCloudModel cloud)
         {
-            return OperatorExecutionOutput.Failure($"PointCloud input must be {nameof(PointCloudModel)}.");
+            return OperatorExecutionOutput.Failure($"输入端口 'PointCloud' 必须为 {nameof(PointCloudModel)} 类型。");
+        }
+
+        if (cloud.IsDisposed)
+        {
+            return OperatorExecutionOutput.Failure("输入点云 'PointCloud' 已释放，无法提取 PPF 特征。");
         }
 
         if (cloud.Count == 0)
         {
-            return OperatorExecutionOutput.Failure("EmptyPointCloud: point cloud is empty.");
+            return OperatorExecutionOutput.Failure("EmptyPointCloud: 输入点云为空。");
         }
 
-        var normalRadius = (float)GetDoubleParam(@operator, "NormalRadius", 0.03, min: 1e-6, max: 1000);
-        var featureRadius = (float)GetDoubleParam(@operator, "FeatureRadius", 0.05, min: 1e-6, max: 1000);
-        var useExistingNormals = GetBoolParam(@operator, "UseExistingNormals", defaultValue: true);
+        if (!PPFEstimationCore.TryParseParameters(@operator, out var parameters, out var paramError))
+        {
+            return OperatorExecutionOutput.Failure(paramError);
+        }
 
         var estimator = new PPFEstimation();
         Dictionary<int, List<PPFFeature>> map;
-        PointCloudModel withNormals;
+        PointCloudModel? withNormals = null;
 
         try
         {
             withNormals = await RunCpuBoundWork(
-                () => estimator.ComputePointCloudWithNormals(cloud, normalRadius, useExistingNormals),
+                () => estimator.ComputePointCloudWithNormals(cloud, parameters.NormalRadius, parameters.UseExistingNormals),
                 cancellationToken);
 
             map = await RunCpuBoundWork(
-                () => estimator.ComputeModel(withNormals, normalRadius, featureRadius, useExistingNormals: true),
+                () => estimator.ComputeModel(withNormals, parameters.NormalRadius, parameters.FeatureRadius, useExistingNormals: true),
                 cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            withNormals?.Dispose();
+            throw;
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "PPF estimation failed.");
-            return OperatorExecutionOutput.Failure($"PPF estimation failed: {ex.Message}");
+            withNormals?.Dispose();
+            Logger.LogWarning(ex, "PPF 特征提取失败。");
+            return OperatorExecutionOutput.Failure($"PPF 特征提取失败：{ex.Message}");
         }
 
         return OperatorExecutionOutput.Success(new Dictionary<string, object>
@@ -92,17 +112,12 @@ public sealed class PPFEstimationOperator : OperatorBase
             ["PPFMap"] = map,
             ["PointCloudWithNormals"] = withNormals,
             ["PointCount"] = withNormals.Count,
-            ["NormalRadius"] = normalRadius,
-            ["FeatureRadius"] = featureRadius
+            ["NormalRadius"] = parameters.NormalRadius,
+            ["FeatureRadius"] = parameters.FeatureRadius
         });
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        _ = GetDoubleParam(@operator, "NormalRadius", 0.03, min: 1e-6, max: 1000);
-        _ = GetDoubleParam(@operator, "FeatureRadius", 0.05, min: 1e-6, max: 1000);
-        _ = GetBoolParam(@operator, "UseExistingNormals", defaultValue: true);
-        return ValidationResult.Valid();
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        PPFEstimationCore.ValidateParameters(@operator);
 }
 

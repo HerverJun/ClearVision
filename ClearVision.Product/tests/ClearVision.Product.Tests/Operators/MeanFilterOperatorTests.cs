@@ -59,6 +59,40 @@ public class MeanFilterOperatorTests
         Assert.False(validation.IsValid);
     }
 
+    [Fact]
+    public void ValidateParameters_WithUnsupportedWrapBorderType_ShouldReturnInvalid()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "BorderType", 3 }
+        });
+
+        var validation = _operator.ValidateParameters(op);
+
+        Assert.False(validation.IsValid);
+        Assert.Contains("BorderType", string.Join(";", validation.Errors));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithConflictingImagePorts_ShouldReturnFailure()
+    {
+        var op = CreateOperator();
+        using var image1 = TestHelpers.CreateTestImage();
+        using var image2 = TestHelpers.CreateTestImage();
+        image1.AddRef();
+        image2.AddRef();
+        var inputs = new Dictionary<string, object>
+        {
+            ["Image"] = image1,
+            ["image"] = image2
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("冲突", result.ErrorMessage);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator("MeanFilter", OperatorType.MeanFilter, 0, 0);
