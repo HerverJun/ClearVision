@@ -6,10 +6,8 @@ import {
     POLYGON_PARAM_KEYS,
     POLAR_ANNULUS_ARC_PARAM_KEYS,
     REGION_RECT_PARAM_KEYS,
-    computeClockwiseAngleSpanDegrees,
     computeRawAngleSpanDegrees,
     normalizeAnnulusGeometry,
-    normalizeAngleDegrees,
     normalizeCircleSearchV2Geometry,
     normalizeCircleGeometry,
     normalizePointSequenceGeometry,
@@ -408,11 +406,6 @@ export function getOperatorRoiConfig(operator, options = {}) {
             startAngle: readNumberValue(values, 'StartAngle', 0),
             endAngle: readNumberValue(values, 'EndAngle', 360)
         });
-        const span = computeClockwiseAngleSpanDegrees(
-            readNumberValue(values, 'StartAngle', 0),
-            readNumberValue(values, 'EndAngle', 360),
-            { allowFullCircle: true }
-        );
         const rawSpan = computeRawAngleSpanDegrees(
             readNumberValue(values, 'StartAngle', 0),
             readNumberValue(values, 'EndAngle', 360)

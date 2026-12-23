@@ -304,7 +304,6 @@ function zoomBy(factor: number): void {
 }
 
 function resetZoom(): void { void vueFlow.zoomTo(1, { duration: 120 }); zoomPercent.value = 100; }
-const resizeCanvas = () => {};
 const setDecisionConfiguration = (c: Record<string, unknown> | null) => { decisionConfig.value = c ? clonePlain(c) : null; };
 const setGlobalVariableSchema = (s: Record<string, unknown> | null) => { globalVarSchema.value = s ? clonePlain(s) : null; };
 
@@ -396,7 +395,6 @@ defineExpose({
   setDecisionConfiguration,
   setGlobalVariableSchema,
   fitToView,
-  resizeCanvas,
   setViewportTransform,
   getViewState,
   undo: mutations.undo,

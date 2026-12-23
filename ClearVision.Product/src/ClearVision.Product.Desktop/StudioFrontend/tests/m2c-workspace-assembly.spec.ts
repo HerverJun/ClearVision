@@ -55,7 +55,7 @@ describe('M2C-B: WorkspaceView 总装接线与参数回写契约', () => {
     name: 'FlowCanvasHost',
     props: { flow: { type: Object, default: null }, operatorMap: { type: Object, default: null }, readOnly: Boolean },
     setup(props, { expose }) {
-      expose({ serializeFlow: serializeSpy, patchNodeParameters: patchSpy, fitToView: vi.fn(), resizeCanvas: vi.fn(), addOperator: vi.fn(), setDecisionConfiguration: vi.fn(), setGlobalVariableSchema: vi.fn() });
+      expose({ serializeFlow: serializeSpy, patchNodeParameters: patchSpy, fitToView: vi.fn(), addOperator: vi.fn(), setDecisionConfiguration: vi.fn(), setGlobalVariableSchema: vi.fn() });
       return () => h('div', { 'data-testid': 'flow-canvas-stub', 'data-op-count': props.flow?.operators?.length ?? 0 });
     },
   });

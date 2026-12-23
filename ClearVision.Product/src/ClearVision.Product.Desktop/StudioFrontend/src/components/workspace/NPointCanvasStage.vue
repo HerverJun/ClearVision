@@ -41,11 +41,21 @@ let mountRafId: number | null = null;
 let clickHandler: ((event: MouseEvent) => void) | null = null;
 let canvasSessionGen = 0;
 let suppressNextClick = false;
+let suppressClickTimer: number | null = null;
 let mappedIndices: number[] = [];
 let syncedPoints: PointSequencePoint[] = [];
 
+function clearSuppressClickTimer(): void {
+  if (suppressClickTimer !== null) {
+    window.clearTimeout(suppressClickTimer);
+    suppressClickTimer = null;
+  }
+}
+
 function disposeCanvas(): void {
   canvasSessionGen += 1;
+  clearSuppressClickTimer();
+  suppressNextClick = false;
   if (mountRafId !== null) { cancelAnimationFrame(mountRafId); mountRafId = null; }
   if (clickHandler && imageCanvas?.canvas) imageCanvas.canvas.removeEventListener('click', clickHandler);
   clickHandler = null;
@@ -112,7 +122,11 @@ function handleOverlayChanged(geometry: RoiGeometry | null, phase: RoiOverlayCha
     return;
   }
   suppressNextClick = true;
-  setTimeout(() => { suppressNextClick = false; }, 0);
+  clearSuppressClickTimer();
+  suppressClickTimer = window.setTimeout(() => {
+    suppressClickTimer = null;
+    suppressNextClick = false;
+  }, 0);
   if (props.readOnly) { syncOverlays(); return; }
   emit('sync-samples', { samples: committed.samples, selectedSampleId: committed.selectedSampleId });
 }

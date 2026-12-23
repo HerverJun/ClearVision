@@ -188,7 +188,7 @@ const cardStateClass = computed(() => {
 
 <template>
   <div
-    class="cv-vf-node group relative w-[212px] rounded-[10px] border bg-surface text-fg transition-[border-color,box-shadow,opacity] duration-150 select-none"
+    class="group relative w-[212px] rounded-[10px] border bg-surface text-fg transition-[border-color,box-shadow,opacity] duration-150 select-none"
     :class="[
       cardStateClass,
       data.disabled && 'opacity-60 border-dashed',
