@@ -5,6 +5,7 @@
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
@@ -25,8 +26,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "根据数值/字符串/布尔条件执行 True/False 两路分支，常用于 OK/NG 判定路由",
     CategoryId = OperatorCategoryId.FlowControl,
     IconName = "branch",
-    Keywords = new[] { "条件", "分支", "判断", "如果", "否则", "IF", "Branch", "Condition", "Switch" }
+    Keywords = new[] { "条件", "分支", "判断", "如果", "否则", "IF", "Branch", "Condition", "Switch" },
+    Version = "1.1.0"
 )]
+[OperatorGenerationDependency(typeof(ConditionalBranchCore))]
 [AlgorithmInfo(
     Name = "多模态字段路径寻址与二路互斥分支短路路由",
     CoreApi = "TryResolveFieldPath 点号/下标寻址 + EvaluateCondition 19 类谓词求值 + True/False 互斥输出",
@@ -68,24 +71,34 @@ public class ConditionalBranchOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (inputs == null || !inputs.TryGetValue("Value", out var value) || value == null)
+        if (!ConditionalBranchCore.TryNormalizeInputPorts(inputs, out var normalizeError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(normalizeError));
+        }
+
+        if (inputs == null || !inputs.TryGetValue(ConditionalBranchCore.ValuePortName, out var value) || value == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("未提供判断值"));
         }
 
+        if (!ConditionalBranchCore.TryValidateAndParseParameters(@operator, out var config, out var validationError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
+        }
+
         // 获取参数
-        var condition = GetStringParam(@operator, "Condition", "GreaterThan");
+        var condition = config.Condition;
         var compareValueStr = GetStringParam(@operator, "CompareValue", "0");
-        var compareListDelimiter = GetStringParam(@operator, "CompareListDelimiter", ",");
-        var compareListDelimiters = GetStringParam(@operator, "CompareListDelimiters", "");
+        var compareListDelimiter = config.CompareListDelimiter;
+        var compareListDelimiters = config.CompareListDelimiters;
         var fieldName = GetStringParam(@operator, "FieldName", "");
         var compareFieldName = GetStringParam(@operator, "CompareFieldName", "");
         var failOnMissingField = GetBoolParam(@operator, "FailOnMissingField", false);
         var failOnEvaluationError = GetBoolParam(@operator, "FailOnEvaluationError", false);
-        var numericTolerance = GetDoubleParam(@operator, "NumericTolerance", 0.0, 0.0);
+        var numericTolerance = config.NumericTolerance;
         var ignoreCase = GetBoolParam(@operator, "IgnoreCase", false);
-        var rangeMin = GetDoubleParam(@operator, "RangeMin", 0.0);
-        var rangeMax = GetDoubleParam(@operator, "RangeMax", 1.0);
+        var rangeMin = config.RangeMin;
+        var rangeMax = config.RangeMax;
 
         // 如果指定了字段名，尝试从字典中获取字段值
         object? actualValue = value;
@@ -110,7 +123,7 @@ public class ConditionalBranchOperator : OperatorBase
         // 执行条件判断
         object? compareValue = compareValueStr;
         var compareSource = "Static";
-        if (inputs.TryGetValue("Compare", out var compareInput) && compareInput != null)
+        if (inputs.TryGetValue(ConditionalBranchCore.ComparePortName, out var compareInput) && compareInput != null)
         {
             compareValue = compareInput;
             compareSource = "Input";
@@ -402,6 +415,12 @@ public class ConditionalBranchOperator : OperatorBase
         string compareListDelimiter,
         string compareListDelimiters)
     {
+        if (compareValue is JsonValue jsonValue &&
+            ConditionalBranchCore.TryUnwrapJsonValue(jsonValue, out var unwrapped))
+        {
+            compareValue = unwrapped;
+        }
+
         if (compareValue == null)
         {
             return Array.Empty<object?>();
@@ -458,28 +477,7 @@ public class ConditionalBranchOperator : OperatorBase
         string compareListDelimiter,
         string compareListDelimiters)
     {
-        var delimiters = new List<string>();
-        AddDelimiter(compareListDelimiter);
-
-        if (!string.IsNullOrWhiteSpace(compareListDelimiters))
-        {
-            foreach (var delimiter in compareListDelimiters.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                AddDelimiter(delimiter);
-            }
-        }
-
-        return delimiters
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-
-        void AddDelimiter(string delimiter)
-        {
-            if (!string.IsNullOrEmpty(delimiter))
-            {
-                delimiters.Add(delimiter);
-            }
-        }
+        return ConditionalBranchCore.BuildCompareListDelimiters(compareListDelimiter, compareListDelimiters);
     }
 
     private static bool TryGetMemberValue(object? source, string memberName, out object? value)
@@ -687,27 +685,24 @@ public class ConditionalBranchOperator : OperatorBase
 
     private static string NormalizeCondition(string condition)
     {
-        return (condition ?? string.Empty)
-            .Replace("_", string.Empty, StringComparison.Ordinal)
-            .Replace("-", string.Empty, StringComparison.Ordinal)
-            .Trim()
-            .ToLowerInvariant();
+        return ConditionalBranchCore.NormalizeCondition(condition);
     }
 
     private static bool IsRangeCondition(string condition)
     {
-        return NormalizeCondition(condition) is "inrange" or "between" or "notinrange";
-    }
-
-    private static bool IsListCondition(string condition)
-    {
-        return NormalizeCondition(condition) is "inlist" or "notinlist";
+        return ConditionalBranchCore.IsRangeCondition(condition);
     }
 
     private static bool TryResolveRangeBounds(object? raw, out double min, out double max)
     {
         min = 0;
         max = 0;
+        if (raw is JsonValue jsonValue &&
+            ConditionalBranchCore.TryUnwrapJsonValue(jsonValue, out var unwrapped))
+        {
+            raw = unwrapped;
+        }
+
         if (raw == null)
         {
             return false;
@@ -765,108 +760,17 @@ public class ConditionalBranchOperator : OperatorBase
 
     private static bool TryConvertToDouble(object? raw, out double value)
     {
-        value = 0;
-        switch (raw)
-        {
-            case null:
-                return false;
-            case double d when double.IsFinite(d):
-                value = d;
-                return true;
-            case float f when float.IsFinite(f):
-                value = f;
-                return true;
-            case decimal m:
-                value = (double)m;
-                return double.IsFinite(value);
-            case long l:
-                value = l;
-                return true;
-            case int i:
-                value = i;
-                return true;
-            case short s:
-                value = s;
-                return true;
-            case byte b:
-                value = b;
-                return true;
-            case JsonElement element:
-                return TryConvertJsonNumber(element, out value);
-            default:
-                var text = raw.ToString();
-                return double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value) &&
-                       double.IsFinite(value);
-        }
-    }
-
-    private static bool TryConvertJsonNumber(JsonElement element, out double value)
-    {
-        value = 0;
-        return element.ValueKind switch
-        {
-            JsonValueKind.Number => element.TryGetDouble(out value) && double.IsFinite(value),
-            JsonValueKind.String => double.TryParse(
-                element.GetString(),
-                NumberStyles.Float | NumberStyles.AllowThousands,
-                CultureInfo.InvariantCulture,
-                out value) && double.IsFinite(value),
-            _ => false
-        };
+        return ConditionalBranchCore.TryConvertToDouble(raw, out value);
     }
 
     private static bool TryConvertToBool(object? raw, out bool value)
     {
-        value = false;
-        switch (raw)
-        {
-            case bool boolean:
-                value = boolean;
-                return true;
-            case JsonElement { ValueKind: JsonValueKind.True }:
-                value = true;
-                return true;
-            case JsonElement { ValueKind: JsonValueKind.False }:
-                value = false;
-                return true;
-        }
-
-        var text = FormatScalar(raw).Trim();
-        if (bool.TryParse(text, out value))
-        {
-            return true;
-        }
-
-        switch (text.ToUpperInvariant())
-        {
-            case "1":
-            case "OK":
-            case "PASS":
-            case "TRUE":
-                value = true;
-                return true;
-            case "0":
-            case "NG":
-            case "FAIL":
-            case "FALSE":
-                value = false;
-                return true;
-            default:
-                return false;
-        }
+        return ConditionalBranchCore.TryConvertToBool(raw, out value);
     }
 
     private static bool IsEmpty(object? value)
     {
-        return value switch
-        {
-            null => true,
-            string text => string.IsNullOrWhiteSpace(text),
-            JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } => true,
-            JsonElement { ValueKind: JsonValueKind.String } element => string.IsNullOrWhiteSpace(element.GetString()),
-            System.Collections.ICollection collection => collection.Count == 0,
-            _ => false
-        };
+        return ConditionalBranchCore.IsEmpty(value);
     }
 
     private static bool TryRegexMatch(string actual, string pattern, bool ignoreCase, out bool matched, out string error)
@@ -899,28 +803,7 @@ public class ConditionalBranchOperator : OperatorBase
 
     private static string FormatScalar(object? value)
     {
-        if (value == null)
-        {
-            return string.Empty;
-        }
-
-        if (value is JsonElement jsonElement)
-        {
-            return jsonElement.ValueKind switch
-            {
-                JsonValueKind.String => jsonElement.GetString() ?? string.Empty,
-                JsonValueKind.Null => string.Empty,
-                JsonValueKind.Undefined => string.Empty,
-                _ => jsonElement.GetRawText()
-            };
-        }
-
-        if (value is IFormattable formattable && value is not string)
-        {
-            return formattable.ToString(null, CultureInfo.InvariantCulture) ?? string.Empty;
-        }
-
-        return value.ToString() ?? string.Empty;
+        return ConditionalBranchCore.FormatScalar(value);
     }
 
     private sealed record BranchEvaluationResult(bool Success, bool Result, string Error)
@@ -938,53 +821,8 @@ public class ConditionalBranchOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var condition = GetStringParam(@operator, "Condition", "GreaterThan");
-
-        var validConditions = new[]
-        {
-            "GreaterThan",
-            "GreaterThanOrEqual",
-            "LessThan",
-            "LessThanOrEqual",
-            "Equal",
-            "NotEqual",
-            "InRange",
-            "Between",
-            "NotInRange",
-            "InList",
-            "NotInList",
-            "Contains",
-            "StartsWith",
-            "EndsWith",
-            "Matches",
-            "IsTrue",
-            "IsFalse",
-            "IsEmpty",
-            "IsNotEmpty"
-        };
-        if (!validConditions.Contains(condition, StringComparer.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid($"条件必须是以下之一: {string.Join(", ", validConditions)}");
-        }
-
-        if (IsRangeCondition(condition))
-        {
-            var rangeMin = GetDoubleParam(@operator, "RangeMin", 0.0);
-            var rangeMax = GetDoubleParam(@operator, "RangeMax", 1.0);
-            if (rangeMin > rangeMax)
-            {
-                return ValidationResult.Invalid("RangeMin must be less than or equal to RangeMax.");
-            }
-        }
-
-        if (IsListCondition(condition) &&
-            BuildCompareListDelimiters(
-                GetStringParam(@operator, "CompareListDelimiter", ","),
-                GetStringParam(@operator, "CompareListDelimiters", string.Empty)).Length == 0)
-        {
-            return ValidationResult.Invalid("Compare list delimiters must not be empty for InList/NotInList.");
-        }
-
-        return ValidationResult.Valid();
+        return ConditionalBranchCore.TryValidateAndParseParameters(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
     }
 }

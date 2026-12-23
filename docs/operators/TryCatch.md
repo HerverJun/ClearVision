@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `FlowControl` |
 | 分类 (Category) | 流程控制 |
 | 分类顺序 (CategoryOrder) | 12 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.0.1` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -39,9 +39,9 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `inputs.TryGetValue(Input) + ImageWrapper.AddRef -> Try 端口透传`
-- `OperatorBase.Get*Param(...)`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
+- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -76,8 +76,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`C97DE9D9029E4DC9699A8A55EAA05A5F878FAC52EADCA9664A595F8E9FEBF4F8`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`EF4D533B11D3B87E474CB111A708062AF22079276CE790710A6D5A6248F2570D`
+- `type:ClearVision.Product.Infrastructure.Operators.FlowUtilityCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -93,6 +93,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
+- 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：兼容已包含 TryCatch 节点的存量工程流程拓扑并保持数据与图像引用正常向下游传递。
@@ -107,4 +108,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

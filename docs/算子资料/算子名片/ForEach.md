@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `FlowControl` |
 | 分类 (Category) | 流程控制 |
 | 分类顺序 (CategoryOrder) | 12 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.0.2` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -38,7 +38,6 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `NestedExecutionFlowCatalog + ExecutionAuthorityMatrix + Parallel.ForEachAsync / IFlowExecutionService.ExecuteWithSnapshotAsync`
-- `OperatorBase.Get*Param(...)`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -73,8 +72,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`C8D20EA72F9C2CEA02AA90302C788360D06D349428B8D18D12CE55AEADA4D930`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`6B3EECC3068B37D88F1F849D3DBD56F8F9C34A76EE4DF6054B22B6C7721F2BB0`
+- `type:ClearVision.Product.Infrastructure.Operators.ForEachCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -97,7 +96,7 @@
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：多目标或多 ROI 检测后，对每个候选区域并行执行独立的几何测量或二次分类纯计算子图。
@@ -115,4 +114,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-22 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

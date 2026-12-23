@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `SegmentationAndRegion` |
 | 分类 (Category) | 分割与区域 |
 | 分类顺序 (CategoryOrder) | 3 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.0.2` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,16 +29,16 @@
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：读取并校验非负起点坐标（X、Y）与正整数宽高（Width、Height），直接构造标准 Rectangle 键值字典输出，无图像解码或像素遍历开销。
+- 核心实现策略：严格解析并校验非负起点坐标（X、Y）、正整数宽高（Width、Height）及 X+Width / Y+Height 整型溢出边界，直接构造标准 Rectangle 键值字典输出，无图像解码或像素遍历开销。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `GetIntParam(X, Y, Width, Height) -> Dictionary<string, object>`
-- `OperatorBase.Get*Param(...)`
+- `FlowUtilityCore.TryParseRectangleRegionParameters(X, Y, Width, Height) -> Dictionary<string, object>`
 - `OperatorExecutionOutput.Success(...)`
+- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -71,8 +71,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`2AC14433D6B93BA6AECCBADD166C095D4AAEBBC54F2E844FC98F67A709A3AB8D`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`3BA8D44148BD34D61E585C5D0524EF145B5229D38958FCDCF5A8B00240BB99BB`
+- `type:ClearVision.Product.Infrastructure.Operators.FlowUtilityCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -87,6 +87,7 @@
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
+- 执行失败契约：源码中发现 1 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：为卡尺测量、模板匹配搜索区、局部统计或图像裁剪算子提供静态或参数化的轴对齐矩形 ROI 输入。
@@ -101,4 +102,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

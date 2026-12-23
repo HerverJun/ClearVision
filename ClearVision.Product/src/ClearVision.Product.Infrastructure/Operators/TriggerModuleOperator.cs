@@ -18,8 +18,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.FlowControl,
     IconName = "trigger",
     Keywords = new[] { "trigger", "start", "timer", "external signal" },
-    Version = "1.0.1"
+    Version = "1.0.2"
 )]
+[OperatorGenerationDependency(typeof(FlowTimingCore))]
 [AlgorithmInfo(
     Name = "基于实例状态隔离的软件、定时间隔与外部电平触发状态机",
     CoreApi = "ExecutionStateKey 状态隔离 + UTC 时间戳间隔门控 + OperatorValueConverter.TryParseIndustrialBoolean",
@@ -45,7 +46,7 @@ public class TriggerModuleOperator : OperatorBase
 
     private readonly ConcurrentDictionary<ExecutionStateKey, TriggerModuleState> _states = new();
     private readonly object _cleanupSync = new();
-    private DateTime _lastCleanupUtc = DateTime.MinValue;
+    private long _lastCleanupUtcTicks = DateTime.MinValue.Ticks;
 
     public override OperatorType OperatorType => OperatorType.TriggerModule;
 
@@ -58,45 +59,70 @@ public class TriggerModuleOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var mode = GetStringParam(@operator, "TriggerMode", "Software");
-        var intervalMs = GetIntParam(@operator, "Interval", 1000, 1, 3_600_000);
+        if (!FlowTimingCore.NormalizeInputPortInPlace(inputs, "Signal", out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        var rawMode = GetStringParam(@operator, "TriggerMode", "Software");
+        if (!FlowTimingCore.TryParseTriggerMode(rawMode, out var mode, out var modeError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(modeError));
+        }
+
+        var intervalMs = FlowTimingCore.DefaultTriggerIntervalMs;
+        if (mode == TriggerModuleMode.Timer &&
+            !FlowTimingCore.TryValidateTriggerInterval(@operator, out intervalMs, out var intervalError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(intervalError));
+        }
+
         var autoRepeat = GetBoolParam(@operator, "AutoRepeat", true);
 
-        var now = DateTime.UtcNow;
-        if (mode.Equals("ExternalSignal", StringComparison.OrdinalIgnoreCase) &&
-            !TryGetSignalInput(inputs, out _))
+        var signalValue = false;
+        if (mode == TriggerModuleMode.ExternalSignal && !TryGetSignalInput(inputs, out signalValue))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Signal input is required in ExternalSignal mode."));
         }
 
+        var now = DateTime.UtcNow;
         var triggered = false;
         var count = 0;
         var stateKey = ExecutionStateKey.ForOperator(@operator.Id);
-        var state = _states.GetOrAdd(stateKey, static _ => new TriggerModuleState());
 
-        lock (state.SyncRoot)
+        while (true)
         {
-            if (mode.Equals("Software", StringComparison.OrdinalIgnoreCase))
+            var state = _states.GetOrAdd(stateKey, static _ => new TriggerModuleState());
+            lock (state.SyncRoot)
             {
-                triggered = true;
-            }
-            else if (mode.Equals("Timer", StringComparison.OrdinalIgnoreCase))
-            {
-                triggered = ShouldTriggerByTimer(state, now, intervalMs, autoRepeat);
-            }
-            else
-            {
-                triggered = TryGetSignalInput(inputs, out var signal) && signal;
-            }
+                if (state.IsEvicted)
+                {
+                    continue;
+                }
 
-            if (triggered)
-            {
-                state.LastTriggerUtc = now;
-                state.TriggerCount++;
-            }
+                triggered = mode switch
+                {
+                    TriggerModuleMode.Software => true,
+                    TriggerModuleMode.Timer => FlowTimingCore.ShouldTriggerByTimer(
+                        state.TriggerCount,
+                        state.LastTriggerUtc,
+                        now,
+                        intervalMs,
+                        autoRepeat),
+                    TriggerModuleMode.ExternalSignal => signalValue,
+                    _ => throw new InvalidOperationException($"Unsupported trigger mode: {mode}")
+                };
 
-            count = state.TriggerCount;
-            state.LastTouchedUtc = now;
+                if (triggered)
+                {
+                    state.LastTriggerUtc = now;
+                    state.TriggerCount++;
+                }
+
+                count = state.TriggerCount;
+                state.UpdateLastAccessedTicks(now.Ticks);
+                break;
+            }
         }
 
         TryCleanupStaleStates(now);
@@ -115,76 +141,63 @@ public class TriggerModuleOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var mode = GetStringParam(@operator, "TriggerMode", "Software");
-        var validModes = new[] { "Software", "Timer", "ExternalSignal" };
-        if (!validModes.Contains(mode, StringComparer.OrdinalIgnoreCase))
+        var rawMode = GetStringParam(@operator, "TriggerMode", "Software");
+        if (!FlowTimingCore.TryParseTriggerMode(rawMode, out var mode, out var modeError))
         {
-            return ValidationResult.Invalid("TriggerMode must be Software, Timer or ExternalSignal");
+            return ValidationResult.Invalid(modeError);
         }
 
-        if (mode.Equals("Timer", StringComparison.OrdinalIgnoreCase))
+        if (mode == TriggerModuleMode.Timer &&
+            !FlowTimingCore.TryValidateTriggerInterval(@operator, out _, out var intervalError))
         {
-            var interval = GetIntParam(@operator, "Interval", 1000);
-            if (interval <= 0)
-            {
-                return ValidationResult.Invalid("Interval must be greater than 0 in Timer mode");
-            }
+            return ValidationResult.Invalid(intervalError);
         }
 
         return ValidationResult.Valid();
     }
 
-    private bool ShouldTriggerByTimer(TriggerModuleState state, DateTime now, int intervalMs, bool autoRepeat)
-    {
-        if (state.TriggerCount == 0)
-        {
-            return true;
-        }
-
-        if (!autoRepeat)
-        {
-            return false;
-        }
-
-        if (state.LastTriggerUtc == DateTime.MinValue)
-        {
-            return true;
-        }
-
-        return (now - state.LastTriggerUtc).TotalMilliseconds >= intervalMs;
-    }
-
     private void TryCleanupStaleStates(DateTime nowUtc)
     {
-        if ((nowUtc - _lastCleanupUtc) < CleanupInterval)
+        var lastCleanupTicks = Interlocked.Read(ref _lastCleanupUtcTicks);
+        if ((nowUtc.Ticks - lastCleanupTicks) < CleanupInterval.Ticks)
         {
             return;
         }
 
         lock (_cleanupSync)
         {
-            if ((nowUtc - _lastCleanupUtc) < CleanupInterval)
+            lastCleanupTicks = Interlocked.Read(ref _lastCleanupUtcTicks);
+            if ((nowUtc.Ticks - lastCleanupTicks) < CleanupInterval.Ticks)
             {
                 return;
             }
 
-            var staleBefore = nowUtc - StateTtl;
+            var staleBeforeTicks = (nowUtc - StateTtl).Ticks;
             foreach (var entry in _states)
             {
                 var state = entry.Value;
+                if (state.ReadLastAccessedTicks() >= staleBeforeTicks)
+                {
+                    continue;
+                }
+
                 var shouldRemove = false;
                 lock (state.SyncRoot)
                 {
-                    shouldRemove = state.LastTouchedUtc < staleBefore;
+                    if (!state.IsEvicted && state.ReadLastAccessedTicks() < staleBeforeTicks)
+                    {
+                        state.IsEvicted = true;
+                        shouldRemove = true;
+                    }
                 }
 
                 if (shouldRemove)
                 {
-                    _states.TryRemove(entry.Key, out _);
+                    _states.TryRemove(KeyValuePair.Create(entry.Key, state));
                 }
             }
 
-            _lastCleanupUtc = nowUtc;
+            Interlocked.Exchange(ref _lastCleanupUtcTicks, nowUtc.Ticks);
         }
     }
 
@@ -212,10 +225,16 @@ public class TriggerModuleOperator : OperatorBase
 
     private sealed class TriggerModuleState
     {
+        private long _lastAccessedTicks = DateTime.UtcNow.Ticks;
+
         public object SyncRoot { get; } = new();
         public DateTime LastTriggerUtc { get; set; } = DateTime.MinValue;
-        public DateTime LastTouchedUtc { get; set; } = DateTime.UtcNow;
         public int TriggerCount { get; set; }
+        public bool IsEvicted { get; set; }
+
+        public long ReadLastAccessedTicks() => Interlocked.Read(ref _lastAccessedTicks);
+
+        public void UpdateLastAccessedTicks(long ticks) => Interlocked.Exchange(ref _lastAccessedTicks, ticks);
     }
 }
 

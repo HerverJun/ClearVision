@@ -98,6 +98,180 @@ public class TriggerModuleOperatorTests : IDisposable
         Assert.Contains("Signal input is required", result.ErrorMessage ?? string.Empty);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithInvalidTriggerMode_ShouldReturnFailure()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { { "TriggerMode", "InvalidMode" } });
+
+        var result = await sut.ExecuteAsync(op, null);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("TriggerMode", result.ErrorMessage ?? string.Empty);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    [InlineData(3_600_001)]
+    public void ValidateParameters_TimerMode_IntervalOutOfRange_ShouldReturnInvalid(int interval)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "TriggerMode", "Timer" },
+            { "Interval", interval }
+        });
+
+        var validation = sut.ValidateParameters(op);
+
+        Assert.False(validation.IsValid);
+    }
+
+    [Theory]
+    [InlineData("1,000")]
+    [InlineData("10.5")]
+    [InlineData("abc")]
+    [InlineData("")]
+    [InlineData(true)]
+    [InlineData(10.5d)]
+    public void ValidateParameters_TimerMode_NonIntegerInterval_ShouldReturnInvalid(object interval)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "TriggerMode", "Timer" },
+            { "Interval", interval }
+        });
+
+        var validation = sut.ValidateParameters(op);
+
+        Assert.False(validation.IsValid);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(3_600_001)]
+    [InlineData("1,000")]
+    [InlineData("12.5")]
+    public async Task ExecuteAsync_TimerMode_InvalidInterval_ShouldReturnFailureWithoutClamping(object interval)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "TriggerMode", "Timer" },
+            { "Interval", interval }
+        });
+
+        var result = await sut.ExecuteAsync(op, null);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Interval", result.ErrorMessage ?? string.Empty);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ExternalSignal_CaseInsensitiveSignalPort_ShouldNormalizeAndPreserveExtraKeys()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "TriggerMode", "ExternalSignal" }
+        });
+        var inputs = new Dictionary<string, object>
+        {
+            { "signal", true },
+            { "__FrameworkContext", "keep-me" }
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.OutputData);
+        Assert.True((bool)result.OutputData!["Triggered"]);
+        Assert.Equal(1, Convert.ToInt32(result.OutputData["TriggerCount"]));
+        Assert.True(inputs.ContainsKey("Signal"));
+        Assert.False(inputs.ContainsKey("signal"));
+        Assert.Equal("keep-me", inputs["__FrameworkContext"]);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ExternalSignal_DuplicateSignalKeys_ShouldReturnFailure()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "TriggerMode", "ExternalSignal" }
+        });
+        var inputs = new Dictionary<string, object>
+        {
+            { "Signal", true },
+            { "signal", false }
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Conflicting", result.ErrorMessage ?? string.Empty);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SoftwareMode_ShouldAlwaysTriggerAndIncrementCount()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "TriggerMode", "Software" }
+        });
+
+        var first = await sut.ExecuteAsync(op, null);
+        var second = await sut.ExecuteAsync(op, null);
+
+        Assert.True(first.IsSuccess);
+        Assert.True(second.IsSuccess);
+        Assert.True((bool)first.OutputData!["Triggered"]);
+        Assert.True((bool)second.OutputData!["Triggered"]);
+        Assert.Equal(2, Convert.ToInt32(second.OutputData["TriggerCount"]));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TimerMode_AutoRepeatFalse_ShouldTriggerOnlyOnce()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "TriggerMode", "Timer" },
+            { "Interval", 1 },
+            { "AutoRepeat", false }
+        });
+
+        var first = await sut.ExecuteAsync(op, null);
+        await Task.Delay(15);
+        var second = await sut.ExecuteAsync(op, null);
+
+        Assert.True(first.IsSuccess);
+        Assert.True(second.IsSuccess);
+        Assert.True((bool)first.OutputData!["Triggered"]);
+        Assert.False((bool)second.OutputData!["Triggered"]);
+        Assert.Equal(1, Convert.ToInt32(second.OutputData["TriggerCount"]));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ExternalSignal_FalseSignal_ShouldReturnSuccessWithTriggeredFalse()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "TriggerMode", "ExternalSignal" }
+        });
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { { "Signal", false } });
+
+        Assert.True(result.IsSuccess);
+        Assert.False((bool)result.OutputData!["Triggered"]);
+        Assert.Equal(0, Convert.ToInt32(result.OutputData["TriggerCount"]));
+    }
+
     private static TriggerModuleOperator CreateSut()
     {
         return new TriggerModuleOperator(Substitute.For<ILogger<TriggerModuleOperator>>());

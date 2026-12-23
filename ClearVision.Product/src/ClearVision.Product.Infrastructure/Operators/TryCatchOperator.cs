@@ -19,8 +19,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "将输入透传到 Try 分支并输出空 Catch/无错误状态；本算子不捕获下游异常。",
     CategoryId = OperatorCategoryId.FlowControl,
     IconName = "trycatch",
-    Keywords = new[] { "Try", "Catch", "passthrough", "branch", "异常捕获", "Try-Catch 流程控制" }
+    Keywords = new[] { "Try", "Catch", "passthrough", "branch", "异常捕获", "Try-Catch 流程控制" },
+    Version = "1.0.1"
 )]
+[OperatorGenerationDependency(typeof(FlowUtilityCore))]
 [AlgorithmInfo(
     Name = "兼容拓扑的 Try 分支零拷贝/引用计数透传",
     CoreApi = "inputs.TryGetValue(Input) + ImageWrapper.AddRef -> Try 端口透传",
@@ -53,22 +55,30 @@ public class TryCatchOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var enableCatch = GetBoolParam(@operator, "EnableCatch", true);
-        _ = GetBoolParam(@operator, "CatchOutputError", true);
-        _ = GetBoolParam(@operator, "CatchOutputStackTrace", false);
+        if (!FlowUtilityCore.TryParseTryCatchParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
 
-        object? input = null;
-        inputs?.TryGetValue("Input", out input);
+        if (!FlowUtilityCore.TryNormalizeOptionalInputPortInPlace(
+                inputs,
+                "Input",
+                out var hasInput,
+                out var input,
+                out var inputError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(inputError));
+        }
 
         var outputData = new Dictionary<string, object>
         {
-            ["Try"] = input != null ? PreserveOutputValue(input) : null!,
+            ["Try"] = hasInput && input != null ? PreserveOutputValue(input) : null!,
             ["Catch"] = null!,
             ["Error"] = string.Empty,
             ["HasError"] = false
         };
 
-        Logger.LogDebug("[TryCatch] Try分支透传完成，兼容Catch配置: {EnableCatch}", enableCatch);
+        Logger.LogDebug("[TryCatch] Try分支透传完成，兼容Catch配置: {EnableCatch}", parameters.EnableCatch);
 
         return Task.FromResult(OperatorExecutionOutput.Success(outputData));
     }
@@ -82,6 +92,11 @@ public class TryCatchOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
+        if (!FlowUtilityCore.TryParseTryCatchParameters(@operator, out _, out var error))
+        {
+            return ValidationResult.Invalid(error);
+        }
+
         return ValidationResult.Valid();
     }
 }
