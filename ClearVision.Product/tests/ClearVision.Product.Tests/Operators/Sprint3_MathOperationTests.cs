@@ -186,6 +186,80 @@ public class Sprint3_MathOperationTests
         Assert.Contains("finite", result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task MathOperation_CaseInsensitivePortsAndExtraKey_Succeeds()
+    {
+        var op = CreateOperator(new Dictionary<string, object> { { "Operation", "Add" } });
+        var inputs = new Dictionary<string, object>
+        {
+            { "valuea", 7.5 },
+            { "VALUEB", 2.5 },
+            { "ExtraInjectedKey", "keep" }
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(10.0, result.OutputData!["Result"]);
+        Assert.True(inputs.ContainsKey("ExtraInjectedKey"));
+    }
+
+    [Fact]
+    public async Task MathOperation_DuplicateCaseInsensitivePortKeys_ReturnsFailure()
+    {
+        var op = CreateOperator(new Dictionary<string, object> { { "Operation", "Add" } });
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "ValueA", 1.0 },
+            { "valuea", 2.0 },
+            { "ValueB", 3.0 }
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("ValueA", result.ErrorMessage ?? string.Empty);
+    }
+
+    [Theory]
+    [InlineData("1,5")]
+    [InlineData("1,000")]
+    public async Task MathOperation_CommaFormattedString_ReturnsFailure(string commaText)
+    {
+        var op = CreateOperator(new Dictionary<string, object> { { "Operation", "Add" } });
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "ValueA", commaText },
+            { "ValueB", 1.0 }
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("ValueA", result.ErrorMessage ?? string.Empty);
+    }
+
+    [Fact]
+    public async Task MathOperation_BooleanInput_ReturnsFailure()
+    {
+        var op = CreateOperator(new Dictionary<string, object> { { "Operation", "Abs" } });
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "ValueA", true }
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("ValueA", result.ErrorMessage ?? string.Empty);
+    }
+
+    [Fact]
+    public async Task MathOperation_InvalidOperation_ExecuteMatchesValidateParameters()
+    {
+        var op = CreateOperator(new Dictionary<string, object> { { "Operation", "BadOp" } });
+        var validation = _operator.ValidateParameters(op);
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "ValueA", 1.0 } });
+
+        Assert.False(validation.IsValid);
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Operation", result.ErrorMessage ?? string.Empty);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator(Guid.NewGuid(), "TestMathOperation", OperatorType.MathOperation, 0, 0);

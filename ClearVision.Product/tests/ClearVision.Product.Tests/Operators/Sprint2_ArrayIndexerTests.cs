@@ -169,6 +169,104 @@ public class Sprint2_ArrayIndexerTests
         Assert.False(result.IsSuccess);
     }
 
+    [Fact]
+    public async Task ArrayIndexer_CaseInsensitiveListPort_Succeeds()
+    {
+        var items = BuildSampleItems();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Mode", "Index" },
+            { "Index", 0 }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "list", items } });
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0, result.OutputData!["Index"]);
+    }
+
+    [Fact]
+    public async Task ArrayIndexer_DuplicateCaseListPort_ReturnsFailure()
+    {
+        var items = BuildSampleItems();
+        var op = CreateOperator();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "List", items },
+            { "list", items }
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("List", result.ErrorMessage!);
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("1.5")]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    public async Task ArrayIndexer_InvalidStringIndex_ReturnsFailure(string rawIndex)
+    {
+        var items = BuildSampleItems();
+        var op = CreateOperator();
+        op.UpdateParameter("Index", rawIndex);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "List", items } });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Index", result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ArrayIndexer_MaxConfidence_WithNaNConfidence_ReturnsFailure()
+    {
+        var items = new List<DetectionResult>
+        {
+            new("A", float.NaN, 0, 0, 10, 10),
+            new("B", 0.9f, 10, 0, 20, 20)
+        };
+        var op = CreateOperator(new Dictionary<string, object> { { "Mode", "MaxConfidence" } });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "List", items } });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Confidence", result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ArrayIndexer_MaxArea_WithNegativeDimensionArea_ReturnsFailure()
+    {
+        var items = new List<DetectionResult>
+        {
+            new("Neg", 0.8f, 0, 0, -10, 10),
+            new("Ok", 0.9f, 0, 0, 10, 10)
+        };
+        var op = CreateOperator(new Dictionary<string, object> { { "Mode", "MaxArea" } });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "List", items } });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Area", result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ArrayIndexer_IndexHitsNullElement_ReturnsNotFoundWithNegativeOneIndex()
+    {
+        var items = new List<object?> { null, "A" };
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Mode", "Index" },
+            { "Index", 0 }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "List", items } });
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.False((bool)result.OutputData!["Found"]);
+        Assert.Equal(-1, result.OutputData["Index"]);
+    }
+
     private static List<DetectionResult> BuildSampleItems()
     {
         return

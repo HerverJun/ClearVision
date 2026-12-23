@@ -132,6 +132,126 @@ public class StatisticsOperatorTests : IDisposable
         Assert.False(result.IsValid);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_LowercaseValuePortWithFrameworkKey_NormalizesAndSucceeds()
+    {
+        var op = CreateOperator(Guid.NewGuid());
+        var inputs = new Dictionary<string, object>
+        {
+            ["value"] = 12.5,
+            ["__ExecutionStateKey"] = "framework-ctx"
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(12.5, (double)result.OutputData!["Mean"]);
+        Assert.Equal("framework-ctx", inputs["__ExecutionStateKey"]);
+        Assert.True(inputs.ContainsKey("Value"));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DuplicateCaseValueKeys_Fails()
+    {
+        var op = CreateOperator(Guid.NewGuid());
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Value"] = 10.0,
+            ["value"] = 20.0
+        });
+
+        Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OutOfRangeWindowSize_FailsWithoutClamping()
+    {
+        var op = CreateOperator(Guid.NewGuid(), new Dictionary<string, object>
+        {
+            ["WindowSize"] = 1
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Value"] = 10.0 });
+
+        Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_NonFiniteUslOrValue_Fails()
+    {
+        var opWithBadUsl = CreateOperator(Guid.NewGuid(), new Dictionary<string, object>
+        {
+            ["USL"] = "NaN",
+            ["LSL"] = "0"
+        });
+        var badUslResult = await _operator.ExecuteAsync(opWithBadUsl, new Dictionary<string, object> { ["Value"] = 10.0 });
+        Assert.False(badUslResult.IsSuccess);
+
+        var op = CreateOperator(Guid.NewGuid());
+        var badValueResult = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Value"] = "Infinity" });
+        Assert.False(badValueResult.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ConstantSequenceWithSpecLimits_OmitsCpkWithoutNaN()
+    {
+        var op = CreateOperator(Guid.NewGuid(), new Dictionary<string, object>
+        {
+            ["USL"] = 15.0,
+            ["LSL"] = 5.0
+        });
+
+        var first = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Value"] = 10.0 });
+        var second = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Value"] = 10.0 });
+
+        Assert.True(first.IsSuccess);
+        Assert.False(first.OutputData!.ContainsKey("Cpk"));
+        Assert.True(second.IsSuccess);
+        Assert.Equal(0.0, (double)second.OutputData!["StdDev"]);
+        Assert.False(second.OutputData.ContainsKey("Cpk"));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LargeOffsetEviction_MaintainsExactVariance()
+    {
+        const double offset = 1e12;
+        var op = CreateOperator(Guid.NewGuid(), new Dictionary<string, object>
+        {
+            ["WindowSize"] = 3
+        });
+
+        await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Value"] = offset + 100.0 });
+        await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Value"] = offset + 1.0 });
+        await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Value"] = offset + 2.0 });
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Value"] = offset + 3.0 });
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(offset + 2.0, (double)result.OutputData!["Mean"], 6);
+        Assert.Equal(1.0, (double)result.OutputData["StdDev"], 9);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DifferentExecutionScopes_IsolateState()
+    {
+        var sharedOperatorId = Guid.NewGuid();
+        var op = CreateOperator(sharedOperatorId);
+
+        using (TestExecutionAuthorityScope.Enter())
+        {
+            var r1 = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Value"] = 10.0 });
+            Assert.True(r1.IsSuccess);
+            Assert.Equal(1, (int)r1.OutputData!["Count"]);
+        }
+
+        using (TestExecutionAuthorityScope.Enter())
+        {
+            var r2 = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Value"] = 20.0 });
+            Assert.True(r2.IsSuccess);
+            Assert.Equal(1, (int)r2.OutputData!["Count"]);
+            Assert.Equal(20.0, (double)r2.OutputData["Mean"]);
+        }
+    }
+
     private static Operator CreateOperator(Guid id, Dictionary<string, object>? parameters = null)
     {
         var op = new Operator(id, "Stats", OperatorType.Statistics, 0, 0);

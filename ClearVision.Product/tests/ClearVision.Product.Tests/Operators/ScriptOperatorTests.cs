@@ -142,6 +142,165 @@ public class ScriptOperatorTests
         result.OutputData.Should().BeNull();
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithCaseInsensitiveInputPorts_ShouldNormalizeInPlaceAndIsolateInjectedKeys()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["ScriptLanguage"] = "CSharpExpression",
+            ["Code"] = "Output1 = Input1 + Input2",
+            ["Timeout"] = 1000
+        });
+        var inputs = new Dictionary<string, object>
+        {
+            ["input1"] = 1.5,
+            ["INPUT2"] = 2.5,
+            ["Code"] = "framework-injected"
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Output1"]).Should().BeApproximately(4.0, 1e-9);
+        inputs.Should().ContainKey("Input1").And.ContainKey("Input2").And.ContainKey("Code");
+        inputs.Should().NotContainKey("input1").And.NotContainKey("INPUT2");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDuplicateCaseInsensitivePortKeys_ShouldFail()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["ScriptLanguage"] = "CSharpExpression",
+            ["Code"] = "Output1 = Input1"
+        });
+        var inputs = new Dictionary<string, object>
+        {
+            ["Input1"] = 1.0,
+            ["input1"] = 2.0
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("Input1");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(120001)]
+    [InlineData("1,000")]
+    [InlineData(true)]
+    public async Task ValidatorAndExecute_WithInvalidTimeout_ShouldFailWithoutClamping(object invalidTimeout)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["ScriptLanguage"] = "CSharpExpression",
+            ["Code"] = "Output1 = 1",
+            ["Timeout"] = invalidTimeout
+        });
+
+        sut.ValidateParameters(op).IsValid.Should().BeFalse();
+        var result = await sut.ExecuteAsync(op);
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("Timeout");
+    }
+
+    [Theory]
+    [InlineData("Output1 = 1,5")]
+    [InlineData("Output1 = true + 1")]
+    [InlineData("Output1 = 100 / Input1")]
+    [InlineData("Output1 = 1e308 * 10")]
+    public async Task ExecuteAsync_WithStrictNumericAndSafetyViolations_ShouldFail(string code)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["ScriptLanguage"] = "CSharpExpression",
+            ["Code"] = code,
+            ["Timeout"] = 1000
+        });
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["Input1"] = 0.0 });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().StartWith(ScriptOperator.InvalidExpressionCode + ":");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_With500NestedParentheses_ShouldReturnFailureWithoutStackOverflow()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["ScriptLanguage"] = "CSharpExpression",
+            ["Code"] = "Output1 = " + new string('(', 500) + "1" + new string(')', 500),
+            ["Timeout"] = 1000
+        });
+
+        var result = await sut.ExecuteAsync(op);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().StartWith(ScriptOperator.InvalidExpressionCode + ":");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCanceledToken_ShouldThrowOperationCanceledException()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["ScriptLanguage"] = "CSharpExpression",
+            ["Code"] = "Output1 = 1 + 2",
+            ["Timeout"] = 1000
+        });
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => sut.ExecuteAsync(op, cancellationToken: cts.Token));
+    }
+
+    [Theory]
+    [InlineData("Output1 = Input1 && Input2")]
+    [InlineData("Output1 = !Input1")]
+    [InlineData("Output1 = Input1 == 'OK'")]
+    [InlineData("Output1 = 100 / (Input1 - 1)")]
+    public void ValidateParameters_WithPolymorphicInputFormulas_ShouldBeValid(string code)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["ScriptLanguage"] = "CSharpExpression",
+            ["Code"] = code,
+            ["Timeout"] = 1000
+        });
+
+        sut.ValidateParameters(op).IsValid.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("Output1 = 10 / 0")]
+    [InlineData("Output1 = Input1 / 0")]
+    [InlineData("Output1 = (Input1 > 5) + 1")]
+    [InlineData("Output1 = (Input1 + 1) && true")]
+    public void ValidateParameters_WithConcreteZeroDivisionOrTypeMismatch_ShouldBeInvalid(string code)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["ScriptLanguage"] = "CSharpExpression",
+            ["Code"] = code,
+            ["Timeout"] = 1000
+        });
+
+        var validation = sut.ValidateParameters(op);
+        validation.IsValid.Should().BeFalse();
+        validation.Errors.Should().ContainSingle().Which.Should().StartWith(ScriptOperator.InvalidExpressionCode + ":");
+    }
+
     private static ScriptOperator CreateSut()
     {
         return new ScriptOperator(Substitute.For<ILogger<ScriptOperator>>());

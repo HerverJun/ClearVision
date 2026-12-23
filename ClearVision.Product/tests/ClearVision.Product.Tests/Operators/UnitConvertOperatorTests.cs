@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -176,6 +178,130 @@ public class UnitConvertOperatorTests
         var validation = _operator.ValidateParameters(op);
 
         Assert.False(validation.IsValid);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_MixedCasePorts_NormalizesAndSucceeds()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FromUnit", "Pixel" },
+            { "ToUnit", "mm" },
+            { "UseCalibration", true }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "value", 20.0 },
+            { "pixelsize", 0.5 }
+        });
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(10.0, Convert.ToDouble(result.OutputData!["Result"]), 6);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DuplicateCaseVariantPorts_ShouldFail()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FromUnit", "Pixel" },
+            { "ToUnit", "mm" }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "Value", 10.0 },
+            { "value", 20.0 }
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Value", result.ErrorMessage!, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData("1,000")]
+    [InlineData("$100")]
+    public async Task ExecuteAsync_BoolOrDirtyValue_ShouldFail(object value)
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FromUnit", "mm" },
+            { "ToUnit", "um" }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "Value", value } });
+
+        Assert.False(result.IsSuccess);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(0.0)]
+    [InlineData(-0.1)]
+    public async Task ExecuteAsync_UseCalibrationInvalidPixelSize_ShouldFail(object pixelSize)
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FromUnit", "Pixel" },
+            { "ToUnit", "mm" },
+            { "UseCalibration", true }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "Value", 10.0 },
+            { "PixelSize", pixelSize }
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("PixelSize", result.ErrorMessage!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OverflowResult_ShouldFail()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FromUnit", "Pixel" },
+            { "ToUnit", "mm" },
+            { "Scale", 1e300 }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "Value", 1e300 } });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("finite", result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_UseCalibrationFalse_IgnoresEmptyOrJsonNullPixelSizeAndUnwrapsJsonValue()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FromUnit", "mm" },
+            { "ToUnit", "um" },
+            { "UseCalibration", false }
+        });
+
+        using var nullDoc = JsonDocument.Parse("null");
+        var resEmpty = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "Value", JsonValue.Create(2.5)! },
+            { "PixelSize", "" }
+        });
+        Assert.True(resEmpty.IsSuccess, resEmpty.ErrorMessage);
+        Assert.Equal(2500.0, Convert.ToDouble(resEmpty.OutputData!["Result"]), 6);
+
+        var resJsonNull = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "Value", 3.0 },
+            { "PixelSize", nullDoc.RootElement }
+        });
+        Assert.True(resJsonNull.IsSuccess, resJsonNull.ErrorMessage);
+        Assert.Equal(3000.0, Convert.ToDouble(resJsonNull.OutputData!["Result"]), 6);
     }
 
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)

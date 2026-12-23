@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `DataProcessing` |
 | 分类 (Category) | 数据处理 |
 | 分类顺序 (CategoryOrder) | 11 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：将必填输入 ValueA 与可选输入 ValueB（未提供时回退至 CompareValue）解析为双精度浮点数，计算差值 Difference = ValueA - ValueB，并根据所选关系算子、容差或闭区间上下限输出布尔结果。
+- 核心实现策略：原位大小写不敏感归一化 ValueA/ValueB 并拦截重键冲突，严格按不变区域文化解析有限双精度浮点数（禁用千分位逗号、禁止布尔值隐式转数值），校验 Tolerance >= 0 与 RangeMin <= RangeMax；未提供 ValueB 时回退至 CompareValue，计算有限差值 Difference = ValueA - ValueB 并按所选关系算子输出布尔结果。
 - 先校验必填输入：`ValueA`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`ValueB`。
 - 参数解析覆盖 5 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -37,8 +37,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `double 算术差值计算 + Math.Abs 容差比对 + 闭区间边界检查`
-- `OperatorBase.Get*Param(...)`
+- `ComparatorCore (TryNormalizeInputPorts/TryParseParameters/TryConvertToFiniteDouble/Evaluate)`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -47,7 +46,7 @@
 |--------|------|------|--------|------|------|------|
 | `Condition` | 比较条件 | `enum` | GreaterThan | GreaterThan/大于；GreaterThanOrEqual/大于等于；LessThan/小于；LessThanOrEqual/小于等于；Equal/等于；NotEqual/不等于；InRange/在范围内 | Yes | 数值比较关系类型；等于/不等于结合容差 Tolerance 判定，在范围内检查 [RangeMin, RangeMax] 闭区间。 |
 | `CompareValue` | 默认比较值 | `double` | 0 | - | Yes | 当 ValueB 未连线时使用此值 |
-| `Tolerance` | 容差 | `double` | 0.0001 | >= 0 | Yes | 等于/不等于判断的容差 |
+| `Tolerance` | 容差 | `double` | 0.0001 | >= 0 | Yes | 等于/不等于判断的非负容差 |
 | `RangeMin` | 范围下限 | `double` | 0 | - | Yes | InRange 模式的下限 |
 | `RangeMax` | 范围上限 | `double` | 1 | - | Yes | InRange 模式的上限 |
 
@@ -55,7 +54,7 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `ValueA` | 数值 A | `Float` | Yes | 参与比较的主数值输入（被减数），支持浮点、整数、十进制或可解析为数值的字符串。 |
+| `ValueA` | 数值 A | `Float` | Yes | 参与比较的主数值输入（被减数），支持浮点、整数、十进制或可解析为有限数值的 Invariant 字符串。 |
 | `ValueB` | 数值 B | `Float` | No | 可选的参考比较数值（减数）；未连线或为 null 时自动使用参数 CompareValue。 |
 
 ### 输出 / Outputs
@@ -76,8 +75,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B0C365A9B348B71EE11A72DC7BC7A2568711844777399B454E9C358D085E5FED`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`3FC2A6979272FA0298D882BEFC568A9B09E479293749DE6EE9EA54ABFE2BFC12`
+- `type:ClearVision.Product.Infrastructure.Operators.ComparatorCore`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -93,7 +93,7 @@
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：尺寸测量值与标准公差上下限或基准值的超限判定。
@@ -103,11 +103,11 @@
 
 ## 已知限制 / Known Limitations
 1. InRange 模式仅检查 ValueA 是否落在 [RangeMin, RangeMax] 闭区间内，但 Difference 仍按 ValueA - ValueB 计算。
-2. 当 ValueB 显式传入非空但无法解析为数值的对象时会直接返回失败而非回退到 CompareValue。
+2. 当 ValueB 显式传入非空但无法解析为有限数值的对象时会直接返回失败而非回退到 CompareValue。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

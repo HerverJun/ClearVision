@@ -11,19 +11,22 @@ namespace ClearVision.Product.Infrastructure.Operators;
     DisplayName = "数组索引器",
     Description = "从列表中按索引或条件提取元素",
     CategoryId = OperatorCategoryId.DataProcessing,
-    IconName = "index"
+    IconName = "index",
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
     Name = "集合索引寻址与检测目标度量择优提取",
-    CoreApi = "DetectionList / IEnumerable 线性封装 + SelectByMetric (Confidence/Area)",
-    ImplementationStrategy = "将输入列表封装为保留原始下标的 IndexedItem 序列，可选按忽略大小写的 LabelFilter 过滤 DetectionResult 后，按指定下标、首尾位置或置信度/面积极值提取单个元素。",
+    CoreApi = "ArrayIndexerCore（端口大小写归一化 + 严格整数解析 + 有限度量校验）+ DetectionList / IEnumerable 线性封装",
+    ImplementationStrategy = "原位归一化 List 端口并拦截大小写冲突（不兼容旧键 Items），校验 Mode 与严格整数 Index 参数，可选按忽略大小写的 LabelFilter 过滤 DetectionResult 后，按指定下标、首尾位置或经有限性校验的置信度/面积极值提取单个元素，并对 ImageWrapper 执行 PreserveFlowValue 引用计数保持。",
     TimeComplexity = "O(N)，N 为输入集合元素数量",
     TypicalLatency = "< 0.2 ms",
     SpaceComplexity = "O(N)",
     SuitableUseCases = new[] { "从深度学习或几何检测列表中提取最高置信度或最大面积目标。", "按固定下标或首尾位置从通用可枚举集合中取出单个元素并保留其在原列表中的索引。" },
     UnsuitableUseCases = new[] { "对非 DetectionResult 列表执行按标签过滤或置信度/面积择优。", "一次性切片提取多个子集元素（应使用候选框筛选算子）。" },
-    KnownLimitations = new[] { "字符串类型不被视为可枚举集合输入，传入 string 会直接报错。", "Index 模式在非空过滤后若下标越界将返回执行失败，而空列表或标签未命中时返回 Found=false 且 Index=-1。" }
+    KnownLimitations = new[] { "字符串类型不被视为可枚举集合输入，传入 string 会直接报错。", "Index 模式在非空过滤后若下标越界将返回执行失败，而空列表或标签未命中时返回 Found=false 且 Index=-1。", "MaxConfidence/MaxArea/MinArea 模式下遇到 NaN/Infinity 度量或负面积时将直接返回失败。" }
 )]
+[OperatorGenerationDependency(typeof(ArrayIndexerCore))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [InputPort("List", "列表", PortDataType.Any, IsRequired = true, Description = "待提取元素的输入集合，支持 DetectionList 或除 string 外的任意 IEnumerable。")]
 [OutputPort("Item", "元素", PortDataType.Any, Description = "提取出的单个元素对象（若为图像包装对象会自动增加引用计数）；未命中时为 null。")]
 [OutputPort("Found", "是否找到", PortDataType.Boolean, Description = "是否成功从集合中定位并提取到非空目标元素。")]
@@ -44,14 +47,24 @@ public class ArrayIndexerOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        if (!ArrayIndexerCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
         if (inputs == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("ArrayIndexer 算子需要输入数据"));
         }
 
-        if (!inputs.TryGetValue("List", out var itemsObj) || itemsObj == null)
+        if (!inputs.TryGetValue(ArrayIndexerCore.ListPortName, out var itemsObj) || itemsObj == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("未提供 List 输入"));
+        }
+
+        if (!ArrayIndexerCore.TryParseParameters(@operator, out var mode, out var modeKey, out var index, out var labelFilter, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
         }
 
         var candidates = ParseItems(itemsObj);
@@ -70,9 +83,6 @@ public class ArrayIndexerOperator : OperatorBase
             }));
         }
 
-        var mode = GetStringParam(@operator, "Mode", "Index");
-        var index = GetIntParam(@operator, "Index", 0);
-        var labelFilter = GetStringParam(@operator, "LabelFilter", string.Empty);
         if (!TryValidateCandidateMode(candidates, mode, labelFilter, out var candidateValidationError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(candidateValidationError));
@@ -97,7 +107,7 @@ public class ArrayIndexerOperator : OperatorBase
         var resultIndex = -1;
         var message = string.Empty;
 
-        switch (mode.ToLowerInvariant())
+        switch (modeKey)
         {
             case "index":
                 if (index < 0 || index >= candidates.Count)
@@ -111,7 +121,11 @@ public class ArrayIndexerOperator : OperatorBase
 
             case "maxconfidence":
             {
-                var (selected, metric) = SelectByMetric(candidates, GetConfidence, preferMax: true);
+                if (!TrySelectByMetric(candidates, GetConfidence, preferMax: true, requireNonNegative: false, "Confidence", out var selected, out var metric, out var metricError))
+                {
+                    return Task.FromResult(OperatorExecutionOutput.Failure(metricError));
+                }
+
                 result = selected.Item;
                 resultIndex = selected.OriginalIndex;
                 message = $"最大置信度: {metric:F4}";
@@ -120,7 +134,11 @@ public class ArrayIndexerOperator : OperatorBase
 
             case "minarea":
             {
-                var (selected, metric) = SelectByMetric(candidates, GetArea, preferMax: false);
+                if (!TrySelectByMetric(candidates, GetArea, preferMax: false, requireNonNegative: true, "Area", out var selected, out var metric, out var metricError))
+                {
+                    return Task.FromResult(OperatorExecutionOutput.Failure(metricError));
+                }
+
                 result = selected.Item;
                 resultIndex = selected.OriginalIndex;
                 message = $"最小面积: {metric:F2}";
@@ -129,7 +147,11 @@ public class ArrayIndexerOperator : OperatorBase
 
             case "maxarea":
             {
-                var (selected, metric) = SelectByMetric(candidates, GetArea, preferMax: true);
+                if (!TrySelectByMetric(candidates, GetArea, preferMax: true, requireNonNegative: true, "Area", out var selected, out var metric, out var metricError))
+                {
+                    return Task.FromResult(OperatorExecutionOutput.Failure(metricError));
+                }
+
                 result = selected.Item;
                 resultIndex = selected.OriginalIndex;
                 message = $"最大面积: {metric:F2}";
@@ -156,7 +178,7 @@ public class ArrayIndexerOperator : OperatorBase
         {
             { "Item", result != null ? PreserveFlowValue(result) : null! },
             { "Found", result != null },
-            { "Index", resultIndex },
+            { "Index", result != null ? resultIndex : -1 },
             { "TotalCount", candidates.Count },
             { "Message", message }
         }));
@@ -187,18 +209,32 @@ public class ArrayIndexerOperator : OperatorBase
         return null;
     }
 
-    private static (IndexedItem selected, float metric) SelectByMetric(
+    private static bool TrySelectByMetric(
         List<IndexedItem> candidates,
         Func<object, float> selector,
-        bool preferMax)
+        bool preferMax,
+        bool requireNonNegative,
+        string metricName,
+        out IndexedItem selected,
+        out float bestMetric,
+        out string error)
     {
-        var selected = candidates[0];
-        var bestMetric = selector(selected.Item);
+        selected = candidates[0];
+        bestMetric = selector(selected.Item);
+        if (!ArrayIndexerCore.TryValidateMetric(bestMetric, requireNonNegative, metricName, out error))
+        {
+            return false;
+        }
 
         for (var i = 1; i < candidates.Count; i++)
         {
             var current = candidates[i];
             var currentMetric = selector(current.Item);
+            if (!ArrayIndexerCore.TryValidateMetric(currentMetric, requireNonNegative, metricName, out error))
+            {
+                return false;
+            }
+
             var isBetter = preferMax ? currentMetric > bestMetric : currentMetric < bestMetric;
             if (!isBetter)
             {
@@ -209,7 +245,8 @@ public class ArrayIndexerOperator : OperatorBase
             bestMetric = currentMetric;
         }
 
-        return (selected, bestMetric);
+        error = string.Empty;
+        return true;
     }
 
     private static bool MatchesLabel(object item, string label)
@@ -244,21 +281,7 @@ public class ArrayIndexerOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var mode = GetStringParam(@operator, "Mode", "Index");
-        var index = GetIntParam(@operator, "Index", 0);
-
-        var validModes = new[] { "Index", "MaxConfidence", "MinArea", "MaxArea", "First", "Last" };
-        if (!validModes.Contains(mode, StringComparer.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid($"Mode 必须是以下之一: {string.Join(", ", validModes)}");
-        }
-
-        if (mode.Equals("Index", StringComparison.OrdinalIgnoreCase) && index < 0)
-        {
-            return ValidationResult.Invalid("Index 模式下 Index 必须 >= 0");
-        }
-
-        return ValidationResult.Valid();
+        return ArrayIndexerCore.ValidateParameters(@operator);
     }
 
     private readonly record struct IndexedItem(object Item, int OriginalIndex);

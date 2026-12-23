@@ -129,10 +129,10 @@ internal static class OperatorValueConverter
             return true;
         }
 
-        if (double.TryParse(normalized, NumberStyles.Any, CultureInfo.InvariantCulture, out var parsedDouble) &&
+        if (double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedDouble) &&
             double.IsFinite(parsedDouble))
         {
-            value = Math.Abs(parsedDouble) > double.Epsilon;
+            value = parsedDouble != 0.0;
             return true;
         }
 

@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `DataProcessing` |
 | 分类 (Category) | 数据处理 |
 | 分类顺序 (CategoryOrder) | 11 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：按 Mode 分派三类文本构造逻辑：Template 模式将 {0}/{1} 与 {Arg1}/{Arg2} 替换为对应输入端口的字符串值；Join 模式用 Separator 拼接已提供的输入端口值；Date 模式按 DateFormat 格式化当前本地时间。
+- 核心实现策略：仅对声明端口 Arg1/Arg2 执行大小写不敏感原位归一化与重键冲突拦截（保留未声明的框架注入参数且绝不混入输出）；按不变文化 Mode 分派 Template 占位符字面量替换、Join 分隔拼接与 Date 当前本地时间格式化，捕获非法 DateFormat 并返回 Failure。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Arg1`、`Arg2`。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -37,8 +37,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `string.Replace 序号/具名占位符替换 + string.Join + DateTime.Now.ToString`
-- `OperatorBase.Get*Param(...)`
+- `StringFormatCore（声明端口原位归一化 + InvariantCulture 值/日期格式化 + 共享参数校验）`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -48,7 +47,7 @@
 | `Mode` | 格式模式 | `enum` | Template | Template/模板；Join/拼接；Date/日期时间 | Yes | 文本生成方式：按占位符模板替换、按分隔符拼接有效输入参数或输出当前本地日期时间。 |
 | `Template` | 模板 | `string` | Result is {0} and {1} | - | Yes | 模板模式下的目标文本模板，支持 {0}、{1} 或 {Arg1}、{Arg2} 占位符；留空时直接无缝拼接有效输入。 |
 | `Separator` | 分隔符 | `string` | "" | - | Yes | 拼接（Join）模式下插入在已提供输入参数之间的连接字符串。 |
-| `DateFormat` | 日期格式 | `string` | yyyy-MM-dd HH:mm:ss | - | Yes | 日期时间（Date）模式下的 .NET 标准或自定义日期时间格式串（基于本机当前时间 DateTime.Now）。 |
+| `DateFormat` | 日期格式 | `string` | yyyy-MM-dd HH:mm:ss | - | Yes | 日期时间（Date）模式下的 .NET 标准或自定义日期时间格式串（基于本机当前时间 DateTime.Now，按不变文化格式化）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -78,8 +77,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`083C9A32577DBD88448CC3769D76AFCD0CAFF119C1DA23566748F8D83E0995AA`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`C08AF68BE7A80DCE8F5FD605A2446F9D0E3C84EB0681874A8032AD9798A42BE3`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.StringFormatCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -95,7 +95,7 @@
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：拼装通信发送报文、条码比对文本、日志摘要或带时间戳的归档文件名。
@@ -111,4 +111,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
