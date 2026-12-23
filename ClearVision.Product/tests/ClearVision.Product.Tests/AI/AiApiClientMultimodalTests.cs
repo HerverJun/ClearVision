@@ -1284,7 +1284,7 @@ public class AiApiClientMultimodalTests : IDisposable
             res.Reasoning.Should().Be("part1-part2");
         }
 
-        // 单模型 Update 支持保存与保留 <redacted> ExtraBody，且不被无 ExtraBody 的所属服务商抹掉
+        // 单模型 Update 支持保存与保留 <redacted> ModelExtraBody，且服务商 ExtraBody 更新/清空对未覆写子模型实时生效
         var store = CreateIsolatedConfigStore();
         var provider = store.AddProvider(new AiProviderConfig
         {
@@ -1293,37 +1293,79 @@ public class AiApiClientMultimodalTests : IDisposable
             Protocol = AiModelConfig.ProtocolOpenAiCompatible,
             DefaultWireApi = AiModelConfig.WireApiChatCompletions,
             BaseUrl = "http://127.0.0.1:18080/v1",
-            AuthMode = AiModelConfig.AuthModeNone
+            AuthMode = AiModelConfig.AuthModeNone,
+            ExtraBody = new Dictionary<string, JsonElement>
+            {
+                ["top_p"] = JsonDocument.Parse("0.9").RootElement.Clone()
+            }
         });
-        var model = store.Add(new AiModelConfig
+        var inheritedModel = store.Add(new AiModelConfig
         {
-            Name = "qwen3",
+            Name = "qwen-inherit",
             ProviderId = provider.Id,
-            Model = "qwen3-32b",
+            Model = "qwen3-inherit",
             WireApi = AiModelConfig.WireApiChatCompletions
         });
-        var updated1 = store.Update(model.Id, new AiModelConfig
+        inheritedModel.ExtraBody!["top_p"].GetDouble().Should().Be(0.9);
+        inheritedModel.ModelExtraBody.Should().BeNull();
+
+        // 更新服务商 ExtraBody 后，未覆写该键的子模型必须实时同步为 0.8；清空服务商 ExtraBody 后子模型也同步清空
+        store.UpdateProvider(provider.Id, new AiProviderConfig
+        {
+            Name = "FabLocal",
+            BaseUrl = "http://127.0.0.1:18080/v1",
+            ExtraBody = new Dictionary<string, JsonElement>
+            {
+                ["top_p"] = JsonDocument.Parse("0.8").RootElement.Clone()
+            }
+        }, AiApiKeyUpdateMode.Keep);
+        store.GetById(inheritedModel.Id)!.ExtraBody!["top_p"].GetDouble().Should().Be(0.8);
+
+        store.UpdateProvider(provider.Id, new AiProviderConfig
+        {
+            Name = "FabLocal",
+            BaseUrl = "http://127.0.0.1:18080/v1",
+            ExtraBody = new Dictionary<string, JsonElement>()
+        }, AiApiKeyUpdateMode.Keep);
+        store.GetById(inheritedModel.Id)!.ExtraBody.Should().BeNull();
+
+        // 单模型显式覆写与 <redacted> 保留，且与后续服务商默认 ExtraBody 合并生效
+        var updated1 = store.Update(inheritedModel.Id, new AiModelConfig
         {
             WireApi = AiModelConfig.WireApiResponses,
             ExtraBody = new Dictionary<string, JsonElement>
             {
-                ["top_p"] = JsonDocument.Parse("0.9").RootElement.Clone(),
+                ["custom_flag"] = JsonDocument.Parse("true").RootElement.Clone(),
                 ["api_secret"] = JsonDocument.Parse("\"real-secret\"").RootElement.Clone()
             }
         }, updateIsEnabled: false, updateExtraBody: true);
         updated1!.WireApi.Should().Be(AiModelConfig.WireApiResponses);
-        updated1.ExtraBody.Should().ContainKey("top_p");
+        updated1.ModelExtraBody.Should().ContainKey("custom_flag");
 
-        var updated2 = store.Update(model.Id, new AiModelConfig
+        store.UpdateProvider(provider.Id, new AiProviderConfig
+        {
+            Name = "FabLocal",
+            BaseUrl = "http://127.0.0.1:18080/v1",
+            ExtraBody = new Dictionary<string, JsonElement>
+            {
+                ["top_p"] = JsonDocument.Parse("0.7").RootElement.Clone()
+            }
+        }, AiApiKeyUpdateMode.Keep);
+        var mergedAfterProviderUpdate = store.GetById(inheritedModel.Id)!;
+        mergedAfterProviderUpdate.ExtraBody!["top_p"].GetDouble().Should().Be(0.7);
+        mergedAfterProviderUpdate.ExtraBody["custom_flag"].GetBoolean().Should().BeTrue();
+
+        var updated2 = store.Update(inheritedModel.Id, new AiModelConfig
         {
             ExtraBody = new Dictionary<string, JsonElement>
             {
-                ["top_p"] = JsonDocument.Parse("0.8").RootElement.Clone(),
+                ["custom_flag"] = JsonDocument.Parse("false").RootElement.Clone(),
                 ["api_secret"] = JsonDocument.Parse("\"<redacted>\"").RootElement.Clone()
             }
         }, updateIsEnabled: false, updateExtraBody: true);
-        updated2!.ExtraBody!["top_p"].GetDouble().Should().Be(0.8);
-        updated2.ExtraBody["api_secret"].GetString().Should().Be("real-secret");
+        updated2!.ModelExtraBody!["custom_flag"].GetBoolean().Should().BeFalse();
+        updated2.ModelExtraBody["api_secret"].GetString().Should().Be("real-secret");
+        updated2.ExtraBody!["top_p"].GetDouble().Should().Be(0.7);
     }
 
     private AiApiClient CreateApiClient(HttpClient httpClient)

@@ -71,6 +71,7 @@ const modelWireApiDraft = ref<AiWireApi>('chat_completions');
 const modelReasoningModeDraft = ref<AiReasoningMode>('auto');
 const modelReasoningEffortDraft = ref<AiReasoningEffort>('medium');
 const modelExtraBodyDraft = ref('');
+const modelExtraBodyInitial = ref('');
 const modelExtraBodyError = ref('');
 
 const isOpenAiCompatibleProvider = computed(
@@ -148,27 +149,35 @@ function toggleExpandModel(model: AiModelItem): void {
   const r = normalizeReasoning(model.reasoning);
   modelReasoningModeDraft.value = r.mode;
   modelReasoningEffortDraft.value = r.effort;
-  modelExtraBodyDraft.value = model.extraBody && Object.keys(model.extraBody).length > 0
-    ? JSON.stringify(model.extraBody, null, 2)
+  const ownExtraBody = model.modelExtraBody;
+  const serializedExtra = ownExtraBody && Object.keys(ownExtraBody).length > 0
+    ? JSON.stringify(ownExtraBody, null, 2)
     : '';
+  modelExtraBodyDraft.value = serializedExtra;
+  modelExtraBodyInitial.value = serializedExtra;
   modelExtraBodyError.value = '';
 }
 
 function handleSaveModelOptions(model: AiModelItem): void {
   const timeout = Math.min(600000, Math.max(1000, Math.round(Number(modelTimeoutDraft.value) || 120000)));
-  let parsedExtraBody: Record<string, unknown> = {};
-  const rawExtra = modelExtraBodyDraft.value.trim();
-  if (rawExtra) {
-    try {
-      const parsed = JSON.parse(rawExtra) as unknown;
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        modelExtraBodyError.value = '附加请求体必须是 JSON 对象（如 {"top_p": 0.9}）。';
+  const extraBodyChanged = modelExtraBodyDraft.value !== modelExtraBodyInitial.value;
+  let parsedExtraBody: Record<string, unknown> | undefined;
+  if (extraBodyChanged) {
+    const rawExtra = modelExtraBodyDraft.value.trim();
+    if (!rawExtra) {
+      parsedExtraBody = {};
+    } else {
+      try {
+        const parsed = JSON.parse(rawExtra) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          modelExtraBodyError.value = '附加请求体必须是 JSON 对象（如 {"top_p": 0.9}）。';
+          return;
+        }
+        parsedExtraBody = parsed as Record<string, unknown>;
+      } catch {
+        modelExtraBodyError.value = '附加请求体 JSON 语法无效，请检查括号与引号。';
         return;
       }
-      parsedExtraBody = parsed as Record<string, unknown>;
-    } catch {
-      modelExtraBodyError.value = '附加请求体 JSON 语法无效，请检查括号与引号。';
-      return;
     }
   }
   modelExtraBodyError.value = '';
@@ -176,8 +185,10 @@ function handleSaveModelOptions(model: AiModelItem): void {
     displayName: modelDisplayNameDraft.value.trim() || model.model,
     timeoutMs: timeout,
     reasoning: { mode: modelReasoningModeDraft.value, effort: modelReasoningEffortDraft.value },
-    extraBody: parsedExtraBody,
   };
+  if (extraBodyChanged) {
+    data.extraBody = parsedExtraBody;
+  }
   if (isOpenAiCompatibleProvider.value) {
     data.wireApi = modelWireApiDraft.value;
   }

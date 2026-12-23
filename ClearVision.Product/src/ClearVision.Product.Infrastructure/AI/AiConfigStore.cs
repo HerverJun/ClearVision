@@ -305,6 +305,10 @@ public partial class AiConfigStore
                         string.Equals(p.Id, candidateModel.ProviderId, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException($"服务商 {candidateModel.ProviderId} 不存在。");
                 EnsureProviderConnectionNotConflicting(candidateModel.BaseUrl, target.BaseUrl);
+                if (candidateModel.ModelExtraBody == null && candidateModel.ExtraBody is { Count: > 0 })
+                {
+                    candidateModel.ModelExtraBody = CloneJsonDictionary(candidateModel.ExtraBody);
+                }
                 target.ApplyTo(candidateModel);
             }
 
@@ -385,8 +389,16 @@ public partial class AiConfigStore
                 return null;
 
             var candidate = CloneModel(candidateModels[index]);
-            var existingExtraBody = candidate.ExtraBody;
+            var existingModelExtraBody = candidate.ModelExtraBody;
+            var existingEffectiveExtraBody = candidate.ExtraBody;
             ApplyModelOwnValues(candidate, updated, updateIsEnabled);
+            if (updateExtraBody)
+            {
+                candidate.ModelExtraBody = MergeRedactedJsonDictionary(
+                    updated.ExtraBody,
+                    existingModelExtraBody ?? existingEffectiveExtraBody);
+            }
+
             var candidateProviders = _providers.Select(x => x.Clone()).ToList();
             var explicitProviderId = string.IsNullOrWhiteSpace(updated.ProviderId) ? null : updated.ProviderId.Trim();
             var targetProviderId = explicitProviderId ?? candidate.ProviderId;
@@ -400,10 +412,9 @@ public partial class AiConfigStore
                     EnsureProviderConnectionNotConflicting(updated.BaseUrl, owner.BaseUrl);
                 owner.ApplyTo(candidate);
             }
-
-            if (updateExtraBody)
+            else if (updateExtraBody)
             {
-                candidate.ExtraBody = MergeRedactedJsonDictionary(updated.ExtraBody, existingExtraBody);
+                candidate.ExtraBody = CloneJsonDictionary(candidate.ModelExtraBody);
             }
 
             candidate.UpdatedAt = DateTimeOffset.UtcNow;

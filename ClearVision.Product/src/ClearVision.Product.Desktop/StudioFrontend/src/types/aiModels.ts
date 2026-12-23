@@ -117,6 +117,7 @@ export interface AiModelItem extends AiModelSafeItem {
   lastTestLatencyMs?: number | null;
   reasoning?: AiReasoningSettings | null;
   extraBody?: Record<string, unknown> | null;
+  modelExtraBody?: Record<string, unknown> | null;
   supportsAgentV2?: boolean;
 }
 

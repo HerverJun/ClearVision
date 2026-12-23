@@ -42,7 +42,8 @@ public partial class AiConfigStore
         clone.AuthHeaderName = null;
         clone.ExtraHeaders = null;
         clone.ExtraQuery = null;
-        // 保留单模型级 ExtraBody 持久化（供单模型自定义推理/采样覆盖，如 thinking / top_p）
+        clone.ExtraBody = null;
+        // 仅持久化单模型显式覆写项 ModelExtraBody，避免将服务商继承的 ExtraBody 固化到模型中
         return clone;
     }
 
@@ -64,6 +65,7 @@ public partial class AiConfigStore
         ExtraHeaders = CloneStringDictionary(model.ExtraHeaders),
         ExtraQuery = CloneStringDictionary(model.ExtraQuery),
         ExtraBody = CloneJsonDictionary(model.ExtraBody),
+        ModelExtraBody = CloneJsonDictionary(model.ModelExtraBody),
         RoleBindings = model.RoleBindings == null ? null : new List<string>(model.RoleBindings),
         ModelRole = model.ModelRole,
         Priority = model.Priority,

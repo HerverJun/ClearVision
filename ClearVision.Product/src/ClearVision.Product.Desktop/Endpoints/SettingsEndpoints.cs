@@ -1760,6 +1760,7 @@ public static class SettingsEndpoints
         ExtraHeaders = MaskSensitiveStringMap(m.ExtraHeaders),
         ExtraQuery = MaskSensitiveStringMap(m.ExtraQuery),
         ExtraBody = MaskSensitiveJsonMap(m.ExtraBody),
+        ModelExtraBody = MaskSensitiveJsonMap(m.ModelExtraBody),
         m.RoleBindings,
         m.ModelRole,
         m.Priority,
