@@ -121,6 +121,7 @@ public partial class AiApiClient
             body.Remove("temperature");
         }
 
+        ApplyExplicitReasoningOverrides(body, options, support, reasoningPayload, useResponsesApi: true);
         return body;
     }
 
@@ -128,10 +129,16 @@ public partial class AiApiClient
         Dictionary<string, object?> body,
         AiGenerationOptions options,
         AiReasoningSupportInfo support,
-        OpenAiReasoningPayload? openAiPayload = null)
+        OpenAiReasoningPayload? openAiPayload = null,
+        bool useResponsesApi = false)
     {
         var mode = ResolveSupportedReasoningMode(support, options.ReasoningMode);
         var effort = support.NormalizeEffort(options.ReasoningEffort);
+
+        // 未知模型族保持 Auto 时，保留用户通过 ExtraBody 手动透传的 thinking/reasoning 字段（如 qwen3 等自定义开关）
+        if (support.FamilyId == AiReasoningModelFamilyCatalog.FamilyUnknown && mode == AiReasoningModes.Auto)
+            return;
+
         body.Remove("thinking");
         body.Remove("reasoning");
         body.Remove("reasoning_effort");
@@ -143,7 +150,14 @@ public partial class AiApiClient
             case AiReasoningModelFamilyCatalog.FamilyOpenAiGpt5:
                 if (!string.IsNullOrWhiteSpace(openAiPayload?.WireReasoningEffort))
                 {
-                    body["reasoning_effort"] = openAiPayload.WireReasoningEffort;
+                    if (useResponsesApi)
+                    {
+                        body["reasoning"] = CreateObjectMap(("effort", openAiPayload.WireReasoningEffort));
+                    }
+                    else
+                    {
+                        body["reasoning_effort"] = openAiPayload.WireReasoningEffort;
+                    }
                 }
                 break;
             case AiReasoningModelFamilyCatalog.FamilyAnthropicClaude:
@@ -162,6 +176,8 @@ public partial class AiApiClient
                 }
                 break;
             case AiReasoningModelFamilyCatalog.FamilyDeepSeekChat:
+                if (useResponsesApi)
+                    break;
                 if (mode == AiReasoningModes.On)
                 {
                     body["thinking"] = CreateObjectMap(("type", "enabled"));
@@ -172,6 +188,8 @@ public partial class AiApiClient
                 }
                 break;
             case AiReasoningModelFamilyCatalog.FamilyGlmToggle:
+                if (useResponsesApi)
+                    break;
                 body["thinking"] = CreateObjectMap(("type", mode == AiReasoningModes.On ? "enabled" : "disabled"));
                 break;
         }
@@ -250,6 +268,17 @@ public partial class AiApiClient
         return value;
     }
 
+    private static readonly HashSet<string> ProtectedTopLevelBodyFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "model",
+        "stream",
+        "messages",
+        "input",
+        "tools",
+        "instructions",
+        "system"
+    };
+
     private static void MergeAdditionalBody(Dictionary<string, object?> body, Dictionary<string, JsonElement>? extraBody)
     {
         if (extraBody == null || extraBody.Count == 0)
@@ -261,6 +290,9 @@ public partial class AiApiClient
                 continue;
 
             var key = kv.Key.Trim();
+            if (ProtectedTopLevelBodyFields.Contains(key))
+                continue;
+
             var sourceValue = ConvertJsonElement(kv.Value);
             if (body.TryGetValue(key, out var existingValue) &&
                 existingValue is Dictionary<string, object?> existingObject &&

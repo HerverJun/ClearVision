@@ -261,4 +261,78 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     const [retried, ignored] = await Promise.all([firstRetry, secondRetry]);
     expect([cancelCalls, streamCalls, ignored, retried?.status, retried?.text]).toEqual([2, 2, null, 'done', '重试成功']);
   });
+
+  it('sends matching clientTurnId on /chat/stream and /cancel and supports PascalCase Operators in sample binding', async () => {
+    const pascalFlow = {
+      Operators: [{ Id: 'n1', Type: 'ImageAcquisition', Parameters: [{ Name: 'SourceType', Value: 'File' }, { Name: 'FilePath', Value: '' }] }],
+      Connections: [],
+    } as unknown as ProjectFlowData;
+    expect(needsSampleImageBinding(pascalFlow)).toBe(true);
+    const injected = injectSampleImagePathIntoFlow(pascalFlow, 'D:/wafer/die.png');
+    expect(injected.updated).toBe(true);
+    const injectedOps = (injected.flow as unknown as { Operators: Array<{ Parameters: Array<{ Name: string; Value: string }> }> }).Operators;
+    expect(injectedOps[0]?.Parameters.find((p) => p.Name === 'FilePath')?.Value).toBe('D:/wafer/die.png');
+
+    const store = useAiAgentStore();
+    store.models = [{ id: 'm1', name: 'M1', model: 'm1', protocol: 'openai_compatible', wireApi: 'chat_completions', isActive: true, supportedByV2: true }];
+    store.selectedModelId = 'm1';
+    store.sessionId = 'sess-ctid';
+    let streamClientTurnId: string | null = null;
+    let cancelClientTurnId: string | null = null;
+    const enc = new TextEncoder();
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const parsed = init?.body ? JSON.parse(String(init.body)) as { clientTurnId?: string } : {};
+      if (url.endsWith('/chat/stream')) {
+        streamClientTurnId = parsed.clientTurnId ?? null;
+        return Promise.resolve(new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode(': open\n\n')); c.close(); } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+      }
+      if (url.endsWith('/cancel')) {
+        cancelClientTurnId = parsed.clientTurnId ?? null;
+        return Promise.resolve(json({ cancelled: true }));
+      }
+      return Promise.resolve(json({}, 404));
+    }));
+
+    await store.sendMessage('测试 clientTurnId 透传');
+    expect(streamClientTurnId).toBeTruthy();
+    expect(cancelClientTurnId).toBe(streamClientTurnId);
+
+    // 切工程后上传样本图携带目标 projectId 并清理旧工程前端附件，确保首条消息附带新样本成功
+    const workspace = useWorkspaceStore();
+    workspace.currentProject = makeProject('proj-B', 1, { operators: [], connections: [] });
+    store.boundProjectId = 'proj-A';
+    store.attachments = [{ imageId: 'img-a', fileName: 'a.png', filePath: 'D:/a.png', width: 10, height: 10, role: 'Input', imageUrl: '/img/a' }];
+    store.activeAttachmentId = 'img-a';
+    let attachedProjectId: string | undefined;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/attachments')) {
+        attachedProjectId = (JSON.parse(String(init?.body)) as { projectId?: string }).projectId;
+        return Promise.resolve(json({ imageId: 'img-b', fileName: 'b.png', width: 20, height: 20, imageUrl: '' }));
+      }
+      return Promise.resolve(json({}, 404));
+    }));
+    await store.attachFilePath('D:/wafer/b.png', 'b.png');
+    expect([attachedProjectId, store.attachments.map((a) => a.imageId), store.activeAttachmentId]).toEqual(['proj-B', ['img-b'], 'img-b']);
+
+    // 切到 proj-C 未上传新图时点击继续调试，不应携带已清理的旧工程 img-b
+    workspace.currentProject = makeProject('proj-C', 1, { operators: [], connections: [] });
+    store.turns = [{
+      id: 'turn-incomplete', role: 'assistant', status: 'done', text: '未完成', promptText: '检测',
+      imageId: 'img-b', modelId: 'm1', modelName: 'M1', sourceProjectId: 'proj-B', steps: [], parameterChanges: [],
+      runs: [], images: [], flow: null, commitId: null, appliedProjectId: null, errorMessage: '',
+      retryable: false, completionStatus: 'max_iterations_reached',
+    }];
+    let continuedImageId: string | null | undefined = 'unset';
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/chat/stream')) {
+        continuedImageId = (JSON.parse(String(init?.body)) as { imageId: string | null }).imageId;
+        return Promise.resolve(new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode(`event: done\ndata: ${JSON.stringify({ kind: 'done', message: '完成', data: { sessionId: 'sess-ctid', projectId: 'proj-C', model: 'm1', commitId: null, flow: null, parameterChanges: [], runCount: 0, assistantText: '继续完成' } })}\n\n`)); c.close(); } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+      }
+      return Promise.resolve(json({}, 404));
+    }));
+    await store.continueTurn('turn-incomplete');
+    expect([continuedImageId, store.attachments.length]).toEqual([null, 0]);
+  });
 });

@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using ClearVision.Product.Infrastructure.AI.AgentV2;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -102,6 +103,13 @@ public static class VisionAgentV2Endpoints
             AgentV2SessionManager manager,
             CancellationToken ct) =>
         {
+            // 允许最多 36MB 请求体以容纳 25MB 合法图像经过 Base64 编码后的约 34MB JSON 载荷，防止被 Kestrel 30MB 默认上限击穿成 500
+            var bodySizeFeature = httpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (bodySizeFeature is { IsReadOnly: false })
+            {
+                bodySizeFeature.MaxRequestBodySize = 36L * 1024 * 1024;
+            }
+
             var ownerUserId = ResolveCurrentOwnerUserId(httpContext);
             var managed = manager.GetSession(sessionId, ownerUserId);
             if (managed == null)
@@ -128,7 +136,15 @@ public static class VisionAgentV2Endpoints
 
                     await using var ms = new MemoryStream();
                     await file.CopyToAsync(ms, ct);
-                    artifact = await manager.SaveUploadedImageBytesAsync(managed, ms.ToArray(), file.FileName, ct);
+                    var hasFormProjectId = form.ContainsKey("projectId");
+                    var formProjectId = hasFormProjectId ? form["projectId"].ToString() : null;
+                    artifact = await manager.SaveUploadedImageBytesAsync(
+                        managed,
+                        ms.ToArray(),
+                        file.FileName,
+                        ct,
+                        projectId: formProjectId,
+                        hasExplicitProject: hasFormProjectId);
                 }
                 else
                 {
@@ -138,12 +154,25 @@ public static class VisionAgentV2Endpoints
                         return Results.BadRequest(new { error = "请求体为空。" });
                     }
 
+                    var hasExplicitProject = body.ProjectId != null;
                     if (!string.IsNullOrWhiteSpace(body.FilePath))
                     {
-                        artifact = manager.RegisterImageFile(managed, body.FilePath, body.FileName);
+                        artifact = manager.RegisterImageFile(
+                            managed,
+                            body.FilePath,
+                            body.FileName,
+                            projectId: body.ProjectId,
+                            hasExplicitProject: hasExplicitProject);
                     }
                     else if (!string.IsNullOrWhiteSpace(body.DataBase64))
                     {
+                        var maxBase64Chars = (MaxUploadBytes / 3 + 2) * 4;
+                        // 先校验含前缀总长度，防止超长逗号前缀绕过预检进入解码
+                        if (body.DataBase64.Length > maxBase64Chars + 128)
+                        {
+                            return Results.BadRequest(new { error = "图像文件超过 25MB 上限。" });
+                        }
+
                         var rawBase64 = body.DataBase64;
                         var commaIdx = rawBase64.IndexOf(',');
                         if (commaIdx >= 0)
@@ -151,7 +180,7 @@ public static class VisionAgentV2Endpoints
                             rawBase64 = rawBase64[(commaIdx + 1)..];
                         }
 
-                        if (rawBase64.Length > (MaxUploadBytes / 3 + 2) * 4)
+                        if (rawBase64.Length > maxBase64Chars)
                         {
                             return Results.BadRequest(new { error = "图像文件超过 25MB 上限。" });
                         }
@@ -175,7 +204,9 @@ public static class VisionAgentV2Endpoints
                             managed,
                             bytes,
                             body.FileName ?? "paste.png",
-                            ct);
+                            ct,
+                            projectId: body.ProjectId,
+                            hasExplicitProject: hasExplicitProject);
                     }
                     else
                     {
@@ -266,6 +297,13 @@ public static class VisionAgentV2Endpoints
                 return;
             }
 
+            if (req.Message.Length > 64 * 1024)
+            {
+                httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await httpContext.Response.WriteAsJsonAsync(new { error = "单条消息内容超过 64KB 上限，请精简后再发送。" }, ct);
+                return;
+            }
+
             httpContext.Response.Headers.ContentType = "text/event-stream; charset=utf-8";
             httpContext.Response.Headers.CacheControl = "no-cache, no-store";
             httpContext.Response.Headers["X-Accel-Buffering"] = "no";
@@ -285,7 +323,8 @@ public static class VisionAgentV2Endpoints
                     req.CanvasFlowHash,
                     req.ModelId,
                     maxToolIterations: AgentV2ChatClientFactory.DefaultMaxToolIterations,
-                    requestAborted: ct))
+                    requestAborted: ct,
+                    clientTurnId: req.ClientTurnId))
                 {
                     if (string.Equals(ev.Kind, "heartbeat", StringComparison.Ordinal))
                     {
@@ -322,10 +361,23 @@ public static class VisionAgentV2Endpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
-        group.MapPost("/sessions/{sessionId}/cancel", (string sessionId, HttpContext httpContext, AgentV2SessionManager manager) =>
+        group.MapPost("/sessions/{sessionId}/cancel", async (string sessionId, HttpContext httpContext, AgentV2SessionManager manager, CancellationToken ct) =>
         {
+            CancelTurnRequest? req = null;
+            if (httpContext.Request.ContentLength is > 0 || httpContext.Request.HasJsonContentType())
+            {
+                try
+                {
+                    req = await httpContext.Request.ReadFromJsonAsync<CancelTurnRequest>(ct);
+                }
+                catch (JsonException)
+                {
+                    req = null;
+                }
+            }
+
             var ownerUserId = ResolveCurrentOwnerUserId(httpContext);
-            var cancelled = manager.CancelActiveTurn(sessionId, ownerUserId);
+            var cancelled = manager.CancelActiveTurn(sessionId, ownerUserId, req?.ClientTurnId);
             return Results.Ok(new { cancelled });
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
@@ -521,6 +573,7 @@ public static class VisionAgentV2Endpoints
         public string? FilePath { get; set; }
         public string? FileName { get; set; }
         public string? DataBase64 { get; set; }
+        public string? ProjectId { get; set; }
     }
 
     public sealed class ChatTurnRequest
@@ -531,6 +584,12 @@ public static class VisionAgentV2Endpoints
         public JsonElement? CurrentFlow { get; set; }
         public string? CanvasFlowHash { get; set; }
         public string? ModelId { get; set; }
+        public string? ClientTurnId { get; set; }
+    }
+
+    public sealed class CancelTurnRequest
+    {
+        public string? ClientTurnId { get; set; }
     }
 
     public sealed class BindSampleImageRequest

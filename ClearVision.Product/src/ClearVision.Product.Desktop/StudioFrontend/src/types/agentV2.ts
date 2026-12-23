@@ -213,6 +213,7 @@ export interface AgentV2ChatRequestPayload {
   currentFlow?: ProjectFlowData | null;
   canvasFlowHash?: string | null;
   modelId: string;
+  clientTurnId?: string;
 }
 
 export interface AgentV2LightboxImage {

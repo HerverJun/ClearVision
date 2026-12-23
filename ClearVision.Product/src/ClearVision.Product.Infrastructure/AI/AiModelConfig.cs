@@ -342,7 +342,7 @@ public class AiModelConfig
             Capabilities = GetEffectiveCapabilities(),
             ReasoningMode = Reasoning?.Mode ?? AiReasoningModes.Auto,
             ReasoningEffort = Reasoning?.Effort ?? AiReasoningEfforts.Medium,
-            TimeoutSeconds = TimeoutMs / 1000,
+            TimeoutSeconds = Math.Max(1, (int)Math.Ceiling(TimeoutMs / 1000.0)),
             MaxRetries = 2,
             MaxTokens = 4096,
             Temperature = 0.7

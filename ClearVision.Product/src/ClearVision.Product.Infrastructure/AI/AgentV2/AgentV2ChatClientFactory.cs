@@ -218,6 +218,38 @@ public static class AgentV2ChatClientFactory
             ApplyJsonBodyOverrides(request);
         }
 
+        private static readonly HashSet<string> ProtectedBodyFields = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "model",
+            "stream",
+            "messages",
+            "input",
+            "tools",
+            "instructions",
+            "system"
+        };
+
+        private static bool RemovePropertyIgnoreCase(JsonObject root, string propertyName)
+        {
+            var removed = false;
+            var matchedKeys = root
+                .Select(kv => kv.Key)
+                .Where(k => string.Equals(k, propertyName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            foreach (var key in matchedKeys)
+            {
+                removed |= root.Remove(key);
+            }
+
+            return removed;
+        }
+
+        private static void SetPropertyIgnoreCase(JsonObject root, string propertyName, JsonNode? value)
+        {
+            RemovePropertyIgnoreCase(root, propertyName);
+            root[propertyName] = value;
+        }
+
         private void ApplyJsonBodyOverrides(PipelineRequest request)
         {
             var hasExtraBody = _config.ExtraBody is { Count: > 0 };
@@ -265,7 +297,13 @@ public static class AgentV2ChatClientFactory
                         continue;
                     }
 
-                    root[key.Trim()] = JsonNode.Parse(value.GetRawText());
+                    var trimmedKey = key.Trim();
+                    if (ProtectedBodyFields.Contains(trimmedKey))
+                    {
+                        continue;
+                    }
+
+                    SetPropertyIgnoreCase(root, trimmedKey, JsonNode.Parse(value.GetRawText()));
                     modified = true;
                 }
             }
@@ -290,10 +328,12 @@ public static class AgentV2ChatClientFactory
 
             var effort = support.NormalizeEffort(_config.Reasoning?.Effort);
             var effectiveMode = support.GetEffectiveMode(requestedMode);
+            var isResponsesApi = string.Equals(_wireApi, AiModelConfig.WireApiResponses, StringComparison.OrdinalIgnoreCase);
 
+            var modified = false;
             if (!support.AllowsTemperature(requestedMode))
             {
-                root.Remove("temperature");
+                modified |= RemovePropertyIgnoreCase(root, "temperature");
             }
 
             switch (support.FamilyId)
@@ -301,27 +341,37 @@ public static class AgentV2ChatClientFactory
                 case AiReasoningModelFamilyCatalog.FamilyOpenAiGpt5:
                 {
                     var wireEffort = effectiveMode == AiReasoningModes.Off ? "none" : effort;
-                    if (string.Equals(_wireApi, AiModelConfig.WireApiResponses, StringComparison.OrdinalIgnoreCase))
+                    RemovePropertyIgnoreCase(root, "thinking");
+                    if (isResponsesApi)
                     {
-                        root["reasoning"] = new JsonObject { ["effort"] = wireEffort };
+                        RemovePropertyIgnoreCase(root, "reasoning_effort");
+                        SetPropertyIgnoreCase(root, "reasoning", new JsonObject { ["effort"] = wireEffort });
                     }
                     else
                     {
-                        root["reasoning_effort"] = wireEffort;
+                        RemovePropertyIgnoreCase(root, "reasoning");
+                        SetPropertyIgnoreCase(root, "reasoning_effort", wireEffort);
                     }
                     return true;
                 }
 
                 case AiReasoningModelFamilyCatalog.FamilyDeepSeekChat:
                 case AiReasoningModelFamilyCatalog.FamilyGlmToggle:
-                    root["thinking"] = new JsonObject
+                    if (isResponsesApi)
+                    {
+                        return modified;
+                    }
+
+                    RemovePropertyIgnoreCase(root, "reasoning");
+                    RemovePropertyIgnoreCase(root, "reasoning_effort");
+                    SetPropertyIgnoreCase(root, "thinking", new JsonObject
                     {
                         ["type"] = requestedMode == AiReasoningModes.On ? "enabled" : "disabled"
-                    };
+                    });
                     return true;
 
                 default:
-                    return false;
+                    return modified;
             }
         }
     }

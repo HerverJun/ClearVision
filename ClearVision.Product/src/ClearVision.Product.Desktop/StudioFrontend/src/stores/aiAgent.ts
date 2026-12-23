@@ -42,6 +42,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   const turns = ref<AgentV2Turn[]>([]);
   const streaming = ref(false);
   const activeAbortController = shallowRef<AbortController | null>(null);
+  let activeClientTurnId: string | null = null;
   const lastApplied = ref<AppliedAiTurnRecord | null>(null);
   const applyingTurnId = ref<string | null>(null);
   const undoingTurnId = ref<string | null>(null);
@@ -168,17 +169,24 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     activeAttachmentId.value = null;
   }
 
+  function syncProjectAttachmentScope(currentProjectId: string | null): void {
+    if (!sessionId.value || boundProjectId.value === currentProjectId) return;
+    for (const item of attachments.value) releaseUnreferencedLocalPreview(item.previewUrl);
+    attachments.value = []; activeAttachmentId.value = null; boundProjectId.value = currentProjectId;
+  }
   async function registerAttachment(
-    executor: (sid: string) => Promise<AgentV2Attachment>,
+    executor: (sid: string, projectId: string | null) => Promise<AgentV2Attachment>,
     localPreviewUrl?: string
   ): Promise<AgentV2Attachment> {
+    const projectId = useWorkspaceStore().currentProject?.id ?? null;
+    syncProjectAttachmentScope(projectId);
     let uploaded: AgentV2Attachment;
     try {
-      uploaded = await executor(await ensureSession());
+      uploaded = await executor(await ensureSession(), projectId);
     } catch (error) {
       if (!isNotFoundError(error)) throw error;
       invalidateExpiredSession();
-      uploaded = await executor(await ensureSession());
+      uploaded = await executor(await ensureSession(), projectId);
     }
     const previewUrl = localPreviewUrl || (uploaded.imageUrl ? await loadAuthenticatedImage(uploaded.imageUrl).catch(() => '') : '');
     const record: AgentV2Attachment = { ...uploaded, previewUrl };
@@ -186,21 +194,18 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     activeAttachmentId.value = record.imageId;
     return record;
   }
-
   async function uploadAttachmentFile(file: File): Promise<AgentV2Attachment> {
     const localUrl = URL.createObjectURL(file);
     localObjectUrls.add(localUrl);
     try {
-      return await registerAttachment((sid) => uploadAgentV2AttachmentFile(sid, file), localUrl);
+      return await registerAttachment((sid, projectId) => uploadAgentV2AttachmentFile(sid, file, { projectId }), localUrl);
     } catch (error) {
-      localObjectUrls.delete(localUrl);
-      safeRevoke(localUrl);
+      localObjectUrls.delete(localUrl); safeRevoke(localUrl);
       throw error;
     }
   }
-
   const attachFilePath = (filePath: string, fileName?: string | null) =>
-    registerAttachment((sid) => attachAgentV2FilePath(sid, filePath, fileName));
+    registerAttachment((sid, projectId) => attachAgentV2FilePath(sid, filePath, fileName, projectId));
 
   async function removeAttachment(imageId: string): Promise<void> {
     let serverDefaultId: string | null | undefined;
@@ -318,12 +323,14 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       return;
     }
     const controller = new AbortController();
+    const clientTurnId = `${turn.id}_${Date.now()}`;
     activeAbortController.value = controller;
+    activeClientTurnId = clientTurnId;
     streaming.value = true;
     try {
       await streamAgentV2Chat(
         await ensureSession(),
-        { message: turn.promptText ?? '', imageId: turn.imageId ?? null, ...getFlowContext(), modelId: explicitModelId },
+        { message: turn.promptText ?? '', imageId: turn.imageId ?? null, ...getFlowContext(), modelId: explicitModelId, clientTurnId },
         { signal: controller.signal, onEvent: (ev) => handleSseEvent(turn, ev) }
       );
     } catch (error) {
@@ -341,14 +348,14 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       if (error instanceof DOMException && error.name === 'AbortError') {
         if (turn.status === 'streaming') { turn.status = 'cancelled'; turn.retryable = true; appendStep(turn, 'cancelled', '已主动停止当前生成。'); }
       } else {
-        // 读流中途异常退出时先等待后端中止残留轮次再释放 streaming，避免延迟 /cancel 误杀紧随其后的重试
+        // 读流中途异常退出时先等待后端中止当前轮次再释放 streaming，附带 clientTurnId 防止延迟 /cancel 误杀紧随其后的重试
         if (turn.status === 'streaming' && sessionId.value) {
-          await cancelAgentV2Turn(sessionId.value).catch(() => {});
+          await cancelAgentV2Turn(sessionId.value, clientTurnId).catch(() => {});
         }
         markTurnError(turn, describeApiError(error, '流式生成中断'));
       }
     } finally {
-      if (activeAbortController.value === controller) { activeAbortController.value = null; streaming.value = false; }
+      if (activeAbortController.value === controller) { activeAbortController.value = null; activeClientTurnId = null; streaming.value = false; }
     }
   }
 
@@ -356,9 +363,12 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     const trimmed = text.trim();
     const targetModelId = (options.modelId ?? selectedModelId.value).trim();
     if (!trimmed || streaming.value || !isSupportedModel(targetModelId)) return null;
-    const attachment = options.imageId !== undefined ? attachments.value.find((a) => a.imageId === options.imageId) ?? null : activeAttachment.value;
-    const effectiveImageId = options.imageId !== undefined ? options.imageId : attachment?.imageId ?? null;
     const currentProjectId = useWorkspaceStore().currentProject?.id ?? null;
+    syncProjectAttachmentScope(currentProjectId);
+    const attachment = options.imageId !== undefined
+      ? (options.imageId ? attachments.value.find((a) => a.imageId === options.imageId) ?? null : null)
+      : activeAttachment.value;
+    const effectiveImageId = attachment?.imageId ?? null;
     turns.value.push(createAgentV2Turn('user', { text: trimmed, attachment: attachment ? { ...attachment } : null }));
     turns.value.push(createAgentV2Turn('assistant', {
       promptText: trimmed,
@@ -373,18 +383,15 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
 
   async function continueTurn(turnId: string): Promise<AgentV2Turn | null> {
     if (streaming.value) return null;
+    syncProjectAttachmentScope(useWorkspaceStore().currentProject?.id ?? null);
     const turn = turns.value.find((item) => item.id === turnId && item.role === 'assistant');
-    const targetImageId = turn?.imageId && attachments.value.some((a) => a.imageId === turn.imageId)
-      ? turn.imageId
-      : activeAttachment.value?.imageId ?? null;
-    return await sendMessage(
-      '请基于当前流程草稿继续完成尚未执行的调整与沙盒试跑验证，并输出最终实测结果与生效参数总结。',
-      { imageId: targetImageId }
-    );
+    const targetImageId = turn?.imageId && attachments.value.some((a) => a.imageId === turn.imageId) ? turn.imageId : activeAttachment.value?.imageId ?? null;
+    return await sendMessage('请基于当前流程草稿继续完成尚未执行的调整与沙盒试跑验证，并输出最终实测结果与生效参数总结。', { imageId: targetImageId });
   }
 
   async function retryTurn(turnId: string): Promise<AgentV2Turn | null> {
     if (streaming.value) return null;
+    syncProjectAttachmentScope(useWorkspaceStore().currentProject?.id ?? null);
     const turn = turns.value.find((item) => item.id === turnId && item.role === 'assistant');
     if (!turn?.promptText) return null;
     const origModelId = (turn.modelId ?? '').trim();
@@ -417,8 +424,9 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   }
 
   async function cancelStream(): Promise<void> {
+    const turnIdToCancel = activeClientTurnId;
     if (activeAbortController.value && !activeAbortController.value.signal.aborted) activeAbortController.value.abort();
-    if (sessionId.value) await cancelAgentV2Turn(sessionId.value).catch(() => {});
+    if (sessionId.value) await cancelAgentV2Turn(sessionId.value, turnIdToCancel).catch(() => {});
   }
 
   async function putProjectFlowAndSync(baseProject: ProjectDetail, flow: ProjectFlowData, expectedRevision: number | null): Promise<number | null> {
@@ -551,36 +559,27 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   }
 
   async function undoAppliedTurn(turnId: string): Promise<boolean> {
-    if (!canUndoTurn(turnId) || !lastApplied.value) return false;
-    const baseProject = useWorkspaceStore().currentProject;
-    if (!baseProject) return false;
-    const record = lastApplied.value;
-    undoingTurnId.value = turnId;
+    const baseProject = canUndoTurn(turnId) && lastApplied.value ? useWorkspaceStore().currentProject : null;
+    if (!baseProject || !lastApplied.value) return false;
+    const record = lastApplied.value; undoingTurnId.value = turnId;
     try {
       await putProjectFlowAndSync(baseProject, record.previousFlow, record.appliedRevision);
       lastApplied.value = null;
-      const turn = turns.value.find((item) => item.id === turnId);
-      if (turn) turn.appliedProjectId = null;
+      const turn = turns.value.find((item) => item.id === turnId); if (turn) turn.appliedProjectId = null;
       return true;
-    } finally {
-      if (undoingTurnId.value === turnId) undoingTurnId.value = null;
-    }
+    } finally { if (undoingTurnId.value === turnId) undoingTurnId.value = null; }
   }
 
   function clearConversationState(nextProjectId: string | null): void {
-    sessionId.value = null; sessionPromise = null; boundProjectId.value = nextProjectId;
-    latestTurnSequence.value = 0;
-    attachments.value = []; activeAttachmentId.value = null; turns.value = []; lastApplied.value = null;
-    revokeAllObjectUrls();
+    sessionId.value = null; sessionPromise = null; boundProjectId.value = nextProjectId; latestTurnSequence.value = 0;
+    attachments.value = []; activeAttachmentId.value = null; turns.value = []; lastApplied.value = null; revokeAllObjectUrls();
   }
-
   async function startNewSession(): Promise<void> {
     if (streaming.value) await cancelStream();
     clearConversationState(useWorkspaceStore().currentProject?.id ?? null);
   }
-
   function reset(): void {
-    activeAbortController.value?.abort(); activeAbortController.value = null; streaming.value = false;
+    activeAbortController.value?.abort(); activeAbortController.value = null; activeClientTurnId = null; streaming.value = false;
     models.value = []; modelsLoaded.value = false; modelsLoading.value = false; modelsError.value = null;
     selectedModelId.value = ''; modelInvalidatedNotice.value = ''; applyingTurnId.value = null; undoingTurnId.value = null;
     clearConversationState(null);

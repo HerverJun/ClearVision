@@ -914,6 +914,327 @@ public sealed class AgentV2CompletionAndValidationTests
         }
     }
 
+    [Fact]
+    public async Task Wave2_SessionIsolation_EmptyCanvasDraftPreservation_ZeroChangeCancel_AndClientTurnIdBinding()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            await using var server = FakeOpenAiServer.Start();
+            await using var provider = CreateCoreProvider();
+            var factory = provider.GetRequiredService<IOperatorFactory>();
+            var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
+            var configStore = new AiConfigStore(Options.Create(new AiGenerationOptions()), NullLogger<AiConfigStore>.Instance, tempDir);
+            configStore.Add(new AiModelConfig
+            {
+                Id = "m-wave2",
+                Name = "Wave2Model",
+                Provider = "OpenAI Compatible",
+                Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+                WireApi = AiModelConfig.WireApiChatCompletions,
+                Model = "gpt-test",
+                ApiKey = "",
+                BaseUrl = $"{server.BaseUrl}/v1",
+                IsEnabled = true,
+                IsActive = true
+            });
+            var manager = new AgentV2SessionManager(scopeFactory, factory, configStore);
+            var managed = manager.CreateSession(projectId: "proj-A");
+            var samplePng = Path.Combine(tempDir, "wafer-a.png");
+            await File.WriteAllBytesAsync(samplePng, [137, 80, 78, 71]);
+            managed.State.RegisterSampleImage(new AgentV2ImageArtifact(
+                "img_a", 0, "user", Guid.Empty, "wafer-a.png",
+                OperatorType.ImageAcquisition, AgentV2ImageRole.Input, "Upload", samplePng, 10, 10, "A"));
+
+            // 1. 空白画布上存在未应用草稿时，后续轮次附带空 currentCanvasFlow 不得清空草稿
+            var builder = new AgentV2FlowDraftBuilder(factory, provider.GetServices<IOperatorExecutor>());
+            builder.BuildDraft(
+                [new DraftNodeInput("acq", "ImageAcquisition"), new DraftNodeInput("th", "Thresholding")],
+                [new DraftConnectionInput("acq", "Image", "th", "Image")],
+                managed.State,
+                "未应用草稿").Success.Should().BeTrue();
+            managed.State.HasUnappliedDraft.Should().BeTrue();
+
+            using var emptyCanvas = JsonDocument.Parse("""{"operators":[],"connections":[]}""");
+            server.EnqueueSseText("草稿已保留");
+            await foreach (var _ in manager.StreamTurnAsync(
+                managed, "请说明当前草稿", imageId: null, currentCanvasFlow: emptyCanvas.RootElement.Clone(),
+                projectId: "proj-A", canvasFlowHash: null, modelId: "m-wave2", clientTurnId: "turn-1"))
+            {
+            }
+            managed.State.CurrentFlow.Should().NotBeNull();
+            managed.State.CurrentFlow!.Operators.Should().HaveCount(2);
+
+            // 2. 零改动取消后保留前序对话记忆（下一轮上游请求仍包含历史用户消息）
+            server.EnqueueDelayedSseText("慢响应", delayMs: 2500);
+            var cancelEvents = new List<AgentV2ProgressEvent>();
+            using var turn2Cts = new CancellationTokenSource();
+            var cancelTurnTask = Task.Run(async () =>
+            {
+                await foreach (var ev in manager.StreamTurnAsync(
+                    managed, "第二轮取消测试", imageId: null, currentCanvasFlow: emptyCanvas.RootElement.Clone(),
+                    projectId: "proj-A", canvasFlowHash: null, modelId: "m-wave2",
+                    requestAborted: turn2Cts.Token, clientTurnId: "turn-2"))
+                {
+                    cancelEvents.Add(ev);
+                }
+            });
+            await Task.Delay(150);
+            // 旧 clientTurnId 延迟 /cancel 必须被忽略，不误杀当前轮次
+            manager.CancelActiveTurn(managed.State.SessionId, expectedClientTurnId: "turn-1").Should().BeFalse();
+            // 匹配当前 clientTurnId 精准取消
+            manager.CancelActiveTurn(managed.State.SessionId, expectedClientTurnId: "turn-2").Should().BeTrue();
+            await cancelTurnTask;
+            cancelEvents.Should().Contain(e => e.Kind == "cancelled");
+
+            server.EnqueueSseText("记忆保留成功");
+            await foreach (var _ in manager.StreamTurnAsync(
+                managed, "第三轮检验记忆", imageId: null, currentCanvasFlow: emptyCanvas.RootElement.Clone(),
+                projectId: "proj-A", canvasFlowHash: null, modelId: "m-wave2", clientTurnId: "turn-3"))
+            {
+            }
+            server.CapturedBodies.Last().Should().Contain("请说明当前草稿");
+
+            // 3. 跨工程切换到 proj-B：切工程前已为 proj-B 上传的新样本图必须保留，同时 proj-A 的旧样本图、调参/试跑与草稿修订号必须清空
+            var samplePngB = Path.Combine(tempDir, "wafer-b.png");
+            await File.WriteAllBytesAsync(samplePngB, [137, 80, 78, 71]);
+            managed.State.RegisterSampleImage(new AgentV2ImageArtifact(
+                "img_b", 0, "user", Guid.Empty, "wafer-b.png",
+                OperatorType.ImageAcquisition, AgentV2ImageRole.Input, "Upload", samplePngB, 10, 10, "B"),
+                projectId: "proj-B",
+                hasExplicitProject: true);
+            managed.State.ParameterChanges.Add(new AgentV2ParameterChange(1, "th", Guid.NewGuid(), "th", "Threshold", "128", "90", DateTimeOffset.UtcNow, 1));
+            server.EnqueueSseText("已切换到 B 工程并使用新样本");
+            var switchEvents = new List<AgentV2ProgressEvent>();
+            await foreach (var ev in manager.StreamTurnAsync(
+                managed, "分析 B 工程", imageId: null, currentCanvasFlow: emptyCanvas.RootElement.Clone(),
+                projectId: "proj-B", canvasFlowHash: null, modelId: "m-wave2", clientTurnId: "turn-4"))
+            {
+                switchEvents.Add(ev);
+            }
+            switchEvents.Should().Contain(e => e.Kind == "done");
+            managed.State.BoundProjectId.Should().Be("proj-B");
+            managed.State.SessionSampleImages.Keys.Should().Contain("img_b").And.NotContain("img_a");
+            managed.State.TryResolveSessionSampleImage("img_b", out var resolvedB, out _).Should().BeTrue();
+            resolvedB!.ImageId.Should().Be("img_b");
+            managed.State.TryResolveSessionSampleImage("img_a", out _, out _).Should().BeFalse();
+            managed.State.DefaultSampleImageId.Should().Be("img_b");
+            managed.State.ParameterChanges.Should().BeEmpty();
+            managed.State.DraftBuildRevision.Should().Be(0);
+
+            // 3b. 再次切到无新样本的 proj-D，proj-B 的样本图必须被彻底清空
+            server.EnqueueSseText("已切换到 D 工程");
+            await foreach (var _ in manager.StreamTurnAsync(
+                managed, "分析 D 工程", imageId: null, currentCanvasFlow: emptyCanvas.RootElement.Clone(),
+                projectId: "proj-D", canvasFlowHash: null, modelId: "m-wave2", clientTurnId: "turn-5"))
+            {
+            }
+            managed.State.BoundProjectId.Should().Be("proj-D");
+            managed.State.SessionSampleImages.Should().BeEmpty();
+
+            // 4. 跨工程 /applied 必须清空工程级试跑/调参并重置会话防串料
+            managed.State.ParameterChanges.Add(new AgentV2ParameterChange(1, "th", Guid.NewGuid(), "th", "Threshold", "90", "80", DateTimeOffset.UtcNow, 1));
+            using var validFlowB = JsonDocument.Parse("""{"operators":[],"connections":[]}""");
+            (await manager.MarkFlowAppliedAsync(managed, "proj-C", "hash-c", validFlowB.RootElement.Clone()))
+                .Should().BeTrue();
+            managed.State.BoundProjectId.Should().Be("proj-C");
+            managed.State.ParameterChanges.Should().BeEmpty();
+            managed.State.HasUnappliedDraft.Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Wave2_DraftBuilderAndTools_ShouldNormalizeAliases_PreserveMetadata_BlockStruct006_AvoidSelfDeprecation_AndReportTruncation()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            await using var provider = CreateCoreProvider();
+            var factory = provider.GetRequiredService<IOperatorFactory>();
+            var executors = provider.GetServices<IOperatorExecutor>();
+            var executionService = provider.GetRequiredService<IFlowExecutionService>();
+            var state = new AgentV2SessionState(tempDir);
+            var builder = new AgentV2FlowDraftBuilder(factory, executors);
+            var tools = new AgentV2VisionTools(factory, builder, new AgentV2SandboxRunner(executionService), state);
+
+            // 1. SearchOperators category 字段不为空，GetOperatorSpec 超过 8 个显式报告 truncated 与 omittedOperators
+            using (var searchDoc = JsonDocument.Parse(tools.SearchOperators("ImageAcquisition")))
+            {
+                searchDoc.RootElement.GetProperty("operators")[0].GetProperty("category").GetString().Should().NotBeNullOrWhiteSpace();
+            }
+            var tenOps = "ImageAcquisition,Filtering,Thresholding,BlobAnalysis,Morphology,EdgeDetection,CaliperTool,FindCircle,DeepLearning,BoxNms";
+            using (var specDoc = JsonDocument.Parse(tools.GetOperatorSpec(tenOps)))
+            {
+                specDoc.RootElement.GetProperty("truncated").GetBoolean().Should().BeTrue();
+                specDoc.RootElement.GetProperty("omittedOperators").GetArrayLength().Should().Be(2);
+            }
+
+            // 2. 旧别名 GaussianBlur 自动归一为 Filtering，且标准 SourceType="File" 无自指弃用误报
+            var aliasBuild = builder.BuildDraft(
+                [
+                    new DraftNodeInput("acq", "ImageAcquisition", Parameters: new Dictionary<string, JsonElement>
+                    {
+                        ["SourceType"] = JsonDocument.Parse("\"File\"").RootElement.Clone()
+                    }),
+                    new DraftNodeInput("blur", "GaussianBlur")
+                ],
+                [new DraftConnectionInput("acq", "Image", "blur", "Image")],
+                state);
+            aliasBuild.Success.Should().BeTrue();
+            var blurId = state.AliasToNodeId["blur"];
+            aliasBuild.Flow!.Operators.First(o => o.Id == blurId).Type.Should().Be(OperatorType.Filtering);
+            aliasBuild.Warnings.Should().NotContain(w => w.Contains("已弃用，请改用 SourceType", StringComparison.OrdinalIgnoreCase));
+
+            // 3. 重建草稿保留 DecisionConfiguration（且将 SourceOperatorId / SourceOutputPortId 正确重映射到新建节点与端口）及同别名节点 Metadata
+            var oldBlurOp = state.CurrentFlow!.Operators.First(o => o.Id == blurId);
+            var oldBlurOutPort = oldBlurOp.OutputPorts.First();
+            state.CurrentFlow.DecisionConfiguration = new ClearVision.Product.Core.Decisions.DecisionConfiguration
+            {
+                FinalDecisionBinding = new ClearVision.Product.Core.Decisions.FinalDecisionBinding
+                {
+                    SourceOperatorId = oldBlurOp.Id,
+                    SourceOutputPortId = oldBlurOutPort.Id,
+                    SourceOutputName = oldBlurOutPort.Name
+                }
+            };
+            oldBlurOp.Metadata = new Dictionary<string, object?> { ["dieZone"] = "edge-ring" };
+            var rebuild = builder.BuildDraft(
+                [new DraftNodeInput("acq", "ImageAcquisition"), new DraftNodeInput("blur", "Filtering")],
+                [new DraftConnectionInput("acq", "Image", "blur", "Image")],
+                state);
+            rebuild.Success.Should().BeTrue();
+            var rebuiltBlurId = state.AliasToNodeId["blur"];
+            var rebuiltBlurOp = rebuild.Flow!.Operators.First(o => o.Id == rebuiltBlurId);
+            rebuiltBlurId.Should().NotBe(oldBlurOp.Id);
+            rebuild.Flow.DecisionConfiguration.Should().NotBeNull();
+            rebuild.Flow.DecisionConfiguration!.FinalDecisionBinding.Should().NotBeNull();
+            rebuild.Flow.DecisionConfiguration.FinalDecisionBinding!.SourceOperatorId.Should().Be(rebuiltBlurOp.Id);
+            rebuild.Flow.DecisionConfiguration.FinalDecisionBinding.SourceOutputPortId.Should().Be(rebuiltBlurOp.OutputPorts.First(p => p.Name == oldBlurOutPort.Name).Id);
+            rebuild.Flow.DecisionConfiguration.FinalDecisionBinding.SourceOutputName.Should().Be(oldBlurOutPort.Name);
+            rebuiltBlurOp.Metadata.Should().ContainKey("dieZone");
+
+            // 3b. 重建时若删除了最终判定源节点，必须清除失效绑定并发出显式告警，避免导出悬空 ID
+            var rebuildWithoutBlur = builder.BuildDraft(
+                [new DraftNodeInput("acq", "ImageAcquisition")],
+                [],
+                state);
+            rebuildWithoutBlur.Success.Should().BeTrue();
+            rebuildWithoutBlur.Flow!.DecisionConfiguration.Should().NotBeNull();
+            rebuildWithoutBlur.Flow.DecisionConfiguration!.FinalDecisionBinding.Should().BeNull();
+            rebuildWithoutBlur.Warnings.Should().Contain(w => w.Contains("已清除失效绑定"));
+
+            // 4. PatchNodeParameters 修改导致已连线输出不可用（STRUCT_006）必须原子阻断且不污染原参数
+            var dlState = new AgentV2SessionState(tempDir);
+            var dlBuild = builder.BuildDraft(
+                [
+                    new DraftNodeInput("acq", "ImageAcquisition"),
+                    new DraftNodeInput("dl", "DeepLearning", Parameters: new Dictionary<string, JsonElement>
+                    {
+                        ["TaskType"] = JsonDocument.Parse("\"ObjectDetection\"").RootElement.Clone()
+                    }),
+                    new DraftNodeInput("nms", "BoxNms")
+                ],
+                [
+                    new DraftConnectionInput("acq", "Image", "dl", "Image"),
+                    new DraftConnectionInput("dl", "DetectionList", "nms", "Detections")
+                ],
+                dlState);
+            dlBuild.Success.Should().BeTrue();
+            var badPatch = builder.PatchNodeParameters(
+                dlState,
+                "dl",
+                new Dictionary<string, JsonElement>
+                {
+                    ["TaskType"] = JsonDocument.Parse("\"ImageClassification\"").RootElement.Clone()
+                });
+            badPatch.Success.Should().BeFalse();
+            badPatch.Errors.Should().Contain(e => e.Contains("STRUCT_006", StringComparison.OrdinalIgnoreCase));
+            var dlId = dlState.AliasToNodeId["dl"];
+            var dlOp = dlState.CurrentFlow!.Operators.First(o => o.Id == dlId);
+            dlOp.Parameters.First(p => p.Name == "TaskType").GetValue()?.ToString().Should().Be("ObjectDetection");
+
+            // 5. DTO 映射兼容数字枚举 type 与重复节点 ID 去重
+            var dupId = Guid.NewGuid();
+            using var canvasJson = JsonDocument.Parse($$"""
+            {
+              "name": "legacy-canvas",
+              "operators": [
+                { "id": "{{dupId}}", "name": "n1", "type": {{(int)OperatorType.ImageAcquisition}}, "parameters": [] },
+                { "id": "{{dupId}}", "name": "n2", "type": {{(int)OperatorType.Thresholding}}, "parameters": [] }
+              ],
+              "connections": []
+            }
+            """);
+            var dtoState = new AgentV2SessionState(tempDir);
+            AgentV2FlowDtoMapper.TryLoadCanvasFlowIntoSession(canvasJson.RootElement, factory, dtoState).Should().BeTrue();
+            dtoState.CurrentFlow!.Operators.Should().HaveCount(2);
+            dtoState.CurrentFlow.Operators.Select(o => o.Id).Distinct().Should().HaveCount(2);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Wave2_ChatClientFactory_ShouldProtectCoreBodyFields_AndAvoidThinkingOnDeepSeekResponsesApi()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            await using var server = FakeOpenAiServer.Start();
+            await using var provider = CreateCoreProvider();
+            var factory = provider.GetRequiredService<IOperatorFactory>();
+            var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
+            var configStore = new AiConfigStore(Options.Create(new AiGenerationOptions()), NullLogger<AiConfigStore>.Instance, tempDir);
+            configStore.Add(new AiModelConfig
+            {
+                Id = "m-guard",
+                Name = "GuardModel",
+                Provider = "DeepSeek",
+                Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+                WireApi = AiModelConfig.WireApiResponses,
+                Model = "deepseek-chat",
+                ApiKey = "",
+                BaseUrl = $"{server.BaseUrl}/v1",
+                IsEnabled = true,
+                Reasoning = new AiReasoningSettings { Mode = AiReasoningModes.On },
+                ExtraBody = new Dictionary<string, JsonElement>
+                {
+                    ["model"] = JsonDocument.Parse("\"hijacked-model\"").RootElement.Clone(),
+                    ["stream"] = JsonDocument.Parse("false").RootElement.Clone(),
+                    ["messages"] = JsonDocument.Parse("[]").RootElement.Clone(),
+                    ["tools"] = JsonDocument.Parse("[]").RootElement.Clone(),
+                    ["custom_trace"] = JsonDocument.Parse("\"semicon-fab-1\"").RootElement.Clone()
+                },
+                IsActive = true
+            });
+            var manager = new AgentV2SessionManager(scopeFactory, factory, configStore);
+            var managed = manager.CreateSession(projectId: null);
+
+            server.EnqueueSseText("ok");
+            await foreach (var _ in manager.StreamTurnAsync(managed, "检查协议保护", modelId: "m-guard"))
+            {
+            }
+
+            server.CapturedBodies.Should().NotBeEmpty();
+            using var bodyDoc = JsonDocument.Parse(server.CapturedBodies[0]);
+            var root = bodyDoc.RootElement;
+            root.GetProperty("model").GetString().Should().Be("deepseek-chat");
+            root.GetProperty("stream").GetBoolean().Should().BeTrue();
+            root.GetProperty("custom_trace").GetString().Should().Be("semicon-fab-1");
+            root.TryGetProperty("thinking", out _).Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private sealed class FakeChatClient : IChatClient
     {
         private readonly Func<IEnumerable<AiChatMessage>, ChatResponse> _handler;

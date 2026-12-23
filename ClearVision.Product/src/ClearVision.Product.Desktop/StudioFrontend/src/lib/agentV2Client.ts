@@ -113,10 +113,11 @@ export async function createAgentV2Session(payload: CreateAgentV2SessionPayload 
 export async function uploadAgentV2AttachmentFile(
   sessionId: string,
   file: File,
-  options: { signal?: AbortSignal } = {}
+  options: { signal?: AbortSignal; projectId?: string | null } = {}
 ): Promise<AgentV2Attachment> {
   const formData = new FormData();
   formData.append('file', file, file.name || 'sample.png');
+  formData.append('projectId', options.projectId ?? '');
   const { response, cleanup } = await fetchWithSession(
     `/ai-v2/sessions/${encodeURIComponent(sessionId)}/attachments`,
     { method: 'POST', body: formData },
@@ -133,11 +134,12 @@ export async function uploadAgentV2AttachmentFile(
 export async function attachAgentV2FilePath(
   sessionId: string,
   filePath: string,
-  fileName?: string | null
+  fileName?: string | null,
+  projectId?: string | null
 ): Promise<AgentV2Attachment> {
   return await apiClient.post<AgentV2Attachment>(
     `/ai-v2/sessions/${encodeURIComponent(sessionId)}/attachments`,
-    { filePath, fileName: fileName ?? null }
+    { filePath, fileName: fileName ?? null, projectId: projectId ?? '' }
   );
 }
 
@@ -150,11 +152,11 @@ export async function deleteAgentV2Attachment(
   );
 }
 
-export async function cancelAgentV2Turn(sessionId: string): Promise<{ cancelled: boolean }> {
+export async function cancelAgentV2Turn(sessionId: string, clientTurnId?: string | null): Promise<{ cancelled: boolean }> {
   if (!sessionId) return { cancelled: false };
   return await apiClient.post<{ cancelled: boolean }>(
     `/ai-v2/sessions/${encodeURIComponent(sessionId)}/cancel`,
-    {}
+    clientTurnId ? { clientTurnId } : {}
   );
 }
 

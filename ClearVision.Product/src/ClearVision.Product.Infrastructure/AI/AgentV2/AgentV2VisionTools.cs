@@ -8,7 +8,7 @@ using Microsoft.Extensions.AI;
 namespace ClearVision.Product.Infrastructure.AI.AgentV2;
 
 /// <summary>
-/// 阶段 1 最小闭环视觉工具集（共 6 个精简工具）：
+/// 视觉工具集（共 7 个精简工具，注册名为 PascalCase 方法名）：
 /// 通过 AIFunctionFactory.Create 直接暴露给 Microsoft.Agents.AI ChatClientAgent。
 /// </summary>
 public sealed class AgentV2VisionTools
@@ -80,7 +80,7 @@ public sealed class AgentV2VisionTools
                 hasFlow = false,
                 projectId = _sessionState.BoundProjectId,
                 availableSampleImages = sampleImages,
-                message = "当前画布/草稿为空，请调用 set_flow_draft 搭建流程。"
+                message = "当前画布/草稿为空，请调用 SetFlowDraft 搭建流程。"
             }, JsonOptions);
         }
 
@@ -158,7 +158,7 @@ public sealed class AgentV2VisionTools
             {
                 operatorType = m.Type.ToString(),
                 displayName = m.DisplayName,
-                category = m.CategoryId,
+                category = m.CategoryId.ToString(),
                 description = m.Description,
                 inputPorts = m.InputPorts.Select(p => $"{p.Name}:{p.DataType}{(p.IsRequired ? "*" : "")}").ToArray(),
                 outputPorts = m.OutputPorts.Select(p => $"{p.Name}:{p.DataType}").ToArray()
@@ -175,22 +175,24 @@ public sealed class AgentV2VisionTools
     {
         Notify(new AgentV2ProgressEvent("tool_call", $"get_operator_spec({operatorType})"));
 
-        var names = (operatorType ?? string.Empty)
+        var allRequested = (operatorType ?? string.Empty)
             .Split([',', '，', ';', '；', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(8)
             .ToList();
+        const int MaxBatchSpecCount = 8;
+        var names = allRequested.Take(MaxBatchSpecCount).ToList();
+        var omittedOperators = allRequested.Skip(MaxBatchSpecCount).ToList();
 
-        if (names.Count <= 1)
+        if (allRequested.Count <= 1)
         {
             var singleName = names.FirstOrDefault() ?? operatorType;
             if (!Enum.TryParse<OperatorType>(singleName?.Trim(), ignoreCase: true, out var parsed) ||
-                _operatorFactory.GetMetadata(parsed) is not { } meta)
+                _operatorFactory.GetMetadata(OperatorTypeAliasResolver.Resolve(parsed)) is not { } meta)
             {
                 return JsonSerializer.Serialize(new
                 {
                     found = false,
-                    error = $"未找到算子类型 '{operatorType}'，请先调用 search_operators。"
+                    error = $"未找到算子类型 '{operatorType}'，请先调用 SearchOperators。"
                 }, JsonOptions);
             }
 
@@ -202,7 +204,7 @@ public sealed class AgentV2VisionTools
         foreach (var rawName in names)
         {
             if (Enum.TryParse<OperatorType>(rawName, ignoreCase: true, out var parsed) &&
-                _operatorFactory.GetMetadata(parsed) is { } meta)
+                _operatorFactory.GetMetadata(OperatorTypeAliasResolver.Resolve(parsed)) is { } meta)
             {
                 foundSpecs.Add(BuildOperatorSpecDto(meta));
             }
@@ -216,6 +218,8 @@ public sealed class AgentV2VisionTools
         {
             found = foundSpecs.Count > 0,
             count = foundSpecs.Count,
+            truncated = omittedOperators.Count > 0,
+            omittedOperators,
             notFound,
             operators = foundSpecs
         }, JsonOptions);
@@ -457,7 +461,7 @@ public sealed class AgentV2VisionTools
 
         if (_sessionState.CurrentFlow == null)
         {
-            return JsonSerializer.Serialize(new { success = false, error = "当前没有流程草稿，请先调用 set_flow_draft。" }, JsonOptions);
+            return JsonSerializer.Serialize(new { success = false, error = "当前没有流程草稿，请先调用 SetFlowDraft。" }, JsonOptions);
         }
 
         if (!_sessionState.TryResolveSessionSampleImage(sampleImageId, out var sampleArtifact, out var resolveError) ||
@@ -517,7 +521,7 @@ public sealed class AgentV2VisionTools
                 size = $"{i.Width}x{i.Height}",
                 i.Note
             }),
-            visualObservationHint = "已自动将最新可视化标注图/输出图附在紧随其后的观察消息中供你查看；如需查看其他中间节点图像，可调用 inspect_node_image。"
+            visualObservationHint = "已自动将最新可视化标注图/输出图附在紧随其后的观察消息中供你查看；如需查看其他中间节点图像，可调用 InspectNodeImage。"
         }, JsonOptions);
     }
 
@@ -533,7 +537,7 @@ public sealed class AgentV2VisionTools
         var lastRun = _sessionState.RunHistory.LastOrDefault();
         if (lastRun == null)
         {
-            return JsonSerializer.Serialize(new { success = false, error = "尚未执行过 run_flow_on_image。" }, JsonOptions);
+            return JsonSerializer.Serialize(new { success = false, error = "尚未执行过 RunFlowOnImage。" }, JsonOptions);
         }
 
         if (!_sessionState.TryResolveNodeId(nodeRef, out var nodeId))

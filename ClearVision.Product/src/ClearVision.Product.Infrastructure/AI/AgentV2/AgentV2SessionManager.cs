@@ -95,10 +95,15 @@ public sealed class AgentV2SessionManager
         return null;
     }
 
-    public AgentV2ImageArtifact RegisterImageFile(ManagedAgentSession managed, string localFilePath, string? displayFileName = null)
+    public AgentV2ImageArtifact RegisterImageFile(
+        ManagedAgentSession managed,
+        string localFilePath,
+        string? displayFileName = null,
+        string? projectId = null,
+        bool hasExplicitProject = false)
     {
         ValidateLocalImagePath(localFilePath);
-        var artifact = managed.State.RegisterSampleImageFromFile(localFilePath, displayFileName);
+        var artifact = managed.State.RegisterSampleImageFromFile(localFilePath, displayFileName, projectId, hasExplicitProject);
         managed.Touch();
         return artifact;
     }
@@ -202,6 +207,10 @@ public sealed class AgentV2SessionManager
 
             var flowSynchronized = false;
             string? resolvedHash = canvasFlowHash;
+            var normalizedTargetProject = NormalizeProjectId(projectId);
+            var isCrossProjectApply = !string.IsNullOrWhiteSpace(managed.State.BoundProjectId) &&
+                !string.IsNullOrWhiteSpace(normalizedTargetProject) &&
+                !string.Equals(managed.State.BoundProjectId, normalizedTargetProject, StringComparison.OrdinalIgnoreCase);
 
             if (appliedFlow.HasValue && appliedFlow.Value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
             {
@@ -213,6 +222,13 @@ public sealed class AgentV2SessionManager
                 AgentV2FlowDtoMapper.TryLoadCanvasFlowIntoSession(appliedFlow, _operatorFactory, managed.State);
                 resolvedHash = ResolveCanvasHash(canvasFlowHash, appliedFlow);
                 flowSynchronized = true;
+            }
+
+            if (isCrossProjectApply)
+            {
+                // 跨工程应用后必须隔离上一工程的对话记忆与试跑历史，严禁 A 工程上下文串入 B 工程
+                managed.ResetConversationSession();
+                managed.State.ResetProjectScopedArtifacts(clearSamples: false);
             }
 
             managed.State.MarkFlowApplied(projectId, resolvedHash, flowSynchronized);
@@ -323,7 +339,9 @@ public sealed class AgentV2SessionManager
         ManagedAgentSession managed,
         byte[] bytes,
         string fileName,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? projectId = null,
+        bool hasExplicitProject = false)
     {
         if (bytes == null || bytes.Length == 0)
         {
@@ -354,7 +372,7 @@ public sealed class AgentV2SessionManager
             mat.Height,
             "用户上传的样本原图");
 
-        managed.State.RegisterSampleImage(artifact);
+        managed.State.RegisterSampleImage(artifact, projectId, hasExplicitProject);
         managed.Touch();
         return artifact;
     }
@@ -369,12 +387,17 @@ public sealed class AgentV2SessionManager
     public bool TryGetImageArtifact(string sessionId, string imageId, out AgentV2ImageArtifact? artifact, string? ownerUserId = null)
     {
         artifact = null;
-        if (!_sessions.TryGetValue(sessionId, out var managed) || !managed.IsOwnedBy(ownerUserId))
+        if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(imageId))
         {
             return false;
         }
 
-        if (managed.State.ImageIndex.TryGetValue(imageId, out var found) && File.Exists(found.FilePath))
+        if (!_sessions.TryGetValue(sessionId.Trim(), out var managed) || !managed.IsOwnedBy(ownerUserId))
+        {
+            return false;
+        }
+
+        if (managed.State.ImageIndex.TryGetValue(imageId.Trim(), out var found) && File.Exists(found.FilePath))
         {
             artifact = found;
             return true;
@@ -383,12 +406,18 @@ public sealed class AgentV2SessionManager
         return false;
     }
 
-    public bool CancelActiveTurn(string sessionId, string? ownerUserId = null)
+    public bool CancelActiveTurn(string sessionId, string? ownerUserId = null, string? expectedClientTurnId = null)
     {
-        if (_sessions.TryGetValue(sessionId, out var managed) && managed.IsOwnedBy(ownerUserId))
+        if (string.IsNullOrWhiteSpace(sessionId))
         {
-            return managed.CancelActiveTurn();
+            return false;
         }
+
+        if (_sessions.TryGetValue(sessionId.Trim(), out var managed) && managed.IsOwnedBy(ownerUserId))
+        {
+            return managed.CancelActiveTurn(expectedClientTurnId);
+        }
+
         return false;
     }
 
@@ -423,7 +452,8 @@ public sealed class AgentV2SessionManager
         string? canvasFlowHash = null,
         string? modelId = null,
         int maxToolIterations = AgentV2ChatClientFactory.DefaultMaxToolIterations,
-        [EnumeratorCancellation] CancellationToken requestAborted = default)
+        [EnumeratorCancellation] CancellationToken requestAborted = default,
+        string? clientTurnId = null)
     {
         managed.Touch();
 
@@ -445,7 +475,7 @@ public sealed class AgentV2SessionManager
         try
         {
             linkedCts = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
-            managed.SetActiveCts(linkedCts);
+            managed.SetActiveCts(linkedCts, clientTurnId);
         }
         catch
         {
@@ -464,6 +494,9 @@ public sealed class AgentV2SessionManager
             var textBuilder = new StringBuilder();
             var hadNonTextEventSinceLastDelta = false;
             AgentV2FlowRollbackSnapshot? rollbackSnapshot = null;
+            AgentV2TurnExecutionTracker? activeTracker = null;
+            var initialFlowMutationRev = 0;
+            var initialDraftBuildRev = 0;
 
             try
             {
@@ -511,9 +544,12 @@ public sealed class AgentV2SessionManager
                 var beforeRunCount = managed.State.RunHistory.Count;
                 var beforeDraftBuildRev = managed.State.DraftBuildRevision;
                 var beforeFlowMutationRev = managed.State.FlowMutationRevision;
+                initialDraftBuildRev = beforeDraftBuildRev;
+                initialFlowMutationRev = beforeFlowMutationRev;
 
                 var clampedMaxIterations = Math.Clamp(maxToolIterations, 1, AgentV2ChatClientFactory.MaxAllowedToolIterations);
                 var tracker = new AgentV2TurnExecutionTracker(clampedMaxIterations);
+                activeTracker = tracker;
                 var draftBuilder = new AgentV2FlowDraftBuilder(_operatorFactory, executors, flowLinter);
 
                 // 4. 确保 ChatClientAgent 与 AgentSession 就绪（同工程同模型复用，切工程或切模型重置）
@@ -535,7 +571,7 @@ public sealed class AgentV2SessionManager
                     if (managed.State.CurrentFlow != null)
                     {
                         messageContents.Add(new TextContent(
-                            "[系统同步：用户已切换 AI 模型，会话上下文已重置但当前流程草稿已保留。如需查看或修改流程，请先调用 get_current_flow。]"));
+                            "[系统同步：用户已切换 AI 模型，会话上下文已重置但当前流程草稿已保留。如需查看或修改流程，请先调用 GetCurrentFlow。]"));
                     }
                 }
 
@@ -663,8 +699,14 @@ public sealed class AgentV2SessionManager
             {
                 if (rollbackSnapshot != null)
                 {
+                    var hadTurnMutation = managed.State.FlowMutationRevision != initialFlowMutationRev ||
+                                          managed.State.DraftBuildRevision != initialDraftBuildRev ||
+                                          (activeTracker != null && (activeTracker.ToolRoundCount > 0 || activeTracker.HasUnexecutedFunctionCalls));
                     managed.State.RestoreFlowRollbackSnapshot(rollbackSnapshot);
-                    managed.ResetConversationSession();
+                    if (hadTurnMutation)
+                    {
+                        managed.ResetConversationSession();
+                    }
                 }
                 channel.Writer.TryWrite(new AgentV2ProgressEvent("cancelled", "已停止当前生成，本轮未完成的流程改动已回滚。"));
             }
@@ -672,8 +714,14 @@ public sealed class AgentV2SessionManager
             {
                 if (rollbackSnapshot != null)
                 {
+                    var hadTurnMutation = managed.State.FlowMutationRevision != initialFlowMutationRev ||
+                                          managed.State.DraftBuildRevision != initialDraftBuildRev ||
+                                          (activeTracker != null && (activeTracker.ToolRoundCount > 0 || activeTracker.HasUnexecutedFunctionCalls));
                     managed.State.RestoreFlowRollbackSnapshot(rollbackSnapshot);
-                    managed.ResetConversationSession();
+                    if (hadTurnMutation)
+                    {
+                        managed.ResetConversationSession();
+                    }
                 }
                 channel.Writer.TryWrite(new AgentV2ProgressEvent("error", $"运行失败: {ex.Message}"));
             }
@@ -947,8 +995,12 @@ public sealed class AgentV2SessionManager
 
         if (projectChanged)
         {
-            // 跨工程切换：重置对话上下文与流程草稿，彻底隔离上一工程残留
+            // 跨工程切换：清空上一工程对话记忆、试跑、调参、旧工程样本图与流程草稿，同时保留切工程后已为目标工程新上传的样本图
             managed.ResetConversationSession();
+            state.ResetProjectScopedArtifacts(
+                clearSamples: true,
+                preserveProjectId: incomingProjectId,
+                preserveIncomingProjectSamples: true);
             state.BoundProjectId = incomingProjectId;
 
             if (currentCanvasFlow.HasValue)
@@ -959,7 +1011,7 @@ public sealed class AgentV2SessionManager
                 emit(new AgentV2ProgressEvent(
                     "canvas_synced",
                     $"工程已切换，已载入当前工程画布流程（{opCount} 个算子）"));
-                return $"[系统同步：当前已切换到新的工程上下文，画布共 {opCount} 个算子。请先调用 get_current_flow 获取当前工程最新流程。]";
+                return $"[系统同步：当前已切换到新的工程上下文，画布共 {opCount} 个算子。请先调用 GetCurrentFlow 获取当前工程最新流程。]";
             }
 
             state.ClearCurrentFlowState();
@@ -973,8 +1025,16 @@ public sealed class AgentV2SessionManager
             !string.Equals(incomingHash, state.LastSyncedCanvasFlowHash, StringComparison.Ordinal))
         {
             var hadPriorSync = state.LastSyncedCanvasFlowHash != null;
+            // 若此前从未同步过画布且会话中存在未应用的 AI 草稿，前端附带的空画布占位对象不应清空未应用草稿
+            if (!hadPriorSync && state.HasUnappliedDraft && IsEmptyCanvasFlow(currentCanvasFlow.Value))
+            {
+                state.LastSyncedCanvasFlowHash = incomingHash;
+                return null;
+            }
+
             var loaded = AgentV2FlowDtoMapper.TryLoadCanvasFlowIntoSession(currentCanvasFlow, _operatorFactory, state);
             state.LastSyncedCanvasFlowHash = incomingHash;
+            state.ClearRunHistoryForCanvasSync();
             var opCount = loaded ? state.CurrentFlow?.Operators.Count ?? 0 : 0;
 
             emit(new AgentV2ProgressEvent(
@@ -983,11 +1043,31 @@ public sealed class AgentV2SessionManager
 
             if (hadPriorSync)
             {
-                return $"[系统画布同步：用户画布流程已发生变化（当前共 {opCount} 个算子）。请务必先调用 get_current_flow 读取最新算子、ID 和参数后再作答或调参，切勿依赖历史对话中的旧流程。]";
+                return $"[系统画布同步：用户画布流程已发生变化（当前共 {opCount} 个算子）。请务必先调用 GetCurrentFlow 读取最新算子、ID 和参数后再作答或调参，切勿依赖历史对话中的旧流程。]";
             }
         }
 
         return null;
+    }
+
+    private static bool IsEmptyCanvasFlow(JsonElement flowJson)
+    {
+        if (flowJson.ValueKind != JsonValueKind.Object)
+        {
+            return true;
+        }
+
+        foreach (var prop in flowJson.EnumerateObject())
+        {
+            if ((string.Equals(prop.Name, "operators", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(prop.Name, "nodes", StringComparison.OrdinalIgnoreCase)) &&
+                prop.Value.ValueKind == JsonValueKind.Array)
+            {
+                return prop.Value.GetArrayLength() == 0;
+            }
+        }
+
+        return true;
     }
 
     private static string? NormalizeProjectId(string? projectId)
@@ -1002,11 +1082,49 @@ public sealed class AgentV2SessionManager
 
         if (flowJson is { ValueKind: JsonValueKind.Object } obj)
         {
-            var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(obj.GetRawText()));
+            var canonical = CanonicalizeJsonElement(obj);
+            var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
             return Convert.ToHexString(bytes)[..16];
         }
 
         return null;
+    }
+
+    private static string CanonicalizeJsonElement(JsonElement element)
+    {
+        using var ms = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(ms))
+        {
+            WriteCanonicalJson(writer, element);
+        }
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    private static void WriteCanonicalJson(Utf8JsonWriter writer, JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var prop in element.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal))
+                {
+                    writer.WritePropertyName(prop.Name);
+                    WriteCanonicalJson(writer, prop.Value);
+                }
+                writer.WriteEndObject();
+                break;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in element.EnumerateArray())
+                {
+                    WriteCanonicalJson(writer, item);
+                }
+                writer.WriteEndArray();
+                break;
+            default:
+                element.WriteTo(writer);
+                break;
+        }
     }
 
     private (AiModelConfig? Model, string? ErrorMessage) ResolveModel(string? modelId)
@@ -1087,6 +1205,7 @@ public sealed class AgentV2SessionManager
     {
         private readonly object _ctsLock = new();
         private CancellationTokenSource? _activeCts;
+        private string? _activeClientTurnId;
         private string? _boundModelFingerprint;
 
         public AgentV2SessionState State { get; }
@@ -1124,11 +1243,12 @@ public sealed class AgentV2SessionManager
             }
         }
 
-        public void SetActiveCts(CancellationTokenSource cts)
+        public void SetActiveCts(CancellationTokenSource cts, string? clientTurnId = null)
         {
             lock (_ctsLock)
             {
                 _activeCts = cts;
+                _activeClientTurnId = string.IsNullOrWhiteSpace(clientTurnId) ? null : clientTurnId.Trim();
             }
         }
 
@@ -1139,15 +1259,22 @@ public sealed class AgentV2SessionManager
                 if (ReferenceEquals(_activeCts, cts))
                 {
                     _activeCts = null;
+                    _activeClientTurnId = null;
                 }
             }
         }
 
-        public bool CancelActiveTurn()
+        public bool CancelActiveTurn(string? expectedClientTurnId = null)
         {
             lock (_ctsLock)
             {
                 if (_activeCts == null) return false;
+                if (!string.IsNullOrWhiteSpace(expectedClientTurnId) &&
+                    !string.Equals(_activeClientTurnId, expectedClientTurnId.Trim(), StringComparison.Ordinal))
+                {
+                    // 延迟到达的旧轮次取消请求不得误杀当前已启动的新轮次
+                    return false;
+                }
                 try
                 {
                     _activeCts.Cancel();

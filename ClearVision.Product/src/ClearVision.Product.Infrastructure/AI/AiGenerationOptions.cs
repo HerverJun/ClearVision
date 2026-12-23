@@ -77,4 +77,7 @@ public class AiGenerationOptions
     public string ReasoningMode { get; set; } = AiReasoningModes.Auto;
 
     public string ReasoningEffort { get; set; } = AiReasoningEfforts.Medium;
+
+    /// <summary>流式无正文输出时，是否允许从 reasoning_content 中兜底提取 JSON；连接健康检查应设为 false 以免思考草稿误报成功。</summary>
+    public bool AllowReasoningJsonFallback { get; set; } = true;
 }

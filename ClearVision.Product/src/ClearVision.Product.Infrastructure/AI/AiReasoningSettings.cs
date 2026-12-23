@@ -131,6 +131,9 @@ public sealed class AiReasoningSupportInfo
 
     public bool AllowsTemperature(string? requestedMode)
     {
+        if (FamilyId == AiReasoningModelFamilyCatalog.FamilyDeepSeekReasonerLocked)
+            return false;
+
         return FamilyId != AiReasoningModelFamilyCatalog.FamilyOpenAiGpt5
             || GetEffectiveMode(requestedMode) == AiReasoningModes.Off;
     }
@@ -356,6 +359,18 @@ public static class AiReasoningModelFamilyCatalog
             return true;
         }
 
+        if (IsOpenAiOSeries(modelKey))
+        {
+            support = CreateSupport(
+                FamilyOpenAiGpt5,
+                "OpenAI o-series",
+                AutoAndOnModes,
+                LowMediumHighEfforts,
+                AiReasoningModes.On,
+                "OpenAI o 系列推理模型默认开启 reasoning；可保持 Auto 或显式 On，强度可选 Low / Medium / High，Off 不支持。");
+            return true;
+        }
+
         support = CreateUnknown();
         return false;
     }
@@ -374,6 +389,21 @@ public static class AiReasoningModelFamilyCatalog
     {
         return modelKey.StartsWith("gpt-5", StringComparison.OrdinalIgnoreCase)
             || modelKey.Contains("gpt5", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsOpenAiOSeries(string modelKey)
+    {
+        if (string.IsNullOrWhiteSpace(modelKey))
+            return false;
+
+        var slashIndex = modelKey.LastIndexOf('/');
+        var bare = slashIndex >= 0 ? modelKey[(slashIndex + 1)..] : modelKey;
+        return bare.Equals("o1", StringComparison.OrdinalIgnoreCase)
+            || bare.StartsWith("o1-", StringComparison.OrdinalIgnoreCase)
+            || bare.Equals("o3", StringComparison.OrdinalIgnoreCase)
+            || bare.StartsWith("o3-", StringComparison.OrdinalIgnoreCase)
+            || bare.Equals("o4", StringComparison.OrdinalIgnoreCase)
+            || bare.StartsWith("o4-", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsGpt51(string modelKey)

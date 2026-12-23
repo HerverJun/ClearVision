@@ -73,6 +73,19 @@ public sealed class AgentV2FlowDraftBuilder
         }
 
         var priorNonDefaultSnapshot = CapturePriorNonDefaultParams(sessionState);
+        var priorFlow = sessionState.CurrentFlow;
+        var priorMetaByAlias = new Dictionary<string, Dictionary<string, object?>>(StringComparer.OrdinalIgnoreCase);
+        if (priorFlow != null)
+        {
+            foreach (var oldOp in priorFlow.Operators)
+            {
+                if (oldOp.Metadata is { Count: > 0 })
+                {
+                    priorMetaByAlias[sessionState.GetNodeAlias(oldOp.Id)] = new Dictionary<string, object?>(oldOp.Metadata);
+                }
+            }
+        }
+
         var flow = new OperatorFlow(flowName);
         var aliasToOp = new Dictionary<string, Operator>(StringComparer.OrdinalIgnoreCase);
         var explicitParamsByOpId = new Dictionary<Guid, HashSet<string>>();
@@ -93,13 +106,15 @@ public sealed class AgentV2FlowDraftBuilder
                 continue;
             }
 
-            if (!Enum.TryParse<OperatorType>(node.OperatorType?.Trim(), ignoreCase: true, out var opType) ||
-                !Enum.IsDefined(typeof(OperatorType), opType))
+            if (!Enum.TryParse<OperatorType>(node.OperatorType?.Trim(), ignoreCase: true, out var parsedType) ||
+                !Enum.IsDefined(typeof(OperatorType), parsedType))
             {
-                errors.Add($"节点 '{alias}' 的算子类型 '{node.OperatorType}' 不存在，请先调用 search_operators 查询合法类型名。");
+                errors.Add($"节点 '{alias}' 的算子类型 '{node.OperatorType}' 不存在，请先调用 SearchOperators 查询合法类型名。");
                 continue;
             }
 
+            // 统一将历史旧别名（GaussianBlur/Preprocessing/OnnxInference 等）归一化为规范算子类型，防止绕过执行器校验与副作用目录
+            var opType = OperatorTypeAliasResolver.Resolve(parsedType);
             var metadata = _operatorFactory.GetMetadata(opType);
             if (metadata == null)
             {
@@ -109,10 +124,16 @@ public sealed class AgentV2FlowDraftBuilder
 
             var displayName = string.IsNullOrWhiteSpace(node.Name) ? metadata.DisplayName : node.Name.Trim();
             var op = _operatorFactory.CreateOperator(opType, displayName, 120 + i * 260, 180);
+            if (priorMetaByAlias.TryGetValue(alias, out var preservedMeta))
+            {
+                op.Metadata = new Dictionary<string, object?>(preservedMeta);
+            }
 
             var explicitNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var rawInputParamNames = new HashSet<string>(StringComparer.Ordinal);
             if (node.Parameters != null)
             {
+                foreach (var k in node.Parameters.Keys) rawInputParamNames.Add(k.Trim());
                 var validated = ValidateAndConvertParameters(op, alias, node.Parameters, errors);
                 foreach (var (param, converted) in validated)
                 {
@@ -122,7 +143,7 @@ public sealed class AgentV2FlowDraftBuilder
             }
 
             ValidateExecutorParameters(op, alias, errors);
-            CollectConstraintWarnings(op, alias, metadata, explicitNames, warnings);
+            CollectConstraintWarnings(op, alias, metadata, explicitNames, rawInputParamNames, warnings);
 
             flow.AddOperator(op);
             aliasToOp[alias] = op;
@@ -133,6 +154,8 @@ public sealed class AgentV2FlowDraftBuilder
         {
             return new DraftBuildResult(false, null, errors, warnings);
         }
+
+        flow.DecisionConfiguration = RemapDecisionConfiguration(priorFlow, sessionState, aliasToOp, warnings);
 
         if (connections != null)
         {
@@ -222,7 +245,7 @@ public sealed class AgentV2FlowDraftBuilder
 
         if (sessionState.CurrentFlow == null)
         {
-            errors.Add("当前尚未创建流程草稿，请先调用 set_flow_draft。");
+            errors.Add("当前尚未创建流程草稿，请先调用 SetFlowDraft。");
             return (false, changes, errors, warnings);
         }
 
@@ -254,9 +277,30 @@ public sealed class AgentV2FlowDraftBuilder
             }
         }
 
+        // 原子校验阶段 3：在克隆流程上运行静态检查，若参数修改导致已连输出端口失效（STRUCT_006）则拒绝落盘
+        var probeFlow = ExecutionFlowIdentity.CloneFlow(sessionState.CurrentFlow);
+        var probeOp = probeFlow.Operators.FirstOrDefault(o => o.Id == nodeId);
+        if (probeOp != null)
+        {
+            foreach (var (param, converted) in validated)
+            {
+                probeOp.UpdateParameter(param.Name, converted);
+            }
+
+            var lintErrors = new List<string>();
+            RunFlowLint(probeFlow, sessionState.NodeIdToAlias, lintErrors, [], blockOnStructuralErrors: true);
+            var portCompatErrors = lintErrors.Where(e => e.Contains("STRUCT_006", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (portCompatErrors.Count > 0)
+            {
+                errors.AddRange(portCompatErrors);
+                return (false, changes, errors, warnings);
+            }
+        }
+
         // 校验全部通过后原子提交
         var draftRevision = sessionState.DraftBuildRevision;
         var explicitNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rawInputParamNames = new HashSet<string>(parameters.Keys.Select(k => k.Trim()), StringComparer.Ordinal);
         foreach (var (param, converted) in validated)
         {
             explicitNames.Add(param.Name);
@@ -290,7 +334,7 @@ public sealed class AgentV2FlowDraftBuilder
         var metadata = _operatorFactory.GetMetadata(op.Type);
         if (metadata != null)
         {
-            CollectConstraintWarnings(op, alias, metadata, explicitNames, warnings);
+            CollectConstraintWarnings(op, alias, metadata, explicitNames, rawInputParamNames, warnings);
         }
 
         RunFlowLint(sessionState.CurrentFlow, sessionState.NodeIdToAlias, errors, warnings, blockOnStructuralErrors: false);
@@ -561,6 +605,7 @@ public sealed class AgentV2FlowDraftBuilder
         string alias,
         OperatorMetadata metadata,
         HashSet<string> explicitParameterNames,
+        HashSet<string> rawInputParameterNames,
         List<string> warnings)
     {
         if (explicitParameterNames.Count == 0 || metadata.ParameterConstraints.Count == 0)
@@ -584,6 +629,15 @@ public sealed class AgentV2FlowDraftBuilder
             }
             else if (state.Constraint.Deprecated)
             {
+                // 对于仅大小写不同的历史别名（如 sourceType -> SourceType），仅当调用方确实传入了旧大小写键名时才提示弃用，
+                // 避免规范参数 SourceType 因 OrdinalIgnoreCase 匹配到 sourceType 触发自指误报。
+                if (!string.IsNullOrWhiteSpace(state.Constraint.AliasFor) &&
+                    string.Equals(state.Constraint.Parameter, state.Constraint.AliasFor, StringComparison.OrdinalIgnoreCase) &&
+                    !rawInputParameterNames.Contains(state.Constraint.Parameter))
+                {
+                    continue;
+                }
+
                 var hint = !string.IsNullOrWhiteSpace(state.Constraint.AliasFor)
                     ? $"，建议改用 '{state.Constraint.AliasFor}'"
                     : string.Empty;
@@ -705,7 +759,7 @@ public sealed class AgentV2FlowDraftBuilder
         if (resetItems.Count > 0)
         {
             warnings.Add(
-                $"注意：本次 set_flow_draft 重建流程，以下先前已调整的参数已恢复为默认值：[{string.Join(", ", resetItems)}]。如需保留请通过 patch_node_parameters 重新设置。");
+                $"注意：本次 SetFlowDraft 重建流程，以下先前已调整的参数已恢复为默认值：[{string.Join(", ", resetItems)}]。如需保留请通过 PatchNodeParameters 重新设置。");
         }
     }
 
@@ -857,5 +911,81 @@ public sealed class AgentV2FlowDraftBuilder
                 row++;
             }
         }
+    }
+
+    private static ClearVision.Product.Core.Decisions.DecisionConfiguration? RemapDecisionConfiguration(
+        OperatorFlow? priorFlow,
+        AgentV2SessionState sessionState,
+        IReadOnlyDictionary<string, Operator> aliasToOp,
+        List<string> warnings)
+    {
+        if (priorFlow?.DecisionConfiguration == null)
+        {
+            return null;
+        }
+
+        var cloned = ExecutionFlowIdentity.CloneFlow(priorFlow).DecisionConfiguration;
+        if (cloned?.FinalDecisionBinding == null)
+        {
+            return cloned;
+        }
+
+        var binding = cloned.FinalDecisionBinding;
+        var oldSourceOp = priorFlow.Operators.FirstOrDefault(o => o.Id == binding.SourceOperatorId);
+        Operator? rebuiltSourceOp = null;
+        if (sessionState.NodeIdToAlias.TryGetValue(binding.SourceOperatorId, out var oldAlias) &&
+            aliasToOp.TryGetValue(oldAlias, out var matchedByAlias))
+        {
+            rebuiltSourceOp = matchedByAlias;
+        }
+        else if (oldSourceOp != null)
+        {
+            var sameTypeAndName = aliasToOp.Values
+                .Where(op => op.Type == oldSourceOp.Type &&
+                             string.Equals(op.Name, oldSourceOp.Name, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (sameTypeAndName.Count == 1)
+            {
+                rebuiltSourceOp = sameTypeAndName[0];
+            }
+        }
+
+        if (rebuiltSourceOp == null)
+        {
+            cloned.FinalDecisionBinding = null;
+            warnings.Add("原最终判定绑定节点在重建后已移除，已清除失效绑定，请在应用到画布后重新配置最终判定绑定。");
+            return cloned;
+        }
+
+        var oldPortName = binding.SourceOutputPortId.HasValue
+            ? oldSourceOp?.OutputPorts.FirstOrDefault(p => p.Id == binding.SourceOutputPortId.Value)?.Name ?? binding.SourceOutputName
+            : binding.SourceOutputName;
+
+        if (!string.IsNullOrWhiteSpace(oldPortName))
+        {
+            var rebuiltPort = rebuiltSourceOp.OutputPorts.FirstOrDefault(
+                p => string.Equals(p.Name, oldPortName.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (rebuiltPort == null)
+            {
+                cloned.FinalDecisionBinding = null;
+                warnings.Add($"原最终判定绑定输出端口 '{oldPortName}' 在重建后不可用，已清除失效绑定，请在应用到画布后重新配置。");
+                return cloned;
+            }
+
+            binding.SourceOperatorId = rebuiltSourceOp.Id;
+            binding.SourceOutputPortId = rebuiltPort.Id;
+            binding.SourceOutputName = rebuiltPort.Name;
+            return cloned;
+        }
+
+        if (binding.SourceOutputPortId.HasValue)
+        {
+            cloned.FinalDecisionBinding = null;
+            warnings.Add("原最终判定绑定端口在重建后无法映射到新节点端口，已清除失效绑定，请在应用到画布后重新配置。");
+            return cloned;
+        }
+
+        binding.SourceOperatorId = rebuiltSourceOp.Id;
+        return cloned;
     }
 }

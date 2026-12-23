@@ -82,7 +82,7 @@ public partial class AiApiClient
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
-            if (!line.StartsWith("data: ", StringComparison.Ordinal))
+            if (!TryExtractSseData(line, out var dataStr))
             {
                 if (!sawSsePayload)
                 {
@@ -92,13 +92,17 @@ public partial class AiApiClient
             }
 
             sawSsePayload = true;
-            var dataStr = line["data: ".Length..].Trim();
             if (dataStr == "[DONE]")
                 break;
 
             try
             {
                 using var doc = JsonDocument.Parse(dataStr);
+                if (TryExtractStreamErrorMessage(doc.RootElement, out var streamError))
+                {
+                    throw new InvalidOperationException($"AI 流式响应返回错误: {streamError}");
+                }
+
                 if (TryExtractReasoningChunk(doc.RootElement, out var reasoningChunk) &&
                     !string.IsNullOrEmpty(reasoningChunk))
                 {
@@ -126,7 +130,8 @@ public partial class AiApiClient
 
         if (fullContent.Length == 0)
         {
-            if (TryExtractJsonObject(fullReasoning.ToString(), out var recoveredJson))
+            if (options.AllowReasoningJsonFallback &&
+                TryExtractJsonObject(fullReasoning.ToString(), out var recoveredJson))
             {
                 fullContent.Append(recoveredJson);
                 onChunk(new AiStreamChunk(AiStreamChunkType.Content, recoveredJson));
@@ -165,9 +170,13 @@ public partial class AiApiClient
 
                     tokenUsage ??= fallback.TokenUsage;
                 }
+                catch (HttpRequestException)
+                {
+                    throw;
+                }
                 catch
                 {
-                    // Preserve existing empty-stream behavior if fallback also fails.
+                    // Preserve existing empty-stream behavior if fallback also fails with non-HTTP error.
                 }
             }
         }
@@ -223,18 +232,13 @@ public partial class AiApiClient
         // 推理模型需要更长超时（思维链推理耗时较长）
         var timeoutSeconds = isReasonerModel
             ? Math.Max(options.TimeoutSeconds, 300)
-            : options.TimeoutSeconds;
+            : Math.Max(options.TimeoutSeconds, 1);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
 
         using var response = await _httpClient.SendAsync(request, cts.Token);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new HttpRequestException($"AI API 调用失败 ({response.StatusCode}): {errorContent}");
-        }
+        await EnsureSuccessStatusCodeWithDetailsAsync(response, cts.Token);
 
         var responseJson = await response.Content.ReadAsStringAsync(cancellationToken);
         using var doc = JsonDocument.Parse(responseJson);
@@ -305,7 +309,7 @@ public partial class AiApiClient
         request.Content = new StringContent(JsonSerializer.Serialize(requestBody, _jsonOptions), Encoding.UTF8, "application/json");
         ApplyExtraHeaders(request, options.ExtraHeaders);
 
-        var timeoutSeconds = isReasonerModel ? Math.Max(options.TimeoutSeconds, 300) : options.TimeoutSeconds;
+        var timeoutSeconds = isReasonerModel ? Math.Max(options.TimeoutSeconds, 300) : Math.Max(options.TimeoutSeconds, 1);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
 
@@ -327,7 +331,7 @@ public partial class AiApiClient
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
-            if (!line.StartsWith("data: ", StringComparison.Ordinal))
+            if (!TryExtractSseData(line, out var dataStr))
             {
                 // Some OpenAI-compatible gateways return plain JSON even when stream=true.
                 if (!sawSsePayload)
@@ -338,13 +342,17 @@ public partial class AiApiClient
             }
 
             sawSsePayload = true;
-            var dataStr = line["data: ".Length..].Trim();
             if (dataStr == "[DONE]")
                 break;
 
             try
             {
                 using var doc = JsonDocument.Parse(dataStr);
+                if (TryExtractStreamErrorMessage(doc.RootElement, out var streamError))
+                {
+                    throw new InvalidOperationException($"AI 流式响应返回错误: {streamError}");
+                }
+
                 if (TryExtractReasoningChunk(doc.RootElement, out var reasoningChunk) &&
                     !string.IsNullOrEmpty(reasoningChunk))
                 {
@@ -375,7 +383,8 @@ public partial class AiApiClient
 
         if (fullContent.Length == 0)
         {
-            if (TryExtractJsonObject(fullReasoning.ToString(), out var recoveredJson))
+            if (options.AllowReasoningJsonFallback &&
+                TryExtractJsonObject(fullReasoning.ToString(), out var recoveredJson))
             {
                 fullContent.Append(recoveredJson);
                 onChunk(new AiStreamChunk(AiStreamChunkType.Content, recoveredJson));
@@ -411,9 +420,13 @@ public partial class AiApiClient
                         fullReasoning.Append(fallback.Reasoning);
                     }
                 }
+                catch (HttpRequestException)
+                {
+                    throw;
+                }
                 catch
                 {
-                    // Keep legacy behavior if fallback request also fails: return empty content and let caller retry.
+                    // Keep legacy behavior if fallback request fails with non-HTTP error: return empty content and let caller retry.
                 }
             }
         }

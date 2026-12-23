@@ -99,6 +99,7 @@ public sealed class AgentV2SessionState
 {
     private readonly object _sync = new();
     private readonly List<string> _sampleImageOrder = new();
+    private readonly Dictionary<string, (bool HasExplicitProject, string? ProjectId)> _sampleImageScopes = new(StringComparer.OrdinalIgnoreCase);
     private int _runCounter;
     private int _paramStepCounter;
     private int _draftBuildRevision;
@@ -432,7 +433,75 @@ public sealed class AgentV2SessionState
         }
     }
 
-    public void RegisterSampleImage(AgentV2ImageArtifact artifact)
+    public void ClearRunHistoryForCanvasSync()
+    {
+        lock (_sync)
+        {
+            RunHistory.Clear();
+            Interlocked.Exchange(ref _lastSandboxRunMutationRevision, FlowMutationRevision);
+        }
+    }
+
+    public void ResetProjectScopedArtifacts(
+        bool clearSamples,
+        string? preserveProjectId = null,
+        bool preserveIncomingProjectSamples = false)
+    {
+        lock (_sync)
+        {
+            RunHistory.Clear();
+            ParameterChanges.Clear();
+            Interlocked.Exchange(ref _draftBuildRevision, 0);
+            Interlocked.Exchange(ref _flowMutationRevision, 0);
+            Interlocked.Exchange(ref _lastSandboxRunMutationRevision, 0);
+            _retainedTurnObservations.Clear();
+            while (PendingVisualObservations.TryDequeue(out _))
+            {
+            }
+
+            if (clearSamples)
+            {
+                if (preserveIncomingProjectSamples)
+                {
+                    var normalizedTarget = NormalizeScopeProjectId(preserveProjectId);
+                    var idsToRemove = new List<string>();
+                    foreach (var imageId in SessionSampleImages.Keys)
+                    {
+                        var keep = _sampleImageScopes.TryGetValue(imageId, out var scope) && (
+                            normalizedTarget != null
+                                ? scope.ProjectId != null && string.Equals(scope.ProjectId, normalizedTarget, StringComparison.OrdinalIgnoreCase)
+                                : scope.HasExplicitProject && scope.ProjectId == null);
+                        if (!keep)
+                        {
+                            idsToRemove.Add(imageId);
+                        }
+                    }
+
+                    foreach (var imageId in idsToRemove)
+                    {
+                        SessionSampleImages.TryRemove(imageId, out _);
+                        _sampleImageOrder.RemoveAll(id => string.Equals(id, imageId, StringComparison.OrdinalIgnoreCase));
+                        _sampleImageScopes.Remove(imageId);
+                    }
+
+                    RefreshDefaultSampleImageLocked();
+                }
+                else
+                {
+                    SessionSampleImages.Clear();
+                    _sampleImageOrder.Clear();
+                    _sampleImageScopes.Clear();
+                    DefaultSampleImageId = null;
+                    DefaultSampleImagePath = null;
+                }
+            }
+        }
+    }
+
+    public void RegisterSampleImage(
+        AgentV2ImageArtifact artifact,
+        string? projectId = null,
+        bool hasExplicitProject = false)
     {
         lock (_sync)
         {
@@ -440,6 +509,9 @@ public sealed class AgentV2SessionState
             SessionSampleImages[artifact.ImageId] = artifact;
             _sampleImageOrder.RemoveAll(id => string.Equals(id, artifact.ImageId, StringComparison.OrdinalIgnoreCase));
             _sampleImageOrder.Add(artifact.ImageId);
+            _sampleImageScopes[artifact.ImageId] = hasExplicitProject
+                ? (true, NormalizeScopeProjectId(projectId))
+                : (false, NormalizeScopeProjectId(BoundProjectId));
             DefaultSampleImageId = artifact.ImageId;
             DefaultSampleImagePath = artifact.FilePath;
         }
@@ -458,35 +530,22 @@ public sealed class AgentV2SessionState
             // 仅从会话可用样本移除；严禁从 ImageIndex 删除或删除磁盘文件，以保留历史消息预览。
             var removed = SessionSampleImages.TryRemove(trimmed, out _);
             _sampleImageOrder.RemoveAll(id => string.Equals(id, trimmed, StringComparison.OrdinalIgnoreCase));
+            _sampleImageScopes.Remove(trimmed);
 
             if (string.Equals(DefaultSampleImageId, trimmed, StringComparison.OrdinalIgnoreCase))
             {
-                AgentV2ImageArtifact? nextDefault = null;
-                for (var i = _sampleImageOrder.Count - 1; i >= 0; i--)
-                {
-                    var candidateId = _sampleImageOrder[i];
-                    if (SessionSampleImages.TryGetValue(candidateId, out var candidate) &&
-                        File.Exists(candidate.FilePath))
-                    {
-                        nextDefault = candidate;
-                        break;
-                    }
-                }
-
-                nextDefault ??= SessionSampleImages.Values
-                    .Where(a => File.Exists(a.FilePath))
-                    .OrderBy(a => a.ImageId, StringComparer.OrdinalIgnoreCase)
-                    .LastOrDefault();
-
-                DefaultSampleImageId = nextDefault?.ImageId;
-                DefaultSampleImagePath = nextDefault?.FilePath;
+                RefreshDefaultSampleImageLocked();
             }
 
             return removed;
         }
     }
 
-    public AgentV2ImageArtifact RegisterSampleImageFromFile(string localFilePath, string? displayFileName = null)
+    public AgentV2ImageArtifact RegisterSampleImageFromFile(
+        string localFilePath,
+        string? displayFileName = null,
+        string? projectId = null,
+        bool hasExplicitProject = false)
     {
         var fullPath = Path.GetFullPath(localFilePath);
         if (!File.Exists(fullPath))
@@ -521,9 +580,35 @@ public sealed class AgentV2SessionState
             "本会话已选样本原图",
             OriginalSourcePath: fullPath);
 
-        RegisterSampleImage(artifact);
+        RegisterSampleImage(artifact, projectId, hasExplicitProject);
         return artifact;
     }
+
+    private void RefreshDefaultSampleImageLocked()
+    {
+        AgentV2ImageArtifact? nextDefault = null;
+        for (var i = _sampleImageOrder.Count - 1; i >= 0; i--)
+        {
+            var candidateId = _sampleImageOrder[i];
+            if (SessionSampleImages.TryGetValue(candidateId, out var candidate) &&
+                File.Exists(candidate.FilePath))
+            {
+                nextDefault = candidate;
+                break;
+            }
+        }
+
+        nextDefault ??= SessionSampleImages.Values
+            .Where(a => File.Exists(a.FilePath))
+            .OrderBy(a => a.ImageId, StringComparer.OrdinalIgnoreCase)
+            .LastOrDefault();
+
+        DefaultSampleImageId = nextDefault?.ImageId;
+        DefaultSampleImagePath = nextDefault?.FilePath;
+    }
+
+    private static string? NormalizeScopeProjectId(string? projectId) =>
+        string.IsNullOrWhiteSpace(projectId) ? null : projectId.Trim();
 
     public bool TryResolveSessionSampleImage(
         string? sampleImageId,
