@@ -1872,13 +1872,10 @@ public sealed class PPFMatcher
         out int nearestIndex,
         out double nearestDist2)
     {
-        var inv = (double)grid.InvCellSize;
         nearestIndex = -1;
         nearestDist2 = threshold2;
 
-        if (!PPFMatchCore.TryToCellCoord(query.X, inv, out var cx) ||
-            !PPFMatchCore.TryToCellCoord(query.Y, inv, out var cy) ||
-            !PPFMatchCore.TryToCellCoord(query.Z, inv, out var cz))
+        if (!SpatialHashGrid.TryQuantizeCell(query.X, query.Y, query.Z, grid.InvCellSizeDouble, out var centerKey))
         {
             return false;
         }
@@ -1889,7 +1886,7 @@ public sealed class PPFMatcher
             {
                 for (int dx = -1; dx <= 1; dx++)
                 {
-                    var key = new SpatialCellKey(cx + dx, cy + dy, cz + dz);
+                    var key = new SpatialCellKey(centerKey.X + dx, centerKey.Y + dy, centerKey.Z + dz);
                     if (!grid.Cells.TryGetValue(key, out var candidates))
                     {
                         continue;

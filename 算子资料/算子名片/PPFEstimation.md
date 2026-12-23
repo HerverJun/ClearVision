@@ -73,10 +73,11 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F1B8093B2EDD5DE84133866E04B874AC9E2E4995A74D43DEB458771B2B9ADC62`
+- 组合指纹 (Generation Fingerprint)：`81FFCC7450ECB1D02543C5C672CCE2E86F97312FCBED7621A008DACD2C838154`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.PPFEstimationCore`
 - `type:ClearVision.Product.Infrastructure.PointCloud.Features.PPFEstimation`
+- `type:ClearVision.Product.Infrastructure.PointCloud.Features.SpatialHashGrid`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。

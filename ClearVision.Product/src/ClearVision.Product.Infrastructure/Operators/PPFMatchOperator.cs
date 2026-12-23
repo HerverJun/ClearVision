@@ -3,6 +3,7 @@ using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Infrastructure.PointCloud.Features;
 using ClearVision.Product.Infrastructure.PointCloud.Matching;
 using Microsoft.Extensions.Logging;
 using PointCloudModel = ClearVision.Product.Infrastructure.PointCloud.PointCloud;
@@ -60,6 +61,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(PPFMatchCore))]
 [OperatorGenerationDependency(typeof(PPFEstimationCore))]
 [OperatorGenerationDependency(typeof(PPFMatcher))]
+[OperatorGenerationDependency(typeof(SpatialHashGrid))]
 [OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs")]
 public sealed class PPFMatchOperator : OperatorBase
 {

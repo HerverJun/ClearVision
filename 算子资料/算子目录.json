@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-23T03:58:57.1359570+00:00",
-  "generationFingerprint": "4227D060E4A617C45C81F14FE22C095DE02ED750F1DDCC3FB20053F17DA9BFB4",
+  "generatedAt": "2026-12-23T05:49:07.5372259+00:00",
+  "generationFingerprint": "42CDEA6FE813540CB85DD37FEBE1BB49CC3F5E504FE8969D42FCB10F603A7373",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -1829,7 +1829,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "64116900C2EC9A87D3D638BD78CE2BD109BD7D7EDD1D671E486FE6226884BD78",
+      "generationFingerprint": "07ED100A298FE9ED617A6A3419868A045E02B3935C8FD65C2900BCFBEFEC1AEF",
       "docPath": "算子资料/算子名片/BilateralFilter.md"
     },
     {
@@ -3758,7 +3758,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "99B864BB3472B9DC4DA2CB9C9CA0C5BA8FFA12222683B386341CA6F83D06E4D9",
+      "generationFingerprint": "2C03CAE122D73EB8C936DC7E7120E35C682B337C22CF0A3F542E5EAC27B48F62",
       "docPath": "算子资料/算子名片/Filtering.md"
     },
     {
@@ -11847,7 +11847,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "4D712CD5BDA18182DE53EB22A21EE8BBE74EAA2182816D96AA377367157A0A44",
+      "generationFingerprint": "A1DFD1428FCFCB02113A4EF45BE8E91B542699595B2D2736CA0386B2DFE152E9",
       "docPath": "算子资料/算子名片/MeanFilter.md"
     },
     {
@@ -12095,7 +12095,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "CF5D2381FB00043ADA48414A7595ADA5D700035DFCE679AF159FDB962EA3AE37",
+      "generationFingerprint": "9D1BD6F8C26D4CD05BDDBA00A883F34DE76339807569ACA7DAF90EF4A06E0BEA",
       "docPath": "算子资料/算子名片/MedianBlur.md"
     },
     {
@@ -61185,9 +61185,10 @@
       "generationDependencies": [
         "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs",
         "type:ClearVision.Product.Infrastructure.Operators.PPFEstimationCore",
-        "type:ClearVision.Product.Infrastructure.PointCloud.Features.PPFEstimation"
+        "type:ClearVision.Product.Infrastructure.PointCloud.Features.PPFEstimation",
+        "type:ClearVision.Product.Infrastructure.PointCloud.Features.SpatialHashGrid"
       ],
-      "generationFingerprint": "F1B8093B2EDD5DE84133866E04B874AC9E2E4995A74D43DEB458771B2B9ADC62",
+      "generationFingerprint": "81FFCC7450ECB1D02543C5C672CCE2E86F97312FCBED7621A008DACD2C838154",
       "docPath": "算子资料/算子名片/PPFEstimation.md"
     },
     {
@@ -61485,9 +61486,10 @@
         "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs",
         "type:ClearVision.Product.Infrastructure.Operators.PPFEstimationCore",
         "type:ClearVision.Product.Infrastructure.Operators.PPFMatchCore",
+        "type:ClearVision.Product.Infrastructure.PointCloud.Features.SpatialHashGrid",
         "type:ClearVision.Product.Infrastructure.PointCloud.Matching.PPFMatcher"
       ],
-      "generationFingerprint": "2A88FF6823F6E9992811EF8AF5D00A0B123B3EFAEF2DCAD0A812CD4F3BC4B2F1",
+      "generationFingerprint": "DFE66076DD65B5F28CB92387821AB6A496D62097F04BF0F744C4A18FE8320EED",
       "docPath": "算子资料/算子名片/PPFMatch.md"
     },
     {

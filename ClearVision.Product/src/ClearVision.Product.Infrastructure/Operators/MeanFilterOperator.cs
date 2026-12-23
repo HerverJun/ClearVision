@@ -74,7 +74,7 @@ public class MeanFilterOperator : OperatorBase
 
         if (!TryGetInputImage(inputs, SpatialFilterCore.ImagePortName, out var imageWrapper) || imageWrapper == null)
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
+            return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像 (No input image provided)"));
         }
 
         var src = imageWrapper.GetMat();

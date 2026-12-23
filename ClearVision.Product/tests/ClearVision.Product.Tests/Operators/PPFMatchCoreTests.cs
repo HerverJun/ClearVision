@@ -203,6 +203,40 @@ public sealed class PPFMatchCoreTests
         double.IsPositiveInfinity(resNan.RmsError).Should().BeTrue();
     }
 
+    [Fact]
+    public void SpatialHashGrid_TryQuantizeCell_AtLargeCoordinate_ShouldMatchExactDoubleFloorAndAvoidFloatDrift()
+    {
+        const float cellSize = 0.01f;
+        const float x = 1_000_000.125f;
+        var grid = new SpatialHashGridIndex(cellSize, new Dictionary<SpatialCellKey, List<int>>());
+
+        SpatialHashGrid.TryQuantizeCell(x, -x, 0.25f, grid.InvCellSizeDouble, out var key).Should().BeTrue();
+        PPFEstimationCore.TryBuildSpatialGrid(new[] { new Vector3(x, -x, 0.25f) }, cellSize, out var managedGrid).Should().BeTrue();
+        var managedKey = managedGrid.Cells.Keys.Single();
+        key.X.Should().Be(managedKey.X).And.Be((int)Math.Floor((double)x / (double)cellSize));
+        key.Y.Should().Be(managedKey.Y).And.Be((int)Math.Floor((double)(-x) / (double)cellSize));
+        key.Z.Should().Be(managedKey.Z).And.Be(25);
+
+        var (modelPts, modelNrm) = BuildAsymmetricHemispherePlusArm(seed: 77);
+        var largeTranslation = Matrix4x4.CreateTranslation(8_192.03f, -4_096.03f, 2_048.03f);
+        var scenePts = modelPts.Select(p => Vector3.Transform(p, largeTranslation)).ToArray();
+        var parameters = new PPFMatchParameters(
+            NormalRadius: 0.05f,
+            FeatureRadius: 0.12f,
+            NumSamples: 120,
+            ModelRefStride: 2,
+            Seed: 123,
+            RansacIterations: 600,
+            InlierThreshold: 0.005f,
+            MinInliers: 60,
+            DistanceStep: 0.01f,
+            AngleStepDeg: 5.0f);
+
+        var match = PPFMatchCore.Match(modelPts, modelNrm, scenePts, modelNrm, parameters);
+        match.IsMatched.Should().BeTrue();
+        match.InlierCount.Should().Be(modelPts.Length);
+    }
+
     private static (Vector3[] Points, Vector3[] Normals) BuildAsymmetricHemispherePlusArm(int seed)
     {
         var rng = new Random(seed);

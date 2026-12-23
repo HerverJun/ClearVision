@@ -37,6 +37,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("UseExistingNormals", "Use Existing Normals", "bool", DefaultValue = true, Description = "当输入点云已包含 Normals 法线矩阵时是否直接复用；设为 false 时强制按 NormalRadius 重新计算法线。")]
 [OperatorGenerationDependency(typeof(PPFEstimationCore))]
 [OperatorGenerationDependency(typeof(PPFEstimation))]
+[OperatorGenerationDependency(typeof(SpatialHashGrid))]
 [OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs")]
 public sealed class PPFEstimationOperator : OperatorBase
 {

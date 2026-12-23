@@ -142,7 +142,7 @@ internal static class SpatialFilterCore
         }
         else if (settings.Mode == SpatialFilterMode.Mean && settings.KernelSize is < 1 or > 63)
         {
-            error = "核大小必须在 1-63 之间";
+            error = "均值滤波核大小(KernelSize)必须在 1-63 之间。";
             return false;
         }
 

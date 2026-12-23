@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using ClearVision.Product.Infrastructure.Operators;
 using OpenCvSharp;
 
 namespace ClearVision.Product.Infrastructure.PointCloud.Features;
@@ -7,21 +8,42 @@ internal sealed class SpatialHashGridIndex
 {
     public float CellSize { get; }
     public float InvCellSize { get; }
+    public double InvCellSizeDouble { get; }
     public Dictionary<SpatialCellKey, List<int>> Cells { get; }
 
     public SpatialHashGridIndex(float cellSize, Dictionary<SpatialCellKey, List<int>> cells)
     {
         CellSize = cellSize;
         InvCellSize = 1f / cellSize;
+        InvCellSizeDouble = 1.0 / (double)cellSize;
         Cells = cells;
     }
 }
 
 internal static class SpatialHashGrid
 {
+    public static bool TryQuantizeCell(
+        float x,
+        float y,
+        float z,
+        double invCellSize,
+        out SpatialCellKey key)
+    {
+        if (!PPFEstimationCore.TryToCellCoord(x, invCellSize, out var cx) ||
+            !PPFEstimationCore.TryToCellCoord(y, invCellSize, out var cy) ||
+            !PPFEstimationCore.TryToCellCoord(z, invCellSize, out var cz))
+        {
+            key = default;
+            return false;
+        }
+
+        key = new SpatialCellKey(cx, cy, cz);
+        return true;
+    }
+
     public static SpatialHashGridIndex Build(MatIndexer<float> points, int n, float cellSize)
     {
-        var inv = 1f / cellSize;
+        var inv = 1.0 / (double)cellSize;
         var cells = new Dictionary<SpatialCellKey, List<int>>(capacity: Math.Min(n, 1_000_000));
 
         for (int i = 0; i < n; i++)
@@ -30,10 +52,10 @@ internal static class SpatialHashGrid
             var y = points[i, 1];
             var z = points[i, 2];
 
-            var key = new SpatialCellKey(
-                (int)MathF.Floor(x * inv),
-                (int)MathF.Floor(y * inv),
-                (int)MathF.Floor(z * inv));
+            if (!TryQuantizeCell(x, y, z, inv, out var key))
+            {
+                continue;
+            }
 
             ref var list = ref CollectionsMarshal.GetValueRefOrAddDefault(cells, key, out var exists);
             if (!exists || list == null)
@@ -55,15 +77,14 @@ internal static class SpatialHashGrid
         double radiusSquared,
         List<int> output)
     {
-        var inv = grid.InvCellSize;
         var x = points[index, 0];
         var y = points[index, 1];
         var z = points[index, 2];
 
-        var centerKey = new SpatialCellKey(
-            (int)MathF.Floor(x * inv),
-            (int)MathF.Floor(y * inv),
-            (int)MathF.Floor(z * inv));
+        if (!TryQuantizeCell(x, y, z, grid.InvCellSizeDouble, out var centerKey))
+        {
+            return;
+        }
 
         for (int dz = -1; dz <= 1; dz++)
         {
