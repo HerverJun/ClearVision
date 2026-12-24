@@ -605,9 +605,15 @@ public class StereoCalibrationOperator : OperatorBase
             result.LeftPerViewErrors = leftStats.PerViewErrors;
             result.RightPerViewErrors = rightStats.PerViewErrors;
 
-            // 计算极线误差
+            // 计算极线误差（先按左右相机内参与畸变系数去畸变至像素坐标系，再计算双向对称极线距）
             result.EpipolarError = CalculateEpipolarError(
-                leftImagePoints, rightImagePoints, result.FundamentalMatrix);
+                leftImagePoints,
+                rightImagePoints,
+                result.CameraMatrixLeft,
+                result.DistCoeffsLeft,
+                result.CameraMatrixRight,
+                result.DistCoeffsRight,
+                result.FundamentalMatrix);
 
             if (!double.IsFinite(result.ReprojectionErrorLeft) || result.ReprojectionErrorLeft < 0.0 ||
                 !double.IsFinite(result.ReprojectionErrorRight) || result.ReprojectionErrorRight < 0.0 ||
@@ -981,41 +987,139 @@ public class StereoCalibrationOperator : OperatorBase
         return errors;
     }
 
-    private double CalculateEpipolarError(List<Point2f[]> leftPoints, List<Point2f[]> rightPoints, Mat fundamentalMatrix)
+    internal static double CalculateEpipolarError(
+        IReadOnlyList<Point2f[]> leftPoints,
+        IReadOnlyList<Point2f[]> rightPoints,
+        Mat cameraMatrixLeft,
+        Mat distCoeffsLeft,
+        Mat cameraMatrixRight,
+        Mat distCoeffsRight,
+        Mat fundamentalMatrix)
     {
         try
         {
+            if (leftPoints == null || rightPoints == null ||
+                cameraMatrixLeft == null || cameraMatrixLeft.Empty() ||
+                cameraMatrixRight == null || cameraMatrixRight.Empty() ||
+                fundamentalMatrix == null || fundamentalMatrix.Empty() ||
+                fundamentalMatrix.Rows != 3 || fundamentalMatrix.Cols != 3)
+            {
+                return double.PositiveInfinity;
+            }
+
+            using var convertedF = fundamentalMatrix.Type() == MatType.CV_64FC1 ? null : new Mat();
+            Mat fMat;
+            if (convertedF != null)
+            {
+                fundamentalMatrix.ConvertTo(convertedF, MatType.CV_64FC1);
+                fMat = convertedF;
+            }
+            else
+            {
+                fMat = fundamentalMatrix;
+            }
+
+            var f00 = fMat.At<double>(0, 0);
+            var f01 = fMat.At<double>(0, 1);
+            var f02 = fMat.At<double>(0, 2);
+            var f10 = fMat.At<double>(1, 0);
+            var f11 = fMat.At<double>(1, 1);
+            var f12 = fMat.At<double>(1, 2);
+            var f20 = fMat.At<double>(2, 0);
+            var f21 = fMat.At<double>(2, 1);
+            var f22 = fMat.At<double>(2, 2);
+            if (!double.IsFinite(f00) || !double.IsFinite(f01) || !double.IsFinite(f02) ||
+                !double.IsFinite(f10) || !double.IsFinite(f11) || !double.IsFinite(f12) ||
+                !double.IsFinite(f20) || !double.IsFinite(f21) || !double.IsFinite(f22))
+            {
+                return double.PositiveInfinity;
+            }
+
+            var viewCount = Math.Min(leftPoints.Count, rightPoints.Count);
             var totalError = 0.0;
             var totalPoints = 0;
 
-            for (int i = 0; i < leftPoints.Count; i++)
+            for (var i = 0; i < viewCount; i++)
             {
                 var left = leftPoints[i];
                 var right = rightPoints[i];
-
-                for (int j = 0; j < left.Length && j < right.Length; j++)
+                if (left == null || right == null)
                 {
-                    // 计算极线: l = F * p_left
-                    var pl = new double[] { left[j].X, left[j].Y, 1 };
-                    var line = new double[3];
+                    continue;
+                }
 
-                    for (int r = 0; r < 3; r++)
-                    {
-                        line[r] = 0;
-                        for (int c = 0; c < 3; c++)
-                        {
-                            line[r] += fundamentalMatrix.At<double>(r, c) * pl[c];
-                        }
-                    }
+                var pointCount = Math.Min(left.Length, right.Length);
+                if (pointCount == 0)
+                {
+                    continue;
+                }
 
-                    // 点到极线的距离（防退化基础矩阵导致极线法向量分母为 0）
-                    var denom = Math.Sqrt(line[0] * line[0] + line[1] * line[1]);
-                    if (!double.IsFinite(denom) || denom <= 1e-12)
+                using var leftSrc = new Mat(pointCount, 1, MatType.CV_64FC2);
+                using var rightSrc = new Mat(pointCount, 1, MatType.CV_64FC2);
+                for (var j = 0; j < pointCount; j++)
+                {
+                    if (!float.IsFinite(left[j].X) || !float.IsFinite(left[j].Y) ||
+                        !float.IsFinite(right[j].X) || !float.IsFinite(right[j].Y))
                     {
                         return double.PositiveInfinity;
                     }
 
-                    var distance = Math.Abs(line[0] * right[j].X + line[1] * right[j].Y + line[2]) / denom;
+                    leftSrc.Set(j, 0, new Vec2d(left[j].X, left[j].Y));
+                    rightSrc.Set(j, 0, new Vec2d(right[j].X, right[j].Y));
+                }
+
+                // 将原始畸变角点去畸变并映射回无畸变像素坐标系 (R = I, P = K)，满足 p_r^T * F * p_l = 0
+                using var leftUndistorted = new Mat();
+                using var rightUndistorted = new Mat();
+                Cv2.UndistortPoints(leftSrc, leftUndistorted, cameraMatrixLeft, distCoeffsLeft, null, cameraMatrixLeft);
+                Cv2.UndistortPoints(rightSrc, rightUndistorted, cameraMatrixRight, distCoeffsRight, null, cameraMatrixRight);
+
+                if (leftUndistorted.Empty() || rightUndistorted.Empty() ||
+                    Math.Max(leftUndistorted.Rows, leftUndistorted.Cols) != pointCount ||
+                    Math.Max(rightUndistorted.Rows, rightUndistorted.Cols) != pointCount)
+                {
+                    return double.PositiveInfinity;
+                }
+
+                var leftVertical = leftUndistorted.Rows >= leftUndistorted.Cols;
+                var rightVertical = rightUndistorted.Rows >= rightUndistorted.Cols;
+
+                for (var j = 0; j < pointCount; j++)
+                {
+                    var pl = leftVertical ? leftUndistorted.At<Vec2d>(j, 0) : leftUndistorted.At<Vec2d>(0, j);
+                    var pr = rightVertical ? rightUndistorted.At<Vec2d>(j, 0) : rightUndistorted.At<Vec2d>(0, j);
+                    if (!double.IsFinite(pl.Item0) || !double.IsFinite(pl.Item1) ||
+                        !double.IsFinite(pr.Item0) || !double.IsFinite(pr.Item1))
+                    {
+                        return double.PositiveInfinity;
+                    }
+
+                    // 右图极线: l_r = F * p_l
+                    var lr0 = f00 * pl.Item0 + f01 * pl.Item1 + f02;
+                    var lr1 = f10 * pl.Item0 + f11 * pl.Item1 + f12;
+                    var lr2 = f20 * pl.Item0 + f21 * pl.Item1 + f22;
+                    var denomRight = Math.Sqrt(lr0 * lr0 + lr1 * lr1);
+                    if (!double.IsFinite(denomRight) || denomRight <= 1e-12)
+                    {
+                        return double.PositiveInfinity;
+                    }
+
+                    var distRight = Math.Abs(lr0 * pr.Item0 + lr1 * pr.Item1 + lr2) / denomRight;
+
+                    // 左图极线: l_l = F^T * p_r
+                    var ll0 = f00 * pr.Item0 + f10 * pr.Item1 + f20;
+                    var ll1 = f01 * pr.Item0 + f11 * pr.Item1 + f21;
+                    var ll2 = f02 * pr.Item0 + f12 * pr.Item1 + f22;
+                    var denomLeft = Math.Sqrt(ll0 * ll0 + ll1 * ll1);
+                    if (!double.IsFinite(denomLeft) || denomLeft <= 1e-12)
+                    {
+                        return double.PositiveInfinity;
+                    }
+
+                    var distLeft = Math.Abs(ll0 * pl.Item0 + ll1 * pl.Item1 + ll2) / denomLeft;
+
+                    // 双向对称极线距: (d(p_r, F * p_l) + d(p_l, F^T * p_r)) / 2.0
+                    var distance = (distRight + distLeft) / 2.0;
                     if (!double.IsFinite(distance) || distance < 0.0)
                     {
                         return double.PositiveInfinity;

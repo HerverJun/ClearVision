@@ -188,7 +188,12 @@ public sealed class SpatialFilterCoreTests
     [InlineData(26, 75.0, 75.0, false)]
     [InlineData(9, double.NaN, 75.0, false)]
     [InlineData(9, double.PositiveInfinity, 75.0, false)]
-    [InlineData(9, 0.5, 75.0, false)]
+    [InlineData(9, -0.01, 75.0, false)]
+    [InlineData(9, 0.0, 75.0, false)]
+    [InlineData(9, 0.0005, 75.0, false)]
+    [InlineData(9, 0.001, 75.0, true)]
+    [InlineData(9, 0.05, 75.0, true)]
+    [InlineData(9, 0.5, 75.0, true)]
     [InlineData(9, 255.1, 75.0, false)]
     [InlineData(9, 75.0, double.NaN, false)]
     [InlineData(9, 75.0, double.NegativeInfinity, false)]
@@ -340,6 +345,44 @@ public sealed class SpatialFilterCoreTests
             ("FilterMode", "Bilateral"),
             ("BorderType", 3));
         SpatialFilterCore.ValidateParameters(unifiedBilateralInvalidBorder).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void BilateralSigmaColor_LowerBoundMetadataAndValidation_ShouldAllowNormalizedFloatRangeAndRejectBelowMin()
+    {
+        var dedicatedSigmaColor = typeof(BilateralFilterOperator)
+            .GetCustomAttributes<OperatorParamAttribute>()
+            .Single(attr => attr.Name == "SigmaColor");
+        dedicatedSigmaColor.Min.Should().Be(0.001);
+        dedicatedSigmaColor.Max.Should().Be(255.0);
+
+        var unifiedSigmaColor = typeof(GaussianBlurOperator)
+            .GetCustomAttributes<OperatorParamAttribute>()
+            .Single(attr => attr.Name == "SigmaColor");
+        unifiedSigmaColor.Min.Should().Be(0.001);
+        unifiedSigmaColor.Max.Should().Be(255.0);
+
+        var validLowerBound = CreateOperator(OperatorType.BilateralFilter, ("SigmaColor", 0.001), ("SigmaSpace", 5.0));
+        SpatialFilterCore.ValidateParameters(validLowerBound, SpatialFilterMode.Bilateral).IsValid.Should().BeTrue();
+
+        var validNormalizedFloat = CreateOperator(
+            OperatorType.Filtering,
+            ("FilterMode", "Bilateral"),
+            ("SigmaColor", 0.05),
+            ("SigmaSpace", 5.0));
+        SpatialFilterCore.ValidateParameters(validNormalizedFloat).IsValid.Should().BeTrue();
+
+        var belowLowerBound = CreateOperator(OperatorType.BilateralFilter, ("SigmaColor", 0.0005), ("SigmaSpace", 5.0));
+        var belowResult = SpatialFilterCore.ValidateParameters(belowLowerBound, SpatialFilterMode.Bilateral);
+        belowResult.IsValid.Should().BeFalse();
+        string.Join(";", belowResult.Errors).Should().Contain("0.001");
+
+        var unifiedBelowLowerBound = CreateOperator(
+            OperatorType.Filtering,
+            ("FilterMode", "Bilateral"),
+            ("SigmaColor", 0.0005),
+            ("SigmaSpace", 5.0));
+        SpatialFilterCore.ValidateParameters(unifiedBelowLowerBound).IsValid.Should().BeFalse();
     }
 
     private static Operator CreateOperator(OperatorType type, params (string Name, object Value)[] parameters)

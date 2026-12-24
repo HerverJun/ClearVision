@@ -3,7 +3,7 @@
 // 1. InvariantCulture + double.IsFinite 严格参数与多格式上游载荷解析（拒绝 bool、NaN/Infinity、小数整型与千分位歧义）
 // 2. 多容器兼容：单字典/只读字典/非泛型字典、列表序列、JsonElement/JSON 文本、强类型视觉值对象及匿名对象（如 LocalDeformableMatching BoundingBox、PyramidShapeMatch OpenCvSharp.Point）
 // 3. 单目标 MatchIndex > 0 越界拦截、空列表与列表越界拦截、畸形 BaseRoi（Width/Height <= 0 或 int 溢出）及半损坏角点/位姿失败关闭
-// 4. 双精度四角刚性旋转缩放（对齐 Cv2.GetRotationMatrix2D 逆时针正角约定，90°/180°/270° 象限精确三角函数与奇数尺寸半像素无偏）与防 32 位有符号整型溢出 AABB 求解
+// 4. 双精度四角刚性旋转缩放（支持 ImageClockwise 与定位纠偏链一致的 Y 向下顺时针正角约定，以及 OpenCvCounterClockwise 兼容 Cv2.GetRotationMatrix2D 逆时针正角约定；角度统一归一化至 [-180°, 180°)，90°/-90°/-180° 象限精确三角函数与奇数尺寸半像素无偏）与防 32 位有符号整型溢出 AABB 求解
 
 using System.Collections;
 using System.Globalization;
@@ -39,6 +39,12 @@ internal readonly record struct RoiTransformPose(
     double AngleDeg,
     double Scale);
 
+internal enum RoiTransformAngleConvention
+{
+    ImageClockwise = 0,
+    OpenCvCounterClockwise = 1
+}
+
 internal readonly record struct RoiTransformResult(
     RoiTransformRect BaseRoi,
     RoiTransformPose Pose,
@@ -47,7 +53,8 @@ internal readonly record struct RoiTransformResult(
     RoiTransformPoint2D TopRight,
     RoiTransformPoint2D BottomRight,
     RoiTransformPoint2D BottomLeft,
-    RoiTransformRect SearchRegion);
+    RoiTransformRect SearchRegion,
+    RoiTransformAngleConvention AngleConvention = RoiTransformAngleConvention.ImageClockwise);
 
 internal static class RoiTransformCore
 {
@@ -55,6 +62,9 @@ internal static class RoiTransformCore
     public const int MinMatchIndex = 0;
     public const int MaxMatchIndex = 100;
     public const double IntegerSnapEpsilon = 1e-9;
+    public const string ImageClockwiseConventionName = "ImageClockwise";
+    public const string OpenCvCounterClockwiseConventionName = "OpenCvCounterClockwise";
+    public const string DefaultAngleConvention = ImageClockwiseConventionName;
 
     private const int MaxNestedMatchResultDepth = 4;
 
@@ -72,9 +82,72 @@ internal static class RoiTransformCore
     {
         ArgumentNullException.ThrowIfNull(@operator);
 
-        return TryResolveMatchIndex(@operator, out _, out var error)
-            ? ValidationResult.Valid()
-            : ValidationResult.Invalid(error);
+        if (!TryResolveMatchIndex(@operator, out _, out var error))
+        {
+            return ValidationResult.Invalid(error);
+        }
+
+        if (!TryResolveAngleConvention(@operator, out _, out error))
+        {
+            return ValidationResult.Invalid(error);
+        }
+
+        return ValidationResult.Valid();
+    }
+
+    public static bool TryResolveAngleConvention(
+        Operator @operator,
+        out RoiTransformAngleConvention angleConvention,
+        out string error)
+    {
+        ArgumentNullException.ThrowIfNull(@operator);
+        angleConvention = RoiTransformAngleConvention.ImageClockwise;
+        error = string.Empty;
+
+        var param = @operator.Parameters.FirstOrDefault(
+            p => p.Name.Equals("AngleConvention", StringComparison.OrdinalIgnoreCase));
+        if (param is null)
+        {
+            return true;
+        }
+
+        var raw = param.Value;
+        if (raw is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
+        {
+            return true;
+        }
+
+        if (raw is RoiTransformAngleConvention typed)
+        {
+            if (!Enum.IsDefined(typed))
+            {
+                return Fail("AngleConvention must be ImageClockwise or OpenCvCounterClockwise.", out error);
+            }
+
+            angleConvention = typed;
+            return true;
+        }
+
+        var text = raw switch
+        {
+            string s => s.Trim(),
+            JsonElement { ValueKind: JsonValueKind.String } je => je.GetString()?.Trim(),
+            _ => null
+        };
+
+        if (string.Equals(text, ImageClockwiseConventionName, StringComparison.OrdinalIgnoreCase))
+        {
+            angleConvention = RoiTransformAngleConvention.ImageClockwise;
+            return true;
+        }
+
+        if (string.Equals(text, OpenCvCounterClockwiseConventionName, StringComparison.OrdinalIgnoreCase))
+        {
+            angleConvention = RoiTransformAngleConvention.OpenCvCounterClockwise;
+            return true;
+        }
+
+        return Fail("AngleConvention must be ImageClockwise or OpenCvCounterClockwise.", out error);
     }
 
     public static bool TryResolveMatchIndex(Operator @operator, out int matchIndex, out string error)
@@ -119,7 +192,8 @@ internal static class RoiTransformCore
         ArgumentNullException.ThrowIfNull(@operator);
         result = default;
 
-        if (!TryResolveMatchIndex(@operator, out var matchIndex, out error))
+        if (!TryResolveMatchIndex(@operator, out var matchIndex, out error) ||
+            !TryResolveAngleConvention(@operator, out var angleConvention, out error))
         {
             return false;
         }
@@ -149,7 +223,7 @@ internal static class RoiTransformCore
             return false;
         }
 
-        return TryTransformRoi(baseRoi, pose, out result, out error);
+        return TryTransformRoi(baseRoi, pose, angleConvention, out result, out error);
     }
 
     public static bool TryParseBaseRoi(object? raw, out RoiTransformRect baseRoi, out string error)
@@ -308,10 +382,23 @@ internal static class RoiTransformCore
         RoiTransformRect baseRoi,
         RoiTransformPose pose,
         out RoiTransformResult result,
+        out string error) =>
+        TryTransformRoi(baseRoi, pose, RoiTransformAngleConvention.ImageClockwise, out result, out error);
+
+    public static bool TryTransformRoi(
+        RoiTransformRect baseRoi,
+        RoiTransformPose pose,
+        RoiTransformAngleConvention angleConvention,
+        out RoiTransformResult result,
         out string error)
     {
         result = default;
         error = string.Empty;
+
+        if (!Enum.IsDefined(angleConvention))
+        {
+            return Fail("AngleConvention must be ImageClockwise or OpenCvCounterClockwise.", out error);
+        }
 
         if (!TryValidateBaseRoiDimensions(baseRoi.X, baseRoi.Y, baseRoi.Width, baseRoi.Height, out _, out error))
         {
@@ -328,15 +415,17 @@ internal static class RoiTransformCore
 
         // 保持既有公开契约：有限的非正缩放系数（Scale <= 0）自动重置为 1.0
         var effectiveScale = pose.Scale <= 0.0 ? 1.0 : pose.Scale;
+        var normalizedAngleDeg = NormalizeAngleDegrees(pose.AngleDeg);
+        var normalizedPose = pose with { AngleDeg = normalizedAngleDeg };
 
         var halfW = baseRoi.Width * 0.5;
         var halfH = baseRoi.Height * 0.5;
-        ComputeExactDegreeCosSin(pose.AngleDeg, out var cos, out var sin);
+        ComputeExactDegreeCosSin(normalizedAngleDeg, out var cos, out var sin);
 
-        var topLeft = TransformLocalCorner(pose.CenterX, pose.CenterY, -halfW, -halfH, cos, sin, effectiveScale);
-        var topRight = TransformLocalCorner(pose.CenterX, pose.CenterY, +halfW, -halfH, cos, sin, effectiveScale);
-        var bottomRight = TransformLocalCorner(pose.CenterX, pose.CenterY, +halfW, +halfH, cos, sin, effectiveScale);
-        var bottomLeft = TransformLocalCorner(pose.CenterX, pose.CenterY, -halfW, +halfH, cos, sin, effectiveScale);
+        var topLeft = TransformLocalCorner(pose.CenterX, pose.CenterY, -halfW, -halfH, cos, sin, effectiveScale, angleConvention);
+        var topRight = TransformLocalCorner(pose.CenterX, pose.CenterY, +halfW, -halfH, cos, sin, effectiveScale, angleConvention);
+        var bottomRight = TransformLocalCorner(pose.CenterX, pose.CenterY, +halfW, +halfH, cos, sin, effectiveScale, angleConvention);
+        var bottomLeft = TransformLocalCorner(pose.CenterX, pose.CenterY, -halfW, +halfH, cos, sin, effectiveScale, angleConvention);
 
         var extentX = effectiveScale * ((halfW * Math.Abs(cos)) + (halfH * Math.Abs(sin)));
         var extentY = effectiveScale * ((halfW * Math.Abs(sin)) + (halfH * Math.Abs(cos)));
@@ -386,13 +475,14 @@ internal static class RoiTransformCore
         var searchRegion = new RoiTransformRect((int)xLong, (int)yLong, (int)widthLong, (int)heightLong);
         result = new RoiTransformResult(
             baseRoi,
-            pose,
+            normalizedPose,
             effectiveScale,
             topLeft,
             topRight,
             bottomRight,
             bottomLeft,
-            searchRegion);
+            searchRegion,
+            angleConvention);
         return true;
     }
 
@@ -717,7 +807,11 @@ internal static class RoiTransformCore
                     return Fail("Match pose contains non-finite values.", out error);
                 }
 
-                pose = directPose with { Scale = directPose.Scale <= 0.0 ? 1.0 : directPose.Scale };
+                pose = directPose with
+                {
+                    AngleDeg = NormalizeAngleDegrees(directPose.AngleDeg),
+                    Scale = directPose.Scale <= 0.0 ? 1.0 : directPose.Scale
+                };
                 return true;
 
             case Position position:
@@ -759,7 +853,7 @@ internal static class RoiTransformCore
                     return Fail("Match RotatedRect contains non-finite Center or Angle.", out error);
                 }
 
-                pose = new RoiTransformPose(rotatedRect.Center.X, rotatedRect.Center.Y, rotatedRect.Angle, 1.0);
+                pose = new RoiTransformPose(rotatedRect.Center.X, rotatedRect.Center.Y, NormalizeAngleDegrees(rotatedRect.Angle), 1.0);
                 return true;
 
             case DetectionResult detection:
@@ -1068,7 +1162,7 @@ internal static class RoiTransformCore
             scale = 1.0;
         }
 
-        pose = new RoiTransformPose(centerX, centerY, angleDeg, scale);
+        pose = new RoiTransformPose(centerX, centerY, NormalizeAngleDegrees(angleDeg), scale);
         return PoseParseStatus.Success;
     }
 
@@ -1296,17 +1390,39 @@ internal static class RoiTransformCore
         return PoseParseStatus.Success;
     }
 
+    public static double NormalizeAngleDegrees(double angleDeg)
+    {
+        if (!double.IsFinite(angleDeg))
+        {
+            return double.NaN;
+        }
+
+        var normalized = angleDeg % 360.0;
+        if (normalized >= 180.0)
+        {
+            normalized -= 360.0;
+        }
+        else if (normalized < -180.0)
+        {
+            normalized += 360.0;
+        }
+
+        // 后置 IEEE-754 严格边界复核：统一归一化至半开区间 [-180.0, 180.0)，+180.0 -> -180.0，-0.0 -> +0.0
+        if (normalized >= 180.0 || normalized < -180.0)
+        {
+            normalized = -180.0;
+        }
+        else if (normalized == 0.0)
+        {
+            normalized = 0.0;
+        }
+
+        return normalized;
+    }
+
     private static void ComputeExactDegreeCosSin(double angleDeg, out double cos, out double sin)
     {
-        var norm = angleDeg % 360.0;
-        if (norm <= -180.0)
-        {
-            norm += 360.0;
-        }
-        else if (norm > 180.0)
-        {
-            norm -= 360.0;
-        }
+        var norm = NormalizeAngleDegrees(angleDeg);
 
         if (norm == 0.0)
         {
@@ -1329,16 +1445,16 @@ internal static class RoiTransformCore
             return;
         }
 
-        if (norm == 180.0)
+        if (norm == -180.0)
         {
             cos = -1.0;
             sin = 0.0;
             return;
         }
 
-        var rad = norm * (Math.PI / 180.0);
-        cos = Math.Cos(rad);
-        sin = Math.Sin(rad);
+        var (rawSin, rawCos) = double.SinCosPi(norm / 180.0);
+        cos = rawCos == 0.0 ? 0.0 : rawCos;
+        sin = rawSin == 0.0 ? 0.0 : rawSin;
     }
 
     private static RoiTransformPoint2D TransformLocalCorner(
@@ -1348,13 +1464,18 @@ internal static class RoiTransformCore
         double localY,
         double cos,
         double sin,
-        double scale)
+        double scale,
+        RoiTransformAngleConvention angleConvention)
     {
-        // 与 OpenCV Cv2.GetRotationMatrix2D(baseCenter, angleDeg, scale) 完全一致：
-        // x' = cx + scale * (dx * cos + dy * sin)
-        // y' = cy + scale * (-dx * sin + dy * cos)
-        var tx = centerX + (scale * ((localX * cos) + (localY * sin)));
-        var ty = centerY + (scale * ((-localX * sin) + (localY * cos)));
+        // ImageClockwise（图像系 Y 向下顺时针为正，与 PointAlignment / PointCorrection / PositionCorrection 一致）：
+        //   x' = cx + scale * (dx * cos - dy * sin)
+        //   y' = cy + scale * (dx * sin + dy * cos)
+        // OpenCvCounterClockwise（与 OpenCV Cv2.GetRotationMatrix2D 逆时针正角约定一致）：
+        //   x' = cx + scale * (dx * cos + dy * sin)
+        //   y' = cy + scale * (-dx * sin + dy * cos)
+        var effectiveSin = angleConvention == RoiTransformAngleConvention.ImageClockwise ? sin : -sin;
+        var tx = centerX + (scale * ((localX * cos) - (localY * effectiveSin)));
+        var ty = centerY + (scale * ((localX * effectiveSin) + (localY * cos)));
         return new RoiTransformPoint2D(tx, ty);
     }
 

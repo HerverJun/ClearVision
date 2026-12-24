@@ -1,8 +1,8 @@
 // PhaseClosureCore.cs
 // 零原生 OpenCV P/Invoke 依赖的二维相位解缠绕（PhaseClosure）纯托管核心：
-// 1. UnwrapMethod（itoh / quality / floodfill）与 Wavelength（CultureInfo.InvariantCulture，关闭 AllowThousands，拒绝 bool 与 NaN/±Infinity）严格解析
+// 1. UnwrapMethod（itoh / quality / floodfill / dct_ls）与 Wavelength（CultureInfo.InvariantCulture，关闭 AllowThousands，拒绝 bool 与 NaN/±Infinity）严格解析
 // 2. PhaseImage / QualityMap 输入键规范化、位深（CV_8U/16U/32F/64F）× 通道（1/3）二次兜底校验、尺寸一致性与非有限像素前置拦截
-// 3. 包裹相位折叠 (-π, π]、Itoh 行列积分、确定性破平局优先队列质量引导解缠、四邻域 FIFO 洪泛解缠（含未访问孤岛补填）与 0.9π 跳变不连续检测
+// 3. 包裹相位折叠 (-π, π]、2x2 闭合环路残差点诊断（ResidueCount）、Itoh 行列积分、确定性破平局优先队列质量引导解缠、四邻域 FIFO 洪泛解缠（含未访问孤岛补填）、2D Type-II DCT 泊松最小二乘解缠（支持无权直接求解与 QualityMap PCG 加权求解）与 0.9π 跳变不连续检测
 // 4. 基于 double.Hypot 与幅值归一化防溢出的平滑质量评分（常值零梯度场稳定返回 1.0，杜绝 0/0=NaN）、波长物理位移量换算及次正规极差安全伪彩量化
 
 using System.Globalization;
@@ -16,7 +16,8 @@ internal enum PhaseClosureUnwrapMethod
 {
     Itoh = 0,
     Quality = 1,
-    FloodFill = 2
+    FloodFill = 2,
+    DctLs = 3
 }
 
 internal readonly record struct PhaseClosureSettings(
@@ -50,7 +51,8 @@ internal readonly record struct PhaseClosureExecutionResult(
     double Wavelength,
     string CanonicalMethod,
     int Width,
-    int Height);
+    int Height,
+    int ResidueCount);
 
 internal static class PhaseClosureCore
 {
@@ -239,14 +241,14 @@ internal static class PhaseClosureCore
 
         if (text is null)
         {
-            error = "UnwrapMethod must be a string ('itoh', 'quality', or 'floodfill').";
+            error = "UnwrapMethod must be a string ('itoh', 'quality', 'floodfill', or 'dct_ls').";
             return false;
         }
 
         var trimmed = text.Trim();
         if (trimmed.Length == 0)
         {
-            error = "UnwrapMethod cannot be empty; expected 'itoh', 'quality', or 'floodfill'.";
+            error = "UnwrapMethod cannot be empty; expected 'itoh', 'quality', 'floodfill', or 'dct_ls'.";
             return false;
         }
 
@@ -254,7 +256,7 @@ internal static class PhaseClosureCore
         var token = pipeIndex >= 0 ? trimmed[..pipeIndex].Trim() : trimmed;
         if (token.Length == 0)
         {
-            error = $"Unsupported UnwrapMethod '{text}'; expected 'itoh', 'quality', or 'floodfill'.";
+            error = $"Unsupported UnwrapMethod '{text}'; expected 'itoh', 'quality', 'floodfill', or 'dct_ls'.";
             return false;
         }
 
@@ -279,7 +281,14 @@ internal static class PhaseClosureCore
             return true;
         }
 
-        error = $"Unsupported UnwrapMethod '{text}'; expected 'itoh', 'quality', or 'floodfill'.";
+        if (token.Equals("dct_ls", StringComparison.OrdinalIgnoreCase))
+        {
+            method = PhaseClosureUnwrapMethod.DctLs;
+            canonicalMethod = "dct_ls";
+            return true;
+        }
+
+        error = $"Unsupported UnwrapMethod '{text}'; expected 'itoh', 'quality', 'floodfill', or 'dct_ls'.";
         return false;
     }
 
@@ -1023,6 +1032,182 @@ internal static class PhaseClosureCore
         return unwrapped;
     }
 
+    /// <summary>
+    /// 统计二维包裹相位图中 2x2 闭合环路缠绕梯度和 Σ wrap(Δφ) 非零（±2π）的相位残差点总数。
+    /// </summary>
+    public static int CountResidues(
+        ReadOnlySpan<float> wrappedPhase,
+        int width,
+        int height,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateSpanDimensions(wrappedPhase.Length, width, height);
+        if (width < 2 || height < 2)
+        {
+            return 0;
+        }
+
+        var residueCount = 0;
+        for (var y = 0; y < height - 1; y++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var row0 = y * width;
+            var row1 = (y + 1) * width;
+
+            for (var x = 0; x < width - 1; x++)
+            {
+                var p00 = (double)wrappedPhase[row0 + x];
+                var p10 = (double)wrappedPhase[row0 + x + 1];
+                var p11 = (double)wrappedPhase[row1 + x + 1];
+                var p01 = (double)wrappedPhase[row1 + x];
+
+                var loopSum = WrappedDifferenceDouble(p10, p00)
+                            + WrappedDifferenceDouble(p11, p10)
+                            + WrappedDifferenceDouble(p01, p11)
+                            + WrappedDifferenceDouble(p00, p01);
+
+                if (Math.Abs(loopSum) > Math.PI)
+                {
+                    residueCount++;
+                }
+            }
+        }
+
+        return residueCount;
+    }
+
+    /// <summary>
+    /// 基于 2D Type-II DCT 的全局最小二乘泊松方程（∇²φ = ρ）相位解缠绕（纯托管双精度 O(WH log(WH))）。
+    /// 未提供外部质量图或权重均匀时执行一步精确无权 DCT-II 求解；提供非均匀外部质量图时使用以 DCT-II 为预条件子的 PCG 加权最小二乘求解。
+    /// </summary>
+    public static double[] DctLeastSquaresUnwrapRadians(
+        ReadOnlySpan<float> wrappedPhase,
+        int width,
+        int height,
+        ReadOnlySpan<double> externalQualityWeights = default,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateSpanDimensions(wrappedPhase.Length, width, height);
+        var total = width * height;
+        if (total == 1)
+        {
+            return [(double)wrappedPhase[0]];
+        }
+
+        if (!externalQualityWeights.IsEmpty)
+        {
+            if (externalQualityWeights.Length != total)
+            {
+                throw new ArgumentException("External quality weights length must equal width * height.", nameof(externalQualityWeights));
+            }
+
+            for (var i = 0; i < total; i++)
+            {
+                if (!double.IsFinite(externalQualityWeights[i]))
+                {
+                    throw new ArgumentException("External quality weights must contain only finite values.", nameof(externalQualityWeights));
+                }
+            }
+        }
+
+        var dx = new double[total];
+        var dy = new double[total];
+
+        for (var y = 0; y < height; y++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var rowOffset = y * width;
+            for (var x = 0; x < width; x++)
+            {
+                var idx = rowOffset + x;
+                var current = (double)wrappedPhase[idx];
+                if (x + 1 < width)
+                {
+                    dx[idx] = WrappedDifferenceDouble(wrappedPhase[idx + 1], current);
+                }
+
+                if (y + 1 < height)
+                {
+                    dy[idx] = WrappedDifferenceDouble(wrappedPhase[idx + width], current);
+                }
+            }
+        }
+
+        var rowPlan = new Dct1DPlan(width);
+        var colPlan = width == height ? rowPlan : new Dct1DPlan(height);
+        var sinX2 = BuildHalfSinSquaredTable(width);
+        var sinY2 = width == height ? sinX2 : BuildHalfSinSquaredTable(height);
+        var colIn = new double[height];
+        var colOut = new double[height];
+
+        double[]? unweightedSolution = null;
+        double[] solution;
+
+        if (TryBuildNormalizedEdgeWeights(externalQualityWeights, width, height, out var wx, out var wy))
+        {
+            solution = SolveWeightedPoissonPcg(
+                dx,
+                dy,
+                wx,
+                wy,
+                width,
+                height,
+                rowPlan,
+                colPlan,
+                sinX2,
+                sinY2,
+                colIn,
+                colOut,
+                cancellationToken,
+                out var pcgValid);
+
+            if (!pcgValid)
+            {
+                unweightedSolution = SolveUnweightedPoissonFromDifferences(
+                    dx,
+                    dy,
+                    width,
+                    height,
+                    rowPlan,
+                    colPlan,
+                    sinX2,
+                    sinY2,
+                    colIn,
+                    colOut,
+                    cancellationToken);
+                solution = unweightedSolution;
+            }
+        }
+        else
+        {
+            unweightedSolution = SolveUnweightedPoissonFromDifferences(
+                dx,
+                dy,
+                width,
+                height,
+                rowPlan,
+                colPlan,
+                sinX2,
+                sinY2,
+                colIn,
+                colOut,
+                cancellationToken);
+            solution = unweightedSolution;
+        }
+
+        // 将泊松方程解的任意直流常数偏移锚定到 (0, 0) 像素的包裹相位，保证无残差场与路径积分锚点习惯一致
+        var anchorOffset = (double)wrappedPhase[0] - solution[0];
+        if (double.IsFinite(anchorOffset))
+        {
+            for (var i = 0; i < total; i++)
+            {
+                solution[i] = NormalizeZero(solution[i] + anchorOffset);
+            }
+        }
+
+        return solution;
+    }
+
     internal static void FillRemainingIslands(
         ReadOnlySpan<float> wrappedPhase,
         ReadOnlySpan<double> qualityWeights,
@@ -1379,9 +1564,16 @@ internal static class PhaseClosureCore
                 height,
                 ReadOnlySpan<bool>.Empty,
                 cancellationToken),
+            PhaseClosureUnwrapMethod.DctLs => DctLeastSquaresUnwrapRadians(
+                normalizedWrapped,
+                width,
+                height,
+                externalQualityWeights,
+                cancellationToken),
             _ => ItohUnwrapRadians(normalizedWrapped, width, height, cancellationToken)
         };
 
+        var residueCount = CountResidues(normalizedWrapped, width, height, cancellationToken);
         var qualityScore = ComputeQualityScore(unwrappedRadians, width, height, cancellationToken);
         if (!double.IsFinite(qualityScore))
         {
@@ -1403,7 +1595,8 @@ internal static class PhaseClosureCore
             settings.Wavelength,
             settings.CanonicalMethod,
             width,
-            height);
+            height,
+            residueCount);
         return true;
     }
 
@@ -1828,4 +2021,688 @@ internal static class PhaseClosureCore
         DepthCv64F => "CV_64F",
         _ => depth.ToString(CultureInfo.InvariantCulture)
     };
+
+    private static double[] BuildHalfSinSquaredTable(int length)
+    {
+        var table = new double[length];
+        for (var k = 1; k < length; k++)
+        {
+            var s = Math.Sin(Math.PI * k / (2.0 * length));
+            table[k] = s * s;
+        }
+
+        return table;
+    }
+
+    private static bool TryBuildNormalizedEdgeWeights(
+        ReadOnlySpan<double> externalQualityWeights,
+        int width,
+        int height,
+        out double[] wx,
+        out double[] wy)
+    {
+        wx = Array.Empty<double>();
+        wy = Array.Empty<double>();
+        var total = width * height;
+        if (externalQualityWeights.IsEmpty || externalQualityWeights.Length != total)
+        {
+            return false;
+        }
+
+        var maxVal = 0.0;
+        var minVal = double.PositiveInfinity;
+        for (var i = 0; i < total; i++)
+        {
+            var q = Math.Max(0.0, externalQualityWeights[i]);
+            if (q > maxVal)
+            {
+                maxVal = q;
+            }
+
+            if (q < minVal)
+            {
+                minVal = q;
+            }
+        }
+
+        if (!double.IsFinite(maxVal) || maxVal <= 0.0 || (maxVal - minVal) <= (1e-12 * maxVal))
+        {
+            return false;
+        }
+
+        const double minEdgeWeight = 1e-6;
+        var nodeWeights = new double[total];
+        for (var i = 0; i < total; i++)
+        {
+            var normalized = Math.Max(0.0, externalQualityWeights[i]) / maxVal;
+            nodeWeights[i] = double.IsFinite(normalized)
+                ? Math.Clamp(normalized, minEdgeWeight, 1.0)
+                : minEdgeWeight;
+        }
+
+        wx = new double[total];
+        wy = new double[total];
+        for (var y = 0; y < height; y++)
+        {
+            var rowOffset = y * width;
+            for (var x = 0; x < width; x++)
+            {
+                var idx = rowOffset + x;
+                var wHere = nodeWeights[idx];
+                if (x + 1 < width)
+                {
+                    wx[idx] = Math.Min(wHere, nodeWeights[idx + 1]);
+                }
+
+                if (y + 1 < height)
+                {
+                    wy[idx] = Math.Min(wHere, nodeWeights[idx + width]);
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static double[] SolveUnweightedPoissonFromDifferences(
+        double[] dx,
+        double[] dy,
+        int width,
+        int height,
+        Dct1DPlan rowPlan,
+        Dct1DPlan colPlan,
+        double[] sinX2,
+        double[] sinY2,
+        double[] colIn,
+        double[] colOut,
+        CancellationToken cancellationToken)
+    {
+        var rho = new double[width * height];
+        for (var y = 0; y < height; y++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var rowOffset = y * width;
+            for (var x = 0; x < width; x++)
+            {
+                var idx = rowOffset + x;
+                var divX = (x + 1 < width ? dx[idx] : 0.0) - (x > 0 ? dx[idx - 1] : 0.0);
+                var divY = (y + 1 < height ? dy[idx] : 0.0) - (y > 0 ? dy[idx - width] : 0.0);
+                rho[idx] = divX + divY;
+            }
+        }
+
+        SolvePoissonDct2DInPlace(
+            rho,
+            width,
+            height,
+            rowPlan,
+            colPlan,
+            sinX2,
+            sinY2,
+            colIn,
+            colOut,
+            positiveDefinite: false,
+            cancellationToken);
+        return rho;
+    }
+
+    private static double[] SolveWeightedPoissonPcg(
+        double[] dx,
+        double[] dy,
+        double[] wx,
+        double[] wy,
+        int width,
+        int height,
+        Dct1DPlan rowPlan,
+        Dct1DPlan colPlan,
+        double[] sinX2,
+        double[] sinY2,
+        double[] colIn,
+        double[] colOut,
+        CancellationToken cancellationToken,
+        out bool isValid)
+    {
+        var total = width * height;
+        var rhs = new double[total];
+        var maxRhs = 0.0;
+
+        for (var y = 0; y < height; y++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var rowOffset = y * width;
+            for (var x = 0; x < width; x++)
+            {
+                var idx = rowOffset + x;
+                var bx = (x > 0 ? wx[idx - 1] * dx[idx - 1] : 0.0) - (x + 1 < width ? wx[idx] * dx[idx] : 0.0);
+                var by = (y > 0 ? wy[idx - width] * dy[idx - width] : 0.0) - (y + 1 < height ? wy[idx] * dy[idx] : 0.0);
+                var val = bx + by;
+                rhs[idx] = val;
+                var absVal = Math.Abs(val);
+                if (absVal > maxRhs)
+                {
+                    maxRhs = absVal;
+                }
+            }
+        }
+
+        var phi = new double[total];
+        if (maxRhs <= 1e-15)
+        {
+            isValid = true;
+            return phi;
+        }
+
+        var r = (double[])rhs.Clone();
+        var z = new double[total];
+        var p = new double[total];
+        var ap = new double[total];
+        var tol = 1e-7 * Math.Max(1.0, maxRhs);
+        var rzOld = 0.0;
+        const int maxIterations = 25;
+
+        for (var iter = 0; iter < maxIterations; iter++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Array.Copy(r, z, total);
+            SolvePoissonDct2DInPlace(
+                z,
+                width,
+                height,
+                rowPlan,
+                colPlan,
+                sinX2,
+                sinY2,
+                colIn,
+                colOut,
+                positiveDefinite: true,
+                cancellationToken);
+
+            var rzNew = 0.0;
+            for (var i = 0; i < total; i++)
+            {
+                rzNew += r[i] * z[i];
+            }
+
+            if (!double.IsFinite(rzNew) || rzNew <= 1e-30)
+            {
+                break;
+            }
+
+            if (iter == 0)
+            {
+                Array.Copy(z, p, total);
+            }
+            else
+            {
+                var beta = rzNew / rzOld;
+                if (!double.IsFinite(beta))
+                {
+                    break;
+                }
+
+                for (var i = 0; i < total; i++)
+                {
+                    p[i] = z[i] + (beta * p[i]);
+                }
+            }
+
+            ApplyWeightedNegLaplacian(p, wx, wy, width, height, ap, cancellationToken);
+
+            var pAp = 0.0;
+            for (var i = 0; i < total; i++)
+            {
+                pAp += p[i] * ap[i];
+            }
+
+            if (!double.IsFinite(pAp) || pAp <= 1e-30)
+            {
+                break;
+            }
+
+            var alpha = rzNew / pAp;
+            if (!double.IsFinite(alpha))
+            {
+                break;
+            }
+
+            var maxResidual = 0.0;
+            for (var i = 0; i < total; i++)
+            {
+                phi[i] += alpha * p[i];
+                r[i] -= alpha * ap[i];
+                var absR = Math.Abs(r[i]);
+                if (absR > maxResidual)
+                {
+                    maxResidual = absR;
+                }
+            }
+
+            rzOld = rzNew;
+            if (maxResidual <= tol)
+            {
+                break;
+            }
+        }
+
+        for (var i = 0; i < total; i++)
+        {
+            if (!double.IsFinite(phi[i]))
+            {
+                isValid = false;
+                return phi;
+            }
+        }
+
+        isValid = true;
+        return phi;
+    }
+
+    private static void ApplyWeightedNegLaplacian(
+        double[] xField,
+        double[] wx,
+        double[] wy,
+        int width,
+        int height,
+        double[] destination,
+        CancellationToken cancellationToken)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            if ((y & 63) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            var rowOffset = y * width;
+            for (var x = 0; x < width; x++)
+            {
+                var idx = rowOffset + x;
+                var center = xField[idx];
+                var acc = 0.0;
+
+                if (x + 1 < width)
+                {
+                    acc += wx[idx] * (center - xField[idx + 1]);
+                }
+
+                if (x > 0)
+                {
+                    acc += wx[idx - 1] * (center - xField[idx - 1]);
+                }
+
+                if (y + 1 < height)
+                {
+                    acc += wy[idx] * (center - xField[idx + width]);
+                }
+
+                if (y > 0)
+                {
+                    acc += wy[idx - width] * (center - xField[idx - width]);
+                }
+
+                destination[idx] = acc;
+            }
+        }
+    }
+
+    private static void SolvePoissonDct2DInPlace(
+        double[] buffer,
+        int width,
+        int height,
+        Dct1DPlan rowPlan,
+        Dct1DPlan colPlan,
+        double[] sinX2,
+        double[] sinY2,
+        double[] colIn,
+        double[] colOut,
+        bool positiveDefinite,
+        CancellationToken cancellationToken)
+    {
+        var rowTemp = new double[width];
+
+        // 1. 前向 2D DCT-II（先行后列）
+        for (var y = 0; y < height; y++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var rowSpan = buffer.AsSpan(y * width, width);
+            rowPlan.ForwardDct2(rowSpan, rowTemp);
+            rowTemp.AsSpan().CopyTo(rowSpan);
+        }
+
+        if (height > 1)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                if ((x & 31) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                for (var y = 0; y < height; y++)
+                {
+                    colIn[y] = buffer[(y * width) + x];
+                }
+
+                colPlan.ForwardDct2(colIn, colOut);
+                for (var y = 0; y < height; y++)
+                {
+                    buffer[(y * width) + x] = colOut[y];
+                }
+            }
+        }
+
+        // 2. 频域除以 Neumann 离散拉普拉斯特征值：λ(v,u) = -4*(sin²(πu/2W) + sin²(πv/2H))
+        buffer[0] = 0.0;
+        for (var v = 0; v < height; v++)
+        {
+            if ((v & 63) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            var rowOffset = v * width;
+            var sy = sinY2[v];
+            var startU = v == 0 ? 1 : 0;
+            for (var u = startU; u < width; u++)
+            {
+                var denomMag = 4.0 * (sinX2[u] + sy);
+                buffer[rowOffset + u] /= positiveDefinite ? denomMag : -denomMag;
+            }
+        }
+
+        // 3. 逆向 2D DCT-II（先列后行）
+        if (height > 1)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                if ((x & 31) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                for (var y = 0; y < height; y++)
+                {
+                    colIn[y] = buffer[(y * width) + x];
+                }
+
+                colPlan.InverseDct2(colIn, colOut);
+                for (var y = 0; y < height; y++)
+                {
+                    buffer[(y * width) + x] = colOut[y];
+                }
+            }
+        }
+
+        for (var y = 0; y < height; y++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var rowSpan = buffer.AsSpan(y * width, width);
+            rowPlan.InverseDct2(rowSpan, rowTemp);
+            rowTemp.AsSpan().CopyTo(rowSpan);
+        }
+    }
+
+    /// <summary>
+    /// 任意正整数长度的纯托管 O(N log N) 正交 1D DCT-II / IDCT-II（Makhoul 1980 + Radix-2 / Bluestein FFT）。
+    /// </summary>
+    private sealed class Dct1DPlan
+    {
+        private readonly int _n;
+        private readonly bool _isPowerOfTwo;
+        private readonly double _scale0;
+        private readonly double _scaleK;
+        private readonly double[] _cosShift;
+        private readonly double[] _sinShift;
+        private readonly double[] _workRe;
+        private readonly double[] _workIm;
+
+        // 非 2 的幂长度使用的 Bluestein Chirp-Z 预计算表与工作区
+        private readonly int _bluesteinSize;
+        private readonly double[]? _chirpRe;
+        private readonly double[]? _chirpIm;
+        private readonly double[]? _kernelFftRe;
+        private readonly double[]? _kernelFftIm;
+        private readonly double[]? _bluesteinRe;
+        private readonly double[]? _bluesteinIm;
+
+        public Dct1DPlan(int length)
+        {
+            _n = length;
+            _scale0 = length > 0 ? Math.Sqrt(1.0 / length) : 1.0;
+            _scaleK = length > 0 ? Math.Sqrt(2.0 / length) : 1.0;
+            _isPowerOfTwo = length > 0 && (length & (length - 1)) == 0;
+            _cosShift = new double[length];
+            _sinShift = new double[length];
+            _workRe = new double[length];
+            _workIm = new double[length];
+
+            for (var k = 0; k < length; k++)
+            {
+                var angle = Math.PI * k / (2.0 * length);
+                _cosShift[k] = Math.Cos(angle);
+                _sinShift[k] = -Math.Sin(angle);
+            }
+
+            if (length > 1 && !_isPowerOfTwo)
+            {
+                var m = 1;
+                var minLen = (2 * length) - 1;
+                while (m < minLen)
+                {
+                    m <<= 1;
+                }
+
+                _bluesteinSize = m;
+                _chirpRe = new double[length];
+                _chirpIm = new double[length];
+                _kernelFftRe = new double[m];
+                _kernelFftIm = new double[m];
+                _bluesteinRe = new double[m];
+                _bluesteinIm = new double[m];
+
+                var twoN = 2L * length;
+                for (var k = 0; k < length; k++)
+                {
+                    var sqMod = ((long)k * k) % twoN;
+                    var angle = Math.PI * sqMod / length;
+                    _chirpRe[k] = Math.Cos(angle);
+                    _chirpIm[k] = -Math.Sin(angle);
+                }
+
+                _kernelFftRe[0] = 1.0;
+                _kernelFftIm[0] = 0.0;
+                for (var k = 1; k < length; k++)
+                {
+                    var kr = _chirpRe[k];
+                    var ki = -_chirpIm[k];
+                    _kernelFftRe[k] = kr;
+                    _kernelFftIm[k] = ki;
+                    _kernelFftRe[m - k] = kr;
+                    _kernelFftIm[m - k] = ki;
+                }
+
+                Radix2Fft(_kernelFftRe, _kernelFftIm, m, inverse: false);
+            }
+        }
+
+        public void ForwardDct2(ReadOnlySpan<double> input, Span<double> output)
+        {
+            if (_n == 1)
+            {
+                output[0] = input[0];
+                return;
+            }
+
+            var halfEven = (_n + 1) >> 1;
+            var halfOdd = _n >> 1;
+            for (var m = 0; m < halfEven; m++)
+            {
+                _workRe[m] = input[2 * m];
+            }
+
+            for (var m = 0; m < halfOdd; m++)
+            {
+                _workRe[_n - 1 - m] = input[(2 * m) + 1];
+            }
+
+            Array.Clear(_workIm, 0, _n);
+            ForwardDftInPlace(_workRe, _workIm);
+
+            output[0] = _scale0 * _workRe[0];
+            for (var k = 1; k < _n; k++)
+            {
+                output[k] = _scaleK * ((_workRe[k] * _cosShift[k]) - (_workIm[k] * _sinShift[k]));
+            }
+        }
+
+        public void InverseDct2(ReadOnlySpan<double> input, Span<double> output)
+        {
+            if (_n == 1)
+            {
+                output[0] = input[0];
+                return;
+            }
+
+            _workRe[0] = _scale0 * input[0];
+            _workIm[0] = 0.0;
+            for (var k = 1; k < _n; k++)
+            {
+                var scaled = _scaleK * input[k];
+                _workRe[k] = scaled * _cosShift[k];
+                _workIm[k] = scaled * _sinShift[k];
+            }
+
+            ForwardDftInPlace(_workRe, _workIm);
+
+            var halfEven = (_n + 1) >> 1;
+            var halfOdd = _n >> 1;
+            for (var m = 0; m < halfEven; m++)
+            {
+                output[2 * m] = _workRe[m];
+            }
+
+            for (var m = 0; m < halfOdd; m++)
+            {
+                output[(2 * m) + 1] = _workRe[_n - 1 - m];
+            }
+        }
+
+        private void ForwardDftInPlace(double[] re, double[] im)
+        {
+            if (_isPowerOfTwo)
+            {
+                Radix2Fft(re, im, _n, inverse: false);
+                return;
+            }
+
+            var m = _bluesteinSize;
+            var aRe = _bluesteinRe!;
+            var aIm = _bluesteinIm!;
+            var cRe = _chirpRe!;
+            var cIm = _chirpIm!;
+            var bRe = _kernelFftRe!;
+            var bIm = _kernelFftIm!;
+
+            for (var k = 0; k < _n; k++)
+            {
+                var xr = re[k];
+                var xi = im[k];
+                var wr = cRe[k];
+                var wi = cIm[k];
+                aRe[k] = (xr * wr) - (xi * wi);
+                aIm[k] = (xr * wi) + (xi * wr);
+            }
+
+            Array.Clear(aRe, _n, m - _n);
+            Array.Clear(aIm, _n, m - _n);
+
+            Radix2Fft(aRe, aIm, m, inverse: false);
+
+            for (var j = 0; j < m; j++)
+            {
+                var ar = aRe[j];
+                var ai = aIm[j];
+                var br = bRe[j];
+                var bi = bIm[j];
+                aRe[j] = (ar * br) - (ai * bi);
+                aIm[j] = (ar * bi) + (ai * br);
+            }
+
+            Radix2Fft(aRe, aIm, m, inverse: true);
+
+            for (var k = 0; k < _n; k++)
+            {
+                var cr = aRe[k];
+                var ci = aIm[k];
+                var wr = cRe[k];
+                var wi = cIm[k];
+                re[k] = (cr * wr) - (ci * wi);
+                im[k] = (cr * wi) + (ci * wr);
+            }
+        }
+
+        private static void Radix2Fft(double[] re, double[] im, int n, bool inverse)
+        {
+            for (int i = 1, j = 0; i < n; i++)
+            {
+                var bit = n >> 1;
+                for (; (j & bit) != 0; bit >>= 1)
+                {
+                    j ^= bit;
+                }
+
+                j ^= bit;
+
+                if (i < j)
+                {
+                    (re[i], re[j]) = (re[j], re[i]);
+                    (im[i], im[j]) = (im[j], im[i]);
+                }
+            }
+
+            var sign = inverse ? 1.0 : -1.0;
+            for (var len = 2; len <= n; len <<= 1)
+            {
+                var half = len >> 1;
+                var angleStep = sign * TwoPi / len;
+                var wLenRe = Math.Cos(angleStep);
+                var wLenIm = Math.Sin(angleStep);
+
+                for (var i = 0; i < n; i += len)
+                {
+                    var wRe = 1.0;
+                    var wIm = 0.0;
+                    for (var j = 0; j < half; j++)
+                    {
+                        var uRe = re[i + j];
+                        var uIm = im[i + j];
+                        var tRe = re[i + j + half];
+                        var tIm = im[i + j + half];
+                        var vRe = (tRe * wRe) - (tIm * wIm);
+                        var vIm = (tRe * wIm) + (tIm * wRe);
+
+                        re[i + j] = uRe + vRe;
+                        im[i + j] = uIm + vIm;
+                        re[i + j + half] = uRe - vRe;
+                        im[i + j + half] = uIm - vIm;
+
+                        var nextWRe = (wRe * wLenRe) - (wIm * wLenIm);
+                        var nextWIm = (wRe * wLenIm) + (wIm * wLenRe);
+                        wRe = nextWRe;
+                        wIm = nextWIm;
+                    }
+                }
+            }
+
+            if (inverse)
+            {
+                var invN = 1.0 / n;
+                for (var i = 0; i < n; i++)
+                {
+                    re[i] *= invN;
+                    im[i] *= invN;
+                }
+            }
+        }
+    }
 }

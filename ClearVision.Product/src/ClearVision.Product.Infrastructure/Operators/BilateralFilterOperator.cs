@@ -40,7 +40,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [InputPort("Image", "图像", PortDataType.Image, IsRequired = true, Description = "待执行保边平滑的输入图像，仅支持 CV_8U 或 CV_32F 位深的单通道灰度图或三通道彩色图（拒绝含 NaN/Infinity 的浮点图）。")]
 [OutputPort("Image", "图像", PortDataType.Image, Description = "双边滤波去噪后的输出图像，完整保留输入图像的分辨率、通道数与数值位深。")]
 [OperatorParam("Diameter", "直径", "int", Description = "滤波像素邻域直径（单位 px，范围 1~25）；运行时自动规范化为不小于 3 的奇数有效直径。", DefaultValue = 9, Min = 1, Max = 25)]
-[OperatorParam("SigmaColor", "色彩Sigma", "double", Description = "值域（色彩/灰阶）高斯核标准差（范围 1~255），值越大允许跨越大灰阶落差进行混合，保边能力随之减弱。", DefaultValue = 75.0, Min = 1.0, Max = 255.0)]
+[OperatorParam("SigmaColor", "色彩Sigma", "double", Description = "值域（色彩/灰阶）高斯核标准差（范围 0.001~255，支持 [0, 1] 归一化浮点图保边），值越大允许跨越大灰阶落差进行混合，保边能力随之减弱。", DefaultValue = 75.0, Min = 0.001, Max = 255.0)]
 [OperatorParam("SigmaSpace", "空间Sigma", "double", Description = "空域（像素坐标距离）高斯核标准差（单位 px，范围 1~255），控制较远邻域像素在规定直径内的平滑权重。", DefaultValue = 75.0, Min = 1.0, Max = 255.0)]
 public class BilateralFilterOperator : OperatorBase
 {

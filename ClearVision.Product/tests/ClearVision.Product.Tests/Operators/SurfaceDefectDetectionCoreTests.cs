@@ -283,6 +283,80 @@ public class SurfaceDefectDetectionCoreTests
     }
 
     [Theory]
+    [InlineData("GradientMagnitude", "Auto", false, false)]
+    [InlineData("GradientMagnitude", "Manual", true, false)]
+    [InlineData("GradientMagnitude", "Otsu", false, false)]
+    [InlineData("GradientMagnitude", "ReferenceStats", true, true)]
+    [InlineData("LocalContrast", "Auto", false, false)]
+    [InlineData("LocalContrast", "Manual", true, false)]
+    [InlineData("LocalContrast", "Otsu", false, false)]
+    [InlineData("LocalContrast", "ReferenceStats", true, true)]
+    [InlineData("ReferenceDiff", "Auto", true, true)]
+    [InlineData("ReferenceDiff", "Manual", true, false)]
+    [InlineData("ReferenceDiff", "Otsu", false, false)]
+    [InlineData("ReferenceDiff", "ReferenceStats", true, true)]
+    public void OperatorMetadata_MethodAndThresholdModeMatrix_ShouldMatchRuntimeThresholdSemantics(
+        string method,
+        string thresholdMode,
+        bool expectedThresholdActive,
+        bool expectedReferenceStatsActive)
+    {
+        var resolvedMode = SurfaceDefectDetectionCore.ResolveThresholdMode(method, thresholdMode);
+        Assert.Equal(expectedThresholdActive, !resolvedMode.Equals("Otsu", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(expectedReferenceStatsActive, resolvedMode.Equals("ReferenceStats", StringComparison.OrdinalIgnoreCase));
+
+        var scanner = new OperatorMetadataScanner();
+        var metadata = scanner.Scan().Single(item => item.Type == OperatorType.SurfaceDefectDetection);
+
+        var states = ResolveStateMap(metadata, new Dictionary<string, object?>
+        {
+            ["Method"] = method,
+            ["ThresholdMode"] = thresholdMode,
+            ["EnableCandidateProfile"] = false
+        });
+
+        if (expectedThresholdActive)
+        {
+            AssertActive(states["Threshold"]);
+        }
+        else
+        {
+            AssertInactive(states["Threshold"]);
+        }
+
+        if (expectedReferenceStatsActive)
+        {
+            AssertActive(states["ReferenceStatsSigma"]);
+            AssertActive(states["RobustReferenceStats"]);
+        }
+        else
+        {
+            AssertInactive(states["ReferenceStatsSigma"]);
+            AssertInactive(states["RobustReferenceStats"]);
+        }
+    }
+
+    [Theory]
+    [InlineData("Auto")]
+    [InlineData("Otsu")]
+    public void OperatorMetadata_WhenCandidateProfileTaxonomyV2Enabled_ShouldKeepThresholdActive(string thresholdMode)
+    {
+        var scanner = new OperatorMetadataScanner();
+        var metadata = scanner.Scan().Single(item => item.Type == OperatorType.SurfaceDefectDetection);
+
+        var states = ResolveStateMap(metadata, new Dictionary<string, object?>
+        {
+            ["Method"] = "GradientMagnitude",
+            ["ThresholdMode"] = thresholdMode,
+            ["EnableCandidateProfile"] = true,
+            ["CandidateProfile"] = "taxonomy_v2"
+        });
+
+        AssertActive(states["CandidateProfile"]);
+        AssertActive(states["Threshold"]);
+    }
+
+    [Theory]
     [InlineData("Threshold", -1.0)]
     [InlineData("Threshold", 300.0)]
     [InlineData("Threshold", "Infinity")]

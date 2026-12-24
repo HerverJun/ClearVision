@@ -163,8 +163,9 @@ public sealed class SharpnessEvaluationCoreTests
     public void ComputeBrennerAndSmdScores_ShouldMatchExactAnalyticalOraclesAndSubregionOffsets()
     {
         var brennerRow = new double[] { 0, 0, 256, 256 };
+        // Effective sample count = (4 - 2) * 1 = 2; sum = 256^2 + 256^2 = 131072 => 65536.0
         SharpnessEvaluationCore.ComputeBrennerScore(brennerRow, stride: 4, offsetX: 0, offsetY: 0, width: 4, height: 1)
-            .Should().BeApproximately(32768.0, 1e-12);
+            .Should().BeApproximately(65536.0, 1e-12);
         double.IsNaN(SharpnessEvaluationCore.ComputeBrennerScore(brennerRow, stride: 4, offsetX: 0, offsetY: 0, width: 2, height: 1))
             .Should().BeTrue();
 
@@ -175,10 +176,75 @@ public sealed class SharpnessEvaluationCoreTests
             99,  1,  1, 99,
             99, 99, 99, 99
         };
+        // Effective sample count = (2 - 1) * (2 - 1) = 1; sum = |0-1| + |0-1| = 2 => 2.0
         SharpnessEvaluationCore.ComputeSmdScore(smdGrid, stride: 4, offsetX: 1, offsetY: 1, width: 2, height: 2)
-            .Should().BeApproximately(0.5, 1e-12);
+            .Should().BeApproximately(2.0, 1e-12);
         double.IsNaN(SharpnessEvaluationCore.ComputeSmdScore(smdGrid, stride: 4, offsetX: 1, offsetY: 1, width: 1, height: 2))
             .Should().BeTrue();
+    }
+
+    [Fact]
+    public void ComputeBrennerAndSmdScores_With3x3And4x4SmallRois_ShouldMatchExactEffectiveSampleDenominators()
+    {
+        // 3x3 non-uniform ROI:
+        // Brenner valid pairs = (3 - 2) * 3 = 3:
+        //   (40-10)^2 + (65-15)^2 + (90-20)^2 = 900 + 2500 + 4900 = 8300 => 8300 / 3
+        // SMD valid samples = (3 - 1) * (3 - 1) = 4:
+        //   (10+5) + (20+15) + (20+5) + (30+15) = 15 + 35 + 25 + 45 = 120 => 120 / 4 = 30.0
+        var roi3x3 = new double[]
+        {
+            10, 20, 40,
+            15, 35, 65,
+            20, 50, 90
+        };
+        SharpnessEvaluationCore.ComputeBrennerScore(roi3x3, stride: 3, offsetX: 0, offsetY: 0, width: 3, height: 3)
+            .Should().BeApproximately(8300.0 / 3.0, 1e-12);
+        SharpnessEvaluationCore.ComputeSmdScore(roi3x3, stride: 3, offsetX: 0, offsetY: 0, width: 3, height: 3)
+            .Should().BeApproximately(30.0, 1e-12);
+
+        // 4x4 non-uniform ROI embedded inside a 6x6 padded buffer (offsetX=1, offsetY=1):
+        // Brenner valid pairs = (4 - 2) * 4 = 8:
+        //   row0: 10^2 + 14^2 = 296
+        //   row1: 13^2 + 18^2 = 493
+        //   row2: 16^2 + 22^2 = 740
+        //   row3: 19^2 + 26^2 = 1037
+        //   sum = 2566 => 2566 / 8 = 320.75
+        // SMD valid samples = (4 - 1) * (4 - 1) = 9:
+        //   row0: (4+2) + (6+3) + (8+5) = 28
+        //   row1: (5+3) + (8+4) + (10+6) = 36
+        //   row2: (6+4) + (10+5) + (12+7) = 44
+        //   sum = 108 => 108 / 9 = 12.0
+        var padded4x4 = new double[]
+        {
+            999, 999, 999, 999, 999, 999,
+            999,   0,   4,  10,  18, 999,
+            999,   2,   7,  15,  25, 999,
+            999,   5,  11,  21,  33, 999,
+            999,   9,  16,  28,  42, 999,
+            999, 999, 999, 999, 999, 999
+        };
+        SharpnessEvaluationCore.ComputeBrennerScore(padded4x4, stride: 6, offsetX: 1, offsetY: 1, width: 4, height: 4)
+            .Should().BeApproximately(320.75, 1e-12);
+        SharpnessEvaluationCore.ComputeSmdScore(padded4x4, stride: 6, offsetX: 1, offsetY: 1, width: 4, height: 4)
+            .Should().BeApproximately(12.0, 1e-12);
+
+        // Constant linear ramp I(x, y) = 10x + 10y must yield identical mean gradient density across 3x3 and 4x4 ROIs:
+        // Brenner = (20)^2 = 400.0; SMD = 10 + 10 = 20.0
+        var ramp4x4 = new double[]
+        {
+             0, 10, 20, 30,
+            10, 20, 30, 40,
+            20, 30, 40, 50,
+            30, 40, 50, 60
+        };
+        SharpnessEvaluationCore.ComputeBrennerScore(ramp4x4, stride: 4, offsetX: 0, offsetY: 0, width: 3, height: 3)
+            .Should().BeApproximately(400.0, 1e-12);
+        SharpnessEvaluationCore.ComputeBrennerScore(ramp4x4, stride: 4, offsetX: 0, offsetY: 0, width: 4, height: 4)
+            .Should().BeApproximately(400.0, 1e-12);
+        SharpnessEvaluationCore.ComputeSmdScore(ramp4x4, stride: 4, offsetX: 0, offsetY: 0, width: 3, height: 3)
+            .Should().BeApproximately(20.0, 1e-12);
+        SharpnessEvaluationCore.ComputeSmdScore(ramp4x4, stride: 4, offsetX: 0, offsetY: 0, width: 4, height: 4)
+            .Should().BeApproximately(20.0, 1e-12);
     }
 
     [Fact]

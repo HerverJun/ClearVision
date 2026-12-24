@@ -50,6 +50,10 @@ internal static class SpatialFilterCore
     public const int DefaultDiameter = 9;
     public const double DefaultSigmaColor = 75.0;
     public const double DefaultSigmaSpace = 75.0;
+    public const double MinSigmaColor = 0.001;
+    public const double MaxSigmaColor = 255.0;
+    public const double MinSigmaSpace = 1.0;
+    public const double MaxSigmaSpace = 255.0;
 
     /// <summary>
     /// 原位归一化声明的输入图像端口（大小写不敏感匹配到 "Image"），
@@ -169,13 +173,13 @@ internal static class SpatialFilterCore
                 return false;
             }
 
-            if (!double.IsFinite(settings.SigmaColor) || settings.SigmaColor < 1.0 || settings.SigmaColor > 255.0)
+            if (!double.IsFinite(settings.SigmaColor) || settings.SigmaColor < MinSigmaColor || settings.SigmaColor > MaxSigmaColor)
             {
-                error = "双边色彩Sigma(SigmaColor)必须是 1.0-255.0 之间的有限数值。";
+                error = "双边色彩Sigma(SigmaColor)必须是 0.001-255.0 之间的有限数值。";
                 return false;
             }
 
-            if (!double.IsFinite(settings.SigmaSpace) || settings.SigmaSpace < 1.0 || settings.SigmaSpace > 255.0)
+            if (!double.IsFinite(settings.SigmaSpace) || settings.SigmaSpace < MinSigmaSpace || settings.SigmaSpace > MaxSigmaSpace)
             {
                 error = "双边空间Sigma(SigmaSpace)必须是 1.0-255.0 之间的有限数值。";
                 return false;

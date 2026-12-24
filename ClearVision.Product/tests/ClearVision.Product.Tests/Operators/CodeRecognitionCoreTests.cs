@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
@@ -325,6 +326,94 @@ public class CodeRecognitionCoreTests
             new CodeRecognitionParameters(CodeRecognitionTargetFormat.Code128, 10));
         Assert.Single(code128Only);
         Assert.Equal(barPayload, code128Only[0].Text);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(500)]
+    [InlineData(60_000)]
+    public void TryResolveParameters_WithBoundaryTimeoutMs_ShouldSucceed(int timeoutMs)
+    {
+        var op = CreateOperator(new Dictionary<string, object?> { { "TimeoutMs", timeoutMs } });
+        var ok = CodeRecognitionCore.TryResolveParameters(op, out var parameters, out var error);
+        Assert.True(ok, error);
+        Assert.Equal(timeoutMs, parameters.TimeoutMs);
+    }
+
+    [Fact]
+    public void TryResolveParameters_WithInvalidTimeoutMs_ShouldFailClosed()
+    {
+        var invalidValues = new object[]
+        {
+            -1, 60_001, 12.5, true, "10.5", "1,000", "NaN", "abc",
+            JsonDocument.Parse("12.5").RootElement
+        };
+
+        foreach (var invalid in invalidValues)
+        {
+            var op = CreateOperator(new Dictionary<string, object?> { { "TimeoutMs", invalid } });
+            var ok = CodeRecognitionCore.TryResolveParameters(op, out _, out var error);
+            Assert.False(ok);
+            Assert.Contains("TimeoutMs", error, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void DecodeGray8Buffer_WithCanceledToken_ShouldThrowOperationCanceledExceptionImmediately()
+    {
+        var (buffer, width, height) = RenderQrGray8("CANCEL-CHECK", 220, inverted: false);
+        var parameters = new CodeRecognitionParameters(CodeRecognitionTargetFormat.QR, 10);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() =>
+            CodeRecognitionCore.DecodeGray8Buffer(buffer, width, height, parameters, cts.Token));
+        Assert.Throws<OperationCanceledException>(() =>
+            CodeRecognitionCore.DecodeGray8BufferWithDiagnostics(buffer, width, height, parameters, cts.Token, timeoutMs: 5000));
+    }
+
+    [Fact]
+    public void DecodeGray8Buffer_WithTinyTimeoutMsOnHeavyNoiseImage_ShouldAbortPromptlyAndReportTimedOut()
+    {
+        const int width = 1600;
+        const int height = 1600;
+        var noise = new byte[width * height];
+        new Random(12345).NextBytes(noise);
+
+        var parameters = new CodeRecognitionParameters(CodeRecognitionTargetFormat.All, 10);
+        var sw = Stopwatch.StartNew();
+        var diagnosticResult = CodeRecognitionCore.DecodeGray8BufferWithDiagnostics(
+            noise,
+            width,
+            height,
+            parameters,
+            CancellationToken.None,
+            timeoutMs: 1);
+        sw.Stop();
+
+        Assert.True(diagnosticResult.TimedOut);
+        Assert.True(sw.ElapsedMilliseconds < 2_000, $"Expected prompt timeout abort, elapsed={sw.ElapsedMilliseconds}ms");
+
+        var paramTimeoutSw = Stopwatch.StartNew();
+        var paramTimedOut = CodeRecognitionCore.DecodeGray8BufferWithDiagnostics(
+            noise,
+            width,
+            height,
+            new CodeRecognitionParameters(CodeRecognitionTargetFormat.All, 10, TimeoutMs: 1));
+        paramTimeoutSw.Stop();
+
+        Assert.True(paramTimedOut.TimedOut);
+        Assert.True(paramTimeoutSw.ElapsedMilliseconds < 2_000, $"Expected prompt timeout abort via parameters.TimeoutMs, elapsed={paramTimeoutSw.ElapsedMilliseconds}ms");
+
+        var (qrBuf, qrW, qrH) = RenderQrGray8("TIMEOUT-OK-2026", 220, inverted: false);
+        var okResult = CodeRecognitionCore.DecodeGray8BufferWithDiagnostics(
+            qrBuf,
+            qrW,
+            qrH,
+            new CodeRecognitionParameters(CodeRecognitionTargetFormat.QR, 10, TimeoutMs: 5_000));
+        Assert.False(okResult.TimedOut);
+        Assert.Single(okResult.Items);
+        Assert.Equal("TIMEOUT-OK-2026", okResult.Items[0].Text);
     }
 
     private static Operator CreateOperator(Dictionary<string, object?> parameters)

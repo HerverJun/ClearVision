@@ -3,6 +3,7 @@
 // 作者：蘅芜君
 
 using System.Buffers;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
@@ -48,6 +49,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("CodeType", "条码类型", PortDataType.String, Description = "首个成功解码条码的实际码制格式名称（如 QR_CODE、CODE_128、DATA_MATRIX；未识别到时为空字符串）。")]
 [OperatorParam("CodeType", "码制类型", "enum", DefaultValue = "All", Options = new[] { "All|全部支持码制", "QR|QR二维码", "Code128|Code128一维码", "DataMatrix|DataMatrix二维码", "EAN13|EAN-13商品条码", "Code39|Code39一维码" }, Description = "限定解码器检索的目标码制：指定单一码制可显著缩短耗时并降低误识率，All 模式扫描全部 12 种常见一维/二维码。")]
 [OperatorParam("MaxResults", "最大结果数", "int", DefaultValue = 10, Min = 1, Max = 100, Description = "单帧图像最多返回与标注的条码结果数量上限（1~100 个，超出部分将被截断忽略）。")]
+[OperatorParam("TimeoutMs", "解码超时(ms)", "int", DefaultValue = 0, Min = 0, Max = 60000, IsRequired = false, Description = "单帧条码解码超时上限（毫秒，0 表示不限超时，范围 0~60000）。")]
 public class CodeRecognitionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.CodeRecognition;
@@ -135,6 +137,11 @@ public class CodeRecognitionOperator : OperatorBase
                             var idx64 = singleGray.GetGenericIndexer<double>();
                             for (var r = 0; r < height; r++)
                             {
+                                if ((r & 0x3F) == 0)
+                                {
+                                    cancellationToken.ThrowIfCancellationRequested();
+                                }
+
                                 var rowOff = r * width;
                                 for (var c = 0; c < width; c++)
                                 {
@@ -147,6 +154,11 @@ public class CodeRecognitionOperator : OperatorBase
                             var idx32 = singleGray.GetGenericIndexer<float>();
                             for (var r = 0; r < height; r++)
                             {
+                                if ((r & 0x3F) == 0)
+                                {
+                                    cancellationToken.ThrowIfCancellationRequested();
+                                }
+
                                 var rowOff = r * width;
                                 for (var c = 0; c < width; c++)
                                 {
@@ -197,13 +209,21 @@ public class CodeRecognitionOperator : OperatorBase
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            var decodedItems = CodeRecognitionCore.DecodeGray8Buffer(luminance, width, height, parameters);
+            var decodeResult = CodeRecognitionCore.DecodeGray8BufferWithDiagnostics(
+                luminance,
+                width,
+                height,
+                parameters,
+                cancellationToken,
+                parameters.TimeoutMs);
+            var decodedItems = decodeResult.Items;
 
             resultImage = EnsureDepthSafeBgr8Canvas(src);
             var codeResults = new List<Dictionary<string, object>>(decodedItems.Count);
 
             for (var i = 0; i < decodedItems.Count; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var item = decodedItems[i];
                 if (CodeRecognitionCore.TryClipPolygonSegments(
                         item.Points,
@@ -238,8 +258,17 @@ public class CodeRecognitionOperator : OperatorBase
                 { "CodeResults", codeResults },
                 { "ResultCount", codeResults.Count },
                 { "Codes", codeResults },
-                { "CodeCount", codeResults.Count }
+                { "CodeCount", codeResults.Count },
+                { "TimedOut", decodeResult.TimedOut },
+                { "DecodeElapsedMs", decodeResult.ElapsedMs }
             };
+            if (decodeResult.TimedOut)
+            {
+                additionalData["TimeoutMs"] = parameters.TimeoutMs;
+                additionalData["DiagnosticMessage"] = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Code recognition timed out after {decodeResult.ElapsedMs}ms (limit: {parameters.TimeoutMs}ms).");
+            }
 
             cancellationToken.ThrowIfCancellationRequested();
 

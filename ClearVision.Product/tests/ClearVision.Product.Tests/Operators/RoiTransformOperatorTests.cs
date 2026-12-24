@@ -175,6 +175,40 @@ public class RoiTransformOperatorTests
         Assert.False(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["MatchIndex"] = 1.5 })).IsValid);
         Assert.False(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["MatchIndex"] = true })).IsValid);
         Assert.False(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["MatchIndex"] = "NaN" })).IsValid);
+
+        Assert.True(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["AngleConvention"] = "ImageClockwise" })).IsValid);
+        Assert.True(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["AngleConvention"] = "OpenCvCounterClockwise" })).IsValid);
+        Assert.False(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["AngleConvention"] = "InvalidConvention" })).IsValid);
+        Assert.False(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["AngleConvention"] = 123 })).IsValid);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithExplicitAngleConvention_ShouldSucceedForValidAndFailClosedForInvalid()
+    {
+        var baseRoi = new Rect(10, 20, 40, 20);
+        var match = new Dictionary<string, object>
+        {
+            ["CenterX"] = 30.0,
+            ["CenterY"] = 30.0,
+            ["RotationDeg"] = 20.0,
+            ["Scale"] = 1.0
+        };
+
+        var cwResult = await _roiOperator.ExecuteAsync(
+            CreateRoiOperator(new Dictionary<string, object> { ["AngleConvention"] = "ImageClockwise" }),
+            new Dictionary<string, object> { ["BaseRoi"] = baseRoi, ["Matches"] = match });
+        Assert.True(cwResult.IsSuccess, cwResult.ErrorMessage);
+
+        var ccwResult = await _roiOperator.ExecuteAsync(
+            CreateRoiOperator(new Dictionary<string, object> { ["AngleConvention"] = "OpenCvCounterClockwise" }),
+            new Dictionary<string, object> { ["BaseRoi"] = baseRoi, ["Matches"] = match });
+        Assert.True(ccwResult.IsSuccess, ccwResult.ErrorMessage);
+
+        var invalidResult = await _roiOperator.ExecuteAsync(
+            CreateRoiOperator(new Dictionary<string, object> { ["AngleConvention"] = "InvalidMode" }),
+            new Dictionary<string, object> { ["BaseRoi"] = baseRoi, ["Matches"] = match });
+        Assert.False(invalidResult.IsSuccess);
+        Assert.Contains("AngleConvention", invalidResult.ErrorMessage);
     }
 
     [Theory]

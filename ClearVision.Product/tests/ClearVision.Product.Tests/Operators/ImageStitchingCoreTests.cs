@@ -322,6 +322,43 @@ public sealed class ImageStitchingCoreTests
         ImageStitchingCore.DeterminePyramidLevels(256, 256, 128).Should().Be(ImageStitchingCore.MaxPyramidLevels);
     }
 
+    [Fact]
+    public void EvaluateRansacInliers_ShouldEnforceMinimumCountAndRatioThresholds()
+    {
+        ImageStitchingCore.EvaluateRansacInliers(0, 0, out var emptyRatio, out var emptyReason)
+            .Should().BeFalse();
+        emptyRatio.Should().Be(0.0);
+        emptyReason.Should().Contain("positive");
+
+        // Inlier count below minimum (7 < 8) despite high ratio (70%)
+        ImageStitchingCore.EvaluateRansacInliers(7, 10, out var lowCountRatio, out var lowCountReason)
+            .Should().BeFalse();
+        lowCountRatio.Should().BeApproximately(0.70, 1e-6);
+        lowCountReason.Should().Contain("inlier count");
+
+        // Inlier count >= 8 but ratio below 0.25 (10 / 50 = 0.20)
+        ImageStitchingCore.EvaluateRansacInliers(10, 50, out var lowRatio, out var lowRatioReason)
+            .Should().BeFalse();
+        lowRatio.Should().BeApproximately(0.20, 1e-6);
+        lowRatioReason.Should().Contain("inlier ratio");
+
+        // Boundary just below 0.25 (8 / 33 = 0.2424...)
+        ImageStitchingCore.EvaluateRansacInliers(8, 33, out _, out _)
+            .Should().BeFalse();
+
+        // Exact boundary (8 / 32 = 0.25) passes
+        ImageStitchingCore.EvaluateRansacInliers(8, 32, out var boundaryRatio, out var boundaryReason)
+            .Should().BeTrue();
+        boundaryRatio.Should().BeApproximately(0.25, 1e-6);
+        boundaryReason.Should().BeEmpty();
+
+        // High-quality match passes
+        ImageStitchingCore.EvaluateRansacInliers(24, 30, out var highRatio, out var highReason)
+            .Should().BeTrue();
+        highRatio.Should().BeApproximately(0.80, 1e-6);
+        highReason.Should().BeEmpty();
+    }
+
     private static Operator CreateOperator(params (string Name, object? Value)[] parameters)
     {
         var op = new Operator("image_stitching_test", OperatorType.ImageStitching, 0, 0);

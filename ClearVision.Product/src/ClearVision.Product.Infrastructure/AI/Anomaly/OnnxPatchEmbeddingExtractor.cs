@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using ClearVision.Product.Infrastructure.Operators;
@@ -14,6 +13,40 @@ internal static class OnnxPatchEmbeddingExtractor
     private static readonly ConcurrentDictionary<string, CachedSession> SessionCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> SessionLocks = new(StringComparer.OrdinalIgnoreCase);
 
+    internal interface IEmbeddingSession : IDisposable
+    {
+        IReadOnlyList<int> InputDimensions { get; }
+
+        float[] Run(DenseTensor<float> inputTensor);
+    }
+
+    private sealed class OnnxRuntimeEmbeddingSession : IEmbeddingSession
+    {
+        private readonly InferenceSession _session;
+        private readonly string _inputName;
+
+        public OnnxRuntimeEmbeddingSession(InferenceSession session)
+        {
+            _session = session;
+            var input = session.InputMetadata.First();
+            _inputName = input.Key;
+            InputDimensions = input.Value.Dimensions;
+        }
+
+        public IReadOnlyList<int> InputDimensions { get; }
+
+        public float[] Run(DenseTensor<float> inputTensor)
+        {
+            using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_inputName, inputTensor)]);
+            return results.First().AsTensor<float>().ToArray();
+        }
+
+        public void Dispose()
+        {
+            _session.Dispose();
+        }
+    }
+
     private sealed class CachedSession : IDisposable
     {
         private int _leaseCount;
@@ -21,20 +54,21 @@ internal static class OnnxPatchEmbeddingExtractor
         private int _disposed;
         private long _lastAccessTicks;
 
-        public CachedSession(InferenceSession session, string modelSha256)
+        public CachedSession(IEmbeddingSession session, OnnxModelFileIdentity modelIdentity)
         {
             Session = session;
-            ModelSha256 = modelSha256;
+            ModelIdentity = modelIdentity;
             _lastAccessTicks = DateTime.UtcNow.Ticks;
         }
 
-        public InferenceSession Session { get; }
-        private string ModelSha256 { get; }
+        public IEmbeddingSession Session { get; }
+        private OnnxModelFileIdentity ModelIdentity { get; }
         public DateTime LastAccessUtc => new(Interlocked.Read(ref _lastAccessTicks), DateTimeKind.Utc);
 
-        public bool Matches(string modelSha256)
+        public bool Matches(OnnxModelFileIdentity modelIdentity)
         {
-            return string.Equals(modelSha256, ModelSha256, StringComparison.Ordinal);
+            return string.Equals(modelIdentity.CanonicalPath, ModelIdentity.CanonicalPath, StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(modelIdentity.ContentSha256, ModelIdentity.ContentSha256, StringComparison.OrdinalIgnoreCase);
         }
 
         public bool TryAcquireLease(out SessionLease lease)
@@ -103,7 +137,7 @@ internal static class OnnxPatchEmbeddingExtractor
                 _owner = owner;
             }
 
-            public InferenceSession Session => _owner?.Session
+            public IEmbeddingSession Session => _owner?.Session
                 ?? throw new ObjectDisposedException(nameof(SessionLease));
 
             public void Dispose()
@@ -122,22 +156,10 @@ internal static class OnnxPatchEmbeddingExtractor
 
         using var lease = GetOrCreateSessionLease(options.EmbeddingModelPath, options.EmbeddingModelSha256);
         var session = lease.Session;
-        var input = session.InputMetadata.First();
-        var dimensions = input.Value.Dimensions;
+        var dimensions = session.InputDimensions;
         var inputHeight = ResolveImageDimension(dimensions, 2, options.PatchSize);
         var inputWidth = ResolveImageDimension(dimensions, 3, options.PatchSize);
-        var tensor = PreprocessPatch(patch, inputWidth, inputHeight, options);
-
-        using var results = session.Run([NamedOnnxValue.CreateFromTensor(input.Key, tensor)]);
-        var output = results.First().AsTensor<float>();
-        var flattened = output.ToArray();
-        if (flattened.Length == 0)
-        {
-            throw new InvalidOperationException("Embedding model returned an empty tensor.");
-        }
-
-        NormalizeInPlace(flattened);
-        return flattened;
+        return ExtractSingleEmbeddingWithSession(session, inputWidth, inputHeight, patch, options, PreprocessPatch);
     }
 
     public static IReadOnlyList<float[]> ExtractEmbeddings(IReadOnlyList<Mat> patches, SimplePatchCoreOptions options)
@@ -154,32 +176,61 @@ internal static class OnnxPatchEmbeddingExtractor
             throw new InvalidOperationException("Embedding extraction received an empty patch.");
         }
 
+        return ExtractEmbeddingsCore(patches, options, PreprocessPatch, PreprocessPatches);
+    }
+
+    internal static IReadOnlyList<float[]> ExtractEmbeddingsCore<TPatch>(
+        IReadOnlyList<TPatch> patches,
+        SimplePatchCoreOptions options,
+        Func<TPatch, int, int, SimplePatchCoreOptions, DenseTensor<float>> preprocessSingle,
+        Func<IReadOnlyList<TPatch>, int, int, int, int, SimplePatchCoreOptions, DenseTensor<float>> preprocessBatch,
+        Func<string, IEmbeddingSession>? sessionFactory = null)
+    {
+        ArgumentNullException.ThrowIfNull(patches);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (patches.Count == 0)
+        {
+            return [];
+        }
+
         if (string.IsNullOrWhiteSpace(options.EmbeddingModelPath))
         {
             throw new InvalidOperationException("EmbeddingModelPath is required when FeatureExtractorId is 'onnx_embedding'.");
         }
 
-        using var lease = GetOrCreateSessionLease(options.EmbeddingModelPath, options.EmbeddingModelSha256);
+        using var lease = GetOrCreateSessionLease(options.EmbeddingModelPath, options.EmbeddingModelSha256, sessionFactory);
         var session = lease.Session;
-        var input = session.InputMetadata.First();
-        var dimensions = input.Value.Dimensions;
+        var dimensions = session.InputDimensions;
         var inputHeight = ResolveImageDimension(dimensions, 2, options.PatchSize);
         var inputWidth = ResolveImageDimension(dimensions, 3, options.PatchSize);
         var maxBatchSize = ResolveBatchSize(dimensions, patches.Count);
 
         if (maxBatchSize <= 1)
         {
-            return patches.Select(patch => ExtractEmbedding(patch, options)).ToArray();
+            // 在已持有的 SessionLease 内直接复用 lease.Session 逐 Patch 推理，避免递归获取租约重算文件哈希
+            var singleBatchEmbeddings = new List<float[]>(patches.Count);
+            foreach (var patch in patches)
+            {
+                singleBatchEmbeddings.Add(ExtractSingleEmbeddingWithSession(
+                    session,
+                    inputWidth,
+                    inputHeight,
+                    patch,
+                    options,
+                    preprocessSingle));
+            }
+
+            return singleBatchEmbeddings;
         }
 
         var embeddings = new List<float[]>(patches.Count);
         for (var start = 0; start < patches.Count; start += maxBatchSize)
         {
             var batchSize = Math.Min(maxBatchSize, patches.Count - start);
-            var tensor = PreprocessPatches(patches, start, batchSize, inputWidth, inputHeight, options);
-            using var results = session.Run([NamedOnnxValue.CreateFromTensor(input.Key, tensor)]);
-            var output = results.First().AsTensor<float>();
-            foreach (var embedding in SplitAndNormalizeEmbeddings(output, batchSize))
+            var tensor = preprocessBatch(patches, start, batchSize, inputWidth, inputHeight, options);
+            var flattened = session.Run(tensor);
+            foreach (var embedding in SplitAndNormalizeEmbeddings(flattened, batchSize))
             {
                 embeddings.Add(embedding);
             }
@@ -188,57 +239,53 @@ internal static class OnnxPatchEmbeddingExtractor
         return embeddings;
     }
 
-    private static CachedSession.SessionLease GetOrCreateSessionLease(string modelPath, string expectedModelSha256)
+    private static float[] ExtractSingleEmbeddingWithSession<TPatch>(
+        IEmbeddingSession session,
+        int inputWidth,
+        int inputHeight,
+        TPatch patch,
+        SimplePatchCoreOptions options,
+        Func<TPatch, int, int, SimplePatchCoreOptions, DenseTensor<float>> preprocessSingle)
     {
-        var resolvedModelPath = Path.GetFullPath(modelPath);
-        var modelFile = new FileInfo(resolvedModelPath);
-        if (!modelFile.Exists)
+        var tensor = preprocessSingle(patch, inputWidth, inputHeight, options);
+        var flattened = session.Run(tensor);
+        if (flattened.Length == 0)
         {
-            throw new FileNotFoundException("Embedding ONNX model was not found.", resolvedModelPath);
+            throw new InvalidOperationException("Embedding model returned an empty tensor.");
         }
 
-        var actualModelSha256 = HashFile(resolvedModelPath);
-        if (!string.Equals(actualModelSha256, expectedModelSha256?.Trim(), StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException($"Embedding model SHA mismatch before inference. Expected={expectedModelSha256}, actual={actualModelSha256}.");
-        }
+        NormalizeInPlace(flattened);
+        return flattened;
+    }
 
-        if (TryGetCurrentCachedSession(resolvedModelPath, actualModelSha256, out var lease))
+    private static CachedSession.SessionLease GetOrCreateSessionLease(
+        string modelPath,
+        string expectedModelSha256,
+        Func<string, IEmbeddingSession>? sessionFactory = null)
+    {
+        var observedIdentity = CaptureAndVerifyModelIdentity(modelPath, expectedModelSha256);
+        if (TryGetCurrentCachedSession(observedIdentity, out var lease))
         {
             return lease;
         }
 
-        var gate = SessionLocks.GetOrAdd(resolvedModelPath, _ => new SemaphoreSlim(1, 1));
+        var gate = SessionLocks.GetOrAdd(observedIdentity.CanonicalPath, _ => new SemaphoreSlim(1, 1));
         gate.Wait();
         try
         {
-            modelFile.Refresh();
-            if (!modelFile.Exists)
-            {
-                throw new FileNotFoundException("Embedding ONNX model was not found.", resolvedModelPath);
-            }
-
-            actualModelSha256 = HashFile(resolvedModelPath);
-            if (!string.Equals(actualModelSha256, expectedModelSha256?.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException($"Embedding model SHA mismatch before inference. Expected={expectedModelSha256}, actual={actualModelSha256}.");
-            }
-
-            if (TryGetCurrentCachedSession(resolvedModelPath, actualModelSha256, out lease))
+            var currentIdentity = CaptureAndVerifyModelIdentity(observedIdentity.CanonicalPath, expectedModelSha256);
+            if (TryGetCurrentCachedSession(currentIdentity, out lease))
             {
                 return lease;
             }
 
-            using var options = new SessionOptions
-            {
-                GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
-            };
-
-            var session = new InferenceSession(resolvedModelPath, options);
-            var cachedSession = new CachedSession(session, actualModelSha256);
+            var session = sessionFactory != null
+                ? sessionFactory(currentIdentity.CanonicalPath)
+                : CreateRuntimeSession(currentIdentity.CanonicalPath);
+            var cachedSession = new CachedSession(session, currentIdentity);
             CachedSession? supersededSession = null;
             SessionCache.AddOrUpdate(
-                resolvedModelPath,
+                currentIdentity.CanonicalPath,
                 cachedSession,
                 (_, existing) =>
                 {
@@ -250,7 +297,7 @@ internal static class OnnxPatchEmbeddingExtractor
                 supersededSession.Retire();
             }
 
-            EnforceSessionCacheLimit(resolvedModelPath);
+            EnforceSessionCacheLimit(currentIdentity.CanonicalPath);
 
             if (cachedSession.TryAcquireLease(out lease))
             {
@@ -265,6 +312,43 @@ internal static class OnnxPatchEmbeddingExtractor
         }
     }
 
+    private static IEmbeddingSession CreateRuntimeSession(string canonicalPath)
+    {
+        using var options = new SessionOptions
+        {
+            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
+        };
+
+        var session = new InferenceSession(canonicalPath, options);
+        try
+        {
+            return new OnnxRuntimeEmbeddingSession(session);
+        }
+        catch
+        {
+            session.Dispose();
+            throw;
+        }
+    }
+
+    internal static OnnxModelFileIdentity CaptureAndVerifyModelIdentity(string modelPath, string expectedModelSha256)
+    {
+        var resolvedModelPath = Path.GetFullPath(modelPath);
+        if (!File.Exists(resolvedModelPath))
+        {
+            throw new FileNotFoundException("Embedding ONNX model was not found.", resolvedModelPath);
+        }
+
+        var identity = OnnxModelFileIdentity.Capture(resolvedModelPath);
+        if (!string.Equals(identity.ContentSha256, expectedModelSha256?.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Embedding model SHA mismatch before inference. Expected={expectedModelSha256}, actual={identity.ContentSha256.ToLowerInvariant()}.");
+        }
+
+        return identity;
+    }
+
     internal static void ClearSessionCache()
     {
         foreach (var key in SessionCache.Keys)
@@ -273,38 +357,33 @@ internal static class OnnxPatchEmbeddingExtractor
             {
                 cached.Retire();
             }
+
+            OnnxModelFileIdentity.ClearMetadataCache(key);
         }
     }
 
     private static bool TryGetCurrentCachedSession(
-        string resolvedModelPath,
-        string modelSha256,
+        OnnxModelFileIdentity modelIdentity,
         out CachedSession.SessionLease lease)
     {
         lease = null!;
 
-        if (!SessionCache.TryGetValue(resolvedModelPath, out var cached))
+        if (!SessionCache.TryGetValue(modelIdentity.CanonicalPath, out var cached))
         {
             return false;
         }
 
-        if (cached.Matches(modelSha256))
+        if (cached.Matches(modelIdentity))
         {
             return cached.TryAcquireLease(out lease);
         }
 
-        if (SessionCache.TryRemove(new KeyValuePair<string, CachedSession>(resolvedModelPath, cached)))
+        if (SessionCache.TryRemove(new KeyValuePair<string, CachedSession>(modelIdentity.CanonicalPath, cached)))
         {
             cached.Retire();
         }
 
         return false;
-    }
-
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
 
     private static void EnforceSessionCacheLimit(string protectedKey)
@@ -469,9 +548,8 @@ internal static class OnnxPatchEmbeddingExtractor
         return Math.Max(1, batchDimension);
     }
 
-    private static IEnumerable<float[]> SplitAndNormalizeEmbeddings(Tensor<float> output, int batchSize)
+    private static IEnumerable<float[]> SplitAndNormalizeEmbeddings(float[] flattened, int batchSize)
     {
-        var flattened = output.ToArray();
         if (flattened.Length == 0)
         {
             throw new InvalidOperationException("Embedding model returned an empty tensor.");

@@ -487,6 +487,119 @@ public class SurfaceDefectDetectionOperatorTests
         Assert.True(Convert.ToBoolean(diagnostics["CandidateProfileApplied"]));
     }
 
+    [Fact]
+    public void BuildByteHistogram_ShouldMatchExactCountsForContinuousAndNonContinuousRoi()
+    {
+        using var full = new Mat(16, 20, MatType.CV_8UC1, Scalar.Black);
+        var expectedFull = new int[256];
+        for (var y = 0; y < full.Rows; y++)
+        {
+            for (var x = 0; x < full.Cols; x++)
+            {
+                var value = (byte)(((y * 17) + (x * 13)) % 256);
+                if (x == 0 && y == 0)
+                {
+                    value = 0;
+                }
+                else if (x == 1 && y == 0)
+                {
+                    value = 1;
+                }
+                else if (x == 2 && y == 0)
+                {
+                    value = 255;
+                }
+
+                full.Set(y, x, value);
+                expectedFull[value]++;
+            }
+        }
+
+        Assert.True(full.IsContinuous());
+        var actualFull = SurfaceDefectDetectionOperator.BuildByteHistogram(full);
+        Assert.Equal(expectedFull, actualFull);
+
+        var roiRect = new Rect(3, 2, 11, 9);
+        using var roi = new Mat(full, roiRect);
+        Assert.False(roi.IsContinuous());
+
+        var expectedRoi = new int[256];
+        for (var y = roiRect.Y; y < roiRect.Y + roiRect.Height; y++)
+        {
+            for (var x = roiRect.X; x < roiRect.X + roiRect.Width; x++)
+            {
+                expectedRoi[full.At<byte>(y, x)]++;
+            }
+        }
+
+        var actualRoi = SurfaceDefectDetectionOperator.BuildByteHistogram(roi);
+        Assert.Equal(expectedRoi, actualRoi);
+    }
+
+    [Fact]
+    public void EstimateFloatPercentiles_ShouldMatchExpectedValuesOnNonContinuousRoiAndIgnoreNonFinite()
+    {
+        using var full = new Mat(14, 18, MatType.CV_32FC1, Scalar.All(999.0));
+        var roiRect = new Rect(2, 2, 10, 10);
+        using var roi = new Mat(full, roiRect);
+        Assert.False(roi.IsContinuous());
+
+        var index = 0;
+        for (var y = 0; y < roi.Rows; y++)
+        {
+            for (var x = 0; x < roi.Cols; x++)
+            {
+                float value = index switch
+                {
+                    0 => float.NaN,
+                    1 => float.PositiveInfinity,
+                    2 => float.NegativeInfinity,
+                    _ => index - 3
+                };
+                roi.Set(y, x, value);
+                index++;
+            }
+        }
+
+        var (low, high) = SurfaceDefectDetectionOperator.EstimateFloatPercentiles(roi, 0.01, 0.99);
+
+        // 97 finite values: 0..96 -> p01 index = Round(96 * 0.01) = 1, p99 index = Round(96 * 0.99) = 95
+        Assert.Equal(1.0, low, 6);
+        Assert.Equal(95.0, high, 6);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithLocalProminenceAndMultipleSmallCandidates_ShouldReuseKernelAndRejectAllFlatNoise()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "LocalContrast" },
+            { "ThresholdMode", "Manual" },
+            { "Threshold", 15.0 },
+            { "MinArea", 1 },
+            { "MaxArea", 100000 },
+            { "MorphCleanSize", 1 },
+            { "MorphMode", "None" },
+            { "ComponentFilterMode", "ShapeAndResponseStats" },
+            { "CompactNoiseAreaMax", 100 },
+            { "MinLocalResponseProminence", 255.0 }
+        });
+
+        using var mat = new Mat(120, 120, MatType.CV_8UC3, new Scalar(90, 90, 90));
+        Cv2.Circle(mat, new Point(30, 30), 3, new Scalar(180, 180, 180), -1);
+        Cv2.Circle(mat, new Point(60, 60), 3, new Scalar(180, 180, 180), -1);
+        Cv2.Circle(mat, new Point(90, 90), 3, new Scalar(180, 180, 180), -1);
+        using var source = new ImageWrapper(mat.Clone());
+
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(source));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(0, Convert.ToInt32(result.OutputData!["DefectCount"]));
+        var diagnostics = Assert.IsType<Dictionary<string, object>>(result.OutputData["Diagnostics"]);
+        Assert.True(Convert.ToInt32(diagnostics["ComponentLocalProminenceRejectedCount"]) >= 3);
+    }
+
     private static SurfaceDefectDetectionOperator CreateSut()
     {
         return new SurfaceDefectDetectionOperator(Substitute.For<ILogger<SurfaceDefectDetectionOperator>>());

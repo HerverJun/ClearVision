@@ -204,18 +204,17 @@ public static class SimplePatchCoreDetector
                 $"Feature length mismatch between input patches and feature bank. Expected {bank.FeatureLength}, got {patches.First().Feature.Length}.");
         }
 
-        using var patchScoreMap = new Mat(image.Rows, image.Cols, MatType.CV_32FC1, Scalar.All(0));
-
+        var patchScores = new List<PatchScoreRegion>(patches.Count);
         var maxScore = 0f;
         foreach (var patch in patches)
         {
             var distance = AnomalyDetectionCore.ComputeNearestDistance(patch.Feature, bank.Features);
             var normalized = AnomalyDetectionCore.NormalizeDistance(distance, bank.MeanNearestDistance, bank.StdNearestDistance);
             maxScore = Math.Max(maxScore, normalized);
-
-            using var roi = new Mat(patchScoreMap, patch.Region);
-            roi.SetTo(Math.Max(normalized, (float)roi.Mean().Val0));
+            patchScores.Add(new PatchScoreRegion(patch.Region, normalized));
         }
+
+        using var patchScoreMap = ComposePatchScoreMap(image.Rows, image.Cols, patchScores);
 
         var clampedThreshold = AnomalyDetectionCore.ClampThreshold(threshold);
 
@@ -225,8 +224,9 @@ public static class SimplePatchCoreDetector
         using var heatmapInput = new Mat();
         blurred.ConvertTo(heatmapInput, MatType.CV_8UC1, 255.0);
 
+        // 统一使用平滑后的 blurred 分数图生成二值掩膜，与 ScoreMap / Heatmap 保持基准一致
         var mask = new Mat();
-        Cv2.Compare(patchScoreMap, new Scalar(clampedThreshold), mask, CmpType.GE);
+        Cv2.Compare(blurred, new Scalar(clampedThreshold), mask, CmpType.GE);
 
         var heatmap = new Mat();
         Cv2.ApplyColorMap(heatmapInput, heatmap, ColormapTypes.Turbo);
@@ -242,6 +242,29 @@ public static class SimplePatchCoreDetector
             ThresholdUsed = clampedThreshold,
             ThresholdScoreDomain = SimplePatchCoreAnalysisResult.NormalizedDistance01Domain
         };
+    }
+
+    internal readonly record struct PatchScoreRegion(Rect Region, float Score);
+
+    internal static Mat ComposePatchScoreMap(int rows, int cols, IReadOnlyList<PatchScoreRegion> patchScores)
+    {
+        var patchScoreMap = new Mat(rows, cols, MatType.CV_32FC1, Scalar.All(0));
+        try
+        {
+            foreach (var patchScore in patchScores)
+            {
+                // 逐像素取最大值保留重叠 Patch 的高异常峰值，防止被相邻低分 Patch 均值稀释
+                using var roi = new Mat(patchScoreMap, patchScore.Region);
+                Cv2.Max(roi, patchScore.Score, roi);
+            }
+
+            return patchScoreMap;
+        }
+        catch
+        {
+            patchScoreMap.Dispose();
+            throw;
+        }
     }
 
     public static void Save(string path, SimplePatchCoreFeatureBank bank)

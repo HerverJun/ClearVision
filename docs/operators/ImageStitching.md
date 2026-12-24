@@ -48,9 +48,9 @@
 - `Cv2.BitwiseAnd`
 - `Cv2.CountNonZero`
 - `Cv2.BitwiseOr`
-- `Cv2.Threshold`
 - `Cv2.Subtract`
 - `Cv2.Multiply`
+- `Cv2.Add`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -150,7 +150,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`D261276AB320A2F4187720A059CEE0AB76EDDC766A34625F65127FFBDBDD6C16`
+- 组合指纹 (Generation Fingerprint)：`4F182D877D58C08F38AF8B13E232DD49081CD19D1FE989BC3BE9820F3A715A05`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageStitchingCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageStitchingImageContractProvider`
@@ -176,7 +176,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 14 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 15 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：大尺寸 PCB、长条形铝型材或宽幅卷材的双相机重叠视场全景拼图

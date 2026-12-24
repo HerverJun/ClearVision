@@ -70,6 +70,9 @@ public sealed class PhaseClosureCoreTests
     [InlineData(" QUALITY | 质量图优先队列引导 ", PhaseClosureUnwrapMethod.Quality, "quality")]
     [InlineData("floodfill", PhaseClosureUnwrapMethod.FloodFill, "floodfill")]
     [InlineData("FloodFill|四邻域洪泛解缠", PhaseClosureUnwrapMethod.FloodFill, "floodfill")]
+    [InlineData("dct_ls", PhaseClosureUnwrapMethod.DctLs, "dct_ls")]
+    [InlineData("  DCT_LS  ", PhaseClosureUnwrapMethod.DctLs, "dct_ls")]
+    [InlineData("dct_ls|DCT最小二乘解缠", PhaseClosureUnwrapMethod.DctLs, "dct_ls")]
     internal void TryParseUnwrapMethod_ShouldAcceptValidMethodsCaseInsensitively(
         string? raw,
         PhaseClosureUnwrapMethod expectedMethod,
@@ -219,9 +222,11 @@ public sealed class PhaseClosureCoreTests
     [InlineData("itoh", 0.0)]
     [InlineData("quality", 0.0)]
     [InlineData("floodfill", 0.0)]
+    [InlineData("dct_ls", 0.0)]
     [InlineData("itoh", 632.8)]
     [InlineData("quality", 532.0)]
     [InlineData("floodfill", -10.0)]
+    [InlineData("dct_ls", 632.8)]
     public void TryExecute_On2DRampAndSphericalDome_ShouldRecoverContinuousPhaseAndScaleWavelength(
         string methodText,
         double wavelength)
@@ -259,6 +264,7 @@ public sealed class PhaseClosureCoreTests
         ComputeMaeAllowingGlobalOffset(rampResult.UnwrappedPhase, rampTrue, expectedScale)
             .Should().BeLessThan(1e-4);
         rampResult.Discontinuities.Should().OnlyContain(b => b == 0);
+        rampResult.ResidueCount.Should().Be(0);
         // Quality 基于弧度域解缠相位计算，不随 Wavelength 纳米换算漂移
         rampResult.Quality.Should().BeApproximately(0.7855745, 1e-5);
 
@@ -293,8 +299,82 @@ public sealed class PhaseClosureCoreTests
         ComputeMaeAllowingGlobalOffset(domeResult.UnwrappedPhase, domeTrue, expectedScale)
             .Should().BeLessThan(1e-4);
         domeResult.Discontinuities.Should().OnlyContain(b => b == 0);
+        domeResult.ResidueCount.Should().Be(0);
         double.IsFinite(domeResult.Quality).Should().BeTrue();
         domeResult.Quality.Should().BeInRange(0.0, 1.0);
+    }
+
+    [Fact]
+    public void TryExecute_WithSyntheticResidues_ShouldReportResidueCountAndDctLsShouldOutperformItoh()
+    {
+        const int width = 48;
+        const int height = 48;
+        var truePhase = new double[width * height];
+        var wrapped = new float[width * height];
+        var weights = new double[width * height];
+
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var idx = (y * width) + x;
+                var phi = (x * 0.22) + (y * 0.16);
+                truePhase[idx] = phi;
+                wrapped[idx] = PhaseClosureCore.WrapToMinusPiToPi(phi);
+                weights[idx] = 1.0;
+            }
+        }
+
+        // 在第 0 行与内部引入两对人工相位扰动，形成精确的 2x2 闭合环路残差点（共 3 个残差点）：
+        // 1) 首行 (16, 0) +2.0 / (17, 0) -2.0 -> 产生 1 个残差点，并触发 Itoh 首行误差沿右半幅全列传播
+        // 2) 内部 (20, 20) +2.0 / (21, 20) -2.0 -> 产生一对正负共 2 个残差点
+        void InjectPerturbation(int x, int y, double delta)
+        {
+            var idx = (y * width) + x;
+            wrapped[idx] = PhaseClosureCore.WrapToMinusPiToPi(truePhase[idx] + delta);
+            weights[idx] = 0.01;
+        }
+
+        InjectPerturbation(16, 0, +2.0);
+        InjectPerturbation(17, 0, -2.0);
+        InjectPerturbation(20, 20, +2.0);
+        InjectPerturbation(21, 20, -2.0);
+
+        PhaseClosureCore.CountResidues(wrapped, width, height).Should().Be(3);
+
+        var itohSettings = new PhaseClosureSettings(PhaseClosureUnwrapMethod.Itoh, "itoh", 0.0);
+        var dctSettings = new PhaseClosureSettings(PhaseClosureUnwrapMethod.DctLs, "dct_ls", 0.0);
+
+        PhaseClosureCore.TryExecute(wrapped, width, height, itohSettings, ReadOnlySpan<double>.Empty, out var itohResult, out var itohErr)
+            .Should().BeTrue(itohErr);
+        PhaseClosureCore.TryExecute(wrapped, width, height, dctSettings, ReadOnlySpan<double>.Empty, out var dctResult, out var dctErr)
+            .Should().BeTrue(dctErr);
+        PhaseClosureCore.TryExecute(wrapped, width, height, dctSettings, weights, out var weightedDctResult, out var weightedErr)
+            .Should().BeTrue(weightedErr);
+
+        itohResult.ResidueCount.Should().Be(3);
+        dctResult.ResidueCount.Should().Be(3);
+        weightedDctResult.ResidueCount.Should().Be(3);
+        dctResult.CanonicalMethod.Should().Be("dct_ls");
+        dctResult.UnwrappedPhase.Should().OnlyContain(v => float.IsFinite(v));
+        weightedDctResult.UnwrappedPhase.Should().OnlyContain(v => float.IsFinite(v));
+
+        var itohMae = ComputeMaeAllowingGlobalOffset(itohResult.UnwrappedPhase, truePhase, scale: 1.0);
+        var dctMae = ComputeMaeAllowingGlobalOffset(dctResult.UnwrappedPhase, truePhase, scale: 1.0);
+        var weightedDctMae = ComputeMaeAllowingGlobalOffset(weightedDctResult.UnwrappedPhase, truePhase, scale: 1.0);
+
+        itohMae.Should().BeGreaterThan(1.5, "path-integral Itoh propagates 2π error across the right half from row-0 residue");
+        dctMae.Should().BeLessThan(0.50);
+        dctMae.Should().BeLessThan(itohMae * 0.25);
+        weightedDctMae.Should().BeLessThan(0.05);
+        weightedDctMae.Should().BeLessThan(dctMae);
+        dctResult.Quality.Should().BeGreaterThan(itohResult.Quality);
+
+        // 验证 dct_ls 响应 CancellationToken 取消
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var act = () => PhaseClosureCore.DctLeastSquaresUnwrapRadians(wrapped, width, height, ReadOnlySpan<double>.Empty, cts.Token);
+        act.Should().Throw<OperationCanceledException>();
     }
 
     [Fact]

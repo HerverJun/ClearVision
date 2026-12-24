@@ -54,7 +54,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Options = new[] { "0|常量填充(Constant)", "1|边缘复制(Replicate)", "2|镜像反射(Reflect)", "4|默认反射(Default)" }
 )]
 [OperatorParam("Diameter", "双边直径", "int", Description = "仅双边滤波生效的像素邻域直径（单位 px，范围 1~25）；执行时自动规范化为不小于 3 的奇数有效直径。", DefaultValue = 9, Min = 1, Max = 25)]
-[OperatorParam("SigmaColor", "双边色彩Sigma", "double", Description = "仅双边滤波生效的色彩/灰阶值域高斯标准差（范围 1~255），值越大允许跨越大色差进行平滑混合。", DefaultValue = 75.0, Min = 1.0, Max = 255.0)]
+[OperatorParam("SigmaColor", "双边色彩Sigma", "double", Description = "仅双边滤波生效的色彩/灰阶值域高斯标准差（范围 0.001~255，支持 [0, 1] 归一化浮点图保边），值越大允许跨越大色差进行平滑混合。", DefaultValue = 75.0, Min = 0.001, Max = 255.0)]
 [OperatorParam("SigmaSpace", "双边空间Sigma", "double", Description = "仅双边滤波生效的空间距离高斯标准差（单位 px，范围 1~255），控制邻域坐标距离对平滑权重的影响。", DefaultValue = 75.0, Min = 1.0, Max = 255.0)]
 [AlgorithmInfo(
     Name = "统一空域平滑滤波（高斯/均值/中值/双边）",

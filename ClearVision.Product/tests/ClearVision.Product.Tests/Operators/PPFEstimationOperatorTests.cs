@@ -109,4 +109,27 @@ public sealed class PPFEstimationOperatorTests
 
         sut.ValidateParameters(op).IsValid.Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteAsync_ShouldOrientNormalsOnlyOncePerExecution(bool includeExistingNormals)
+    {
+        var sut = new PPFEstimationOperator(Substitute.For<ILogger<PPFEstimationOperator>>());
+        var op = new Operator("ppf_single_orient", OperatorType.PPFEstimation, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "NormalRadius", "NormalRadius", string.Empty, "double", 0.04));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "FeatureRadius", "FeatureRadius", string.Empty, "double", 0.06));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "UseExistingNormals", "UseExistingNormals", string.Empty, "bool", true));
+
+        var gen = new SyntheticPointCloudGenerator(seed: 145);
+        using var cloud = gen.GenerateSphere(Vector3.Zero, 0.2f, 300, 0.0002f, includeColors: false, includeNormals: includeExistingNormals, outlierRatio: 0.0f);
+
+        using var scope = ClearVision.Product.Infrastructure.PointCloud.Features.NormalEstimation.BeginOrientInvocationTracking(out var getOrientCount);
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["PointCloud"] = cloud });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var withNormals = result.OutputData!["PointCloudWithNormals"].Should().BeOfType<ClearVision.Product.Infrastructure.PointCloud.PointCloud>().Subject;
+        withNormals.Normals.Should().NotBeNull();
+        getOrientCount().Should().Be(1, "PPFEstimationOperator should prepare normals once and reuse them for PPF map computation");
+    }
 }

@@ -2,6 +2,7 @@
 // CodeRecognitionOperatorTests测试
 // 作者：蘅芜君
 
+using System.Diagnostics;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -264,6 +265,42 @@ public class CodeRecognitionOperatorTests
         }
 
         hasGreenOverlayInFarRight.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCanceledToken_ShouldThrowOperationCanceledException()
+    {
+        var op = new Operator("测试取消", OperatorType.CodeRecognition, 0, 0);
+        using var image = TestHelpers.CreateTestImage();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var act = async () => await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image), cts.Token);
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithTinyTimeoutMsOnNoiseImage_ShouldReturnControlledTimeoutDiagnostics()
+    {
+        var op = new Operator("测试超时", OperatorType.CodeRecognition, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "CodeType", "CodeType", string.Empty, "enum", "All"));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "TimeoutMs", "TimeoutMs", string.Empty, "int", 1));
+
+        using var noiseMat = new Mat(1600, 1600, MatType.CV_8UC1);
+        Cv2.Randu(noiseMat, new Scalar(0), new Scalar(256));
+        using var wrapper = new ImageWrapper(noiseMat.Clone());
+
+        var sw = Stopwatch.StartNew();
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+        sw.Stop();
+
+        using var outImg = result.OutputData?["Image"] as ImageWrapper;
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData.Should().ContainKey("TimedOut");
+        result.OutputData!["TimedOut"].Should().Be(true);
+        result.OutputData.Should().ContainKey("DiagnosticMessage");
+        result.OutputData["DiagnosticMessage"].Should().BeOfType<string>().Which.Should().Contain("timed out");
+        sw.ElapsedMilliseconds.Should().BeLessThan(5_000);
     }
 
     private static void DrawQrIntoMat8U(Mat dst, string payload)

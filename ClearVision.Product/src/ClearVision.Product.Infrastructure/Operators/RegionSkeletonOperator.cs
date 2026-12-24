@@ -36,7 +36,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(W_bbox*H_bbox)（受 16384×16384 / 64M 像素门禁保护）",
     SuitableUseCases = new[] { "提取条状区域、字符笔画、焊缝或裂纹的像素级中心骨架，用于拓扑连通性检查及粗略端点/分叉点计数。" },
     UnsuitableUseCases = new[] { "需要亚像素级中心线提取、计量级中轴拟合（可改用 Steger 条纹线条提取）或超大跨度稀疏块直接细化场景。" },
-    KnownLimitations = new[] { "端点（8 邻域前景数=1）与分支点（8 邻域前景数>=3）基于离散栅格统计，在斜向交汇节点处可能出现单交叉口多分支点计数。", "PreserveTopology 参数虽写入输出元数据，但当前执行路径始终采用固定的 Zhang-Suen 拓扑保持细化规则。" },
+    KnownLimitations = new[] { "端点（8 邻域前景数=1）与分支点（8 邻域顺时针 0->1 跃迁数 A(p)>=3，即 Crossing Number >= 3）基于离散单像素栅格统计，已消除 90° 折线拐角与分叉邻接像素的误报。", "当 PreserveTopology=false 时，在 Zhang-Suen 细化后会额外剪除长度不超过 3 像素且直连分支点的短端枝毛刺。" },
     Dependencies = new[] { "OpenCvSharp4" }
 )]
 [InputPort("Region", "输入区域", PortDataType.Region, IsRequired = true, Description = "待提取单像素骨架的源像素区域（RLE Region）。")]
@@ -44,10 +44,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("Region", "骨架区域", PortDataType.Region, Description = "细化收敛后与原区域同坐标系的单像素级骨架 RLE Region。")]
 [OutputPort("Image", "可视化图像", PortDataType.Image, Description = "骨架拓扑诊断预览图（黄色为骨架像素，红点为端点，蓝点为分支点）。")]
 [OutputPort("SkeletonLength", "骨架长度", PortDataType.Integer, Description = "骨架 Region 包含的像素总个数（px，作为离散骨架像素长度估计）。")]
-[OutputPort("BranchPoints", "分支点数量", PortDataType.Integer, Description = "骨架上 8 邻域前景邻居数 >= 3 的分叉/交叉像素点数量。")]
+[OutputPort("BranchPoints", "分支点数量", PortDataType.Integer, Description = "骨架上 8 邻域顺时针 0->1 跃迁数 A(p) >= 3（Crossing Number >= 3）的分叉/交叉像素点数量。")]
 [OutputPort("EndPoints", "端点数量", PortDataType.Integer, Description = "骨架上 8 邻域前景邻居数等于 1 的末端像素点数量。")]
 [OperatorParam("MaxIterations", "Max Iterations", "int", DefaultValue = 100, Min = 1, Max = 1000, Description = "Zhang-Suen 双步细化的最大迭代轮数上限（1~1000 次；实心区域半宽超过该轮数时内部可能残留未完全细化的核块）。")]
-[OperatorParam("PreserveTopology", "Preserve Topology", "bool", DefaultValue = true, Description = "拓扑保持标记（当前固定采用 Zhang-Suen 8 邻域跃迁规则保持区域连通性，该布尔值同步记录于输出元数据）。")]
+[OperatorParam("PreserveTopology", "Preserve Topology", "bool", DefaultValue = true, Description = "是否严格保持完整骨架拓扑：true 保留 Zhang-Suen 全部端枝与连通结构；false 在细化后剪除长度 <= 3px 的分支短毛刺。")]
 public class RegionSkeletonOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.RegionSkeleton;

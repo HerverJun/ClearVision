@@ -124,6 +124,41 @@ public sealed class PPFMatcherContractTests
         nearCubicPrior.Should().BeApproximately(0.41 * (1.0 - (dominantEvidence * 0.90)), 1e-9);
     }
 
+    [Fact]
+    public void Match_WithoutExistingNormals_ShouldOrientNormalsOnlyOncePerCloud()
+    {
+        var gen = new ClearVision.Product.Infrastructure.PointCloud.SyntheticPointCloudGenerator(seed: 601);
+        using var model = gen.GenerateSphere(Vector3.Zero, radius: 0.18f, numPoints: 180, noise: 0.0002f, includeColors: false, includeNormals: false, outlierRatio: 0.0f);
+        using var scene = model.Transform(Matrix4x4.CreateTranslation(0.05f, -0.02f, 0.01f));
+
+        using var scope = ClearVision.Product.Infrastructure.PointCloud.Features.NormalEstimation.BeginOrientInvocationTracking(out var getOrientCount);
+        _ = new PPFMatcher(seed: 17).Match(
+            model,
+            scene,
+            normalRadius: 0.06f,
+            featureRadius: 0.10f,
+            numSamples: 40,
+            modelRefStride: 2,
+            ransacIterations: 100,
+            inlierThreshold: 0.01f,
+            minInliers: 40);
+
+        getOrientCount().Should().Be(2, "PPFMatcher.EnsureNormals must not re-run NormalizeAndOrientConsistently after NormalEstimation.Estimate");
+    }
+
+    [Fact]
+    public void Match_WhenCanceled_ShouldThrowOperationCanceledException()
+    {
+        var gen = new ClearVision.Product.Infrastructure.PointCloud.SyntheticPointCloudGenerator(seed: 602);
+        using var model = gen.GenerateSphere(Vector3.Zero, radius: 0.18f, numPoints: 80, noise: 0.0f, includeColors: false, includeNormals: true, outlierRatio: 0.0f);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var act = () => new PPFMatcher(seed: 19).Match(model, model, cancellationToken: cts.Token);
+
+        act.Should().Throw<OperationCanceledException>();
+    }
+
     private static object CreatePrivateValue(string nestedTypeName, params object[] arguments)
     {
         var nestedType = typeof(PPFMatcher).GetNestedType(nestedTypeName, BindingFlags.NonPublic);

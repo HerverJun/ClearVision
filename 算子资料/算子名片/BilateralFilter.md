@@ -48,7 +48,7 @@
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
 | `Diameter` | 直径 | `int` | 9 | [1, 25] | Yes | 滤波像素邻域直径（单位 px，范围 1~25）；运行时自动规范化为不小于 3 的奇数有效直径。 |
-| `SigmaColor` | 色彩Sigma | `double` | 75 | [1, 255] | Yes | 值域（色彩/灰阶）高斯核标准差（范围 1~255），值越大允许跨越大灰阶落差进行混合，保边能力随之减弱。 |
+| `SigmaColor` | 色彩Sigma | `double` | 75 | [0.001, 255] | Yes | 值域（色彩/灰阶）高斯核标准差（范围 0.001~255，支持 [0, 1] 归一化浮点图保边），值越大允许跨越大灰阶落差进行混合，保边能力随之减弱。 |
 | `SigmaSpace` | 空间Sigma | `double` | 75 | [1, 255] | Yes | 空域（像素坐标距离）高斯核标准差（单位 px，范围 1~255），控制较远邻域像素在规定直径内的平滑权重。 |
 
 ## 输入/输出端口 / Input/Output Ports
@@ -87,7 +87,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A8534ADF84A3CF28C61490D3B88294F00EDDAFF259B8EA7DE6AB51B2D47EE78C`
+- 组合指纹 (Generation Fingerprint)：`DA0A8777E324213258D46AE62399478067E0CD0424EA238AE0BF64197329BC96`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterCore`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel`
@@ -132,4 +132,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

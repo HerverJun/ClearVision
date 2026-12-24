@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Threading;
 using ClearVision.Product.Infrastructure.Memory;
 using OpenCvSharp;
 
@@ -6,7 +7,17 @@ namespace ClearVision.Product.Infrastructure.PointCloud.Features;
 
 public sealed class NormalEstimation
 {
+    private static readonly AsyncLocal<int[]?> OrientInvocationCounter = new();
     private readonly MatPool _pool;
+
+    internal static IDisposable BeginOrientInvocationTracking(out Func<int> getCount)
+    {
+        var previous = OrientInvocationCounter.Value;
+        var counter = new int[1];
+        OrientInvocationCounter.Value = counter;
+        getCount = () => Volatile.Read(ref counter[0]);
+        return new OrientTrackingScope(previous);
+    }
 
     public NormalEstimation(MatPool? pool = null)
     {
@@ -155,6 +166,12 @@ public sealed class NormalEstimation
             return;
         }
 
+        var counter = OrientInvocationCounter.Value;
+        if (counter != null)
+        {
+            Interlocked.Increment(ref counter[0]);
+        }
+
         NormalizeNormalsInPlace(normals);
 
         var pointIdx = points.GetGenericIndexer<float>();
@@ -279,6 +296,28 @@ public sealed class NormalEstimation
         idx[row, 0] = value.X;
         idx[row, 1] = value.Y;
         idx[row, 2] = value.Z;
+    }
+
+    private sealed class OrientTrackingScope : IDisposable
+    {
+        private readonly int[]? _previous;
+        private bool _disposed;
+
+        public OrientTrackingScope(int[]? previous)
+        {
+            _previous = previous;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            OrientInvocationCounter.Value = _previous;
+        }
     }
 }
 
