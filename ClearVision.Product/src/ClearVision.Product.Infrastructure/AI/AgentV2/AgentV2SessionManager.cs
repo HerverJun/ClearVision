@@ -581,9 +581,10 @@ public sealed class AgentV2SessionManager
                     managed.State.DefaultSampleImagePath = defaultSample.FilePath;
                 }
 
-                // 3. 在同步完成后、执行本轮工具前递增轮次号、清空上轮观察缓存并拍摄回滚快照
+                // 3. 在同步完成后、执行本轮工具前递增轮次号、清空上轮观察缓存/残留队列并拍摄回滚快照
                 var turnSequence = managed.State.NextTurnSequence();
                 managed.State.ClearRetainedTurnObservations();
+                managed.State.ClearPendingVisualObservations();
                 rollbackSnapshot = managed.State.CaptureFlowRollbackSnapshot();
                 var beforeParamCount = managed.State.ParameterChanges.Count;
                 var beforeRunCount = managed.State.RunHistory.Count;
@@ -608,6 +609,7 @@ public sealed class AgentV2SessionManager
                     linkedCts.Token);
 
                 var messageContents = new List<AIContent>();
+                var hadConversationResetNotice = managed.ConsumeConversationResetNotice();
                 if (modelSwitched)
                 {
                     channel.Writer.TryWrite(new AgentV2ProgressEvent(
@@ -619,10 +621,27 @@ public sealed class AgentV2SessionManager
                             "[系统同步：用户已切换 AI 模型，会话上下文已重置但当前流程草稿已保留。如需查看或修改流程，请先调用 GetCurrentFlow。]"));
                     }
                 }
+                else if (hadConversationResetNotice && managed.State.CurrentFlow != null)
+                {
+                    messageContents.Add(new TextContent(
+                        "[系统同步：上一轮因存在未执行的尾部工具调用已重置对话记忆，但当前流程草稿、参数调整与试跑历史已保留。如需核对当前流程请先调用 GetCurrentFlow。]"));
+                }
 
                 if (!string.IsNullOrWhiteSpace(syncNotice))
                 {
                     messageContents.Add(new TextContent(syncNotice));
+                }
+
+                if (managed.State.HasUnverifiedDraftChanges)
+                {
+                    var lastRun = managed.State.RunHistory.LastOrDefault();
+                    var lastRunHint = lastRun != null
+                        ? (lastRun.IsSuccess
+                            ? $"最近一次试跑 #{lastRun.RunIndex} 虽然成功，但在那之后草稿又有新改动或当时为截断试跑"
+                            : $"最近一次试跑 #{lastRun.RunIndex} 失败（{lastRun.ErrorMessage ?? "存在节点执行错误"}）")
+                        : "当前草稿尚未执行过沙盒试跑";
+                    messageContents.Add(new TextContent(
+                        $"[系统验证状态：当前流程草稿（v{managed.State.DraftBuildRevision}）存在尚未通过完整沙盒试跑验证的改动（{lastRunHint}）。若本轮用于继续验证或收口交付，在输出最终结论前必须至少执行一次不传 stopAtNodeRef 的完整 RunFlowOnImage 且全部节点执行成功，切勿仅凭历史记忆口头宣称已完成验证。]"));
                 }
 
                 messageContents.Add(new TextContent(userMessageText));
@@ -700,7 +719,6 @@ public sealed class AgentV2SessionManager
                         managed,
                         selectedModel,
                         userMessageText,
-                        useIsolatedSession: endedWithUnexecutedTool,
                         textBuilder,
                         channel.Writer,
                         linkedCts.Token);
@@ -710,7 +728,7 @@ public sealed class AgentV2SessionManager
                 // 必须清理底层对话会话（保留当前流程草稿、参数变更与试跑记录），避免下一轮发往严格 OpenAI 网关必报 HTTP 400。
                 if (endedWithUnexecutedTool)
                 {
-                    managed.ResetConversationSession();
+                    managed.ResetConversationSession(notifyNextTurn: true);
                 }
 
                 var newParamChanges = managed.State.ParameterChanges.Skip(beforeParamCount).ToList();
@@ -899,7 +917,6 @@ public sealed class AgentV2SessionManager
         ManagedAgentSession managed,
         AiModelConfig selectedModel,
         string userMessageText,
-        bool useIsolatedSession,
         StringBuilder textBuilder,
         ChannelWriter<AgentV2ProgressEvent> writer,
         CancellationToken cancellationToken)
@@ -924,7 +941,7 @@ public sealed class AgentV2SessionManager
                     }
                 });
 
-            var summaryPrompt = BuildFinalSummaryPrompt(managed.State, userMessageText, useIsolatedSession);
+            var summaryPrompt = BuildFinalSummaryPrompt(managed.State, userMessageText, includeUserPromptContext: true);
             if (textBuilder.Length > 0 && textBuilder[^1] != '\n')
             {
                 const string sep = "\n\n";
@@ -932,11 +949,10 @@ public sealed class AgentV2SessionManager
                 writer.TryWrite(new AgentV2ProgressEvent("text_delta", sep));
             }
 
-            // 若主会话末尾残留未执行的悬空 tool_calls，严禁向该毒化会话追加 User 消息（严格网关必返 400），
-            // 改用一次性干净会话基于权威草稿与真实试跑摘要收口。
-            var targetSession = useIsolatedSession || managed.AgentSession == null
-                ? await summaryAgent.CreateSessionAsync(cancellationToken)
-                : managed.AgentSession;
+            // 始终使用一次性干净临时会话基于权威草稿与真实试跑摘要收口：
+            // 1）避免向含悬空 tool_calls 的主会话追加 User 消息导致严格网关报 400；
+            // 2）避免把“本轮工具调用已结束，禁止再调用工具”的系统收口指令写入共享 AgentSession，污染后续「继续调试」轮次。
+            var targetSession = await summaryAgent.CreateSessionAsync(cancellationToken);
             var promptMsg = new AiChatMessage(ChatRole.User, [new TextContent(summaryPrompt)]);
             await foreach (var update in summaryAgent.RunStreamingAsync(promptMsg, targetSession, cancellationToken: cancellationToken))
             {
@@ -1299,6 +1315,7 @@ public sealed class AgentV2SessionManager
         private CancellationTokenSource? _activeCts;
         private string? _activeClientTurnId;
         private string? _boundModelFingerprint;
+        private bool _pendingConversationResetNotice;
 
         public AgentV2SessionState State { get; }
         public string? OwnerUserId { get; }
@@ -1326,13 +1343,19 @@ public sealed class AgentV2SessionManager
 
         public void Touch() => LastTouchedUtc = DateTimeOffset.UtcNow;
 
-        public void ResetConversationSession()
+        public void ResetConversationSession(bool notifyNextTurn = false)
         {
             AgentSession = null;
+            _pendingConversationResetNotice = notifyNextTurn;
             State.ClearRetainedTurnObservations();
-            while (State.PendingVisualObservations.TryDequeue(out _))
-            {
-            }
+            State.ClearPendingVisualObservations();
+        }
+
+        public bool ConsumeConversationResetNotice()
+        {
+            var pending = _pendingConversationResetNotice;
+            _pendingConversationResetNotice = false;
+            return pending;
         }
 
         public void SetActiveCts(CancellationTokenSource cts, string? clientTurnId = null)
