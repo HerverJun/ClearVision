@@ -186,6 +186,8 @@ function getParamValue(param: LooseRecord): string {
 }
 
 function isUnboundFileAcquisition(op: LooseRecord): boolean {
+  const isEnabled = op.isEnabled ?? op.IsEnabled;
+  if (isEnabled === false || op.disabled === true) return false;
   const opType = String(op.type ?? op.Type ?? '').trim().toLowerCase();
   if (opType !== 'imageacquisition') return false;
   const params = (Array.isArray(op.parameters) ? op.parameters : Array.isArray(op.Parameters) ? op.Parameters : []) as LooseRecord[];

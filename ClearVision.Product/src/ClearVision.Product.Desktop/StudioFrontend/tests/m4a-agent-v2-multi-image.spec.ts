@@ -202,6 +202,18 @@ describe('Agent V2 multi-image picking, sending & dual-acquisition apply binding
         fallbackImageId: 'img-1',
       })
     ).rejects.toMatchObject({ code: 'AI_V2_MULTI_SAMPLE_BINDING_INCOMPLETE' });
+
+    // 6. 禁用的备用采集节点不计入多图绑定门禁
+    const singleWithDisabledSpare: ProjectFlowData = {
+      ...dualAcqFlow,
+      operators: dualAcqFlow.operators.map((op) => (op.id === 'op-acq-2' ? { ...op, isEnabled: false } : op)),
+    };
+    const boundSingle = await bindAndInjectTurnSampleImages('s-dual', singleWithDisabledSpare, {
+      projectId: 'p-dual',
+      nodeSampleBindings: null,
+      fallbackImageId: 'img-1',
+    });
+    expect(boundSingle.boundSamplePath).toBe('D:\\samples\\base.png');
     wrapper.unmount();
   });
 });

@@ -571,9 +571,14 @@ public sealed class AgentV2SessionManager
 
                 if (resolvedSampleArtifacts.Count > 0)
                 {
-                    var lastSample = resolvedSampleArtifacts[^1];
-                    managed.State.DefaultSampleImageId = lastSample.ImageId;
-                    managed.State.DefaultSampleImagePath = lastSample.FilePath;
+                    var explicitId = string.IsNullOrWhiteSpace(imageId) ? null : imageId.Trim();
+                    var defaultSample = explicitId != null
+                        ? resolvedSampleArtifacts.FirstOrDefault(a =>
+                              string.Equals(a.ImageId, explicitId, StringComparison.OrdinalIgnoreCase))
+                          ?? resolvedSampleArtifacts[^1]
+                        : resolvedSampleArtifacts[^1];
+                    managed.State.DefaultSampleImageId = defaultSample.ImageId;
+                    managed.State.DefaultSampleImagePath = defaultSample.FilePath;
                 }
 
                 // 3. 在同步完成后、执行本轮工具前递增轮次号、清空上轮观察缓存并拍摄回滚快照
