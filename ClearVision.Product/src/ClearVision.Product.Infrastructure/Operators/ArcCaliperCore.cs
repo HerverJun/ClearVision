@@ -235,6 +235,71 @@ internal static class ArcCaliperCore
         return true;
     }
 
+    public static bool TrySelectEdge(
+        IReadOnlyList<CaliperDetectedEdge> edges, ArcCaliperSelectionMode selectionMode,
+        int sampleCount, out CaliperDetectedEdge selected)
+    {
+        if (edges.Count == 0) { selected = default; return false; }
+
+        var nominalPosition = (Math.Max(sampleCount, 2) - 1) * 0.5;
+        selected = edges[0];
+        for (var i = 1; i < edges.Count; i++)
+        {
+            var c = edges[i];
+            var take = selectionMode switch
+            {
+                ArcCaliperSelectionMode.Innermost =>
+                    c.SamplePosition < selected.SamplePosition - 1e-12 ||
+                    (Math.Abs(c.SamplePosition - selected.SamplePosition) <= 1e-12 && c.Strength > selected.Strength),
+                ArcCaliperSelectionMode.Outermost =>
+                    c.SamplePosition > selected.SamplePosition + 1e-12 ||
+                    (Math.Abs(c.SamplePosition - selected.SamplePosition) <= 1e-12 && c.Strength > selected.Strength),
+                ArcCaliperSelectionMode.ClosestToNominal =>
+                    Math.Abs(c.SamplePosition - nominalPosition) < Math.Abs(selected.SamplePosition - nominalPosition) - 1e-12 ||
+                    (Math.Abs(Math.Abs(c.SamplePosition - nominalPosition) - Math.Abs(selected.SamplePosition - nominalPosition)) <= 1e-12 &&
+                     c.Strength > selected.Strength),
+                _ =>
+                    c.Strength > selected.Strength + 1e-12 ||
+                    (Math.Abs(c.Strength - selected.Strength) <= 1e-12 &&
+                     Math.Abs(c.SamplePosition - nominalPosition) < Math.Abs(selected.SamplePosition - nominalPosition))
+            };
+            if (take) selected = c;
+        }
+        return true;
+    }
+
+    public static bool TryDetectAndSelectEdge(
+        IReadOnlyList<double> profile,
+        double searchHalfLength,
+        string polarity,
+        ArcCaliperScanParameters scanParams,
+        CancellationToken cancellationToken,
+        out CaliperDetectedEdge selectedEdge)
+    {
+        selectedEdge = default;
+        if (profile.Count < 5 || !double.IsFinite(searchHalfLength) || searchHalfLength <= 0.0)
+        {
+            return false;
+        }
+
+        var samplePitchPx = (2.0 * searchHalfLength) / Math.Max(profile.Count - 1, 1);
+        var adaptiveFloor = Math.Min(4.0, scanParams.MinEdgeContrast);
+        var threshold = Math.Max(
+            scanParams.MinEdgeContrast,
+            CaliperMeasurementEngine.EstimateStepEdgeThreshold(profile, samplePitchPx, sigmaPx: 1.2, minimumThreshold: adaptiveFloor));
+
+        var edges = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(
+            profile,
+            new CaliperGaussianDerivativeOptions(
+                EdgeThreshold: threshold,
+                Polarity: polarity,
+                SigmaPx: 1.2,
+                SamplePitchPx: samplePitchPx),
+            cancellationToken);
+
+        return TrySelectEdge(edges, scanParams.SelectionMode, profile.Count, out selectedEdge);
+    }
+
     public static double ComputeMeasuredRadius(double centerX, double centerY, double pointX, double pointY)
     {
         var dx = pointX - centerX;

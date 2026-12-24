@@ -21,7 +21,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 )]
 [AlgorithmInfo(
     Name = "径向条带剖面圆弧边缘亚像素扫描",
-    CoreApi = "ArcCaliperCore -> IndustrialCaliperKernel.SampleBandProfile -> EstimateEdgeThreshold -> DetectEdges -> TrySelectEdge -> InterpolatePosition, OperatorImageDepthHelper",
+    CoreApi = "ArcCaliperCore -> IndustrialCaliperKernel.SampleBandProfile -> CaliperMeasurementEngine.EstimateStepEdgeThreshold / DetectEdgesGaussianDerivative -> TrySelectEdge -> InterpolatePosition, OperatorImageDepthHelper",
     ImplementationStrategy = "按可配置角度步长沿圆弧路径生成径向法线扫描线（360° 闭合整圆自动消除 0°/360° 接缝重复点），校验径向搜索半长与切向平均厚度四角包络完整落在有效双线性插值域内后，对 8U 原生灰度或 16U/32F 仿射映射至 [0, 255] 的 CV_32FC1 工作图提取径向灰度剖面，执行高斯导数极性边缘检测与多策略（最强/最内/最外/最贴近标称半径）择优插值，输出图像亚像素坐标与实测亚像素半径。",
     TimeComplexity = "O(A*S)（A 为圆弧角度采样步数，S 为单条径向剖面采样规模）",
     TypicalLatency = "31 个合成 Golden 基准用例实测平均 4.169 ms，最大 5.747 ms",
@@ -34,6 +34,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorImageContractProvider(typeof(ArcCaliperImageContractProvider))]
 [OperatorGenerationDependency(typeof(ArcCaliperCore))]
 [OperatorGenerationDependency(typeof(ArcCaliperImageContractProvider))]
+[OperatorGenerationDependency(typeof(CaliperMeasurementEngine))]
 [OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
 [OperatorGenerationDependency(typeof(MeasurementStatisticsHelper))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
@@ -223,18 +224,18 @@ public class ArcCaliperOperator : OperatorBase
             sampleCount,
             cancellationToken);
 
-        var adaptiveFloor = Math.Min(4.0, scanParams.MinEdgeContrast);
-        var threshold = Math.Max(
-            scanParams.MinEdgeContrast,
-            IndustrialCaliperKernel.EstimateEdgeThreshold(profile, minimumThreshold: adaptiveFloor));
-
-        var edges = IndustrialCaliperKernel.DetectEdges(profile, threshold, polarity, sigma: 1.2);
-        if (!ArcCaliperCore.TrySelectEdge(edges, scanParams.SelectionMode, sampleCount, out var selectedEdge))
+        if (!ArcCaliperCore.TryDetectAndSelectEdge(
+                profile,
+                scanParams.SearchHalfLength,
+                polarity,
+                scanParams,
+                cancellationToken,
+                out var selectedEdge))
         {
             return false;
         }
 
-        var point = IndustrialCaliperKernel.InterpolatePosition(start, end, selectedEdge.Position, sampleCount);
+        var point = IndustrialCaliperKernel.InterpolatePosition(start, end, selectedEdge.SamplePosition, sampleCount);
         subpixX = point.X;
         subpixY = point.Y;
         contrast = selectedEdge.Strength;

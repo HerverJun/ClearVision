@@ -157,10 +157,14 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`E684390CBBD6E109234D0FA4611CC03B2643FA89CAFBF9770741183DCB079224`
+- 组合指纹 (Generation Fingerprint)：`C789E40BB596BA207BE190B46D980DE34BEEA67B63D9A8CD27A25CDD4F7A554C`
+- `type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine`
 - `type:ClearVision.Product.Infrastructure.Operators.CircleCaliperFitV2Kernel`
 - `type:ClearVision.Product.Infrastructure.Operators.CircleMeasurementCore`
 - `type:ClearVision.Product.Infrastructure.Operators.CircleMeasurementImageContractProvider`
+- `type:ClearVision.Product.Infrastructure.Operators.GeometricFittingCircleSolver`
+- `type:ClearVision.Product.Infrastructure.Operators.GeometricFittingEngine`
+- `type:ClearVision.Product.Infrastructure.Operators.GeometricFittingMath`
 - `type:ClearVision.Product.Infrastructure.Operators.GeometryRefinementKernel`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`

@@ -50,6 +50,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(GapMeasurementImageContractProvider))]
 [OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
 [OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(CaliperMeasurementEngine))]
 [OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
 [OperatorGenerationDependency(typeof(MeasurementStatisticsHelper))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]

@@ -178,6 +178,7 @@ if ($runPrPrerequisites) {
                     ReportDirectory = $performanceReportDirectory
                     ReturnExitCode = $true
                 }
+                if (-not [string]::IsNullOrWhiteSpace($Configuration)) { $parameters.Configuration = $Configuration }
                 if ($NoBuild) { $parameters.NoBuild = $true }
                 if ($NoRestore) { $parameters.NoRestore = $true }
                 & (Join-Path $scriptRoot "run-tests-measurement-performance.ps1") @parameters
@@ -194,6 +195,7 @@ if ($runPrPrerequisites) {
                     ReportDirectory = $performanceReportDirectory
                     ReturnExitCode = $true
                 }
+                if (-not [string]::IsNullOrWhiteSpace($Configuration)) { $parameters.Configuration = $Configuration }
                 if ($NoBuild) { $parameters.NoBuild = $true }
                 if ($NoRestore) { $parameters.NoRestore = $true }
                 & (Join-Path $scriptRoot "run-tests-detection-performance.ps1") @parameters
@@ -219,6 +221,7 @@ if ($runPrPrerequisites) {
     if ($Lane -eq "ReleaseManual" -and -not ($FailFast -and @($results | Where-Object exitCode -ne 0).Count -gt 0)) {
         [void](Invoke-LaneStep -Name "operator-industrial-full" -Action {
             $parameters = @{ Profile = "industrial"; Verbosity = $Verbosity; PerfGateProfile = "acceptance"; ReturnExitCode = $true }
+            if (-not [string]::IsNullOrWhiteSpace($Configuration)) { $parameters.Configuration = $Configuration }
             if ($NoBuild) { $parameters.NoBuild = $true }
             if ($NoRestore) { $parameters.NoRestore = $true }
             & (Join-Path $scriptRoot "run-operator-library-industrial-gate.ps1") @parameters

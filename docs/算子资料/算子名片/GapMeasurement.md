@@ -110,7 +110,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`0F9D4CDA262BCA1CE046E2E9066FEE46BD077AFA8DD3648635C4D2ED7DDC5E5F`
+- 组合指纹 (Generation Fingerprint)：`1F120FDA41F666D509D1E82E0E4C1D752F314F393F1800C6CA53B386D4588D44`
+- `type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine`
 - `type:ClearVision.Product.Infrastructure.Operators.GapMeasurementCore`
 - `type:ClearVision.Product.Infrastructure.Operators.GapMeasurementImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`

@@ -77,6 +77,77 @@ public class CaliperMeasurementEngineTests
         edges[0].Ambiguous.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(1.0, "DarkToLight")]
+    [InlineData(0.4, "DarkToLight")]
+    [InlineData(0.25, "DarkToLight")]
+    [InlineData(1.0, "LightToDark")]
+    [InlineData(0.4, "LightToDark")]
+    [InlineData(0.25, "LightToDark")]
+    public void DetectEdgesGaussianDerivative_ContinuousErfStepEdge_Across1x25x4xOversampling_ShouldLocateWithin005Px(
+        double samplePitchPx,
+        string polarity)
+    {
+        const double trueEdgePx = 12.37;
+        const double lengthPx = 32.0;
+        var darkToLight = polarity == "DarkToLight";
+        var profile = BuildContinuousErfStepProfile(
+            lengthPx,
+            samplePitchPx,
+            trueEdgePx,
+            startLevel: darkToLight ? 40.0 : 210.0,
+            endLevel: darkToLight ? 210.0 : 40.0,
+            blurSigmaPx: 0.6);
+
+        var edges = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(
+            profile,
+            new CaliperGaussianDerivativeOptions(
+                EdgeThreshold: 18.0,
+                Polarity: polarity,
+                SigmaPx: 1.2,
+                SamplePitchPx: samplePitchPx));
+
+        edges.Should().ContainSingle();
+        Math.Abs(edges[0].PhysicalPositionPx - trueEdgePx).Should().BeLessThan(0.05);
+        edges[0].Polarity.Should().Be(darkToLight ? CaliperEdgePolarity.DarkToLight : CaliperEdgePolarity.LightToDark);
+        edges[0].Strength.Should().BeInRange(130.0, 180.0);
+    }
+
+    [Fact]
+    public void EstimateStepEdgeThreshold_ShouldAvoidShortWindowSelfContaminationAndTrackNoiseFloor()
+    {
+        // Short 4px window with low-contrast step (dI = 20): must fall back to minimumThreshold instead of suppressing edge
+        var shortProfile = BuildContinuousErfStepProfile(4.0, 0.25, 2.0, 100.0, 120.0, blurSigmaPx: 0.5);
+        CaliperMeasurementEngine.EstimateStepEdgeThreshold(shortProfile, samplePitchPx: 0.25, sigmaPx: 1.2, minimumThreshold: 6.0)
+            .Should().BeApproximately(6.0, 1e-9);
+
+        // Dense concentric-ring-like 22px profile with 4 large steps: must not explode above real step contrast
+        var denseProfile = new double[129];
+        const double densePitch = 22.0 / 128.0;
+        for (var i = 0; i < denseProfile.Length; i++)
+        {
+            var x = i * densePitch;
+            denseProfile[i] = (x is >= 4.0 and <= 8.0) || (x is >= 14.0 and <= 18.0) ? 230.0 : 0.0;
+        }
+
+        CaliperMeasurementEngine.EstimateStepEdgeThreshold(denseProfile, samplePitchPx: densePitch, sigmaPx: 1.2, minimumThreshold: 4.0)
+            .Should().BeLessThan(20.0);
+
+        // Noisy flat profile: adaptive threshold should rise above minimum floor and stay capped
+        var rng = new Random(20261224);
+        var noisyFlat = new double[160];
+        for (var i = 0; i < noisyFlat.Length; i++)
+        {
+            var u1 = 1.0 - rng.NextDouble();
+            var u2 = 1.0 - rng.NextDouble();
+            var gauss = Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Sin(2.0 * Math.PI * u2);
+            noisyFlat[i] = 120.0 + (gauss * 5.0);
+        }
+
+        var noisyThreshold = CaliperMeasurementEngine.EstimateStepEdgeThreshold(noisyFlat, samplePitchPx: 1.0, sigmaPx: 1.2, minimumThreshold: 4.0);
+        noisyThreshold.Should().BeInRange(10.0, 45.0);
+    }
+
     [Fact]
     public void DetectEdgesGaussianDerivative_ShouldRespectPolarityFilter()
     {
@@ -315,5 +386,35 @@ public class CaliperMeasurementEngineTests
         }
 
         return profile;
+    }
+
+    private static double[] BuildContinuousErfStepProfile(
+        double lengthPx,
+        double pitchPx,
+        double edgePositionPx,
+        double startLevel,
+        double endLevel,
+        double blurSigmaPx)
+    {
+        var count = (int)Math.Round(lengthPx / pitchPx) + 1;
+        var profile = new double[count];
+        var invDenom = 1.0 / (blurSigmaPx * Math.Sqrt(2.0));
+        for (var i = 0; i < count; i++)
+        {
+            var x = i * pitchPx;
+            var step = 0.5 * (1.0 + Erf((x - edgePositionPx) * invDenom));
+            profile[i] = startLevel + ((endLevel - startLevel) * step);
+        }
+
+        return profile;
+    }
+
+    private static double Erf(double x)
+    {
+        var sign = x < 0.0 ? -1.0 : 1.0;
+        var ax = Math.Abs(x);
+        var t = 1.0 / (1.0 + (0.3275911 * ax));
+        var y = 1.0 - (((((((((1.061405429 * t) - 1.453152027) * t) + 1.421413741) * t) - 0.284496736) * t) + 0.254829592) * t * Math.Exp(-(ax * ax)));
+        return sign * y;
     }
 }

@@ -867,50 +867,43 @@ internal static class ProductionAlgorithms
 {
     public static EvaluationSample CaliperGaussianDerivative(CaliperCase item)
     {
-        var threshold = Math.Max(18.0, IndustrialCaliperKernel.EstimateEdgeThreshold(item.Profile, minimumThreshold: 3.0));
-        var detected = IndustrialCaliperKernel.DetectEdges(item.Profile, threshold, "Both");
-        var refined = new List<(double Position, IndustrialCaliperPolarity Polarity, CaliperEdgeLocalizationResult Fit)>();
-        foreach (var edge in detected)
-        {
-            var fit = CaliperEdgeModelKernel.FitGaussianDerivative(item.Profile, edge.Position, edge.Polarity.ToString(), 1.0);
-            if (!fit.Success)
-            {
-                return EvaluationSample.Failure;
-            }
+        var threshold = Math.Max(
+            45.0,
+            CaliperMeasurementEngine.EstimateStepEdgeThreshold(item.Profile, samplePitchPx: 1.0, sigmaPx: 1.0, minimumThreshold: 18.0));
+        var detected = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(
+            item.Profile,
+            new CaliperGaussianDerivativeOptions(
+                EdgeThreshold: threshold,
+                Polarity: "Both",
+                SigmaPx: 1.0,
+                SamplePitchPx: 1.0));
+        detected.Sort(static (left, right) => left.PhysicalPositionPx.CompareTo(right.PhysicalPositionPx));
 
-            refined.Add((fit.Position, edge.Polarity, fit));
-        }
-
-        refined.Sort(static (left, right) => left.Position.CompareTo(right.Position));
-        var pairIndex = -1;
-        for (var index = 0; index < refined.Count - 1; index++)
-        {
-            if (refined[index].Polarity != refined[index + 1].Polarity)
-            {
-                pairIndex = index;
-                break;
-            }
-        }
-
-        if (pairIndex < 0)
+        var pairs = CaliperMeasurementEngine.BuildScoredPairs(
+            detected,
+            new CaliperPairSelectionOptions(
+                PairDirection: "any",
+                PairSelect: "Strongest",
+                ExpectedCount: 1));
+        if (pairs.Count == 0)
         {
             return EvaluationSample.Failure;
         }
 
-        var first = refined[pairIndex].Fit;
-        var second = refined[pairIndex + 1].Fit;
-        if (second.Position <= first.Position)
+        var first = detected[pairs[0].FirstIndex];
+        var second = detected[pairs[0].SecondIndex];
+        if (second.PhysicalPositionPx <= first.PhysicalPositionPx)
         {
             return EvaluationSample.Failure;
         }
 
-        var error = (second.Position - first.Position) - item.TrueWidth;
+        var error = (second.PhysicalPositionPx - first.PhysicalPositionPx) - item.TrueWidth;
         return new EvaluationSample(
             error,
             false,
             first.Ambiguous || second.Ambiguous,
             Math.Abs(error) > 1.0 ? 1.0 : 0.0,
-            Math.Max(0.02, (first.SigmaSamples + second.SigmaSamples) / Math.Sqrt(2.0)),
+            Math.Max(0.02, (first.LocalizationSigmaPx + second.LocalizationSigmaPx) / Math.Sqrt(2.0)),
             Math.Max(first.ResidualRmse, second.ResidualRmse));
     }
 }

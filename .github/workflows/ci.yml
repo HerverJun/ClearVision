@@ -434,7 +434,7 @@ jobs:
 
       - name: Build Measurement Test Dependencies
         shell: pwsh
-        run: dotnet build $env:SOLUTION_PATH --configuration Debug --no-restore -p:SkipStudioFrontendBuild=true
+        run: dotnet build $env:SOLUTION_PATH --configuration Release --no-restore -p:SkipStudioFrontendBuild=true
 
       - name: Run Measurement Performance Gate
         id: measurement_gate
@@ -444,7 +444,7 @@ jobs:
         run: |
           & "./scripts/run-tests-measurement-performance.ps1" `
             -GateProfile standard `
-            -Configuration Debug `
+            -Configuration Release `
             -NoBuild `
             -NoRestore `
             -Verbosity minimal `
@@ -494,7 +494,7 @@ jobs:
         shell: pwsh
         run: |
           dotnet restore $env:SOLUTION_PATH --locked-mode
-          dotnet build $env:SOLUTION_PATH --configuration Debug --no-restore -p:SkipStudioFrontendBuild=true
+          dotnet build $env:SOLUTION_PATH --configuration Release --no-restore -p:SkipStudioFrontendBuild=true
 
       - name: Audit Operator Library Read-Only (Report Only)
         shell: pwsh
@@ -514,7 +514,7 @@ jobs:
           dotnet pack $env:OPERATOR_PROJECT --configuration Release --no-build --output $env:OPERATOR_PACKAGE_DIR -p:PackageVersion=$packageVersion
           $smokeLockPath = Join-Path $env:RUNNER_TEMP "operator-library-nightly-smoke.packages.lock.json"
           dotnet restore $env:OPERATOR_SMOKE_TEST_PROJECT --configfile ClearVision.OperatorLibrary/nuget.config -p:NuGetLockFilePath=$smokeLockPath -p:ClearVisionOperatorLibraryPackageVersion=$packageVersion
-          dotnet build $env:OPERATOR_SMOKE_TEST_PROJECT --no-restore -p:ClearVisionOperatorLibraryPackageVersion=$packageVersion
+          dotnet build $env:OPERATOR_SMOKE_TEST_PROJECT --configuration Release --no-restore -p:ClearVisionOperatorLibraryPackageVersion=$packageVersion
 
       - name: Run Operator Performance Benchmark Smoke
         shell: pwsh
@@ -535,7 +535,7 @@ jobs:
         run: |
           & "./scripts/run-test-quality-lane.ps1" `
             -Lane Nightly `
-            -Configuration Debug `
+            -Configuration Release `
             -NoBuild `
             -NoRestore `
             -SkipUi `
@@ -653,7 +653,7 @@ jobs:
         run: dotnet restore ${{ env.SOLUTION_PATH }} --locked-mode
 
       - name: Build
-        run: dotnet build ${{ env.SOLUTION_PATH }} --configuration Debug --no-restore
+        run: dotnet build ${{ env.SOLUTION_PATH }} --configuration Release --no-restore
 
       - name: Prepare OperatorLibrary Smoke Package
         shell: pwsh
@@ -677,6 +677,7 @@ jobs:
             -p:NuGetLockFilePath=$smokeLockPath `
             -p:ClearVisionOperatorLibraryPackageVersion=$packageVersion
           dotnet build $env:OPERATOR_SMOKE_TEST_PROJECT `
+            --configuration Release `
             --no-restore `
             -p:ClearVisionOperatorLibraryPackageVersion=$packageVersion
 
@@ -685,6 +686,7 @@ jobs:
         run: |
           $parameters = @{
             Lane = "ReleaseManual"
+            Configuration = "Release"
             NoBuild = $true
             NoRestore = $true
             Verbosity = "minimal"

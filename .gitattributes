@@ -2,6 +2,7 @@
 
 # Stage 5 evidence identities hash exact bytes. Keep these text inputs stable
 # across Windows/Linux checkouts instead of allowing core.autocrlf conversion.
+quality/datasets/circle-caliper-fit-v2/manifest.json text eol=lf
 quality/datasets/operator-precision-v1/manifest.json text eol=lf
 quality/datasets/operator-product-e2e-v1/manifest.json text eol=lf
 ClearVision.Product/tests/TestData/model_test_suite/identity_2x2/embedding_manifest.json text eol=lf

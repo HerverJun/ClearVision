@@ -229,7 +229,7 @@ internal static class GapMeasurementCore
         if (profile.Count < 5) return new ProjectionGapAnalysis(featurePositions, gaps);
 
         var sigma = robustMode ? 1.6 : 1.2;
-        var threshold = IndustrialCaliperKernel.EstimateEdgeThreshold(profile, minimumThreshold: 2.0);
+        var threshold = CaliperMeasurementEngine.EstimateStepEdgeThreshold(profile, samplePitchPx: 1.0, sigmaPx: sigma, minimumThreshold: 5.0);
         var rawEdges = DetectProfileEdgesWindowed(profile, threshold, sigma)
             .OrderBy(static edge => edge.Position)
             .ToList();
@@ -454,9 +454,22 @@ internal static class GapMeasurementCore
         const int Margin = 32;
         const int Stride = WindowSize - (Margin * 2);
 
+        var options = new CaliperGaussianDerivativeOptions(
+            EdgeThreshold: threshold,
+            Polarity: "Both",
+            SigmaPx: sigma,
+            SamplePitchPx: 1.0);
+
         if (profile.Count <= 768)
         {
-            return IndustrialCaliperKernel.DetectEdges(profile, threshold, "Both", sigma: sigma);
+            var detected = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(profile, options);
+            var mapped = new List<IndustrialCaliperEdge>(detected.Count);
+            foreach (var edge in detected)
+            {
+                mapped.Add(ToIndustrialEdge(edge.PhysicalPositionPx, edge.Strength, edge.Polarity));
+            }
+
+            return mapped;
         }
 
         var collected = new List<IndustrialCaliperEdge>();
@@ -478,12 +491,12 @@ internal static class GapMeasurementCore
 
             var keepMin = isFirst ? 0.0 : Margin;
             var keepMax = isLast ? len : len - Margin;
-            var localEdges = IndustrialCaliperKernel.DetectEdges(slice, threshold, "Both", sigma: sigma);
+            var localEdges = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(slice, options);
             foreach (var edge in localEdges)
             {
-                if (edge.Position >= keepMin && (isLast ? edge.Position <= keepMax : edge.Position < keepMax))
+                if (edge.PhysicalPositionPx >= keepMin && (isLast ? edge.PhysicalPositionPx <= keepMax : edge.PhysicalPositionPx < keepMax))
                 {
-                    collected.Add(new IndustrialCaliperEdge(start + edge.Position, edge.Strength, edge.Polarity));
+                    collected.Add(ToIndustrialEdge(start + edge.PhysicalPositionPx, edge.Strength, edge.Polarity));
                 }
             }
 
@@ -495,6 +508,14 @@ internal static class GapMeasurementCore
 
         return collected;
     }
+
+    private static IndustrialCaliperEdge ToIndustrialEdge(double position, double strength, CaliperEdgePolarity polarity) =>
+        new(
+            position,
+            strength,
+            polarity == CaliperEdgePolarity.DarkToLight
+                ? IndustrialCaliperPolarity.DarkToLight
+                : IndustrialCaliperPolarity.LightToDark);
 
     private static List<double> BuildCenterFallbackGaps(IReadOnlyList<IndustrialCaliperEdge> rawEdges)
     {

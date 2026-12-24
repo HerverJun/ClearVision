@@ -344,6 +344,7 @@ public static class CircleCaliperFitV2Kernel
         var ambiguousCalipers = 0;
         var polarityName = polarity.ToString();
         var radiusSpan = request.MaxRadius - request.MinRadius;
+        var samplePitchPx = radiusSpan / Math.Max(request.ProfileSampleCount - 1, 1);
         var expectedT = (request.NominalRadius - request.MinRadius) / radiusSpan;
         var expectedProfilePosition = expectedT * (request.ProfileSampleCount - 1);
 
@@ -367,19 +368,18 @@ public static class CircleCaliperFitV2Kernel
                 request.AveragingThickness,
                 request.ProfileSampleCount,
                 cancellationToken);
-            var threshold = request.EdgeThreshold > 0.0
-                ? request.EdgeThreshold
-                : IndustrialCaliperKernel.EstimateEdgeThreshold(profile, Math.Max(1.0, request.MinEdgeStrength));
-            threshold = Math.Max(threshold, request.MinEdgeStrength);
+            var edges = DetectAndOrderProfileEdges(
+                profile,
+                samplePitchPx,
+                expectedProfilePosition,
+                request.GaussianSigma,
+                request.EdgeThreshold,
+                request.MinEdgeStrength,
+                polarityName,
+                cancellationToken,
+                out var threshold);
 
-            var edges = IndustrialCaliperKernel.DetectEdges(profile, threshold, polarityName, request.GaussianSigma)
-                .Where(edge => edge.Strength >= request.MinEdgeStrength)
-                .OrderBy(edge => Math.Abs(edge.Position - expectedProfilePosition))
-                .ThenByDescending(edge => edge.Strength)
-                .ThenBy(edge => edge.Position)
-                .ToArray();
-
-            IndustrialCaliperEdge? selected = edges.Length > 0 ? edges[0] : null;
+            CaliperDetectedEdge? selected = edges.Length > 0 ? edges[0] : null;
             if (profileEvidence != null && profileEvidenceIndexes.Contains(i))
             {
                 profileEvidence.Add(CreateProfileEvidence(i, angle, start, end, profile, threshold, selected));
@@ -395,8 +395,8 @@ public static class CircleCaliperFitV2Kernel
                 ambiguousCalipers++;
             }
 
-            var point = IndustrialCaliperKernel.InterpolatePosition(start, end, selected!.Value.Position, request.ProfileSampleCount);
-            var radius = request.MinRadius + ((selected.Value.Position / Math.Max(request.ProfileSampleCount - 1, 1)) * radiusSpan);
+            var point = IndustrialCaliperKernel.InterpolatePosition(start, end, selected!.Value.SamplePosition, request.ProfileSampleCount);
+            var radius = request.MinRadius + ((selected.Value.SamplePosition / Math.Max(request.ProfileSampleCount - 1, 1)) * radiusSpan);
             edgePoints.Add(new CircleCaliperFitV2Point(
                 point.X,
                 point.Y,
@@ -623,15 +623,53 @@ public static class CircleCaliperFitV2Kernel
             score);
     }
 
+    internal static CaliperDetectedEdge[] DetectAndOrderProfileEdges(
+        IReadOnlyList<double> profile,
+        double samplePitchPx,
+        double expectedProfilePosition,
+        double gaussianSigma,
+        double edgeThreshold,
+        double minEdgeStrength,
+        string polarityName,
+        CancellationToken cancellationToken,
+        out double threshold)
+    {
+        var effectiveSigmaPx = double.IsFinite(gaussianSigma)
+            ? Math.Clamp(gaussianSigma, 0.5, 10.0)
+            : 1.2;
+        threshold = edgeThreshold > 0.0
+            ? edgeThreshold
+            : CaliperMeasurementEngine.EstimateStepEdgeThreshold(
+                profile,
+                samplePitchPx,
+                effectiveSigmaPx,
+                Math.Max(1.0, minEdgeStrength));
+        threshold = Math.Max(threshold, minEdgeStrength);
+
+        return CaliperMeasurementEngine.DetectEdgesGaussianDerivative(
+                profile,
+                new CaliperGaussianDerivativeOptions(
+                    EdgeThreshold: threshold,
+                    Polarity: polarityName,
+                    SigmaPx: effectiveSigmaPx,
+                    SamplePitchPx: samplePitchPx),
+                cancellationToken)
+            .Where(edge => edge.Strength >= minEdgeStrength)
+            .OrderBy(edge => Math.Abs(edge.SamplePosition - expectedProfilePosition))
+            .ThenByDescending(edge => edge.Strength)
+            .ThenBy(edge => edge.SamplePosition)
+            .ToArray();
+    }
+
     private static bool IsCaliperAmbiguous(
-        IndustrialCaliperEdge best,
-        IndustrialCaliperEdge second,
+        CaliperDetectedEdge best,
+        CaliperDetectedEdge second,
         double expectedProfilePosition,
         double radiusSpan,
         int sampleCount)
     {
-        var bestDistance = Math.Abs(best.Position - expectedProfilePosition);
-        var secondDistance = Math.Abs(second.Position - expectedProfilePosition);
+        var bestDistance = Math.Abs(best.SamplePosition - expectedProfilePosition);
+        var secondDistance = Math.Abs(second.SamplePosition - expectedProfilePosition);
         var samplePitch = radiusSpan / Math.Max(sampleCount - 1, 1);
         var radiusTolerancePx = Math.Max(1.5, radiusSpan * 0.30);
         var sampleTolerance = radiusTolerancePx / Math.Max(samplePitch, 1e-6);
@@ -1125,7 +1163,7 @@ public static class CircleCaliperFitV2Kernel
         Point2d end,
         IReadOnlyList<double> profile,
         double threshold,
-        IndustrialCaliperEdge? selected)
+        CaliperDetectedEdge? selected)
     {
         var samples = DownsampleProfile(profile);
         var stride = samples.Count <= 1 || profile.Count <= 1
@@ -1143,7 +1181,7 @@ public static class CircleCaliperFitV2Kernel
             profile.Count,
             stride,
             threshold,
-            selected?.Position,
+            selected?.SamplePosition,
             selected?.Strength,
             selected?.Polarity.ToString(),
             samples);

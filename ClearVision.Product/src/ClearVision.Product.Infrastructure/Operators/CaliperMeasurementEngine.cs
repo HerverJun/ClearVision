@@ -129,6 +129,70 @@ public static class CaliperMeasurementEngine
     }
 
     /// <summary>
+    /// 在物理空间（台阶对比度量纲）上无污染估计 1D 剖面的自适应边缘门限：
+    /// 采用跨 1 像素物理步长的二阶差分 MAD 估计背景噪声，避免短扫描窗或密集条带被边缘高斯宽瓣自污染。
+    /// </summary>
+    public static double EstimateStepEdgeThreshold(
+        IReadOnlyList<double> profile,
+        double samplePitchPx = 1.0,
+        double sigmaPx = 1.2,
+        double minimumThreshold = 6.0,
+        double maxAdaptiveThreshold = 45.0)
+    {
+        var safeMin = double.IsFinite(minimumThreshold) ? Math.Max(0.5, minimumThreshold) : 6.0;
+        var safeMax = double.IsFinite(maxAdaptiveThreshold) ? Math.Max(safeMin, maxAdaptiveThreshold) : Math.Max(safeMin, 45.0);
+        var n = profile.Count;
+        if (n < 5)
+        {
+            return safeMin;
+        }
+
+        var pitch = double.IsFinite(samplePitchPx) && samplePitchPx > 1e-9 ? samplePitchPx : 1.0;
+        var safeSigmaPx = double.IsFinite(sigmaPx) ? Math.Clamp(sigmaPx, 0.5, 10.0) : 1.2;
+        var step = Math.Max(1, (int)Math.Round(1.0 / pitch));
+
+        // 扫描跨度过短（< ~4.5 px）时边缘本身主导大部分差分样本，直接回退至最小门限避免误杀真实低对比度边缘
+        if (n < (4 * step) + 5)
+        {
+            return safeMin;
+        }
+
+        var d2Count = n - (2 * step);
+        var absSecondDiff = new double[d2Count];
+        var validCount = 0;
+        const double invSqrt6 = 0.40824829046386302;
+        for (var i = step; i < n - step; i++)
+        {
+            var prev = profile[i - step];
+            var curr = profile[i];
+            var next = profile[i + step];
+            if (!double.IsFinite(prev) || !double.IsFinite(curr) || !double.IsFinite(next))
+            {
+                continue;
+            }
+
+            absSecondDiff[validCount++] = Math.Abs(next - (2.0 * curr) + prev) * invSqrt6;
+        }
+
+        if (validCount == 0)
+        {
+            return safeMin;
+        }
+
+        Array.Sort(absSecondDiff, 0, validCount);
+        var mid = validCount / 2;
+        var medianAbsD2 = (validCount & 1) == 1
+            ? absSecondDiff[mid]
+            : 0.5 * (absSecondDiff[mid - 1] + absSecondDiff[mid]);
+
+        // 正态噪声下 median(|d2|) * 1.4826 ≈ sigma_noise；台阶归一化高斯导数核对 1px 独立噪声的 L2 增益 ≈ 0.941 / sqrt(sigmaPx)
+        var sigmaNoise = medianAbsD2 * 1.4826;
+        var kernelNoiseGain = 0.941 / Math.Sqrt(safeSigmaPx);
+        var adaptive = 4.0 * sigmaNoise * kernelNoiseGain;
+        return Math.Clamp(adaptive, safeMin, safeMax);
+    }
+
+    /// <summary>
     /// 基于物理空间 Steger 1D 高斯导数模型检测亚像素边缘，输出无偏位置、拟合残差与多峰歧义度。
     /// </summary>
     public static List<CaliperDetectedEdge> DetectEdgesGaussianDerivative(

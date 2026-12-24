@@ -2,6 +2,7 @@ using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Infrastructure.Memory;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -47,6 +48,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorImageContractProvider(typeof(SurfaceDefectDetectionImageContractProvider))]
 [OperatorGenerationDependency(typeof(SurfaceDefectDetectionCore))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency(typeof(MatPool))]
 [InputPort("Image", "待检图像", PortDataType.Image, IsRequired = true, Description = "待检测表面缺陷的输入图像，支持灰度图、彩色图及高比特位深图像。")]
 [InputPort("Reference", "参考图像", PortDataType.Image, IsRequired = false, Description = "无缺陷标准参考图像；在 Method 为 ReferenceDiff 时必填，尺寸不一致时内部自动缩放对齐。")]
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "在彩色化原图上以红色矩形框标注检出缺陷区域并叠加缺陷数、面积、生效阈值与配准分的可视化图像。")]
@@ -271,58 +273,63 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             candidateProfile = candidateProfile with { Applied = true };
         }
 
-        using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
-
-        using var response = BuildResponseMap(
-            method,
-            gray,
-            inputs,
-            alignmentMode,
-            normalizationMode,
-            responseNormalizeMode,
-            backgroundKernelSize,
-            claheClipLimit,
-            claheTileGridSize,
-            out var alignmentScore,
-            out var alignmentShift,
-            out var rejectedReason);
-
-        if (method.Equals("ReferenceDiff", StringComparison.OrdinalIgnoreCase) &&
-            !string.IsNullOrWhiteSpace(rejectedReason))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure(rejectedReason));
-        }
-
-        if (response.Empty())
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Failed to compute defect response map"));
-        }
-
-        using var binary = new Mat();
-        var appliedThreshold = ApplyThreshold(response, binary, method, thresholdMode, manualThreshold, referenceStatsSigma, robustReferenceStats);
-        var candidateAreaBeforeMorph = Cv2.CountNonZero(binary);
-
-        var oddKernel = SurfaceDefectDetectionCore.ComputeOddKernelSize(cleanSize, 1);
-        if (oddKernel > 1 && !morphMode.Equals("None", StringComparison.OrdinalIgnoreCase))
-        {
-            using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(oddKernel, oddKernel));
-            ApplyMorphology(binary, kernel, morphMode);
-        }
-
-        var candidateAreaAfterMorph = Cv2.CountNonZero(binary);
-
-        Cv2.FindContours(binary, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
-
+        Mat? gray = null;
+        Mat? response = null;
+        Mat? binary = null;
         Mat? resultImage = null;
         Mat? defectMask = null;
-        Mat? responseImage = null;
         ImageWrapper? defectMaskWrapper = null;
         ImageWrapper? responseImageWrapper = null;
         try
         {
-            resultImage = OperatorImageDepthHelper.EnsureBgrColor(src);
-            defectMask = new Mat(binary.Size(), MatType.CV_8UC1, Scalar.Black);
-            responseImage = response.Clone();
+            cancellationToken.ThrowIfCancellationRequested();
+            gray = EnsureSingleChannelGrayPooled(src);
+
+            response = BuildResponseMap(
+                method,
+                gray,
+                inputs,
+                alignmentMode,
+                normalizationMode,
+                responseNormalizeMode,
+                backgroundKernelSize,
+                claheClipLimit,
+                claheTileGridSize,
+                out var alignmentScore,
+                out var alignmentShift,
+                out var rejectedReason);
+
+            if (method.Equals("ReferenceDiff", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(rejectedReason))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(rejectedReason));
+            }
+
+            if (response is null || response.Empty())
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure("Failed to compute defect response map"));
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            binary = MatPool.Shared.Rent(response.Width, response.Height, response.Type());
+            var appliedThreshold = ApplyThreshold(response, binary, method, thresholdMode, manualThreshold, referenceStatsSigma, robustReferenceStats);
+            var candidateAreaBeforeMorph = Cv2.CountNonZero(binary);
+
+            var oddKernel = SurfaceDefectDetectionCore.ComputeOddKernelSize(cleanSize, 1);
+            if (oddKernel > 1 && !morphMode.Equals("None", StringComparison.OrdinalIgnoreCase))
+            {
+                using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(oddKernel, oddKernel));
+                ApplyMorphology(binary, kernel, morphMode);
+            }
+
+            var candidateAreaAfterMorph = Cv2.CountNonZero(binary);
+
+            Cv2.FindContours(binary, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+
+            resultImage = EnsureBgrColorPooled(src);
+            defectMask = MatPool.Shared.Rent(binary.Width, binary.Height, MatType.CV_8UC1);
+            defectMask.SetTo(Scalar.Black);
 
             var defectCount = 0;
             var defectArea = 0.0;
@@ -452,10 +459,12 @@ public class SurfaceDefectDetectionOperator : OperatorBase
                 { "ResponseStdDev", responseStdDev.Val0 }
             };
 
+            cancellationToken.ThrowIfCancellationRequested();
+
             defectMaskWrapper = new ImageWrapper(defectMask);
             defectMask = null;
-            responseImageWrapper = new ImageWrapper(responseImage);
-            responseImage = null;
+            responseImageWrapper = new ImageWrapper(response);
+            response = null;
 
             var additional = new Dictionary<string, object>
             {
@@ -475,14 +484,15 @@ public class SurfaceDefectDetectionOperator : OperatorBase
 
             return Task.FromResult(OperatorExecutionOutput.Success(output));
         }
-        catch
+        finally
         {
-            resultImage?.Dispose();
-            defectMask?.Dispose();
-            responseImage?.Dispose();
+            ReturnMat(binary);
+            ReturnMat(response);
+            ReturnMat(gray);
+            ReturnMat(resultImage);
+            ReturnMat(defectMask);
             defectMaskWrapper?.Dispose();
             responseImageWrapper?.Dispose();
-            throw;
         }
     }
 
@@ -625,7 +635,7 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         return ValidationResult.Valid();
     }
 
-    private Mat BuildResponseMap(
+    private Mat? BuildResponseMap(
         string method,
         Mat gray,
         Dictionary<string, object>? inputs,
@@ -647,14 +657,28 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         {
             case "gradientmagnitude":
             {
-                using var normalized = NormalizeForComparison(gray, normalizationMode, backgroundKernelSize, claheClipLimit, claheTileGridSize);
-                using var gradX = new Mat();
-                using var gradY = new Mat();
-                using var magnitude = new Mat();
-                Cv2.Sobel(normalized, gradX, MatType.CV_32FC1, 1, 0, 3);
-                Cv2.Sobel(normalized, gradY, MatType.CV_32FC1, 0, 1, 3);
-                Cv2.Magnitude(gradX, gradY, magnitude);
-                return NormalizeResponseToByte(magnitude, responseNormalizeMode);
+                Mat? normalized = null;
+                Mat? gradX = null;
+                Mat? gradY = null;
+                Mat? magnitude = null;
+                try
+                {
+                    normalized = NormalizeForComparison(gray, normalizationMode, backgroundKernelSize, claheClipLimit, claheTileGridSize);
+                    gradX = MatPool.Shared.Rent(normalized.Width, normalized.Height, MatType.CV_32FC1);
+                    gradY = MatPool.Shared.Rent(normalized.Width, normalized.Height, MatType.CV_32FC1);
+                    magnitude = MatPool.Shared.Rent(normalized.Width, normalized.Height, MatType.CV_32FC1);
+                    Cv2.Sobel(normalized, gradX, MatType.CV_32FC1, 1, 0, 3);
+                    Cv2.Sobel(normalized, gradY, MatType.CV_32FC1, 0, 1, 3);
+                    Cv2.Magnitude(gradX, gradY, magnitude);
+                    return NormalizeResponseToByte(magnitude, responseNormalizeMode);
+                }
+                finally
+                {
+                    ReturnMat(magnitude);
+                    ReturnMat(gradY);
+                    ReturnMat(gradX);
+                    ReturnMat(normalized);
+                }
             }
 
             case "referencediff":
@@ -662,37 +686,49 @@ public class SurfaceDefectDetectionOperator : OperatorBase
                 if (!TryGetInputImage(inputs, "Reference", out var referenceWrapper) || referenceWrapper == null)
                 {
                     rejectedReason = "Reference image is required in ReferenceDiff mode";
-                    return new Mat();
+                    return null;
                 }
 
                 var reference = referenceWrapper.GetMat();
                 if (reference.Empty())
                 {
                     rejectedReason = "Reference image is invalid";
-                    return new Mat();
+                    return null;
                 }
 
-                using var referenceGray = OperatorImageDepthHelper.EnsureSingleChannelGray(reference);
-                using var resized = EnsureSize(referenceGray, gray.Size());
-                using var aligned = AlignReferenceToSource(gray, resized, alignmentMode, out alignmentScore, out alignmentShift, out rejectedReason);
-                if (!string.IsNullOrWhiteSpace(rejectedReason))
-                {
-                    return new Mat();
-                }
-
-                using var normalizedSource = NormalizeForComparison(gray, normalizationMode, backgroundKernelSize, claheClipLimit, claheTileGridSize);
-                using var normalizedReference = NormalizeForComparison(aligned, normalizationMode, backgroundKernelSize, claheClipLimit, claheTileGridSize);
-
-                var result = new Mat();
+                Mat? referenceGray = null;
+                Mat? resized = null;
+                Mat? aligned = null;
+                Mat? normalizedSource = null;
+                Mat? normalizedReference = null;
+                Mat? result = null;
                 try
                 {
+                    referenceGray = EnsureSingleChannelGrayPooled(reference);
+                    resized = EnsureSizePooled(referenceGray, gray.Size());
+                    aligned = AlignReferenceToSource(gray, resized, alignmentMode, out alignmentScore, out alignmentShift, out rejectedReason);
+                    if (!string.IsNullOrWhiteSpace(rejectedReason) || aligned is null)
+                    {
+                        return null;
+                    }
+
+                    normalizedSource = NormalizeForComparison(gray, normalizationMode, backgroundKernelSize, claheClipLimit, claheTileGridSize);
+                    normalizedReference = NormalizeForComparison(aligned, normalizationMode, backgroundKernelSize, claheClipLimit, claheTileGridSize);
+
+                    result = MatPool.Shared.Rent(normalizedSource.Width, normalizedSource.Height, normalizedSource.Type());
                     Cv2.Absdiff(normalizedSource, normalizedReference, result);
-                    return result;
+                    var output = result;
+                    result = null;
+                    return output;
                 }
-                catch
+                finally
                 {
-                    result.Dispose();
-                    throw;
+                    ReturnMat(result);
+                    ReturnMat(normalizedReference);
+                    ReturnMat(normalizedSource);
+                    ReturnMat(aligned);
+                    ReturnMat(resized);
+                    ReturnMat(referenceGray);
                 }
             }
 
@@ -709,23 +745,24 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         }
     }
 
-    private static Mat EnsureSize(Mat source, Size size)
+    private static Mat EnsureSizePooled(Mat source, Size size)
     {
         if (source.Size() == size)
         {
-            return source.Clone();
+            return RentAndCopy(source);
         }
 
-        var resized = new Mat();
+        Mat? resized = MatPool.Shared.Rent(size.Width, size.Height, source.Type());
         try
         {
             Cv2.Resize(source, resized, size);
-            return resized;
+            var output = resized;
+            resized = null;
+            return output;
         }
-        catch
+        finally
         {
-            resized.Dispose();
-            throw;
+            ReturnMat(resized);
         }
     }
 
@@ -750,39 +787,43 @@ public class SurfaceDefectDetectionOperator : OperatorBase
 
     private static Mat NormalizeResponseToByte(Mat response32, string responseNormalizeMode)
     {
-        var result = new Mat();
+        Mat? result = MatPool.Shared.Rent(response32.Width, response32.Height, MatType.CV_8UC1);
+        Mat? normalized = null;
         try
         {
             if (responseNormalizeMode.Equals("RawClamp", StringComparison.OrdinalIgnoreCase))
             {
                 response32.ConvertTo(result, MatType.CV_8UC1);
-                return result;
             }
-
-            if (responseNormalizeMode.Equals("MinMax", StringComparison.OrdinalIgnoreCase))
+            else if (responseNormalizeMode.Equals("MinMax", StringComparison.OrdinalIgnoreCase))
             {
-                using var normalized = new Mat();
+                normalized = MatPool.Shared.Rent(response32.Width, response32.Height, response32.Type());
                 Cv2.Normalize(response32, normalized, 0, 255, NormTypes.MinMax);
                 normalized.ConvertTo(result, MatType.CV_8UC1);
-                return result;
             }
-
-            var (low, high) = EstimateFloatPercentiles(response32, 0.01, 0.99);
-            if (!SurfaceDefectDetectionCore.TryComputeLinearByteMapping(low, high, out var scale, out var shift))
+            else
             {
-                using var normalized = new Mat();
-                Cv2.Normalize(response32, normalized, 0, 255, NormTypes.MinMax);
-                normalized.ConvertTo(result, MatType.CV_8UC1);
-                return result;
+                var (low, high) = EstimateFloatPercentiles(response32, 0.01, 0.99);
+                if (!SurfaceDefectDetectionCore.TryComputeLinearByteMapping(low, high, out var scale, out var shift))
+                {
+                    normalized = MatPool.Shared.Rent(response32.Width, response32.Height, response32.Type());
+                    Cv2.Normalize(response32, normalized, 0, 255, NormTypes.MinMax);
+                    normalized.ConvertTo(result, MatType.CV_8UC1);
+                }
+                else
+                {
+                    response32.ConvertTo(result, MatType.CV_8UC1, scale, shift);
+                }
             }
 
-            response32.ConvertTo(result, MatType.CV_8UC1, scale, shift);
-            return result;
+            var output = result;
+            result = null;
+            return output;
         }
-        catch
+        finally
         {
-            result.Dispose();
-            throw;
+            ReturnMat(normalized);
+            ReturnMat(result);
         }
     }
 
@@ -849,25 +890,32 @@ public class SurfaceDefectDetectionOperator : OperatorBase
     {
         if (normalizationMode.Equals("None", StringComparison.OrdinalIgnoreCase))
         {
-            return gray.Clone();
+            return RentAndCopy(gray);
         }
 
-        using var comparisonSource = CreateComparisonSource(gray, normalizationMode, claheClipLimit, claheTileGridSize);
-        var kernelSize = SurfaceDefectDetectionCore.ComputeOddKernelSize(backgroundKernelSize, 3);
-
-        using var background = new Mat();
-        Cv2.GaussianBlur(comparisonSource, background, new Size(kernelSize, kernelSize), 0);
-
-        var normalized = new Mat();
+        Mat? comparisonSource = null;
+        Mat? background = null;
+        Mat? normalized = null;
         try
         {
+            comparisonSource = CreateComparisonSource(gray, normalizationMode, claheClipLimit, claheTileGridSize);
+            var kernelSize = SurfaceDefectDetectionCore.ComputeOddKernelSize(backgroundKernelSize, 3);
+
+            background = MatPool.Shared.Rent(comparisonSource.Width, comparisonSource.Height, comparisonSource.Type());
+            Cv2.GaussianBlur(comparisonSource, background, new Size(kernelSize, kernelSize), 0);
+
+            normalized = MatPool.Shared.Rent(comparisonSource.Width, comparisonSource.Height, comparisonSource.Type());
             Cv2.Absdiff(comparisonSource, background, normalized);
-            return normalized;
+
+            var output = normalized;
+            normalized = null;
+            return output;
         }
-        catch
+        finally
         {
-            normalized.Dispose();
-            throw;
+            ReturnMat(normalized);
+            ReturnMat(background);
+            ReturnMat(comparisonSource);
         }
     }
 
@@ -875,23 +923,38 @@ public class SurfaceDefectDetectionOperator : OperatorBase
     {
         if (!normalizationMode.Equals("ClaheLocalMean", StringComparison.OrdinalIgnoreCase))
         {
-            return gray.Clone();
+            return RentAndCopy(gray);
         }
 
-        using var gray8 = OperatorImageDepthHelper.ConvertSingleChannelToByte(gray, out _, out _);
-        using var clahe = Cv2.CreateCLAHE(
-            Math.Clamp(claheClipLimit, 0.1, 40.0),
-            new Size(Math.Clamp(claheTileGridSize, 2, 64), Math.Clamp(claheTileGridSize, 2, 64)));
-        var enhanced = new Mat();
+        Mat? gray8 = null;
+        Mat? enhanced = null;
         try
         {
-            clahe.Apply(gray8, enhanced);
-            return enhanced;
+            Mat claheInput;
+            if (gray.Depth() == MatType.CV_8U)
+            {
+                claheInput = gray;
+            }
+            else
+            {
+                gray8 = ConvertSingleChannelToBytePooled(gray);
+                claheInput = gray8;
+            }
+
+            using var clahe = Cv2.CreateCLAHE(
+                Math.Clamp(claheClipLimit, 0.1, 40.0),
+                new Size(Math.Clamp(claheTileGridSize, 2, 64), Math.Clamp(claheTileGridSize, 2, 64)));
+            enhanced = MatPool.Shared.Rent(claheInput.Width, claheInput.Height, MatType.CV_8UC1);
+            clahe.Apply(claheInput, enhanced);
+
+            var output = enhanced;
+            enhanced = null;
+            return output;
         }
-        catch
+        finally
         {
-            enhanced.Dispose();
-            throw;
+            ReturnMat(enhanced);
+            ReturnMat(gray8);
         }
     }
 
@@ -1017,7 +1080,7 @@ public class SurfaceDefectDetectionOperator : OperatorBase
                 GetStringParam(@operator, "CandidateProfile", SurfaceDefectDetectionCore.CandidateProfileDefault)));
     }
 
-    private static Mat AlignReferenceToSource(
+    private static Mat? AlignReferenceToSource(
         Mat sourceGray,
         Mat referenceGray,
         string alignmentMode,
@@ -1031,14 +1094,16 @@ public class SurfaceDefectDetectionOperator : OperatorBase
 
         if (alignmentMode.Equals("None", StringComparison.OrdinalIgnoreCase))
         {
-            return referenceGray.Clone();
+            return RentAndCopy(referenceGray);
         }
 
+        Mat? source32 = null;
+        Mat? reference32 = null;
         Mat? aligned = null;
         try
         {
-            using var source32 = new Mat();
-            using var reference32 = new Mat();
+            source32 = MatPool.Shared.Rent(sourceGray.Width, sourceGray.Height, MatType.CV_32FC1);
+            reference32 = MatPool.Shared.Rent(referenceGray.Width, referenceGray.Height, MatType.CV_32FC1);
             sourceGray.ConvertTo(source32, MatType.CV_32FC1);
             referenceGray.ConvertTo(reference32, MatType.CV_32FC1);
 
@@ -1053,7 +1118,7 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             {
                 rejectedReason = SurfaceDefectDetectionCore.EvaluatePhaseCorrelationAlignment(
                     shift.X, shift.Y, response, sourceGray.Width, sourceGray.Height, 0.0, 0.0);
-                return referenceGray.Clone();
+                return null;
             }
 
             using var transform = new Mat(2, 3, MatType.CV_64FC1, Scalar.All(0));
@@ -1062,7 +1127,7 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             transform.Set(0, 2, shift.X);
             transform.Set(1, 2, shift.Y);
 
-            aligned = new Mat();
+            aligned = MatPool.Shared.Rent(sourceGray.Width, sourceGray.Height, referenceGray.Type());
             Cv2.WarpAffine(referenceGray, aligned, transform, sourceGray.Size(), InterpolationFlags.Linear, BorderTypes.Replicate);
 
             var baselineDifference = ComputeMeanAbsoluteDifference(sourceGray, referenceGray);
@@ -1079,9 +1144,7 @@ public class SurfaceDefectDetectionOperator : OperatorBase
 
             if (!string.IsNullOrEmpty(rejectedReason))
             {
-                aligned.Dispose();
-                aligned = null;
-                return referenceGray.Clone();
+                return null;
             }
 
             var result = aligned;
@@ -1090,19 +1153,31 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         }
         catch (Exception ex)
         {
-            aligned?.Dispose();
             alignmentScore = 0.0;
             alignmentShift = new Point2d(0, 0);
             rejectedReason = $"Alignment failed: {ex.Message}";
-            return referenceGray.Clone();
+            return null;
+        }
+        finally
+        {
+            ReturnMat(aligned);
+            ReturnMat(reference32);
+            ReturnMat(source32);
         }
     }
 
     private static double ComputeMeanAbsoluteDifference(Mat first, Mat second)
     {
-        using var diff = new Mat();
-        Cv2.Absdiff(first, second, diff);
-        return Cv2.Mean(diff).Val0;
+        Mat? diff = MatPool.Shared.Rent(first.Width, first.Height, first.Type());
+        try
+        {
+            Cv2.Absdiff(first, second, diff);
+            return Cv2.Mean(diff).Val0;
+        }
+        finally
+        {
+            ReturnMat(diff);
+        }
     }
 
     private static double ApplyThreshold(
@@ -1124,7 +1199,11 @@ public class SurfaceDefectDetectionOperator : OperatorBase
                 Cv2.MinMaxLoc(response, out double minVal, out double maxVal);
                 if (maxVal <= minVal)
                 {
-                    binary.Create(response.Size(), MatType.CV_8UC1);
+                    if (binary.Type() != MatType.CV_8UC1 || binary.Width != response.Width || binary.Height != response.Height)
+                    {
+                        binary.Create(response.Size(), MatType.CV_8UC1);
+                    }
+
                     binary.SetTo(Scalar.Black);
                     return minVal;
                 }
@@ -1150,16 +1229,162 @@ public class SurfaceDefectDetectionOperator : OperatorBase
 
     private static double ComputeRobustReferenceStatsThreshold(Mat response, double manualFloor, double sigma)
     {
-        using var responseByte = response.Depth() == MatType.CV_8U
-            ? response.Clone()
-            : OperatorImageDepthHelper.ConvertSingleChannelToByte(response, out _, out _);
+        Mat? converted = null;
+        try
+        {
+            Mat responseByte;
+            if (response.Depth() == MatType.CV_8U)
+            {
+                responseByte = response;
+            }
+            else
+            {
+                converted = ConvertSingleChannelToBytePooled(response);
+                responseByte = converted;
+            }
 
-        var histogram = BuildByteHistogram(responseByte);
-        var computedByte = SurfaceDefectDetectionCore.ComputeRobustReferenceStatsThresholdByte(histogram, manualFloor, sigma);
+            var histogram = BuildByteHistogram(responseByte);
+            var computedByte = SurfaceDefectDetectionCore.ComputeRobustReferenceStatsThresholdByte(histogram, manualFloor, sigma);
 
-        return response.Depth() == MatType.CV_8U
-            ? computedByte
-            : OperatorImageDepthHelper.ResolveThresholdToNativeRange(response, computedByte);
+            return response.Depth() == MatType.CV_8U
+                ? computedByte
+                : OperatorImageDepthHelper.ResolveThresholdToNativeRange(response, computedByte);
+        }
+        finally
+        {
+            ReturnMat(converted);
+        }
+    }
+
+    private static Mat EnsureSingleChannelGrayPooled(Mat src)
+    {
+        var channels = src.Channels();
+        Mat? gray = MatPool.Shared.Rent(src.Width, src.Height, MatType.MakeType(src.Depth(), 1));
+        try
+        {
+            if (channels == 1)
+            {
+                src.CopyTo(gray);
+            }
+            else if (channels == 3)
+            {
+                Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
+            }
+            else if (channels == 4)
+            {
+                Cv2.CvtColor(src, gray, ColorConversionCodes.BGRA2GRAY);
+            }
+            else
+            {
+                throw new InvalidOperationException($"Unsupported image channel count: {channels}. Expected 1, 3, or 4 channels.");
+            }
+
+            var output = gray;
+            gray = null;
+            return output;
+        }
+        finally
+        {
+            ReturnMat(gray);
+        }
+    }
+
+    private static Mat EnsureBgrColorPooled(Mat src)
+    {
+        var channels = src.Channels();
+        Mat? color = MatPool.Shared.Rent(src.Width, src.Height, MatType.MakeType(src.Depth(), 3));
+        try
+        {
+            if (channels == 3)
+            {
+                src.CopyTo(color);
+            }
+            else if (channels == 1)
+            {
+                Cv2.CvtColor(src, color, ColorConversionCodes.GRAY2BGR);
+            }
+            else if (channels == 4)
+            {
+                Cv2.CvtColor(src, color, ColorConversionCodes.BGRA2BGR);
+            }
+            else
+            {
+                throw new InvalidOperationException($"Unsupported image channel count: {channels}. Expected 1, 3, or 4 channels.");
+            }
+
+            var output = color;
+            color = null;
+            return output;
+        }
+        finally
+        {
+            ReturnMat(color);
+        }
+    }
+
+    private static Mat ConvertSingleChannelToBytePooled(Mat src)
+    {
+        if (src.Channels() != 1)
+        {
+            throw new ArgumentException("Expected a single-channel image.", nameof(src));
+        }
+
+        Cv2.MinMaxLoc(src, out double minValue, out double maxValue);
+        if (!double.IsFinite(minValue) || !double.IsFinite(maxValue))
+        {
+            throw new InvalidOperationException("Image contains non-finite values and cannot be normalized to 8-bit.");
+        }
+
+        Mat? converted = MatPool.Shared.Rent(src.Width, src.Height, MatType.CV_8UC1);
+        try
+        {
+            if (src.Depth() == MatType.CV_8U)
+            {
+                src.CopyTo(converted);
+            }
+            else if (maxValue <= minValue)
+            {
+                src.ConvertTo(converted, MatType.CV_8UC1, 0.0, 0.0);
+            }
+            else
+            {
+                var scale = 255.0 / (maxValue - minValue);
+                var shift = -minValue * scale;
+                src.ConvertTo(converted, MatType.CV_8UC1, scale, shift);
+            }
+
+            var output = converted;
+            converted = null;
+            return output;
+        }
+        finally
+        {
+            ReturnMat(converted);
+        }
+    }
+
+    private static Mat RentAndCopy(Mat source)
+    {
+        Mat? copy = MatPool.Shared.Rent(source.Width, source.Height, source.Type());
+        try
+        {
+            source.CopyTo(copy);
+            var output = copy;
+            copy = null;
+            return output;
+        }
+        finally
+        {
+            ReturnMat(copy);
+        }
+    }
+
+    private static void ReturnMat(Mat? mat)
+    {
+        if (mat is not null)
+        {
+            MatPool.Shared.Return(mat);
+        }
     }
 
     internal static unsafe int[] BuildByteHistogram(Mat image)
