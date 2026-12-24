@@ -128,9 +128,9 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
       </div>
       <div class="mt-3 text-[15px] font-semibold text-fg">未选择算子</div>
       <p class="mt-1.5 text-[13px] leading-relaxed text-fg-subtle">
-        请在画布中点击任意算子节点查看与编辑参数，或按
+        点击画布中的算子节点编辑参数，或按
         <kbd class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs text-fg-muted">Ctrl+K</kbd>
-        快速添加算子
+        快速添加
       </p>
     </div>
 

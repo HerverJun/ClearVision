@@ -117,7 +117,7 @@ const defectOptions = computed<UiSelectOption[]>(() =>
         />
 
         <span class="hidden md:inline text-xs text-fg-subtle">
-          默认查询 ≤ 7 天窗口（服务端上限 31 天 / 25,000 行）
+          默认查询近 7 天（单次最长 31 天）
         </span>
       </div>
 

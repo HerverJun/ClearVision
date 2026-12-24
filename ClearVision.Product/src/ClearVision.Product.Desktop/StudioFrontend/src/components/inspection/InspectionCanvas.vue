@@ -401,11 +401,17 @@ onBeforeUnmount(() => {
 
       <div
         v-else-if="!imageUrl"
-        class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-6 text-center text-xs text-slate-400"
+        class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-xs text-slate-400"
+        style="background-image: radial-gradient(circle, rgba(145, 189, 213, 0.14) 1px, transparent 1px); background-size: 28px 28px;"
         data-testid="inspection-canvas-empty"
       >
-        <ImageOff class="size-6 text-slate-500" />
-        <span>暂无检测结果图像，请点击「单次运行」「选图运行」或启动「连续运行」</span>
+        <span aria-hidden="true" class="relative mb-1 block size-10">
+          <span class="absolute top-1/2 left-0 h-px w-full -translate-y-1/2 bg-slate-500/35" />
+          <span class="absolute top-0 left-1/2 h-full w-px -translate-x-1/2 bg-slate-500/35" />
+          <span class="absolute top-1/2 left-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-info/45" />
+        </span>
+        <span class="text-slate-300/90">暂无检测图像</span>
+        <span class="text-[11px] text-slate-500">请先选择工程，点击「单次运行」「选图运行」或启动「连续运行」</span>
       </div>
     </div>
 

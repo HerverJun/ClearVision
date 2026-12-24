@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { Activity, AlertTriangle, Radio, RefreshCw, Search, Server, Timer } from 'lucide-vue-next';
+import { Activity, AlertTriangle, Radio, RefreshCw, Search, Server, Settings, Timer } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useStationsStore } from '@/stores/stations';
 import { Capabilities } from '@/lib/permissions';
@@ -336,7 +336,19 @@ onBeforeUnmount(() => {
           :loading="stationsStore.loadingFleet"
           :empty-hint="keyword.trim() || statusFilter !== 'all' ? '尝试调整搜索关键词或在线/离线筛选条件。' : undefined"
           @select="handleSelectStation"
-        />
+        >
+          <template v-if="!keyword.trim() && statusFilter === 'all'" #empty-action>
+            <UiButton
+              variant="secondary"
+              size="sm"
+              data-testid="btn-stations-goto-settings"
+              @click="router.push({ path: '/settings', query: { tab: 'station' } })"
+            >
+              <Settings class="size-3.5" />
+              <span>前往工站通讯设置</span>
+            </UiButton>
+          </template>
+        </StationFleetGrid>
       </div>
     </div>
 

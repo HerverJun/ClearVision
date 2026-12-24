@@ -334,7 +334,7 @@ onMounted(() => {
 
     <!-- 底部操作栏：单一主保存按钮 -->
     <footer class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card" data-testid="storage-settings-footer">
-      <p class="text-xs text-fg-subtle">仅提交文件存储配置（saveScope = storage），采用乐观锁版本控制。</p>
+      <p class="text-xs text-fg-subtle">仅保存文件存储设置，不会覆盖其他系统配置。</p>
       <div class="flex flex-wrap items-center gap-2">
         <UiButton variant="ghost" size="sm" :disabled="storageStore.loading || storageStore.saving" data-testid="btn-storage-reload" @click="handleLoadSettings">
           <RefreshCw class="size-3.5" :class="storageStore.loading && 'animate-spin'" />

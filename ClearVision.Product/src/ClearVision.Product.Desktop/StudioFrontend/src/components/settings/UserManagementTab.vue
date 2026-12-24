@@ -437,7 +437,7 @@ onMounted(() => {
       </div>
 
       <footer class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-3">
-        <p class="text-xs text-fg-subtle">仅提交安全策略域（saveScope = users，乐观锁版本控制），不覆盖其他系统设置。</p>
+        <p class="text-xs text-fg-subtle">仅保存安全策略设置，不会覆盖其他系统配置。</p>
         <div class="flex items-center gap-2">
           <UiButton variant="secondary" size="sm" :disabled="isSecurityReadOnly || !hasSecurityChanges || usersStore.savingSecurity" data-testid="btn-discard-security-policy" @click="handleDiscardSecurityChanges">
             <RotateCcw class="size-3.5" /><span>还原修改</span>

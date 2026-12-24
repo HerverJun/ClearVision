@@ -131,19 +131,19 @@ function selectTab(tab: SettingsTabId): void {
 
 <template>
   <div class="flex h-full overflow-hidden bg-bg" data-testid="settings-view">
-    <!-- Left Settings Navigation -->
-    <aside class="flex w-64 shrink-0 flex-col border-r border-border bg-surface">
-      <div class="shrink-0 border-b border-border px-4 py-3.5">
-        <h1 class="text-base font-semibold text-fg">系统设置</h1>
-        <p class="mt-0.5 text-xs text-fg-muted">常规、设备通讯、AI 模型与系统维护</p>
+    <!-- Left Settings Navigation (Compact Linear-style single-row items; all 9 visible without scroll) -->
+    <aside class="flex w-56 shrink-0 flex-col border-r border-border bg-surface">
+      <div class="shrink-0 border-b border-border px-4 py-3">
+        <h1 class="text-[15px] font-semibold text-fg">系统设置</h1>
       </div>
 
-      <nav class="flex flex-1 flex-col gap-1 overflow-y-auto p-2.5" aria-label="设置目录">
+      <nav class="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2" aria-label="设置目录">
         <button
           v-for="item in SETTINGS_TABS"
           :key="item.id"
           type="button"
-          class="relative flex w-full items-start gap-3 rounded-md border border-transparent px-3 py-2.5 text-left transition-colors duration-100 cursor-pointer"
+          :title="item.description"
+          class="relative flex h-9.5 w-full items-center gap-2.5 rounded-md border border-transparent px-3 text-left transition-colors duration-100 cursor-pointer"
           :class="
             activeTab === item.id
               ? 'text-action-soft-fg'
@@ -161,27 +161,15 @@ function selectTab(tab: SettingsTabId): void {
             data-testid="settings-active-pill"
             class="pointer-events-none absolute -inset-px rounded-md border border-action/65 bg-action-soft"
           />
-          <component :is="item.icon" class="relative z-10 mt-0.5 size-4.5 shrink-0" />
-          <span class="relative z-10 min-w-0">
-            <span
-              class="block text-[13.5px]"
-              :class="activeTab === item.id ? 'font-semibold' : 'font-medium text-fg'"
-            >
-              {{ item.label }}
-            </span>
-            <span class="mt-0.5 block text-xs leading-snug text-fg-subtle">
-              {{ item.description }}
-            </span>
+          <component :is="item.icon" class="relative z-10 size-4 shrink-0" />
+          <span
+            class="relative z-10 truncate text-[13.5px]"
+            :class="activeTab === item.id ? 'font-semibold' : 'font-medium'"
+          >
+            {{ item.label }}
           </span>
         </button>
       </nav>
-
-      <div
-        class="shrink-0 border-t border-border px-4 py-3 text-xs leading-relaxed text-fg-subtle"
-        data-testid="settings-footer-hint"
-      >
-        所有常规、设备通讯、AI 与系统维护配置均已集成于此。
-      </div>
     </aside>
 
     <!-- Right Content Pane -->

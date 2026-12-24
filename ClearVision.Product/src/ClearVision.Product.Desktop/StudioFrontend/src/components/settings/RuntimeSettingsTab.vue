@@ -290,7 +290,7 @@ onMounted(() => {
 
     <!-- 底部单一主保存操作栏 -->
     <footer class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card" data-testid="runtime-settings-footer">
-      <p class="text-xs text-fg-subtle">仅提交运行保护配置域（saveScope = runtime），不覆盖其他系统设置（乐观锁版本控制）。</p>
+      <p class="text-xs text-fg-subtle">仅保存运行保护设置，不会覆盖其他系统配置。</p>
       <div class="flex flex-wrap items-center gap-2">
         <UiButton variant="ghost" size="sm" :disabled="runtimeStore.loading || runtimeStore.saving" data-testid="btn-runtime-reload" @click="handleLoadSettings">
           <RefreshCw class="size-3.5" :class="runtimeStore.loading && 'animate-spin'" />
