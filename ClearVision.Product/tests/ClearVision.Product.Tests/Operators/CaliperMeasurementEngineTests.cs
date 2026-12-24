@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
 using Xunit;
@@ -111,6 +112,90 @@ public class CaliperMeasurementEngineTests
         Math.Abs(edges[0].PhysicalPositionPx - trueEdgePx).Should().BeLessThan(0.05);
         edges[0].Polarity.Should().Be(darkToLight ? CaliperEdgePolarity.DarkToLight : CaliperEdgePolarity.LightToDark);
         edges[0].Strength.Should().BeInRange(130.0, 180.0);
+    }
+
+    [Theory]
+    [InlineData(0.05, "DarkToLight")]
+    [InlineData(0.01, "DarkToLight")]
+    [InlineData(0.05, "LightToDark")]
+    [InlineData(0.01, "LightToDark")]
+    public void DetectEdgesGaussianDerivative_DenseOversamplingFastPath_ShouldPreserveSubpixelAccuracyAndStepGain(
+        double samplePitchPx,
+        string polarity)
+    {
+        const double trueEdgePx = 12.37;
+        const double lengthPx = 24.0;
+        var darkToLight = polarity == "DarkToLight";
+        var profile = BuildContinuousErfStepProfile(
+            lengthPx,
+            samplePitchPx,
+            trueEdgePx,
+            startLevel: darkToLight ? 40.0 : 210.0,
+            endLevel: darkToLight ? 210.0 : 40.0,
+            blurSigmaPx: 0.6);
+
+        var edges = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(
+            profile,
+            new CaliperGaussianDerivativeOptions(
+                EdgeThreshold: 18.0,
+                Polarity: polarity,
+                SigmaPx: 1.2,
+                SamplePitchPx: samplePitchPx));
+
+        edges.Should().ContainSingle();
+        Math.Abs(edges[0].PhysicalPositionPx - trueEdgePx).Should().BeLessThan(0.05);
+        edges[0].Polarity.Should().Be(darkToLight ? CaliperEdgePolarity.DarkToLight : CaliperEdgePolarity.LightToDark);
+        edges[0].Strength.Should().BeInRange(130.0, 180.0);
+    }
+
+    [Fact]
+    public void DetectEdgesGaussianDerivative_UltraDenseNarrowSpan4096Samples_ShouldStayOOfNAndRemainAccurate()
+    {
+        // Reproduces narrow-span dense radial profile: radiusSpan=1.0px, ProfileSampleCount=4096, sigmaPx=1.2 => sigmaSamples~4914
+        const int sampleCount = 4096;
+        const double spanPx = 1.0;
+        const double pitchPx = spanPx / (sampleCount - 1);
+        const double trueEdgePx = 0.52;
+        var profile = new double[sampleCount];
+        for (var i = 0; i < sampleCount; i++)
+        {
+            profile[i] = (i * pitchPx) >= trueEdgePx ? 210.0 : 40.0;
+        }
+
+        var options = new CaliperGaussianDerivativeOptions(
+            EdgeThreshold: 18.0,
+            Polarity: "DarkToLight",
+            SigmaPx: 1.2,
+            SamplePitchPx: pitchPx);
+
+        // Warmup + accuracy assertion (unit-step gain preserved without boundary attenuation even when sigmaSamples > N)
+        var first = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(profile, options);
+        first.Should().ContainSingle();
+        Math.Abs(first[0].PhysicalPositionPx - trueEdgePx).Should().BeLessThan(0.005);
+        first[0].Strength.Should().BeInRange(160.0, 180.0);
+
+        // 96 calipers equivalent workload on a noisy dense profile (every block non-zero) must finish in milliseconds
+        var rng = new Random(20261224);
+        var noisyProfile = new double[sampleCount];
+        for (var i = 0; i < sampleCount; i++)
+        {
+            noisyProfile[i] = profile[i] + ((rng.NextDouble() - 0.5) * 4.0);
+        }
+
+        var sw = Stopwatch.StartNew();
+        for (var caliper = 0; caliper < 96; caliper++)
+        {
+            var edges = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(noisyProfile, options);
+            edges.Should().ContainSingle();
+        }
+
+        sw.Stop();
+        sw.ElapsedMilliseconds.Should().BeLessThan(2000,
+            "O(N) multipole convolution must not scale with physical-space kernel width for dense radial profiles");
+
+        // Extreme microscopic pitch guard for EstimateStepEdgeThreshold (must not overflow int)
+        CaliperMeasurementEngine.EstimateStepEdgeThreshold(profile, samplePitchPx: 1e-8, sigmaPx: 1.2, minimumThreshold: 4.0)
+            .Should().BeApproximately(4.0, 1e-9);
     }
 
     [Fact]

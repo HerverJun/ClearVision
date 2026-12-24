@@ -45,6 +45,8 @@ public sealed record CaliperPairSelectionOptions(
 public static class CaliperMeasurementEngine
 {
     private const int CancellationCheckInterval = 256;
+    private const double DirectFirMaxSigmaSamples = 16.0;
+    private const double FastGaussianCutoffSigmas = 3.5;
 
     /// <summary>
     /// 计算垂直投影带上的算术均值或 Alpha-Trimmed Mean（裁剪首尾极值以抑制局部反光/划痕）。
@@ -149,10 +151,16 @@ public static class CaliperMeasurementEngine
 
         var pitch = double.IsFinite(samplePitchPx) && samplePitchPx > 1e-9 ? samplePitchPx : 1.0;
         var safeSigmaPx = double.IsFinite(sigmaPx) ? Math.Clamp(sigmaPx, 0.5, 10.0) : 1.2;
-        var step = Math.Max(1, (int)Math.Round(1.0 / pitch));
+        var samplesPerPixel = 1.0 / pitch;
+        if (samplesPerPixel > n)
+        {
+            return safeMin;
+        }
+
+        var step = Math.Max(1, (int)Math.Round(samplesPerPixel));
 
         // 扫描跨度过短（< ~4.5 px）时边缘本身主导大部分差分样本，直接回退至最小门限避免误杀真实低对比度边缘
-        if (n < (4 * step) + 5)
+        if (n < (4L * step) + 5L)
         {
             return safeMin;
         }
@@ -214,26 +222,9 @@ public static class CaliperMeasurementEngine
         var sigmaSamples = Math.Max(0.5, sigmaPx / pitch);
         var threshold = double.IsFinite(options.EdgeThreshold) ? Math.Max(0.5, options.EdgeThreshold) : 18.0;
 
-        var kernel = BuildStepNormalizedGaussianDerivativeKernel(sigmaSamples);
-        var radius = (kernel.Length - 1) / 2;
-        var response = new double[n];
-
-        for (var i = 0; i < n; i++)
-        {
-            if (i % CancellationCheckInterval == 0)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-
-            double acc = 0.0;
-            for (var k = -radius; k <= radius; k++)
-            {
-                var sampleIdx = Math.Clamp(i - k, 0, n - 1);
-                acc += profile[sampleIdx] * kernel[k + radius];
-            }
-
-            response[i] = acc;
-        }
+        var response = sigmaSamples <= DirectFirMaxSigmaSamples
+            ? ComputeDirectGaussianDerivativeResponse(profile, sigmaSamples, cancellationToken)
+            : ComputeFastGaussianDerivativeResponse(profile, sigmaSamples, cancellationToken);
 
         var minSepSamples = Math.Max(2.0, 1.5 * sigmaSamples);
         var evalRadius = Math.Clamp((int)Math.Ceiling(2.0 * sigmaSamples), 2, 12);
@@ -341,6 +332,140 @@ public static class CaliperMeasurementEngine
         }
 
         return edges;
+    }
+
+    private static double[] ComputeDirectGaussianDerivativeResponse(
+        IReadOnlyList<double> profile,
+        double sigmaSamples,
+        CancellationToken cancellationToken)
+    {
+        var n = profile.Count;
+        var kernel = BuildStepNormalizedGaussianDerivativeKernel(sigmaSamples);
+        var radius = (kernel.Length - 1) / 2;
+        var response = new double[n];
+
+        for (var i = 0; i < n; i++)
+        {
+            if (i % CancellationCheckInterval == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            double acc = 0.0;
+            for (var k = -radius; k <= radius; k++)
+            {
+                var sampleIdx = Math.Clamp(i - k, 0, n - 1);
+                acc += profile[sampleIdx] * kernel[k + radius];
+            }
+
+            response[i] = acc;
+        }
+
+        return response;
+    }
+
+    /// <summary>
+    /// 针对高过采样（sigmaSamples &gt; DirectFirMaxSigmaSamples）的 O(N) 分块多极高斯导数卷积：
+    /// 利用分部求和恒等式 (f * g'_sigma)[i] = sum_j (f[j+1] - f[j]) * exp(-(i - j - 0.5)^2 / (2*sigma^2))，
+    /// 将相邻差分聚合到宽度约为 sigma/4 的块内做二阶泰勒矩展开，彻底消除核宽随采样密度爆炸，同时保持阶跃单位增益与零边界衰减。
+    /// </summary>
+    private static double[] ComputeFastGaussianDerivativeResponse(
+        IReadOnlyList<double> profile,
+        double sigmaSamples,
+        CancellationToken cancellationToken)
+    {
+        var n = profile.Count;
+        var diffCount = n - 1;
+        var blockSize = (int)Math.Min(Math.Max(2.0, Math.Floor(sigmaSamples / 4.0)), Math.Max(2, diffCount));
+        var blockCount = (diffCount + blockSize - 1) / blockSize;
+
+        var s0 = new double[blockCount];
+        var s1 = new double[blockCount];
+        var s2 = new double[blockCount];
+        var blockCenters = new double[blockCount];
+
+        for (var q = 0; q < blockCount; q++)
+        {
+            var start = q * blockSize;
+            var end = Math.Min(diffCount, start + blockSize);
+            var center = 0.5 * (start + end);
+            blockCenters[q] = center;
+
+            double m0 = 0.0;
+            double m1 = 0.0;
+            double m2 = 0.0;
+            for (var j = start; j < end; j++)
+            {
+                if (j % CancellationCheckInterval == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                var df = profile[j + 1] - profile[j];
+                if (df == 0.0)
+                {
+                    continue;
+                }
+
+                var delta = (j + 0.5) - center;
+                m0 += df;
+                m1 += df * delta;
+                m2 += df * delta * delta;
+            }
+
+            s0[q] = m0;
+            s1[q] = m1;
+            s2[q] = m2;
+        }
+
+        var response = new double[n];
+        var sigmaSq = sigmaSamples * sigmaSamples;
+        var invSigmaSq = 1.0 / sigmaSq;
+        var halfInvSigmaSq = 0.5 * invSigmaSq;
+        var halfInvSigma4 = 0.5 * invSigmaSq * invSigmaSq;
+        var cutoff = (FastGaussianCutoffSigmas * sigmaSamples) + (0.5 * blockSize);
+        var stepRatio = Math.Exp(-invSigmaSq);
+
+        for (var q = 0; q < blockCount; q++)
+        {
+            var m0 = s0[q];
+            var m1 = s1[q];
+            var m2 = s2[q];
+            if (m0 == 0.0 && m1 == 0.0 && m2 == 0.0)
+            {
+                continue;
+            }
+
+            var center = blockCenters[q];
+            var iStart = (int)Math.Clamp(Math.Floor(center - cutoff), 0.0, n - 1.0);
+            var iEnd = (int)Math.Clamp(Math.Ceiling(center + cutoff), 0.0, n - 1.0);
+            var u = iStart - center;
+            var w = Math.Exp(-(u * u) * halfInvSigmaSq);
+            var r = Math.Exp(-((2.0 * u) + 1.0) * halfInvSigmaSq);
+
+            for (var i = iStart; i <= iEnd; i++)
+            {
+                if ((i - iStart) % CancellationCheckInterval == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (i != iStart)
+                    {
+                        u = i - center;
+                        w = Math.Exp(-(u * u) * halfInvSigmaSq);
+                        r = Math.Exp(-((2.0 * u) + 1.0) * halfInvSigmaSq);
+                    }
+                }
+
+                var poly = m0 + (u * invSigmaSq * m1) + (((u * u) - sigmaSq) * halfInvSigma4 * m2);
+                response[i] += w * poly;
+
+                u += 1.0;
+                w *= r;
+                r *= stepRatio;
+            }
+        }
+
+        return response;
     }
 
     /// <summary>

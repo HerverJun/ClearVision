@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-24T15:18:16.3124924+08:00",
-  "generationFingerprint": "0B6387ACB1D951810A5AC08361F5D55DCF00756600C029844447D4DA5F9E0A31",
+  "generatedAt": "2026-12-24T15:50:35.0553834+08:00",
+  "generationFingerprint": "C7E4DB9CB8B19898FFD324031DBB6E17218E2F917D0FCCFCF8547EF2EF409BC1",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -43152,7 +43152,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "76FFD35E8FCA1F6B89131B4E25DCE0D1249213907620ECE180321FD61831D9CF",
+      "generationFingerprint": "0824782F0D742FFD3E3302C504B5861F0BECDD5EC03D22838E28F275F9505676",
       "docPath": "算子资料/算子名片/ArcCaliper.md"
     },
     {
@@ -44137,7 +44137,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "900F2687F2FF6B802A508E309A81AF10DD404FE4E79D6A5D299C6DE4657FABFF",
+      "generationFingerprint": "26653D0864EA1581F44133CFFA00073DAB0781914D841F1DA10349DF85B8D1B8",
       "docPath": "算子资料/算子名片/CaliperTool.md"
     },
     {
@@ -45891,7 +45891,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "C789E40BB596BA207BE190B46D980DE34BEEA67B63D9A8CD27A25CDD4F7A554C",
+      "generationFingerprint": "30829A9CD64C1631CF89857AB6A8BB0E1CB0AC533DEAA12284ADC846C385C09F",
       "docPath": "算子资料/算子名片/CircleMeasurement.md"
     },
     {
@@ -47119,7 +47119,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "1F120FDA41F666D509D1E82E0E4C1D752F314F393F1800C6CA53B386D4588D44",
+      "generationFingerprint": "FDA37672DAA3FD9D3227FE0681B2A4B87A2320392350FBA5D3CBCACDA9FDC3C0",
       "docPath": "算子资料/算子名片/GapMeasurement.md"
     },
     {
@@ -49320,7 +49320,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "65DB707BABE9D1E8F88E60DD8F6DC9DB8D43266A1CD3AFF6F919FD268651CDCE",
+      "generationFingerprint": "0E607182AC878DB988E7C8CBB7A1E1BC163758DC14DBEE9927496D3C687986FD",
       "docPath": "算子资料/算子名片/LineMeasurement.md"
     },
     {
@@ -52048,7 +52048,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementCore",
         "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementImageContractProvider"
       ],
-      "generationFingerprint": "573983AD6EAFC43AA993ADF9750173D4FD2C2861581D5303DB31F7E138CB5ABA",
+      "generationFingerprint": "B2F88BF6094268A8DDA2BDD76EA70EF14FE599FD4B09B8FA2EF46365084B4F1E",
       "docPath": "算子资料/算子名片/WidthMeasurement.md"
     },
     {
