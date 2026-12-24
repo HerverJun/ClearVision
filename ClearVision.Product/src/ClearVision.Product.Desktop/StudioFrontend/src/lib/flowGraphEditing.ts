@@ -27,6 +27,7 @@ export interface StudioCanvasOverlayContext {
   nodeRuntimeStatuses: { readonly value: ReadonlyMap<string, NodeRuntimeStatus> };
   onToggleExpand: (nodeId: string) => void;
   onRefreshNodeInternals: (nodeId: string) => void;
+  onSelectNodeIntent?: (nodeId: string, event: MouseEvent) => void;
   onRunNode: (nodeId: string) => void;
   onToggleDisabled: (nodeId: string) => void;
   onDuplicateNode: (nodeId: string) => void;

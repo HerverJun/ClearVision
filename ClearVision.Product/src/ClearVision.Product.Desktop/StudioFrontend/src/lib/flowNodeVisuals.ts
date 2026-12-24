@@ -225,8 +225,10 @@ export function buildNodeRuntimeStatuses(options: {
   previewLoading: boolean;
   previewError: string | null;
   selectedNodeId: string | null;
+  previewTargetNodeId?: string | null;
+  persistedStatuses?: ReadonlyMap<string, NodeRuntimeStatus> | null;
 }): ReadonlyMap<string, NodeRuntimeStatus> {
-  const map = new Map<string, NodeRuntimeStatus>();
+  const map = new Map<string, NodeRuntimeStatus>(options.persistedStatuses ?? undefined);
   const res = options.previewResult;
   if (res?.executedOperators?.length) {
     for (const op of res.executedOperators) {
@@ -244,8 +246,9 @@ export function buildNodeRuntimeStatuses(options: {
       errorMessage: res.errorMessage ?? null,
     });
   }
-  if (options.previewLoading && options.selectedNodeId) {
-    map.set(options.selectedNodeId, { state: 'running' });
+  const activeRunningId = options.previewTargetNodeId ?? options.selectedNodeId;
+  if (options.previewLoading && activeRunningId) {
+    map.set(activeRunningId, { state: 'running' });
   } else if (options.previewError && options.selectedNodeId && !map.has(options.selectedNodeId)) {
     map.set(options.selectedNodeId, { state: 'error', errorMessage: options.previewError });
   }

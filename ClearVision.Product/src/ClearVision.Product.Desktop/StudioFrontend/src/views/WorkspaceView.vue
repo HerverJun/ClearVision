@@ -74,6 +74,8 @@ const nodeRuntimeStatuses = computed(() =>
     previewLoading: workspace.previewLoading,
     previewError: workspace.previewError,
     selectedNodeId: workspace.selectedNode?.id ?? null,
+    previewTargetNodeId: workspace.previewTargetNodeId,
+    persistedStatuses: workspace.nodeExecutionStatuses,
   })
 );
 const wireAssistFlow = computed<ProjectFlowData | null>(() => {
@@ -156,6 +158,7 @@ function handleApplyDecisionConfiguration(config: DecisionConfigurationDto | nul
 function handleApplyTemplateFlow(payload: { template: FlowTemplateDto; flow: ProjectFlowData }): void {
   const clonedFlow = structuredClone(payload.flow);
   canvasFlow.value = clonedFlow;
+  workspace.resetPreviewSession();
   workspace.setSelectedNode(null);
   const removedBindings = cleanBindingsForTemplateFlow(clonedFlow);
 
@@ -340,8 +343,19 @@ async function handlePreviewNode(nodeId?: string): Promise<void> {
     pushToast('请先选中一个算子节点', 'warning');
     return;
   }
+  if (workspace.selectedNode?.id !== targetId) {
+    canvasHostRef.value?.selectNode(targetId);
+  }
+  if (previewCollapsed.value) {
+    togglePreviewPanel();
+  }
   const res = await workspace.previewNode(targetId);
   if (!res?.success && workspace.previewError) pushToast(workspace.previewError, 'error');
+}
+
+function handleSelectChainOperator(operatorId: string): void {
+  if (!operatorId || workspace.selectedNode?.id === operatorId) return;
+  canvasHostRef.value?.selectNode(operatorId);
 }
 
 async function handleExportCurrent(): Promise<void> {
@@ -570,6 +584,7 @@ onUnmounted(() => {
               @select-input-image="(payload) => workspace.setPreviewInputImage(payload.base64, payload.fileName)"
               @toggle-auto-preview="(enabled) => workspace.setAutoPreviewEnabled(enabled)"
               @manual-preview="handlePreviewNode()" @cancel-preview="workspace.cancelPreview()"
+              @select-operator="handleSelectChainOperator"
             >
               <template #assist-bar="{ node }">
                 <WireSequenceAssistBar

@@ -169,7 +169,8 @@ provide(STUDIO_CANVAS_OVERLAY_KEY, {
   nodeRuntimeStatuses: runtimeStatusMap,
   onToggleExpand: mutations.toggleNodeExpanded,
   onRefreshNodeInternals: (nodeId: string) => refreshNodeInternals(nodeId),
-  onRunNode: (nodeId: string) => { if (!props.readOnly) emit('run-node', nodeId); },
+  onSelectNodeIntent: handleNodePointerSelect,
+  onRunNode: runNode,
   onToggleDisabled: (nodeId: string) => { mutations.toggleNodeDisabled(nodeId); },
   onDuplicateNode: (nodeId: string) => { mutations.duplicateNodeOrSelection(nodeId); },
   onDeleteNode: (nodeId: string) => { mutations.deleteNodeById(nodeId); },
@@ -215,8 +216,13 @@ function handleNodesInitialized(): void {
 
 function selectEdge(edgeId: string): void {
   closeContextMenu();
-  nodes.value = nodes.value.map((n) => (n.selected ? { ...n, selected: false } : n));
-  edges.value = edges.value.map((e) => ({ ...e, selected: e.id === edgeId }));
+  const graphEdge = vueFlow.findEdge(edgeId);
+  if (graphEdge) {
+    vueFlow.addSelectedEdges([graphEdge]);
+  } else {
+    nodes.value = nodes.value.map((n) => (n.selected ? { ...n, selected: false } : n));
+    edges.value = edges.value.map((e) => ({ ...e, selected: e.id === edgeId }));
+  }
   emitSelection(null);
   const diag = incompatibleEdges.value.find((d) => d.edgeId === edgeId);
   if (diag) pushToast(diag.message, 'warning', 4000);
@@ -224,10 +230,49 @@ function selectEdge(edgeId: string): void {
 
 function selectNode(nodeId: string | null): boolean {
   if (nodeId && !nodes.value.some((n) => n.id === nodeId)) return false;
-  nodes.value = nodes.value.map((n) => ({ ...n, selected: nodeId !== null && n.id === nodeId }));
-  edges.value = edges.value.map((e) => ({ ...e, selected: false }));
+  if (nodeId === null) {
+    vueFlow.removeSelectedElements();
+    if (nodes.value.some((n) => n.selected)) {
+      nodes.value = nodes.value.map((n) => (n.selected ? { ...n, selected: false } : n));
+    }
+    emitSelection(null);
+    return true;
+  }
+
+  const graphNode = vueFlow.findNode(nodeId);
+  if (graphNode) {
+    const currentSelected = vueFlow.getSelectedNodes.value;
+    const alreadySoleSelected = currentSelected.length === 1 && currentSelected[0]?.id === nodeId;
+    if (!alreadySoleSelected) {
+      if (vueFlow.multiSelectionActive.value) {
+        vueFlow.removeSelectedElements();
+      }
+      vueFlow.addSelectedNodes([graphNode]);
+    }
+  } else {
+    nodes.value = nodes.value.map((n) => ({ ...n, selected: n.id === nodeId }));
+    edges.value = edges.value.map((e) => ({ ...e, selected: false }));
+  }
   emitSelection(nodeId);
   return true;
+}
+
+function handleNodePointerSelect(nodeId: string, event: MouseEvent): void {
+  closeContextMenu();
+  if (event.shiftKey || event.ctrlKey || event.metaKey) return;
+  const currentSelected = vueFlow.getSelectedNodes.value;
+  if (currentSelected.length > 1 && currentSelected.some((n) => n.id === nodeId)) {
+    if (selectedNodeId.value !== nodeId) emitSelection(nodeId);
+    return;
+  }
+  selectNode(nodeId);
+}
+
+function runNode(nodeId: string): void {
+  if (props.readOnly) return;
+  closeContextMenu();
+  if (!selectNode(nodeId)) return;
+  emit('run-node', nodeId);
 }
 
 function serializeFlow(): ProjectFlowData | null {
@@ -372,6 +417,24 @@ watch(() => props.flow, (nextFlow) => syncFlowIntoCanvas(nextFlow));
 watch(() => props.globalVariables, (nextSchema) => setGlobalVariableSchema(nextSchema ?? null));
 watch(() => props.readOnly, (ro) => { if (ro) { isDragOver.value = false; activeConnection.value = null; closeContextMenu(); } });
 watch(() => vueFlow.viewport.value.zoom, syncZoomBadge);
+watch(
+  () => vueFlow.getSelectedNodes.value.map((n) => n.id),
+  (selectedIds) => {
+    if (selectedIds.length === 0) {
+      if (selectedNodeId.value !== null && vueFlow.getNodes.value.length > 0) {
+        emitSelection(null);
+      }
+      return;
+    }
+    const nextId =
+      selectedNodeId.value && selectedIds.includes(selectedNodeId.value)
+        ? selectedNodeId.value
+        : selectedIds[selectedIds.length - 1]!;
+    if (nextId !== selectedNodeId.value) {
+      emitSelection(nextId);
+    }
+  }
+);
 
 onMounted(() => {
   window.addEventListener('keydown', handleWindowKeyDown);
@@ -438,14 +501,14 @@ defineExpose({
       @connect="handleConnect"
       @connect-start="handleConnectStart"
       @connect-end="handleConnectEnd"
-      @node-click="(evt) => { closeContextMenu(); emitSelection(evt.node.id); }"
+      @node-click="(evt) => { closeContextMenu(); if (selectedNodeId !== evt.node.id) emitSelection(evt.node.id); }"
       @node-mouse-enter="(evt) => { rawHoveredNodeId = evt.node.id; }"
       @node-mouse-leave="(evt) => { if (rawHoveredNodeId === evt.node.id) rawHoveredNodeId = null; }"
       @edge-click="(evt) => selectEdge(evt.edge.id)"
       @pane-click="() => { closeContextMenu(); if (selectedNodeId !== null) emitSelection(null); }"
       @node-context-menu="handleNodeContextMenu"
       @pane-context-menu="handlePaneContextMenu"
-      @node-drag-start="() => { closeContextMenu(); mutations.beginNodeDrag(); }"
+      @node-drag-start="(evt) => { closeContextMenu(); if (evt.node?.id && selectedNodeId !== evt.node.id) emitSelection(evt.node.id); mutations.beginNodeDrag(); }"
       @node-drag-stop="mutations.endNodeDrag"
       @nodes-initialized="handleNodesInitialized"
     >
@@ -497,7 +560,7 @@ defineExpose({
       @fit-view="fitToView"
       @toggle-minimap="showMinimap = !showMinimap"
       @close-menu="closeContextMenu"
-      @run-node="(id) => emit('run-node', id)"
+      @run-node="runNode"
       @toggle-disabled="mutations.toggleNodeDisabled"
       @duplicate-node="mutations.duplicateNodeOrSelection"
       @open-help="openNodeHelp"

@@ -172,6 +172,18 @@ watch(
 
 onBeforeUnmount(clearFlashTimer);
 
+function handleCardMouseDown(event: MouseEvent): void {
+  const target = event.target instanceof Element ? event.target : null;
+  if (
+    target?.closest(
+      '.vue-flow__handle, button, input, select, textarea, [data-testid="node-quick-toolbar"]'
+    )
+  ) {
+    return;
+  }
+  overlay?.onSelectNodeIntent?.(props.id, event);
+}
+
 const cardStateClass = computed(() => {
   if (props.selected) {
     return 'border-action ring-2 ring-action/25 cv-shadow-float';
@@ -201,11 +213,12 @@ const cardStateClass = computed(() => {
     :data-operator-type="data.operatorType"
     :data-expanded="isExpanded ? 'true' : 'false'"
     :data-runtime-state="runtimeStatus?.state ?? 'idle'"
+    @mousedown.left="handleCardMouseDown"
     @dblclick.stop="overlay?.onRunNode(id)"
   >
     <!-- n8n 风格悬停/选中快捷操作浮条（底部留透明热区，防鼠标移动闪烁） -->
     <div
-      class="absolute -top-9 left-1/2 z-30 -translate-x-1/2 pb-2 transition-all duration-150"
+      class="nodrag nopan absolute -top-9 left-1/2 z-30 -translate-x-1/2 pb-2 transition-all duration-150"
       :class="
         selected
           ? 'opacity-100 translate-y-0 pointer-events-auto'
@@ -371,7 +384,7 @@ const cardStateClass = computed(() => {
     <!-- 端口行区（Handle 精准锚定卡片左右边线） -->
     <div
       v-if="isExpanded && baselineCollapsedPorts.totalHiddenCount > 0"
-      class="flex items-center justify-between border-b border-border/55 bg-toolbar/55 px-2.5 py-1 text-[10.5px] text-fg-muted"
+      class="nodrag nopan flex items-center justify-between border-b border-border/55 bg-toolbar/55 px-2.5 py-1 text-[10.5px] text-fg-muted"
       @mousedown.stop
       @click.stop
     >
@@ -481,7 +494,7 @@ const cardStateClass = computed(() => {
     <!-- 次级端口折叠/展开底栏（状态仅保留在前端内存，不污染工程文件） -->
     <div
       v-if="canToggleExpand"
-      class="border-t border-border/65 px-2 py-1"
+      class="nodrag nopan border-t border-border/65 px-2 py-1"
       @mousedown.stop
       @click.stop
     >
