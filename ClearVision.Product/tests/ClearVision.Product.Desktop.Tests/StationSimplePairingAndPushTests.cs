@@ -441,6 +441,32 @@ public sealed class StationSimplePairingAndPushTests
                 using var passcodeRes = await client.SendAsync(passcodeReq);
                 passcodeRes.StatusCode.Should().Be(HttpStatusCode.OK);
             }
+
+            // Codex P1 regression: hot-switching back to LocalLoopback must immediately revoke remote hub auth
+            // even if a remote WebSocket connection bypassed the initial HTTP middleware check earlier.
+            using (var loopbackRes = await adminClient.PutAsJsonAsync("/api/station-communication/settings", new
+            {
+                mode = "LocalLoopback",
+                authMode = "TrustedLan",
+                port = 5000,
+                lanHost = "192.168.1.10",
+                localStationSyncEnabled = true
+            }))
+            {
+                loopbackRes.StatusCode.Should().Be(HttpStatusCode.OK);
+                using var doc = JsonDocument.Parse(await loopbackRes.Content.ReadAsStringAsync());
+                doc.RootElement.GetProperty("requiresRestart").GetProperty("studio").GetBoolean().Should().BeFalse();
+            }
+
+            var authService = app.Services.GetRequiredService<StationIngressAuthService>();
+            var remoteHubContext = new DefaultHttpContext();
+            remoteHubContext.Connection.RemoteIpAddress = IPAddress.Parse("192.168.1.50");
+            authService.TryAuthorize(remoteHubContext, out var loopbackReason).Should().BeFalse();
+            loopbackReason.Should().Contain("loopback");
+
+            var localHubContext = new DefaultHttpContext();
+            localHubContext.Connection.RemoteIpAddress = IPAddress.Loopback;
+            authService.TryAuthorize(localHubContext, out _).Should().BeTrue();
         }
         finally
         {
@@ -553,6 +579,40 @@ public sealed class StationSimplePairingAndPushTests
             updated.SharedToken.Should().BeEmpty();
             options.Enabled.Should().BeTrue();
             options.SharedToken.Should().BeEmpty();
+
+            // Codex P2 regression: an immediate external edit right after SaveConnectionSettings must not be dropped.
+            var secondChangeTcs = new TaskCompletionSource<StationSyncConnectionSettings>(TaskCreationOptions.RunContinuationsAsynchronously);
+            store.ConnectionSettingsChanged += (_, next) =>
+            {
+                if (string.Equals(next.SharedToken, "after-local-save", StringComparison.Ordinal))
+                {
+                    secondChangeTcs.TrySetResult(next);
+                }
+            };
+
+            store.SaveConnectionSettings(new StationSyncConnectionSettings
+            {
+                Enabled = true,
+                StudioBaseUrl = "http://127.0.0.1:5000",
+                SharedToken = "local-save-token"
+            });
+
+            var immediateExternalPayload = """
+                {
+                  "GenerationId": "gen-external-2",
+                  "StationSync": {
+                    "Enabled": true,
+                    "StudioBaseUrl": "http://127.0.0.1:5000",
+                    "StudioHubUrl": "",
+                    "SharedToken": "after-local-save"
+                  }
+                }
+                """;
+            await File.WriteAllTextAsync(settingsPath, immediateExternalPayload, Encoding.UTF8);
+
+            var secondCompleted = await Task.WhenAny(secondChangeTcs.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+            secondCompleted.Should().Be(secondChangeTcs.Task, "external edits right after SaveConnectionSettings must still hot-reload");
+            options.SharedToken.Should().Be("after-local-save");
         }
         finally
         {

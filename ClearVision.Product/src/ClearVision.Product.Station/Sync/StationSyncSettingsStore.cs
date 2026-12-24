@@ -19,7 +19,6 @@ public sealed class StationSyncSettingsStore : IDisposable
     private readonly string _appliedMarkerPath;
     private FileSystemWatcher? _watcher;
     private System.Threading.Timer? _reloadDebounceTimer;
-    private DateTimeOffset _suppressWatchUntilUtc = DateTimeOffset.MinValue;
     private bool _disposed;
 
     public StationSyncSettingsStore(IOptions<StationSyncOptions> options)
@@ -81,7 +80,6 @@ public sealed class StationSyncSettingsStore : IDisposable
             stationSync["SharedToken"] = saved.SharedToken;
 
             WriteDocumentCore(root);
-            _suppressWatchUntilUtc = DateTimeOffset.UtcNow.AddSeconds(1);
             ApplyToLiveOptions(saved);
             MarkSettingsAppliedCore();
         }
@@ -148,7 +146,7 @@ public sealed class StationSyncSettingsStore : IDisposable
     {
         lock (_gate)
         {
-            if (_disposed || DateTimeOffset.UtcNow < _suppressWatchUntilUtc)
+            if (_disposed)
             {
                 return;
             }
@@ -162,7 +160,7 @@ public sealed class StationSyncSettingsStore : IDisposable
         StationSyncConnectionSettings? reloaded = null;
         lock (_gate)
         {
-            if (_disposed || DateTimeOffset.UtcNow < _suppressWatchUntilUtc)
+            if (_disposed)
             {
                 return;
             }
