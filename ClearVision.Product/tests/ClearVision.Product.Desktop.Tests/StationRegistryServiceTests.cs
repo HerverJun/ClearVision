@@ -943,6 +943,42 @@ public sealed class StationRegistryServiceTests
     }
 
     [Fact]
+    public void GetRecentCommands_ShouldPreservePersistedHistoryAfterNewCommandCached()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"cv-station-history-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            var dbPath = Path.Combine(tempRoot, "clearvision.db");
+            var services = new ServiceCollection();
+            services.AddDbContext<VisionDbContext>(options => options.UseSqlite($"Data Source={dbPath}"));
+            using var provider = services.BuildServiceProvider();
+            using (var scope = provider.CreateScope())
+            {
+                scope.ServiceProvider.GetRequiredService<VisionDbContext>().Database.EnsureCreated();
+            }
+
+            var store = CreateCentralStore(provider);
+            var historical = store.CreateCommand("station-history", StationCommandType.ReloadPackage, "{}", "admin", TimeSpan.FromMinutes(10));
+
+            // 模拟服务重启：新 Registry 内存为空，随后下发一条新指令并缓存
+            var restartedRegistry = new StationRegistryService(
+                Options.Create(new StationIngressOptions()),
+                NullLogger<StationRegistryService>.Instance,
+                store);
+            var latest = store.CreateCommand("station-history", StationCommandType.Ping, "{}", "admin", TimeSpan.FromMinutes(10));
+            restartedRegistry.RecordCreatedCommand(latest);
+
+            var commands = restartedRegistry.GetRecentCommands("station-history", 50);
+            commands.Select(c => c.CommandId).Should().Contain([historical.CommandId, latest.CommandId]);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public void GetSseSnapshot_ShouldIncludeRecentResultEnvelope()
     {
         var registry = CreateRegistry();
