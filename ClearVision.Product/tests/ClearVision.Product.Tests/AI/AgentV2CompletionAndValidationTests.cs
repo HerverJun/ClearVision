@@ -1531,4 +1531,256 @@ public sealed class AgentV2CompletionAndValidationTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task MultiImageSandbox_ShouldSupportPerNodeInputs_BlockUnboundMultiAcq_AllowOnlineTemplateMatch_AndEnforceTurnLimit()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            await using var provider = CreateCoreProvider();
+            var factory = provider.GetRequiredService<IOperatorFactory>();
+
+            // 1. 支持在线 Template 端口的匹配算子：TemplatePath 为空时无 FileRead，非空时标为 FileRead
+            var templateMatchTypes = new[]
+            {
+                OperatorType.ShapeMatching,
+                OperatorType.AkazeFeatureMatch,
+                OperatorType.OrbFeatureMatch,
+                OperatorType.GradientShapeMatch,
+                OperatorType.PyramidShapeMatch,
+                OperatorType.PlanarMatching,
+                OperatorType.LocalDeformableMatching
+            };
+            foreach (var matchType in templateMatchTypes)
+            {
+                var onlineOp = factory.CreateOperator(matchType, $"online_{matchType}", 0, 0);
+                ExecutionSideEffectCatalog.GetCapabilities(onlineOp).HasFlag(ExecutionSideEffect.FileRead).Should().BeFalse(
+                    $"{matchType} 未配置 TemplatePath 时通过在线 Template 端口不应触发 FileRead");
+
+                onlineOp.UpdateParameter("TemplatePath", @"C:\templates\golden.png");
+                var offlineCaps = ExecutionSideEffectCatalog.GetCapabilities(onlineOp);
+                offlineCaps.HasFlag(ExecutionSideEffect.FileRead).Should().BeTrue(
+                    $"{matchType} 配置 TemplatePath 时必须标为 FileRead");
+                ExecutionSideEffectCatalog.GetCapabilityParameterName(onlineOp, ExecutionSideEffect.FileRead)
+                    .Should().Be("TemplatePath");
+            }
+
+            // 2. 真实 FlowExecutionService + GovernedFlowExecutionService 端到端验证双 ImageAcquisition 独立样本输入（纯托管零 OpenCV 依赖）
+            using var rawEngine = new FlowExecutionService(
+                [new StubManagedAcquisitionExecutor(), new StubManagedImageDiffExecutor()],
+                NullLogger<FlowExecutionService>.Instance,
+                new VariableContext());
+            var governedExec = new GovernedFlowExecutionService(rawEngine);
+            var state = new AgentV2SessionState(tempDir);
+            var builder = new AgentV2FlowDraftBuilder(factory);
+            var tools = new AgentV2VisionTools(factory, builder, new AgentV2SandboxRunner(governedExec), state);
+
+            var basePath = Path.Combine(tempDir, "base.png");
+            var comparePath = Path.Combine(tempDir, "compare.png");
+            await File.WriteAllBytesAsync(basePath, Encoding.UTF8.GetBytes("BASE_IMG"));
+            await File.WriteAllBytesAsync(comparePath, Encoding.UTF8.GetBytes("COMP_IMG"));
+            state.RegisterSampleImage(new AgentV2ImageArtifact(
+                "img_base", 0, "user", Guid.Empty, "base.png",
+                OperatorType.ImageAcquisition, AgentV2ImageRole.Input, "Upload", basePath, 64, 64, "base"));
+            state.RegisterSampleImage(new AgentV2ImageArtifact(
+                "img_compare", 0, "user", Guid.Empty, "compare.png",
+                OperatorType.ImageAcquisition, AgentV2ImageRole.Input, "Upload", comparePath, 64, 64, "compare"));
+
+            var dualNodes = """
+                [
+                  {"alias":"acq_base","operatorType":"ImageAcquisition","name":"基准图采集"},
+                  {"alias":"acq_compare","operatorType":"ImageAcquisition","name":"对比图采集"},
+                  {"alias":"diff","operatorType":"ImageDiff","name":"差异对比"}
+                ]
+                """;
+            var dualConns = """
+                [
+                  {"sourceNode":"acq_base","sourcePort":"Image","targetNode":"diff","targetPort":"BaseImage"},
+                  {"sourceNode":"acq_compare","sourcePort":"Image","targetNode":"diff","targetPort":"CompareImage"}
+                ]
+                """;
+            using (var draftDoc = JsonDocument.Parse(tools.SetFlowDraft(dualNodes, dualConns, "双图对比")))
+            {
+                draftDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+            }
+
+            // 2a. 未传 nodeImageBindingsJson 时必须阻断，防止两个采集节点静默拿到同一张图
+            using (var missingBindDoc = JsonDocument.Parse(await tools.RunFlowOnImage()))
+            {
+                missingBindDoc.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+                missingBindDoc.RootElement.GetProperty("error").GetString()
+                    .Should().Contain("acq_base").And.Contain("acq_compare").And.Contain("nodeImageBindingsJson");
+            }
+
+            // 2b. 只绑了一个采集节点时也必须阻断并指明缺失节点
+            using (var partialBindDoc = JsonDocument.Parse(await tools.RunFlowOnImage(
+                nodeImageBindingsJson: """{"acq_base":"img_base"}""")))
+            {
+                partialBindDoc.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+                partialBindDoc.RootElement.GetProperty("error").GetString().Should().Contain("acq_compare");
+            }
+
+            // 2c. 绑定两张不同图：通过真实 GovernedFlowExecutionService + SandboxDraft，两个采集节点收到各自独立字节，DiffRate=1.0
+            using (var diffDoc = JsonDocument.Parse(await tools.RunFlowOnImage(
+                nodeImageBindingsJson: """{"acq_base":"img_base","acq_compare":"img_compare"}""")))
+            {
+                diffDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+                var diffNode = diffDoc.RootElement.GetProperty("nodes").EnumerateArray()
+                    .First(n => n.GetProperty("nodeAlias").GetString() == "diff");
+                diffNode.GetProperty("outputs").GetProperty("DiffRate").GetDouble().Should().Be(1.0);
+                diffNode.GetProperty("outputs").GetProperty("BaseTag").GetString().Should().Be("BASE_IMG");
+                diffNode.GetProperty("outputs").GetProperty("CompareTag").GetString().Should().Be("COMP_IMG");
+            }
+
+            var activeBindings = state.GetActiveFlowNodeSampleBindings();
+            activeBindings[state.AliasToNodeId["acq_base"].ToString()].Should().Be("img_base");
+            activeBindings[state.AliasToNodeId["acq_compare"].ToString()].Should().Be("img_compare");
+
+            // 2d. 绑定同一张图：DiffRate=0.0
+            using (var sameDoc = JsonDocument.Parse(await tools.RunFlowOnImage(
+                nodeImageBindingsJson: """{"acq_base":"img_base","acq_compare":"img_base"}""")))
+            {
+                sameDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+                var diffNode = sameDoc.RootElement.GetProperty("nodes").EnumerateArray()
+                    .First(n => n.GetProperty("nodeAlias").GetString() == "diff");
+                diffNode.GetProperty("outputs").GetProperty("DiffRate").GetDouble().Should().Be(0.0);
+            }
+
+            // 3. 在线 Template 端口的 ShapeMatching 在沙盒内不被误禁，且残留 TemplatePath 被净化为空串
+            var stubExec = Substitute.For<IFlowExecutionService>();
+            stubExec.ClearDebugCacheAsync(Arg.Any<Guid>()).Returns(Task.CompletedTask);
+            OperatorFlow? capturedMatchFlow = null;
+            stubExec.ExecuteDebugWithSnapshotAsync(
+                    Arg.Any<ExecutionSnapshot>(),
+                    Arg.Any<DebugOptions>(),
+                    Arg.Any<Dictionary<string, object>?>(),
+                    Arg.Any<ClearVision.Product.Core.ProjectVariables.ProjectVariableExecutionContext?>(),
+                    Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    capturedMatchFlow = call.Arg<ExecutionSnapshot>().CreateExecutionFlow();
+                    return Task.FromResult(new FlowDebugExecutionResult { IsSuccess = true, DebugOperatorResults = [] });
+                });
+
+            var matchState = new AgentV2SessionState(tempDir);
+            matchState.RegisterSampleImage(new AgentV2ImageArtifact(
+                "img_scene", 0, "user", Guid.Empty, "scene.png",
+                OperatorType.ImageAcquisition, AgentV2ImageRole.Input, "Upload", basePath, 64, 64, "scene"));
+            matchState.RegisterSampleImage(new AgentV2ImageArtifact(
+                "img_tpl", 0, "user", Guid.Empty, "tpl.png",
+                OperatorType.ImageAcquisition, AgentV2ImageRole.Input, "Upload", comparePath, 64, 64, "tpl"));
+            var matchTools = new AgentV2VisionTools(factory, builder, new AgentV2SandboxRunner(stubExec), matchState);
+
+            var matchNodes = """
+                [
+                  {"alias":"acq_scene","operatorType":"ImageAcquisition"},
+                  {"alias":"acq_tpl","operatorType":"ImageAcquisition"},
+                  {"alias":"match","operatorType":"ShapeMatching","parameters":{"TemplatePath":"C:\\stale\\old.png"}}
+                ]
+                """;
+            var matchConns = """
+                [
+                  {"sourceNode":"acq_scene","sourcePort":"Image","targetNode":"match","targetPort":"Image"},
+                  {"sourceNode":"acq_tpl","sourcePort":"Image","targetNode":"match","targetPort":"Template"}
+                ]
+                """;
+            using (var mDraft = JsonDocument.Parse(matchTools.SetFlowDraft(matchNodes, matchConns)))
+            {
+                mDraft.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+            }
+
+            using (var mRun = JsonDocument.Parse(await matchTools.RunFlowOnImage(
+                nodeImageBindingsJson: """{"acq_scene":"img_scene","acq_tpl":"img_tpl"}""")))
+            {
+                mRun.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+                mRun.RootElement.GetProperty("skippedSideEffectNodes").GetArrayLength().Should().Be(0);
+            }
+
+            var executedMatchOp = capturedMatchFlow!.Operators.First(o => o.Type == OperatorType.ShapeMatching);
+            executedMatchOp.IsEnabled.Should().BeTrue();
+            executedMatchOp.Parameters.First(p => p.Name == "TemplatePath").GetValue()?.ToString().Should().BeEmpty();
+
+            // 4. StreamTurnAsync 多图上限校验（超过 MaxTurnSampleImages 返回清晰错误）
+            var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
+            var configStore = new AiConfigStore(Options.Create(new AiGenerationOptions()), NullLogger<AiConfigStore>.Instance, tempDir);
+            configStore.Add(new AiModelConfig
+            {
+                Id = "m-limit",
+                Name = "LimitModel",
+                Provider = "OpenAI Compatible",
+                Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+                WireApi = AiModelConfig.WireApiChatCompletions,
+                Model = "gpt-4o",
+                BaseUrl = "http://127.0.0.1:1/v1",
+                IsEnabled = true,
+                IsActive = true
+            });
+            var manager = new AgentV2SessionManager(scopeFactory, factory, configStore);
+            var managed = manager.CreateSession(projectId: "proj-multi");
+            var tooManyIds = Enumerable.Range(1, AgentV2SessionManager.MaxTurnSampleImages + 1).Select(i => $"img_{i}").ToList();
+            var limitEvents = new List<AgentV2ProgressEvent>();
+            await foreach (var ev in manager.StreamTurnAsync(managed, "对比多图", modelId: "m-limit", imageIds: tooManyIds))
+            {
+                limitEvents.Add(ev);
+            }
+            limitEvents.Should().ContainSingle(e => e.Kind == "error" && e.Message.Contains("最多同时附带"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private sealed class StubManagedAcquisitionExecutor : IOperatorExecutor
+    {
+        public OperatorType OperatorType => OperatorType.ImageAcquisition;
+
+        public Task<OperatorExecutionOutput> ExecuteAsync(
+            Operator @operator,
+            Dictionary<string, object>? inputs = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (inputs == null || !inputs.TryGetValue("Image", out var img) || img is not byte[] bytes || bytes.Length == 0)
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure("Missing Image input"));
+            }
+
+            return Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
+            {
+                ["Image"] = bytes,
+                ["Tag"] = Encoding.UTF8.GetString(bytes)
+            }));
+        }
+
+        public ValidationResult ValidateParameters(Operator @operator) => ValidationResult.Valid();
+    }
+
+    private sealed class StubManagedImageDiffExecutor : IOperatorExecutor
+    {
+        public OperatorType OperatorType => OperatorType.ImageDiff;
+
+        public Task<OperatorExecutionOutput> ExecuteAsync(
+            Operator @operator,
+            Dictionary<string, object>? inputs = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (inputs == null ||
+                !inputs.TryGetValue("BaseImage", out var bObj) || bObj is not byte[] baseBytes ||
+                !inputs.TryGetValue("CompareImage", out var cObj) || cObj is not byte[] compareBytes)
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure("Missing BaseImage or CompareImage"));
+            }
+
+            var same = baseBytes.AsSpan().SequenceEqual(compareBytes);
+            return Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
+            {
+                ["DiffRate"] = same ? 0.0 : 1.0,
+                ["BaseTag"] = Encoding.UTF8.GetString(baseBytes),
+                ["CompareTag"] = Encoding.UTF8.GetString(compareBytes)
+            }));
+        }
+
+        public ValidationResult ValidateParameters(Operator @operator) => ValidationResult.Valid();
+    }
 }

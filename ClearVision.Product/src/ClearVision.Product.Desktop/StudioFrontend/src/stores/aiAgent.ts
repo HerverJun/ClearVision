@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 import {
-  attachAgentV2FilePath, bindAgentV2SampleImage, cancelAgentV2Turn,
+  attachAgentV2FilePath, bindAndInjectTurnSampleImages, cancelAgentV2Turn,
   createAgentV2Session, deleteAgentV2Attachment, listAgentV2Models,
   notifyAgentV2FlowApplied, streamAgentV2Chat, uploadAgentV2AttachmentFile,
 } from '@/lib/agentV2Client';
@@ -9,7 +9,7 @@ import { createAgentV2ImagePool } from '@/lib/agentV2ImagePool';
 import { appendTimelineEvent } from '@/lib/agentV2Timeline';
 import {
   cloneAgentFlowData, computeCanvasFlowHash, createAgentV2Turn,
-  injectSampleImagePathIntoFlow, needsSampleImageBinding,
+  getTurnBoundImageIds, pickTurnAttachments, resolveTurnAttachmentSelection,
 } from '@/lib/agentV2Format';
 import { ApiError, apiClient, describeApiError, isNotFoundError, isStaleSessionError } from '@/lib/apiClient';
 import { readPersistenceRevision, toUpdateFlowRequest } from '@/lib/utils';
@@ -28,6 +28,7 @@ const EXPIRED_IMAGE_RETRY_HINT = '原样本图已随旧会话失效，请重新�
 const REMOVED_IMAGE_RETRY_HINT = '原样本图已被手动移除，请重新选择样本图后再重试。';
 const MODEL_INVALIDATED_HINT = '此前选择的 AI 模型已停用、删除或不兼容，请重新选择可用模型后再发送。';
 const RETRY_MODEL_INVALIDATED_HINT = '原轮次使用的模型已失效，请重新选择可用模型后再重试。';
+const MAX_TURN_SAMPLE_IMAGES = 6;
 const isModelInvalidatedError = (msg: string): boolean => /模型.*(不存在|删除|停用|不兼容|不可用|失效)/.test(msg);
 
 export const useAiAgentStore = defineStore('aiAgent', () => {
@@ -138,7 +139,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   }
 
   const isPreviewReferencedByTurns = (url: string): boolean =>
-    turns.value.some((t) => t.attachment?.previewUrl === url);
+    turns.value.some((t) => t.attachment?.previewUrl === url || (t.attachments?.some((a) => a.previewUrl === url) ?? false));
 
   const releaseUnreferencedLocalPreview = (url?: string): void =>
     imagePool.releaseUnreferencedLocal(url, isPreviewReferencedByTurns);
@@ -272,6 +273,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
           turn.modelName = event.data.model || '';
           turn.commitId = event.data.commitId ?? null;
           turn.flow = event.data.flow ?? null;
+          turn.nodeSampleBindings = event.data.nodeSampleBindings ?? undefined;
           turn.draftRevision = event.data.draftRevision ?? turn.draftRevision ?? 0;
           turn.effectiveParameters = Array.isArray(event.data.effectiveParameters) ? event.data.effectiveParameters : [];
           turn.lintWarnings = Array.isArray(event.data.lintWarnings) ? event.data.lintWarnings : [];
@@ -320,21 +322,29 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     try {
       await streamAgentV2Chat(
         await ensureSession(),
-        { message: turn.promptText ?? '', imageId: turn.imageId ?? null, ...getFlowContext(), modelId: explicitModelId, clientTurnId },
+        {
+          message: turn.promptText ?? '',
+          imageId: turn.imageId ?? null,
+          ...(turn.imageIds && turn.imageIds.length > 0 ? { imageIds: turn.imageIds } : {}),
+          ...getFlowContext(),
+          modelId: explicitModelId,
+          clientTurnId,
+        },
         { signal: controller.signal, onEvent: (ev) => handleSseEvent(turn, ev) }
       );
     } catch (error) {
       if (isStaleSessionError(error)) return;
       if (isNotFoundError(error)) {
         invalidateExpiredSession();
-        if (allowRecreateSession && !turn.imageId) {
+        const hasBoundImage = getTurnBoundImageIds(turn).length > 0;
+        if (allowRecreateSession && !hasBoundImage) {
           const ts = nowTime();
           appendTimelineEvent(turn, { kind: 'canvas_synced', message: '会话已过期，已自动重建会话并重新发送' }, ts);
           appendStep(turn, 'canvas_synced', '会话已过期，已自动重建会话并重新发送', ts);
           await executeTurnStream(turn, false);
           return;
         }
-        markTurnError(turn, allowRecreateSession && turn.imageId ? EXPIRED_IMAGE_RETRY_HINT : SESSION_EXPIRED_HINT);
+        markTurnError(turn, allowRecreateSession && hasBoundImage ? EXPIRED_IMAGE_RETRY_HINT : SESSION_EXPIRED_HINT);
         return;
       }
       if (error instanceof DOMException && error.name === 'AbortError') {
@@ -357,22 +367,19 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     }
   }
 
-  async function sendMessage(text: string, options: { imageId?: string | null; modelId?: string } = {}): Promise<AgentV2Turn | null> {
+  async function sendMessage(text: string, options: { imageId?: string | null; imageIds?: string[]; modelId?: string } = {}): Promise<AgentV2Turn | null> {
     const trimmed = text.trim();
     const targetModelId = (options.modelId ?? selectedModelId.value).trim();
     if (!trimmed || streaming.value || !isSupportedModel(targetModelId)) return null;
     const currentProjectId = useWorkspaceStore().currentProject?.id ?? null;
     syncProjectAttachmentScope(currentProjectId);
-    const attachment = options.imageId !== undefined
-      ? (options.imageId ? attachments.value.find((a) => a.imageId === options.imageId) ?? null : null)
-      : activeAttachment.value;
-    const effectiveImageId = attachment?.imageId ?? null;
-    turns.value.push(createAgentV2Turn('user', { text: trimmed, attachment: attachment ? { ...attachment } : null }));
+    const { selected, primary } = resolveTurnAttachmentSelection(attachments.value, activeAttachment.value, options, MAX_TURN_SAMPLE_IMAGES);
+    turns.value.push(createAgentV2Turn('user', {
+      text: trimmed, attachment: primary ? { ...primary } : null, attachments: selected.map((a) => ({ ...a })),
+    }));
     turns.value.push(createAgentV2Turn('assistant', {
-      promptText: trimmed,
-      imageId: effectiveImageId,
-      modelId: targetModelId,
-      sourceProjectId: currentProjectId,
+      promptText: trimmed, imageId: primary?.imageId ?? null, imageIds: selected.map((a) => a.imageId),
+      modelId: targetModelId, sourceProjectId: currentProjectId,
     }));
     const assistantTurn = turns.value[turns.value.length - 1]!;
     await executeTurnStream(assistantTurn, false);
@@ -383,10 +390,12 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     if (streaming.value) return null;
     syncProjectAttachmentScope(useWorkspaceStore().currentProject?.id ?? null);
     const turn = turns.value.find((item) => item.id === turnId && item.role === 'assistant');
-    const targetImageId = turn?.imageId
-      ? (attachments.value.some((a) => a.imageId === turn.imageId) ? turn.imageId : null)
-      : (activeAttachment.value?.imageId ?? null);
-    return await sendMessage('请基于当前流程草稿继续完成尚未执行的调整与沙盒试跑验证，并输出最终实测结果与生效参数总结。', { imageId: targetImageId });
+    const turnIds = getTurnBoundImageIds(turn);
+    const validIds = turnIds.filter((id) => attachments.value.some((a) => a.imageId === id));
+    const prompt = '请基于当前流程草稿继续完成尚未执行的调整与沙盒试跑验证，并输出最终实测结果与生效参数总结。';
+    return validIds.length > 0
+      ? await sendMessage(prompt, { imageIds: validIds })
+      : await sendMessage(prompt, { imageId: turnIds.length > 0 ? null : (activeAttachment.value?.imageId ?? null) });
   }
 
   async function retryTurn(turnId: string, options: { useActiveAttachment?: boolean } = {}): Promise<AgentV2Turn | null> {
@@ -405,14 +414,17 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       markTurnError(turn, RETRY_MODEL_INVALIDATED_HINT);
       return turn;
     }
-    if (turn.imageId && !attachments.value.some((a) => a.imageId === turn.imageId)) {
+    const missingIds = getTurnBoundImageIds(turn).filter((id) => !attachments.value.some((a) => a.imageId === id));
+    if (missingIds.length > 0) {
       if (options.useActiveAttachment && activeAttachment.value) {
-        // 仅在用户显式确认后才绑定新样本图，并同步更新关联的用户气泡，杜绝看图与运行样本错位
-        turn.imageId = activeAttachment.value.imageId;
+        const rebound = pickTurnAttachments(attachments.value, activeAttachment.value, MAX_TURN_SAMPLE_IMAGES);
+        const primary = rebound.find((a) => a.imageId === activeAttachment.value?.imageId) ?? rebound[0] ?? activeAttachment.value;
+        turn.imageId = primary.imageId;
+        turn.imageIds = rebound.map((a) => a.imageId);
         const prevTurn = turnIndex > 0 ? turns.value[turnIndex - 1] : undefined;
-        if (prevTurn?.role === 'user') prevTurn.attachment = { ...activeAttachment.value };
+        if (prevTurn?.role === 'user') { prevTurn.attachment = { ...primary }; prevTurn.attachments = rebound.map((a) => ({ ...a })); }
       } else {
-        markTurnError(turn, removedAttachmentIds.has(turn.imageId) ? REMOVED_IMAGE_RETRY_HINT : EXPIRED_IMAGE_RETRY_HINT);
+        markTurnError(turn, missingIds.some((id) => removedAttachmentIds.has(id)) ? REMOVED_IMAGE_RETRY_HINT : EXPIRED_IMAGE_RETRY_HINT);
         return turn;
       }
     }
@@ -475,22 +487,15 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       const expectedTurnSequence = latestTurnSequence.value > 0 ? latestTurnSequence.value : null;
       let flowToApply = cloneAgentFlowData(turn.flow);
       let boundSamplePath: string | null = null;
-      const preferredImageId = turn.imageId ?? activeAttachmentId.value ?? null;
-
-      if (syncSessionId && preferredImageId && needsSampleImageBinding(flowToApply)) {
-        const bound = await bindAgentV2SampleImage(syncSessionId, {
+      const preferredImageId = turn.imageId ?? turn.imageIds?.[0] ?? activeAttachmentId.value ?? null;
+      if (syncSessionId) {
+        const injected = await bindAndInjectTurnSampleImages(syncSessionId, flowToApply, {
           projectId: targetProjectId,
-          imageId: preferredImageId,
+          nodeSampleBindings: turn.nodeSampleBindings,
+          fallbackImageId: preferredImageId,
         });
-        if (!bound?.bound || !bound.filePath) {
-          throw new ApiError(bound?.error || '参考样本图绑定失败，请重新选择样本图后再应用。', {
-            status: 400,
-            code: 'AI_V2_SAMPLE_BIND_FAILED',
-          });
-        }
-        const injected = injectSampleImagePathIntoFlow(flowToApply, bound.filePath);
         flowToApply = injected.flow;
-        if (injected.updated) boundSamplePath = bound.filePath;
+        boundSamplePath = injected.boundSamplePath;
       }
 
       if ((workspace.currentProject?.id ?? null) !== targetProjectId) {

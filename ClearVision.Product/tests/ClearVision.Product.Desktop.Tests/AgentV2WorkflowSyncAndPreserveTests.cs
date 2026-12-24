@@ -736,6 +736,78 @@ public sealed class AgentV2WorkflowSyncAndPreserveTests
         }
     }
 
+    [Fact]
+    public async Task MultiImageSandbox_RealImageDiff_ShouldDistinguishTwoDifferentImages_AndRecordNodeSampleBindings()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            await using var provider = CreateCoreProvider();
+            var factory = provider.GetRequiredService<IOperatorFactory>();
+            var executionService = provider.GetRequiredService<IFlowExecutionService>();
+            var state = new AgentV2SessionState(tempDir);
+            var builder = new AgentV2FlowDraftBuilder(factory);
+            var tools = new AgentV2VisionTools(factory, builder, new AgentV2SandboxRunner(executionService), state);
+
+            // 生成两张同尺寸但内容不同的真实 PNG（基准图 vs 新增高亮缺陷块的对比图）
+            var basePath = CreateSyntheticPng(tempDir, "base.png");
+            var comparePath = Path.Combine(tempDir, "compare.png");
+            using (var mat = Cv2.ImRead(basePath, ImreadModes.Color))
+            {
+                Cv2.Rectangle(mat, new OpenCvSharp.Rect(65, 25, 30, 30), new Scalar(0, 0, 255), -1);
+                Cv2.ImWrite(comparePath, mat);
+            }
+
+            var baseArt = state.RegisterSampleImageFromFile(basePath, "base.png");
+            var compareArt = state.RegisterSampleImageFromFile(comparePath, "compare.png");
+
+            var nodesJson = """
+                [
+                  {"alias":"acq_base","operatorType":"ImageAcquisition","name":"基准图采集"},
+                  {"alias":"acq_compare","operatorType":"ImageAcquisition","name":"对比图采集"},
+                  {"alias":"diff","operatorType":"ImageDiff","name":"图像差异率分析"}
+                ]
+                """;
+            var connsJson = """
+                [
+                  {"sourceNode":"acq_base","sourcePort":"Image","targetNode":"diff","targetPort":"BaseImage"},
+                  {"sourceNode":"acq_compare","sourcePort":"Image","targetNode":"diff","targetPort":"CompareImage"}
+                ]
+                """;
+            using (var draftDoc = JsonDocument.Parse(tools.SetFlowDraft(nodesJson, connsJson, "双图真实对比")))
+            {
+                draftDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+            }
+
+            var bindingsJson = JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                ["acq_base"] = baseArt.ImageId,
+                ["acq_compare"] = compareArt.ImageId
+            });
+            using (var runDoc = JsonDocument.Parse(await tools.RunFlowOnImage(nodeImageBindingsJson: bindingsJson)))
+            {
+                runDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+                var diffNode = runDoc.RootElement.GetProperty("nodes").EnumerateArray()
+                    .First(n => n.GetProperty("nodeAlias").GetString() == "diff");
+                diffNode.GetProperty("isSuccess").GetBoolean().Should().BeTrue();
+                diffNode.GetProperty("outputs").GetProperty("DiffRate").GetDouble().Should().BeGreaterThan(0.01);
+
+                var images = runDoc.RootElement.GetProperty("images").EnumerateArray().ToList();
+                images.Should().Contain(i => i.GetProperty("nodeAlias").GetString() == "diff" && i.GetProperty("sourceKey").GetString() == "DiffImage");
+                images.Should().Contain(i => i.GetProperty("nodeAlias").GetString() == "diff" && i.GetProperty("sourceKey").GetString() == "BaseImage");
+                images.Should().Contain(i => i.GetProperty("nodeAlias").GetString() == "diff" && i.GetProperty("sourceKey").GetString() == "CompareImage");
+            }
+
+            var nodeBindings = state.GetActiveFlowNodeSampleBindings();
+            nodeBindings[state.AliasToNodeId["acq_base"].ToString()].Should().Be(baseArt.ImageId);
+            nodeBindings[state.AliasToNodeId["acq_compare"].ToString()].Should().Be(compareArt.ImageId);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private static StringContent JsonContent(object payload) =>
         new(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
 

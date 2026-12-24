@@ -93,6 +93,7 @@ export interface AgentV2SandboxRun {
   executionTimeMs: number;
   errorMessage: string | null;
   skippedSideEffectNodes: string[];
+  nodeSampleImageIds?: Record<string, string>;
   nodes: AgentV2NodeRunSummary[];
   images: AgentV2ImageArtifact[];
 }
@@ -115,6 +116,7 @@ export interface AgentV2DonePayload {
   model: string;
   commitId: string | null;
   flow: ProjectFlowData | null;
+  nodeSampleBindings?: Record<string, string> | null;
   draftRevision?: number;
   parameterChanges: AgentV2ParameterChange[];
   effectiveParameters?: AgentV2EffectiveParameterItem[];
@@ -236,8 +238,11 @@ export interface AgentV2Turn {
   text: string;
   promptText?: string;
   imageId?: string | null;
+  imageIds?: string[];
   modelId?: string;
   attachment?: AgentV2Attachment | null;
+  attachments?: AgentV2Attachment[];
+  nodeSampleBindings?: Record<string, string>;
   steps: AgentV2StepItem[];
   timeline?: AgentV2TimelineItem[];
   parameterChanges: AgentV2ParameterChange[];
@@ -277,6 +282,7 @@ export interface CreateAgentV2SessionPayload {
 export interface AgentV2ChatRequestPayload {
   message: string;
   imageId?: string | null;
+  imageIds?: string[];
   projectId?: string | null;
   currentFlow?: ProjectFlowData | null;
   canvasFlowHash?: string | null;

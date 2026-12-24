@@ -22,7 +22,8 @@ public sealed class VisionAgentV2Runner
            - 当检测算子提供彩色原图底图输入端口（例如 BlobAnalysis.SourceImage）时，优先将 ImageAcquisition.Image 直接连接到该端口，使标注框直接叠加在彩色原图上，便于看图核验效果。
            - 若因架构调整必须重新调用 SetFlowDraft，务必把之前已经验证有效的关键参数一并写进节点 parameters，或随后用 PatchNodeParameters 补齐，切勿以为重建会自动继承旧调参。
            - 初次搭建请尽量使用算子合理默认值或保守初始参数，然后立即调用 RunFlowOnImage 在本会话样本图上试跑，通过真实结果与标注图来驱动调参。
-           - RunFlowOnImage 仅接受本会话已选图片的 sampleImageId（留空则使用默认已选样本图），切勿传入本地磁盘路径。
+           - 涉及双图或多图任务（如两张图片对比 ImageDiff、图像相减 ImageSubtract、表面参考图差分 SurfaceDefectDetection[Method=ReferenceDiff]、模板/特征匹配 TemplateMatching/ShapeMatching/OrbFeatureMatch 等）时：为每路输入分别搭建独立的 ImageAcquisition 节点（例如 acq_base、acq_compare 或 acq_scene、acq_template）并连入下游算子的对应图像端口；调用 RunFlowOnImage 时务必通过 nodeImageBindingsJson（例如 {"acq_base":"<imageId1>","acq_compare":"<imageId2>"}）为每个采集节点分别绑定本会话已上传的 imageId。
+           - RunFlowOnImage 仅接受本会话已选图片的 imageId（单图传 sampleImageId，多图传 nodeImageBindingsJson），切勿传入本地磁盘路径。
            - 若连线、参数或静态检查报错，根据返回错误信息自行修复后重跑。
         4. 调用 RunFlowOnImage 后，系统会把最新结果图（rendered_overlay 或 actual_output）直接发给你查看。请务必认真看图：
            - 结合算子的结构化输出和结果图，核对结果是否满足用户目标；首次试跑已满足目标即可交付。

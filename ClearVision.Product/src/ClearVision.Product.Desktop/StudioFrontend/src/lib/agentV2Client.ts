@@ -7,6 +7,11 @@ import {
   getApiSessionSignal,
   resolveApiBaseUrl,
 } from '@/lib/apiClient';
+import {
+  injectSampleImagePathsIntoFlow,
+  listUnboundFileAcquisitionNodeIds,
+  needsSampleImageBinding,
+} from '@/lib/agentV2Format';
 import { useAuthStore } from '@/stores/auth';
 import type {
   AgentV2Attachment,
@@ -173,6 +178,64 @@ export async function bindAgentV2SampleImage(
       imageId: payload.imageId ?? null,
     }
   );
+}
+
+/** 按节点绑定映射（兼容单图回退）持久化解析样本路径并精准回填到空的 ImageAcquisition 节点。 */
+export async function bindAndInjectTurnSampleImages(
+  sessionId: string,
+  flow: ProjectFlowData,
+  options: {
+    projectId: string | null;
+    nodeSampleBindings?: Record<string, string> | null;
+    fallbackImageId?: string | null;
+  }
+): Promise<{ flow: ProjectFlowData; boundSamplePath: string | null }> {
+  if (!needsSampleImageBinding(flow)) return { flow, boundSamplePath: null };
+  const unboundIds = listUnboundFileAcquisitionNodeIds(flow);
+  const rawBindings = options.nodeSampleBindings ?? {};
+  const bindingByLowerNode = new Map<string, string>();
+  for (const [nodeId, imgId] of Object.entries(rawBindings)) {
+    const nk = String(nodeId ?? '').trim().toLowerCase();
+    const iv = String(imgId ?? '').trim();
+    if (nk && iv) bindingByLowerNode.set(nk, iv);
+  }
+
+  const imageIdByNodeId = new Map<string, string>();
+  let needsFallback = false;
+  for (const nodeId of unboundIds) {
+    const mapped = bindingByLowerNode.get(nodeId.toLowerCase());
+    if (mapped) imageIdByNodeId.set(nodeId, mapped);
+    else needsFallback = true;
+  }
+
+  const fallbackImgId = needsFallback ? (options.fallbackImageId?.trim() || null) : null;
+  const uniqueImageIds = Array.from(new Set([
+    ...imageIdByNodeId.values(),
+    ...(fallbackImgId ? [fallbackImgId] : []),
+  ]));
+  if (uniqueImageIds.length === 0) return { flow, boundSamplePath: null };
+
+  const pathByImageId = new Map<string, string>();
+  for (const imageId of uniqueImageIds) {
+    const bound = await bindAgentV2SampleImage(sessionId, { projectId: options.projectId, imageId });
+    if (!bound?.bound || !bound.filePath) {
+      throw new ApiError(bound?.error || '参考样本图绑定失败，请重新选择样本图后再应用。', {
+        status: 400,
+        code: 'AI_V2_SAMPLE_BIND_FAILED',
+      });
+    }
+    pathByImageId.set(imageId, bound.filePath);
+  }
+
+  const pathByNodeId: Record<string, string> = {};
+  for (const [nodeId, imageId] of imageIdByNodeId.entries()) {
+    const resolved = pathByImageId.get(imageId);
+    if (resolved) pathByNodeId[nodeId] = resolved;
+  }
+  const fallbackPath = fallbackImgId ? (pathByImageId.get(fallbackImgId) ?? null) : null;
+  const injected = injectSampleImagePathsIntoFlow(flow, pathByNodeId, fallbackPath);
+  const firstBoundPath = Object.values(pathByNodeId)[0] ?? fallbackPath;
+  return { flow: injected.flow, boundSamplePath: injected.updated ? firstBoundPath : null };
 }
 
 export async function notifyAgentV2FlowApplied(

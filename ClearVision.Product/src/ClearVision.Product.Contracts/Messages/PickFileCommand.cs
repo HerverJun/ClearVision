@@ -23,4 +23,9 @@ public class PickFileCommand : CommandBase
     /// 文件过滤器（例如 "Image Files|*.bmp;*.jpg;*.png"）
     /// </summary>
     public string Filter { get; set; } = "All Files|*.*";
+
+    /// <summary>
+    /// 是否允许一次选择多个文件（默认 false，兼容单文件参数选择器）
+    /// </summary>
+    public bool Multiselect { get; set; } = false;
 }

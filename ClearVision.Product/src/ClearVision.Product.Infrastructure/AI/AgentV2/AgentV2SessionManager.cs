@@ -443,6 +443,8 @@ public sealed class AgentV2SessionManager
             .ToList();
     }
 
+    public const int MaxTurnSampleImages = 6;
+
     public async IAsyncEnumerable<AgentV2ProgressEvent> StreamTurnAsync(
         ManagedAgentSession managed,
         string userMessageText,
@@ -453,7 +455,8 @@ public sealed class AgentV2SessionManager
         string? modelId = null,
         int maxToolIterations = AgentV2ChatClientFactory.DefaultMaxToolIterations,
         [EnumeratorCancellation] CancellationToken requestAborted = default,
-        string? clientTurnId = null)
+        string? clientTurnId = null,
+        IReadOnlyList<string>? imageIds = null)
     {
         managed.Touch();
 
@@ -524,18 +527,53 @@ public sealed class AgentV2SessionManager
                     canvasFlowHash,
                     ev => channel.Writer.TryWrite(ev));
 
-                // 2. 校验本轮携带的样本图 ID（仅接受本会话已选图片的 imageId）
-                AgentV2ImageArtifact? resolvedSampleArtifact = null;
+                // 2. 校验本轮携带的一个或多个样本图 ID（仅接受本会话已选图片的 imageId，兼容单图 imageId 与多图 imageIds）
+                var requestedImageIds = new List<string>();
+                var seenImageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (imageIds is { Count: > 0 })
+                {
+                    foreach (var rawId in imageIds)
+                    {
+                        var trimmed = rawId?.Trim();
+                        if (!string.IsNullOrWhiteSpace(trimmed) && seenImageIds.Add(trimmed))
+                        {
+                            requestedImageIds.Add(trimmed);
+                        }
+                    }
+                }
                 if (!string.IsNullOrWhiteSpace(imageId))
                 {
-                    if (!managed.State.TryResolveSessionSampleImage(imageId, out resolvedSampleArtifact, out var imgErr))
+                    var trimmed = imageId.Trim();
+                    if (seenImageIds.Add(trimmed))
+                    {
+                        requestedImageIds.Add(trimmed);
+                    }
+                }
+
+                if (requestedImageIds.Count > MaxTurnSampleImages)
+                {
+                    channel.Writer.TryWrite(new AgentV2ProgressEvent("error", $"单轮对话最多同时附带 {MaxTurnSampleImages} 张样本图，请移除多余图片后再发送。"));
+                    return;
+                }
+
+                var resolvedSampleArtifacts = new List<AgentV2ImageArtifact>();
+                foreach (var reqId in requestedImageIds)
+                {
+                    if (!managed.State.TryResolveSessionSampleImage(reqId, out var resolvedArt, out var imgErr) ||
+                        resolvedArt == null)
                     {
                         channel.Writer.TryWrite(new AgentV2ProgressEvent("error", imgErr ?? "无效的样本图 ID。"));
                         return;
                     }
 
-                    managed.State.DefaultSampleImageId = resolvedSampleArtifact!.ImageId;
-                    managed.State.DefaultSampleImagePath = resolvedSampleArtifact.FilePath;
+                    resolvedSampleArtifacts.Add(resolvedArt);
+                }
+
+                if (resolvedSampleArtifacts.Count > 0)
+                {
+                    var lastSample = resolvedSampleArtifacts[^1];
+                    managed.State.DefaultSampleImageId = lastSample.ImageId;
+                    managed.State.DefaultSampleImagePath = lastSample.FilePath;
                 }
 
                 // 3. 在同步完成后、执行本轮工具前递增轮次号、清空上轮观察缓存并拍摄回滚快照
@@ -584,20 +622,45 @@ public sealed class AgentV2SessionManager
 
                 messageContents.Add(new TextContent(userMessageText));
 
-                if (resolvedSampleArtifact != null && File.Exists(resolvedSampleArtifact.FilePath))
+                if (resolvedSampleArtifacts.Count > 0)
                 {
-                    var encoded = ToolImageObservationDelegatingChatClient.EncodeForVisionModel(
-                        resolvedSampleArtifact.FilePath,
-                        out var w,
-                        out var h);
-                    if (encoded is { Length: > 0 })
+                    var attachedDescriptions = new List<string>();
+                    var totalSamples = resolvedSampleArtifacts.Count;
+                    for (var idx = 0; idx < totalSamples; idx++)
                     {
+                        var sampleArt = resolvedSampleArtifacts[idx];
+                        if (!File.Exists(sampleArt.FilePath))
+                        {
+                            continue;
+                        }
+
+                        var encoded = ToolImageObservationDelegatingChatClient.EncodeForVisionModel(
+                            sampleArt.FilePath,
+                            out var w,
+                            out var h);
+                        if (encoded is not { Length: > 0 })
+                        {
+                            continue;
+                        }
+
+                        var orderPrefix = totalSamples > 1 ? $" #{idx + 1}/{totalSamples}" : string.Empty;
                         messageContents.Add(new TextContent(
-                            $"[用户本轮附带样本原图 role=input | imageId={resolvedSampleArtifact.ImageId} | file={resolvedSampleArtifact.NodeName} | size={w}x{h}]"));
+                            $"[用户本轮附带样本原图{orderPrefix} role=input | imageId={sampleArt.ImageId} | file={sampleArt.NodeName} | size={w}x{h}]"));
                         messageContents.Add(new DataContent(encoded, "image/jpeg"));
+                        attachedDescriptions.Add($"{sampleArt.NodeName} ({w}x{h}) [imageId={sampleArt.ImageId}]");
+                    }
+
+                    if (attachedDescriptions.Count == 1)
+                    {
                         channel.Writer.TryWrite(new AgentV2ProgressEvent(
                             "user_image_attached",
-                            $"已附带样本图: {resolvedSampleArtifact.NodeName} ({w}x{h}) [imageId={resolvedSampleArtifact.ImageId}]"));
+                            $"已附带样本图: {attachedDescriptions[0]}"));
+                    }
+                    else if (attachedDescriptions.Count > 1)
+                    {
+                        channel.Writer.TryWrite(new AgentV2ProgressEvent(
+                            "user_image_attached",
+                            $"已附带 {attachedDescriptions.Count} 张样本图: {string.Join("；", attachedDescriptions)}"));
                     }
                 }
 
@@ -678,6 +741,9 @@ public sealed class AgentV2SessionManager
                     summaryFallbackError);
 
                 var commitId = exportedFlow != null ? Guid.NewGuid().ToString("N") : null;
+                var nodeSampleBindings = shouldExportFlow
+                    ? managed.State.GetActiveFlowNodeSampleBindings()
+                    : new Dictionary<string, string>();
                 channel.Writer.TryWrite(new AgentV2ProgressEvent("done", completionNotice ?? "完成", new
                 {
                     sessionId = managed.State.SessionId,
@@ -685,6 +751,7 @@ public sealed class AgentV2SessionManager
                     model = selectedModel.Model,
                     commitId,
                     flow = exportedFlow,
+                    nodeSampleBindings = nodeSampleBindings.Count > 0 ? nodeSampleBindings : null,
                     draftRevision = managed.State.DraftBuildRevision,
                     parameterChanges = newParamChanges,
                     effectiveParameters,

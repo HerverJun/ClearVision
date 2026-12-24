@@ -69,7 +69,8 @@ public sealed record AgentV2SandboxRunRecord(
     string? ErrorMessage,
     IReadOnlyList<string> SkippedSideEffectNodes,
     IReadOnlyList<AgentV2NodeRunSummary> Nodes,
-    IReadOnlyList<AgentV2ImageArtifact> Images);
+    IReadOnlyList<AgentV2ImageArtifact> Images,
+    IReadOnlyDictionary<Guid, string>? NodeSampleImageIds = null);
 
 /// <summary>
 /// 单个节点的精简运行摘要。
@@ -702,6 +703,57 @@ public sealed class AgentV2SessionState
         lock (_sync)
         {
             RunHistory.Add(record);
+        }
+    }
+
+    /// <summary>
+    /// 提取当前流程中每个 ImageAcquisition 节点在最近一次试跑里使用的有效会话样本图 ID 映射，
+    /// 供「应用到工程」按节点精准回填各自的 FilePath，避免双图流程应用后被覆盖为同一张图。
+    /// </summary>
+    public Dictionary<string, string> GetActiveFlowNodeSampleBindings()
+    {
+        lock (_sync)
+        {
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (CurrentFlow == null || RunHistory.Count == 0)
+            {
+                return result;
+            }
+
+            var currentOpIds = CurrentFlow.Operators
+                .Select(o => o.Id)
+                .ToHashSet();
+
+            for (var i = RunHistory.Count - 1; i >= 0; i--)
+            {
+                var bindings = RunHistory[i].NodeSampleImageIds;
+                if (bindings == null || bindings.Count == 0)
+                {
+                    continue;
+                }
+
+                var matchedAny = false;
+                foreach (var (nodeId, imageId) in bindings)
+                {
+                    if (!currentOpIds.Contains(nodeId) ||
+                        string.IsNullOrWhiteSpace(imageId) ||
+                        !SessionSampleImages.TryGetValue(imageId, out var art) ||
+                        !File.Exists(art.FilePath))
+                    {
+                        continue;
+                    }
+
+                    result[nodeId.ToString()] = art.ImageId;
+                    matchedAny = true;
+                }
+
+                if (matchedAny)
+                {
+                    break;
+                }
+            }
+
+            return result;
         }
     }
 

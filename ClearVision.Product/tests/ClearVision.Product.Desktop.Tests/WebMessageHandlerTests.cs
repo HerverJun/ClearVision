@@ -245,6 +245,56 @@ public class WebMessageHandlerTests
         await authService.DidNotReceive().GetSessionAsync(Arg.Any<string>());
     }
 
+    [Fact]
+    public async Task FilePickerMessageHandler_ShouldHonorMultiselect_AndEmitFilePathsArray()
+    {
+        var client = Substitute.For<IWebMessageClient>();
+        var capturedCommands = new List<PickFileCommand>();
+        var capturedEvents = new List<FilePickedEvent>();
+        client.When(c => c.SendBoundEvent(Arg.Any<FilePickedEvent>(), Arg.Any<WebMessageDeliveryBinding>()))
+            .Do(call => capturedEvents.Add(call.Arg<FilePickedEvent>()));
+
+        var handler = new FilePickerMessageHandler(
+            client,
+            NullLogger<FilePickerMessageHandler>.Instance,
+            cmd =>
+            {
+                capturedCommands.Add(cmd);
+                return Task.FromResult<(string?, string[]?, bool)>(cmd.Multiselect
+                    ? (@"D:\samples\base.png", [@"D:\samples\base.png", @"D:\samples\compare.png"], false)
+                    : (@"D:\samples\single.png", [@"D:\samples\single.png"], false));
+            });
+        var binding = new WebMessageDeliveryBinding(1, "owner-1", "client-1", 1);
+
+        // 1. multiselect=true：原样透传 Multiselect，并返回完整 FilePaths 与首项 FilePath
+        var multiPayload = JsonSerializer.Serialize(new
+        {
+            messageType = nameof(PickFileCommand),
+            payload = new { parameterName = "aiV2SampleImage-1", filter = "Image Files|*.png", multiselect = true }
+        });
+        await handler.HandleAsync(multiPayload, binding);
+
+        capturedCommands.Should().HaveCount(1);
+        capturedCommands[0].Multiselect.Should().BeTrue();
+        capturedEvents.Should().HaveCount(1);
+        capturedEvents[0].FilePath.Should().Be(@"D:\samples\base.png");
+        capturedEvents[0].FilePaths.Should().Equal(@"D:\samples\base.png", @"D:\samples\compare.png");
+        capturedEvents[0].IsCancelled.Should().BeFalse();
+
+        // 2. 未指定 multiselect 时默认保持单选，兼容既有属性面板调用方
+        var singlePayload = JsonSerializer.Serialize(new
+        {
+            messageType = nameof(PickFileCommand),
+            payload = new { parameterName = "FilePath", filter = "Image Files|*.png" }
+        });
+        await handler.HandleAsync(singlePayload, binding);
+
+        capturedCommands.Should().HaveCount(2);
+        capturedCommands[1].Multiselect.Should().BeFalse();
+        capturedEvents[1].FilePath.Should().Be(@"D:\samples\single.png");
+        capturedEvents[1].FilePaths.Should().Equal(@"D:\samples\single.png");
+    }
+
     private static IAuthService CreateAuthService(
         params (string Token, string UserId, string Role)[] sessions)
     {

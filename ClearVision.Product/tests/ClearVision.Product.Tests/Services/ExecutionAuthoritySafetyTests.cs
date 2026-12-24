@@ -141,6 +141,10 @@ public sealed class ExecutionAuthoritySafetyTests
             SetParameter(@operator, "SourceType", "File");
             SetParameter(@operator, "FilePath", "C:\\authority-test\\input.png");
         }
+        else if (operatorType == OperatorType.ShapeMatching)
+        {
+            SetParameter(@operator, "TemplatePath", "C:\\authority-test\\template.png");
+        }
 
         var snapshot = CreateSnapshot(
             ExecutionSnapshotSource.Draft,
