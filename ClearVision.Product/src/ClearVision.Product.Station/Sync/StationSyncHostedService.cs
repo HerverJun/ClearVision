@@ -156,6 +156,7 @@ public sealed class StationSyncHostedService : BackgroundService
             Timeout.Infinite);
 
         _syncSettingsStore.ConnectionSettingsChanged += HandleConnectionSettingsChanged;
+        _hubClient.CommandAvailableReceived += HandleCommandAvailableReceived;
         BindRuntimeEvents();
         HandleSnapshotChanged(_runtimeHost.GetSnapshot());
 
@@ -231,6 +232,7 @@ public sealed class StationSyncHostedService : BackgroundService
         }
         finally
         {
+            _hubClient.CommandAvailableReceived -= HandleCommandAvailableReceived;
             _syncSettingsStore.ConnectionSettingsChanged -= HandleConnectionSettingsChanged;
             UnbindRuntimeEvents();
             _snapshotDebounceTimer?.Dispose();
@@ -276,10 +278,6 @@ public sealed class StationSyncHostedService : BackgroundService
         {
             blockReason = "Station sync is enabled but StudioHubUrl is empty.";
         }
-        else if (string.IsNullOrWhiteSpace(_options.SharedToken))
-        {
-            blockReason = "Station sync is enabled but SharedToken is empty.";
-        }
 
         if (blockReason == null)
         {
@@ -313,6 +311,12 @@ public sealed class StationSyncHostedService : BackgroundService
             HandleSnapshotChanged(_runtimeHost.GetSnapshot());
         }
 
+        SignalSync();
+    }
+
+    private void HandleCommandAvailableReceived(string? commandId)
+    {
+        _logger.LogDebug("Received Studio command wake-up push. CommandId={CommandId}", commandId ?? "(unknown)");
         SignalSync();
     }
 
@@ -1046,7 +1050,6 @@ public sealed class StationSyncHostedService : BackgroundService
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(_options.ResolvedStudioHubUrl) ||
-            string.IsNullOrWhiteSpace(_options.SharedToken) ||
             !File.Exists(bundlePath))
         {
             return null;
@@ -1076,8 +1079,11 @@ public sealed class StationSyncHostedService : BackgroundService
             using var content = new StreamContent(fileStream);
             content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/zip");
             using var request = new HttpRequestMessage(HttpMethod.Post, uploadUri) { Content = content };
-            request.Headers.TryAddWithoutValidation(StationSyncContractDefaults.StationTokenHeaderName, _options.SharedToken);
-            request.Headers.TryAddWithoutValidation("X-Station-Token", _options.SharedToken);
+            if (!string.IsNullOrWhiteSpace(_options.SharedToken))
+            {
+                request.Headers.TryAddWithoutValidation(StationSyncContractDefaults.StationTokenHeaderName, _options.SharedToken);
+                request.Headers.TryAddWithoutValidation("X-Station-Token", _options.SharedToken);
+            }
 
             using var response = await client.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
@@ -1296,6 +1302,9 @@ public sealed class StationSyncHostedService : BackgroundService
             _syncSignal.Release();
         }
         catch (SemaphoreFullException)
+        {
+        }
+        catch (ObjectDisposedException)
         {
         }
     }

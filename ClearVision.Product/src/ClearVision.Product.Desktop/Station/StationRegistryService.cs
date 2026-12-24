@@ -502,6 +502,22 @@ public sealed class StationRegistryService
         }
     }
 
+    public bool TryGetConnectionId(string stationId, out string? connectionId)
+    {
+        lock (_syncRoot)
+        {
+            if (_entries.TryGetValue(stationId, out var entry) &&
+                !string.IsNullOrWhiteSpace(entry.ConnectionId))
+            {
+                connectionId = entry.ConnectionId;
+                return true;
+            }
+
+            connectionId = null;
+            return false;
+        }
+    }
+
     public StationStatusViewModel UpdateIdentity(
         string stationId,
         StationIdentityUpdateRequest request,

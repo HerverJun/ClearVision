@@ -34,9 +34,13 @@ public sealed class StationIngressIsolationMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (!ShouldRestrictRemoteSurface() ||
-            IsLoopbackOrUnknown(context.Connection.RemoteIpAddress) ||
-            IsAllowedRemotePath(context.Request.Path))
+        if (IsLoopbackOrUnknown(context.Connection.RemoteIpAddress))
+        {
+            await _next(context);
+            return;
+        }
+
+        if (IsRemoteStationIngressOpen() && IsAllowedRemotePath(context.Request.Path))
         {
             await _next(context);
             return;
@@ -50,7 +54,7 @@ public sealed class StationIngressIsolationMiddleware
         });
     }
 
-    private bool ShouldRestrictRemoteSurface()
+    private bool IsRemoteStationIngressOpen()
     {
         return _options.Enabled && _options.ListenMode == StationIngressListenMode.Lan;
     }

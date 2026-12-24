@@ -9,6 +9,8 @@ import { useStationCommunicationStore } from '@/stores/stationCommunication';
 import UiButton from '@/components/ui/UiButton.vue';
 import StationTokenPanel from '@/components/settings/StationTokenPanel.vue';
 import {
+  STATION_AUTH_MODES,
+  STATION_AUTH_MODE_META,
   STATION_COMMUNICATION_MODES,
   STATION_COMMUNICATION_MODE_META,
 } from '@/types/stationCommunication';
@@ -20,13 +22,16 @@ const errorBanner = ref('');
 const canUpdateSettings = computed(() => auth.hasCapability(Capabilities.STATION_COMMUNICATION_UPDATE));
 const canManageToken = computed(() => auth.hasCapability(Capabilities.STATION_COMMUNICATION_TOKEN_MANAGE));
 const isDraftDisabled = computed(() => store.draft.mode === 'Disabled');
+const isDraftTrustedLan = computed(() => store.draft.authMode === 'TrustedLan');
 const savedModeMeta = computed(() => STATION_COMMUNICATION_MODE_META[store.settings.mode]);
+const savedAuthModeMeta = computed(() => STATION_AUTH_MODE_META[store.settings.authMode]);
 
 const runningListenModeLabel = computed(() => {
   if (!store.settings.currentRunning.studioEnabled) return '未监听';
   const raw = String(store.settings.currentRunning.studioListenMode || '').toLowerCase();
-  if (raw === 'lan') return '局域网 (Lan)';
-  if (raw === 'loopback') return '本机回环 (Loopback)';
+  const auth = String(store.settings.currentRunning.studioAuthMode || '').toLowerCase() === 'trustedlan' ? '免密直连' : '口令校验';
+  if (raw === 'lan') return `局域网 (${auth})`;
+  if (raw === 'loopback') return `本机回环 (${auth})`;
   return store.settings.currentRunning.studioListenMode || '--';
 });
 
@@ -187,8 +192,10 @@ onBeforeUnmount(() => {
               </dd>
             </div>
             <div class="flex items-center justify-between gap-2">
-              <dt class="text-fg-subtle">共享 Token</dt>
-              <dd class="font-mono text-fg">{{ store.settings.token.hasToken ? store.settings.token.mask : '未生成' }}</dd>
+              <dt class="text-fg-subtle">接入验证 / 口令</dt>
+              <dd class="font-mono text-fg">
+                {{ store.settings.authMode === 'TrustedLan' ? '局域网免密直连' : store.settings.token.hasToken ? store.settings.token.mask : '未生成' }}
+              </dd>
             </div>
           </dl>
         </div>
@@ -219,9 +226,15 @@ onBeforeUnmount(() => {
               </dd>
             </div>
             <div class="flex items-center justify-between gap-2">
-              <dt class="text-fg-subtle">运行中 Token</dt>
+              <dt class="text-fg-subtle">运行中验证</dt>
               <dd class="font-mono text-fg">
-                {{ store.settings.currentRunning.studioToken.hasToken ? store.settings.currentRunning.studioToken.mask : '未配置' }}
+                {{
+                  String(store.settings.currentRunning.studioAuthMode || '').toLowerCase() === 'trustedlan'
+                    ? '免密直连'
+                    : store.settings.currentRunning.studioToken.hasToken
+                      ? store.settings.currentRunning.studioToken.mask
+                      : '未配置'
+                }}
               </dd>
             </div>
           </dl>
@@ -265,6 +278,51 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <p v-for="(msg, idx) in store.getFieldErrors('mode')" :key="idx" class="mt-1.5 text-xs text-ng-soft-fg">{{ msg }}</p>
+
+      <div class="mt-4">
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <span class="text-xs font-medium text-fg-muted">工站接入验证方式</span>
+          <span class="text-xs text-fg-subtle">当前已保存：{{ savedAuthModeMeta.label }}</span>
+        </div>
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="选择工站接入验证方式">
+          <button
+            v-for="authId in STATION_AUTH_MODES"
+            :key="authId"
+            type="button"
+            :disabled="!canUpdateSettings || isDraftDisabled"
+            :aria-checked="store.draft.authMode === authId"
+            :data-testid="`station-auth-option-${authId}`"
+            class="flex flex-col gap-1 rounded-md border px-3 py-2 text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+            :class="store.draft.authMode === authId ? 'border-action bg-action-soft text-action-soft-fg' : 'border-border bg-toolbar text-fg hover:border-border-strong'"
+            @click="store.setAuthMode(authId)"
+          >
+            <span class="flex items-center justify-between gap-2">
+              <strong class="text-xs font-semibold">{{ STATION_AUTH_MODE_META[authId].label }}</strong>
+              <span class="rounded bg-surface/80 px-1.5 py-0.5 text-xs text-fg-muted">
+                {{ STATION_AUTH_MODE_META[authId].badge }}
+              </span>
+            </span>
+            <span class="text-xs leading-snug text-fg-muted">{{ STATION_AUTH_MODE_META[authId].description }}</span>
+          </button>
+        </div>
+        <p v-for="(msg, idx) in store.getFieldErrors('authMode')" :key="idx" class="mt-1.5 text-xs text-ng-soft-fg">{{ msg }}</p>
+
+        <div v-if="!isDraftDisabled && !isDraftTrustedLan" class="mt-3 grid gap-1">
+          <label for="station-custom-token-input" class="text-xs font-medium text-fg-muted">自定义简短口令（选填，4-128 位，留空保持现有口令不变）</label>
+          <input
+            id="station-custom-token-input"
+            type="text"
+            :value="store.draft.sharedToken ?? ''"
+            :disabled="!canUpdateSettings"
+            placeholder="例如 line1 或 8888；留空则沿用现有口令 / Token"
+            data-testid="station-custom-token-input"
+            class="h-9 rounded-md border bg-surface px-2.5 font-mono text-[13px] text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+            :class="store.getFieldErrors('sharedToken').length ? 'border-ng' : 'border-border'"
+            @input="store.updateDraft({ sharedToken: ($event.target as HTMLInputElement).value })"
+          />
+          <p v-for="(msg, idx) in store.getFieldErrors('sharedToken')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
+        </div>
+      </div>
 
       <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
         <div class="grid gap-1">
@@ -340,7 +398,9 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/80 pt-3">
-        <span class="text-xs text-fg-subtle">保存仅写入通讯模式、端口、局域网主机与本机同步开关，不会发送明文 Token。</span>
+        <span class="text-xs text-fg-subtle">
+          {{ isDraftTrustedLan ? '局域网免密直连模式下保存后实时生效，Station 扫描发现即可直连。' : '未修改监听端口时保存后实时生效，留空自定义口令则不发送明文 Token。' }}
+        </span>
         <div class="flex items-center gap-2">
           <UiButton
             variant="secondary"
@@ -368,8 +428,12 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- 受控 Token 分发区 -->
-    <StationTokenPanel :can-manage-token="canManageToken" @error="errorBanner = $event" />
+    <!-- 受控 Token 分发区（局域网免密直连模式下隐藏） -->
+    <StationTokenPanel
+      v-if="store.settings.authMode === 'SharedToken' && !isDraftTrustedLan"
+      :can-manage-token="canManageToken"
+      @error="errorBanner = $event"
+    />
 
     <!-- 连接地址摘要与诊断信息 -->
     <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">

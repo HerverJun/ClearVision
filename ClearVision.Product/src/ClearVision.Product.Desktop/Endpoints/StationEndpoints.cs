@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Threading.Channels;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Desktop.Hubs;
 using ClearVision.Product.Desktop.Middleware;
 using ClearVision.Product.Desktop.Station;
 using ClearVision.Product.Runtime.Abstractions;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ClearVision.Product.Desktop.Endpoints;
@@ -177,6 +179,7 @@ public static class StationEndpoints
                 issuedBy,
                 TimeSpan.FromSeconds(Math.Clamp(request.ExpiresInSeconds ?? 300, 30, 86_400)));
             registry.RecordCreatedCommand(command);
+            NotifyStationCommandAvailable(context, registry, stationId, command.CommandId);
             return Results.Ok(command);
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireStationAdmin);
@@ -240,6 +243,7 @@ public static class StationEndpoints
                 issuedBy,
                 TimeSpan.FromMinutes(30));
             registry.RecordCreatedCommand(command);
+            NotifyStationCommandAvailable(context, registry, stationId, command.CommandId);
             return Results.Ok(command);
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireStationAdmin);
@@ -774,6 +778,39 @@ public static class StationEndpoints
 
         var stationAuthService = context.RequestServices.GetService<StationIngressAuthService>();
         return stationAuthService?.TryAuthorize(context, out _) == true;
+    }
+
+    private static void NotifyStationCommandAvailable(
+        HttpContext context,
+        StationRegistryService registry,
+        string stationId,
+        string commandId)
+    {
+        if (!registry.TryGetConnectionId(stationId, out var connectionId) ||
+            string.IsNullOrWhiteSpace(connectionId))
+        {
+            return;
+        }
+
+        var hubContext = context.RequestServices.GetService<IHubContext<StationHub>>();
+        if (hubContext == null)
+        {
+            return;
+        }
+
+        // Best-effort push wake-up so the Station polls immediately instead of waiting for the next heartbeat interval.
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await hubContext.Clients.Client(connectionId)
+                    .SendAsync(StationHubMethods.CommandAvailable, commandId, CancellationToken.None);
+            }
+            catch
+            {
+                // Station still falls back to regular polling if the connection dropped mid-push.
+            }
+        });
     }
 
     private static string GetAuthenticatedUserName(HttpContext context)

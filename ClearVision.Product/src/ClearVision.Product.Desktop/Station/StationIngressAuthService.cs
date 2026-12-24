@@ -30,6 +30,12 @@ public sealed class StationIngressAuthService
             return false;
         }
 
+        if (_options.AuthMode == StationIngressAuthMode.TrustedLan)
+        {
+            failureReason = string.Empty;
+            return true;
+        }
+
         if (string.IsNullOrWhiteSpace(_options.SharedToken) && !_options.AllowInsecureDevelopment)
         {
             failureReason = "Station ingress shared token is not configured.";

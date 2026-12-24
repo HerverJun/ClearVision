@@ -36,6 +36,7 @@
     <Compile Include="..\..\src\ClearVision.Product.Station\Sync\StationSyncConnectionSettings.cs" Link="Station\Sync\StationSyncConnectionSettings.cs" />
     <Compile Include="..\..\src\ClearVision.Product.Station\Sync\StationSyncSettingsStore.cs" Link="Station\Sync\StationSyncSettingsStore.cs" />
     <Compile Include="..\..\src\ClearVision.Product.Station\Sync\StationStudioConnectionTester.cs" Link="Station\Sync\StationStudioConnectionTester.cs" />
+    <Compile Include="..\..\src\ClearVision.Product.Station\Sync\StationLanDiscoveryClient.cs" Link="Station\Sync\StationLanDiscoveryClient.cs" />
     <Compile Include="..\..\src\ClearVision.Product.Station\Sync\StationHubClient.cs" Link="Station\Sync\StationHubClient.cs" />
     <Compile Include="..\..\src\ClearVision.Product.Station\StationLocalSettingsStore.cs" Link="Station\StationLocalSettingsStore.cs" />
     <Compile Include="..\..\src\ClearVision.Product.Station\StationSiteProfileStore.cs" Link="Station\StationSiteProfileStore.cs" />

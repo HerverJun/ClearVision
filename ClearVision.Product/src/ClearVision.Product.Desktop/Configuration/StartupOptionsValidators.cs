@@ -22,10 +22,11 @@ public sealed class StationIngressOptionsValidator : IValidateOptions<StationIng
 
         if (options.Enabled &&
             options.ListenMode == StationIngressListenMode.Lan &&
+            options.AuthMode != StationIngressAuthMode.TrustedLan &&
             string.IsNullOrWhiteSpace(options.SharedToken) &&
             !IsInsecureDevelopmentAllowed(options))
         {
-            failures.Add("StationIngress:SharedToken is required for LAN mode.");
+            failures.Add("StationIngress:SharedToken is required for LAN mode when AuthMode is SharedToken.");
         }
 
         if (options.ResultBufferPerStation < 1 ||

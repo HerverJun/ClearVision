@@ -56,6 +56,7 @@ internal static class Program
         try
         {
             host.StartAsync().GetAwaiter().GetResult();
+            host.Services.GetRequiredService<Sync.StationSyncSettingsStore>().StartWatchingExternalChanges();
             MarkStationSyncSettingsApplied();
             System.Windows.Forms.Application.Run(host.Services.GetRequiredService<MainForm>());
             settingsStore.MarkCleanExit();

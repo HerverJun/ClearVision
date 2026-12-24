@@ -288,8 +288,12 @@ static class Program
             .GetSection(StationIngressOptions.SectionName)
             .Get<StationIngressOptions>()
             ?? new StationIngressOptions();
-        var ingressListenMode = ResolveStationIngressListenMode(stationIngressOptions);
         _webPort = ResolveWebPort(stationIngressOptions);
+        builder.Services.PostConfigure<StationIngressOptions>(options =>
+        {
+            options.Port = _webPort;
+            options.BoundAnyIp = true;
+        });
 
         builder.Services.AddAiFlowGeneration(builder.Configuration);
         builder.Services.AddSingleton<AgentV2SessionManager>();
@@ -319,6 +323,7 @@ static class Program
         builder.Services.AddSingleton<StationRegistryService>();
         builder.Services.AddSingleton<StationCentralStore>();
         builder.Services.AddSingleton<StationPackageStore>();
+        builder.Services.AddHostedService<StationLanDiscoveryResponder>();
         builder.Services.AddSingleton<VisionDatabaseMaintenanceService>();
         builder.Services.AddSignalR(options =>
         {
@@ -341,16 +346,11 @@ static class Program
             });
         });
 
+        // Bind AnyIP so switching between Disabled / Loopback / Lan takes effect immediately without restarting Studio.
+        // StationIngressIsolationMiddleware dynamically blocks all remote traffic unless Enabled && ListenMode == Lan.
         builder.WebHost.ConfigureKestrel(options =>
         {
-            if (ingressListenMode == StationIngressListenMode.Lan)
-            {
-                options.ListenAnyIP(_webPort);
-            }
-            else
-            {
-                options.ListenLocalhost(_webPort);
-            }
+            options.ListenAnyIP(_webPort);
         });
 
         var app = builder.Build();
@@ -648,32 +648,6 @@ static class Program
         }
 
         return FindAvailablePort(MinWebPort, MaxWebPort);
-    }
-
-    private static StationIngressListenMode ResolveStationIngressListenMode(StationIngressOptions options)
-    {
-        if (!options.Enabled)
-        {
-            return StationIngressListenMode.Loopback;
-        }
-
-        if (options.ListenMode == StationIngressListenMode.Lan &&
-            string.IsNullOrWhiteSpace(options.SharedToken) &&
-            !IsStationIngressInsecureDevelopmentAllowed(options))
-        {
-            return StationIngressListenMode.Loopback;
-        }
-
-        return options.ListenMode;
-    }
-
-    private static bool IsStationIngressInsecureDevelopmentAllowed(StationIngressOptions options)
-    {
-#if DEBUG
-        return options.AllowInsecureDevelopment;
-#else
-        return false;
-#endif
     }
 
     internal static bool IsAllowedApiOrigin(string? origin, int webPort)

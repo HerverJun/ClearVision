@@ -10,6 +10,12 @@ public enum StationIngressListenMode
     Lan = 1
 }
 
+public enum StationIngressAuthMode
+{
+    SharedToken = 0,
+    TrustedLan = 1
+}
+
 public sealed class StationIngressOptions
 {
     public const string SectionName = "StationIngress";
@@ -18,11 +24,16 @@ public sealed class StationIngressOptions
 
     public StationIngressListenMode ListenMode { get; set; } = StationIngressListenMode.Loopback;
 
+    public StationIngressAuthMode AuthMode { get; set; } = StationIngressAuthMode.SharedToken;
+
     public int Port { get; set; } = 5000;
 
     public string SharedToken { get; set; } = string.Empty;
 
     public bool AllowInsecureDevelopment { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool BoundAnyIp { get; set; }
 
     public bool AllowMessagePack { get; set; } = true;
 
