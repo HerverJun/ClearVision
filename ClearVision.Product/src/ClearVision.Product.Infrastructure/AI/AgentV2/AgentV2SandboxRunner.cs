@@ -10,12 +10,31 @@ using OpenCvSharp;
 namespace ClearVision.Product.Infrastructure.AI.AgentV2;
 
 /// <summary>
+/// 沙盒单次试跑中，某个节点（或节点指定输入端口）与本会话已注册样本图的绑定关系。
+/// </summary>
+public sealed record AgentV2NodeImageBinding(
+    Guid NodeId,
+    string PortName,
+    string SampleImageId,
+    string SampleImagePath);
+
+/// <summary>
 /// 阶段 1 纯图像闭环沙盒执行器：
 /// 直接复用 ExecutionFlowIdentity.CloneFlow、ExecutionSideEffectCatalog 与 IFlowExecutionService.ExecuteDebugWithSnapshotAsync，
 /// 零修改公共执行引擎；自动隔离写副作用，并将输出图按语义区分保存为 Input / ActualOutput / RenderedOverlay。
 /// </summary>
 public sealed class AgentV2SandboxRunner
 {
+    private static readonly HashSet<OperatorType> OptionalTemplatePortOperators =
+    [
+        OperatorType.ShapeMatching,
+        OperatorType.AkazeFeatureMatch,
+        OperatorType.OrbFeatureMatch,
+        OperatorType.GradientShapeMatch,
+        OperatorType.PyramidShapeMatch,
+        OperatorType.PlanarMatching,
+        OperatorType.LocalDeformableMatching
+    ];
     private static readonly HashSet<OperatorType> BurnedOverlayOperators =
     [
         OperatorType.BlobAnalysis,
@@ -70,16 +89,53 @@ public sealed class AgentV2SandboxRunner
         _executionService = executionService;
     }
 
-    public async Task<AgentV2SandboxRunRecord> RunAsync(
+    public Task<AgentV2SandboxRunRecord> RunAsync(
         AgentV2SessionState sessionState,
         OperatorFlow flow,
         string sampleImagePath,
         Guid? stopAtNodeId = null,
         bool enqueueVisualObservation = true,
         CancellationToken cancellationToken = default)
+        => RunAsync(
+            sessionState,
+            flow,
+            sampleImagePath,
+            defaultSampleImageId: null,
+            nodeImageBindings: null,
+            stopAtNodeId: stopAtNodeId,
+            enqueueVisualObservation: enqueueVisualObservation,
+            cancellationToken: cancellationToken);
+
+    public async Task<AgentV2SandboxRunRecord> RunAsync(
+        AgentV2SessionState sessionState,
+        OperatorFlow flow,
+        string? defaultSampleImagePath,
+        string? defaultSampleImageId,
+        IReadOnlyList<AgentV2NodeImageBinding>? nodeImageBindings,
+        Guid? stopAtNodeId = null,
+        bool enqueueVisualObservation = true,
+        CancellationToken cancellationToken = default)
     {
         var runIndex = sessionState.NextRunIndex();
-        var fullImagePath = Path.GetFullPath(sampleImagePath);
+        var activeBindings = nodeImageBindings ?? [];
+        var primaryPathRaw = !string.IsNullOrWhiteSpace(defaultSampleImagePath)
+            ? defaultSampleImagePath
+            : activeBindings.FirstOrDefault()?.SampleImagePath;
+
+        if (string.IsNullOrWhiteSpace(primaryPathRaw))
+        {
+            return new AgentV2SandboxRunRecord(
+                runIndex,
+                string.Empty,
+                false,
+                0,
+                "未提供可用的样本图像。",
+                [],
+                [],
+                []);
+        }
+
+        var fullImagePath = Path.GetFullPath(primaryPathRaw);
         if (!File.Exists(fullImagePath))
         {
             return new AgentV2SandboxRunRecord(
@@ -91,6 +147,23 @@ public sealed class AgentV2SandboxRunner
                 [],
                 [],
                 []);
+        }
+
+        foreach (var binding in activeBindings)
+        {
+            var bindingFullPath = Path.GetFullPath(binding.SampleImagePath);
+            if (!File.Exists(bindingFullPath))
+            {
+                return new AgentV2SandboxRunRecord(
+                    runIndex,
+                    bindingFullPath,
+                    false,
+                    0,
+                    $"节点绑定样本图像不存在: {bindingFullPath}",
+                    [],
+                    [],
+                    []);
+            }
         }
 
         // 1. 深拷贝流程并净化副作用（不污染原草稿，同时拦截 StateWrite 与 ForEach 嵌套子图中的副作用）
@@ -118,6 +191,13 @@ public sealed class AgentV2SandboxRunner
                 SetParamIfExists(op, "SourceType", "File");
                 SetParamIfExists(op, "FilePath", string.Empty);
                 continue;
+            }
+
+            // 支持在线 Template 端口输入的匹配算子：若已通过上游连线提供 Template 图像，清空残留的离线 TemplatePath 避免触发 FileRead
+            if (OptionalTemplatePortOperators.Contains(resolvedType) &&
+                HasConnectedInputPort(clonedFlow, op, "Template"))
+            {
+                SetParamIfExists(op, "TemplatePath", string.Empty);
             }
 
             if (resolvedType == OperatorType.ResultOutput)
@@ -167,19 +247,76 @@ public sealed class AgentV2SandboxRunner
             }
         }
 
-        // 2. 注入本地样本图字节并通过现有 Debug 引擎执行
-        var imageBytes = await File.ReadAllBytesAsync(fullImagePath, cancellationToken);
+        // 2. 加载会话样本图字节并通过现有 Debug 引擎执行（按节点独立注入支持多图流程，零 FileRead 副作用）
+        var bytesCache = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        async Task<byte[]> LoadImageBytesCachedAsync(string path)
+        {
+            var normalized = Path.GetFullPath(path);
+            if (!bytesCache.TryGetValue(normalized, out var cached))
+            {
+                cached = await File.ReadAllBytesAsync(normalized, cancellationToken);
+                bytesCache[normalized] = cached;
+            }
+            return cached;
+        }
+
+        var defaultImageBytes = await LoadImageBytesCachedAsync(fullImagePath);
         var inputData = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
         {
-            ["Image"] = imageBytes
+            ["Image"] = defaultImageBytes
         };
+
+        Dictionary<Guid, Dictionary<string, object>>? operatorInitialInputs = null;
+        var recordedNodeSampleIds = new Dictionary<Guid, string>();
+        if (activeBindings.Count > 0)
+        {
+            operatorInitialInputs = new Dictionary<Guid, Dictionary<string, object>>();
+            foreach (var binding in activeBindings)
+            {
+                var bytes = await LoadImageBytesCachedAsync(binding.SampleImagePath);
+                if (!operatorInitialInputs.TryGetValue(binding.NodeId, out var portMap))
+                {
+                    portMap = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+                    operatorInitialInputs[binding.NodeId] = portMap;
+                }
+
+                var portName = string.IsNullOrWhiteSpace(binding.PortName) ? "Image" : binding.PortName.Trim();
+                portMap[portName] = bytes;
+
+                if (string.Equals(portName, "Image", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrWhiteSpace(binding.SampleImageId))
+                {
+                    recordedNodeSampleIds[binding.NodeId] = binding.SampleImageId;
+                }
+            }
+        }
+
+        // 记录未显式覆盖但使用了默认样本图的 ImageAcquisition 节点绑定，供应用到工程时统一回填
+        var resolvedDefaultSampleId = !string.IsNullOrWhiteSpace(defaultSampleImageId)
+            ? defaultSampleImageId
+            : sessionState.SessionSampleImages.Values
+                .FirstOrDefault(a => string.Equals(Path.GetFullPath(a.FilePath), fullImagePath, StringComparison.OrdinalIgnoreCase))
+                ?.ImageId;
+        if (!string.IsNullOrWhiteSpace(resolvedDefaultSampleId))
+        {
+            foreach (var op in clonedFlow.Operators)
+            {
+                if (op.IsEnabled &&
+                    OperatorTypeAliasResolver.Resolve(op.Type) == OperatorType.ImageAcquisition &&
+                    !recordedNodeSampleIds.ContainsKey(op.Id))
+                {
+                    recordedNodeSampleIds[op.Id] = resolvedDefaultSampleId;
+                }
+            }
+        }
 
         var debugOptions = new DebugOptions
         {
             DebugSessionId = Guid.NewGuid(),
             EnableIntermediateCache = false,
             BreakAtOperatorId = stopAtNodeId,
-            ImageFormat = ".png"
+            ImageFormat = ".png",
+            OperatorInitialInputs = operatorInitialInputs
         };
 
         var snapshot = new ExecutionSnapshot(
@@ -227,17 +364,23 @@ public sealed class AgentV2SandboxRunner
                 nodeDebug.ErrorMessage,
                 sanitizedOutputs));
 
-            // 提取输入图（仅当存在显式 InputSnapshot["Image"] 且非首节点 ImageAcquisition 时）
-            if (opType != OperatorType.ImageAcquisition &&
-                TryExtractBytes(nodeDebug.InputSnapshot, "Image", out var inBytes) &&
-                inBytes != null)
+            // 提取所有显式图像输入端口（支持 Image、BaseImage、CompareImage、Image1/2、Template、Reference 等；排除首节点 ImageAcquisition 避免与输出重复）
+            if (opType != OperatorType.ImageAcquisition && nodeDebug.InputSnapshot != null)
             {
-                var inputArtifact = SaveArtifact(
-                    sessionState, runIndex, alias, nodeDebug.OperatorId, nodeDebug.OperatorName,
-                    opType, AgentV2ImageRole.Input, "Image", inBytes, "节点实际接收的输入图");
-                if (inputArtifact != null)
+                foreach (var (inKey, inVal) in nodeDebug.InputSnapshot)
                 {
-                    allImages.Add(inputArtifact);
+                    if (!TryConvertToImageBytes(inVal, out var inBytes) || inBytes == null)
+                    {
+                        continue;
+                    }
+
+                    var inputArtifact = SaveArtifact(
+                        sessionState, runIndex, alias, nodeDebug.OperatorId, nodeDebug.OperatorName,
+                        opType, AgentV2ImageRole.Input, inKey, inBytes, $"节点实际接收的输入图 ({inKey})");
+                    if (inputArtifact != null)
+                    {
+                        allImages.Add(inputArtifact);
+                    }
                 }
             }
 
@@ -315,7 +458,8 @@ public sealed class AgentV2SandboxRunner
             debugResult.ErrorMessage,
             skippedSideEffectNodes,
             nodeSummaries,
-            allImages);
+            allImages,
+            recordedNodeSampleIds.Count > 0 ? recordedNodeSampleIds : null);
 
         sessionState.RecordRun(record);
         if (stopAtNodeId == null && record.IsSuccess)
@@ -323,6 +467,15 @@ public sealed class AgentV2SandboxRunner
             sessionState.MarkSandboxRunVerified();
         }
         return record;
+    }
+
+    private static bool HasConnectedInputPort(OperatorFlow flow, Operator op, string portName)
+    {
+        var portIds = op.InputPorts
+            .Where(p => string.Equals(p.Name, portName, StringComparison.OrdinalIgnoreCase))
+            .Select(p => p.Id)
+            .ToHashSet();
+        return portIds.Count > 0 && flow.Connections.Any(c => c.TargetOperatorId == op.Id && portIds.Contains(c.TargetPortId));
     }
 
     private static AgentV2ImageArtifact? SaveArtifact(
@@ -378,25 +531,6 @@ public sealed class AgentV2SandboxRunner
     {
         var p = op.Parameters.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
         p?.SetValue(value);
-    }
-
-    private static bool TryExtractBytes(Dictionary<string, object>? dict, string key, out byte[]? bytes)
-    {
-        bytes = null;
-        if (dict == null)
-        {
-            return false;
-        }
-
-        foreach (var (k, v) in dict)
-        {
-            if (string.Equals(k, key, StringComparison.OrdinalIgnoreCase))
-            {
-                return TryConvertToImageBytes(v, out bytes);
-            }
-        }
-
-        return false;
     }
 
     private static bool TryConvertToImageBytes(object? value, out byte[]? bytes)

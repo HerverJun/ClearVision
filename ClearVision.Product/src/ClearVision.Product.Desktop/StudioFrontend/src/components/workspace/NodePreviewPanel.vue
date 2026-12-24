@@ -49,6 +49,7 @@ const emit = defineEmits<{
   'toggle-auto-preview': [enabled: boolean];
   'manual-preview': [];
   'cancel-preview': [];
+  'select-operator': [operatorId: string];
 }>();
 
 const fileInputRef = ref<HTMLInputElement | null>(null);
@@ -463,19 +464,24 @@ function handleImagePointerLeave(): void {
         </button>
 
         <div v-if="showChain && result?.executedOperators?.length" class="border-t border-border px-2.5 py-2 flex flex-wrap gap-1.5">
-          <span
+          <button
             v-for="op in result.executedOperators"
             :key="op.operatorId"
-            class="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-xs tabular-nums"
-            :class="
+            type="button"
+            :title="`点击切换查看「${op.operatorName}」预览`"
+            :data-testid="`preview-chain-op-${op.operatorId}`"
+            class="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-xs tabular-nums transition-all cursor-pointer hover:brightness-95"
+            :class="[
               op.isSuccess
                 ? 'border-ok/25 bg-ok-soft text-ok-soft-fg'
-                : 'border-ng/25 bg-ng-soft text-ng-soft-fg'
-            "
+                : 'border-ng/25 bg-ng-soft text-ng-soft-fg',
+              node?.id === op.operatorId && 'ring-1 ring-action/70 font-semibold',
+            ]"
+            @click="emit('select-operator', op.operatorId)"
           >
             <span class="size-1.5 rounded-full" :class="op.isSuccess ? 'bg-ok' : 'bg-ng'" />
             {{ op.operatorName }} · {{ op.executionTimeMs }}ms
-          </span>
+          </button>
         </div>
       </div>
     </div>

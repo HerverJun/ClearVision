@@ -467,35 +467,236 @@ public sealed class AgentV2VisionTools
         }, JsonOptions);
     }
 
-    [Description("在后台无副作用沙盒中拿本会话已选样本图执行当前流程，返回每个节点的执行状态、耗时与关键数值输出（如 BlobCount、各 Blob 面积），并自动把最终可视化标注图回传给你亲自查看。仅接受本会话已选图片的 imageId，不接受本地路径。")]
+    [Description("在后台无副作用沙盒中拿本会话已选样本图执行当前流程，返回每个节点的执行状态、耗时与关键数值输出（如 BlobCount、DiffRate、各目标尺寸），并自动把最终可视化标注图/输出图回传给你亲自查看。单图流程传 sampleImageId（留空用默认图）；双图/多图流程务必搭建多个 ImageAcquisition 节点分别连入目标输入端口，并通过 nodeImageBindingsJson 为各 ImageAcquisition 节点绑定本会话已选图片的 imageId（严禁传本地磁盘路径）。")]
     public async Task<string> RunFlowOnImage(
-        [Description("可选：本会话已选/已上传样本图的 imageId（不接受磁盘路径）；留空则自动使用本会话默认样本图")]
+        [Description("可选：单图流程或未单独绑定节点时回退使用的本会话样本图 imageId（不接受磁盘路径）；留空则自动使用本会话默认样本图")]
         string? sampleImageId = null,
+        [Description("可选：多图流程的 ImageAcquisition 节点样本图绑定 JSON 对象，键为 ImageAcquisition 节点别名（如 'acq_base'），值为本会话已注册样本图的 imageId。示例: {\"acq_base\":\"upload_aaa\",\"acq_compare\":\"upload_bbb\"}")]
+        string? nodeImageBindingsJson = null,
         [Description("可选：只运行到指定节点别名即停止")]
         string? stopAtNodeRef = null,
         CancellationToken cancellationToken = default)
     {
-        var requestedIdLabel = string.IsNullOrWhiteSpace(sampleImageId)
-            ? (_sessionState.DefaultSampleImageId ?? "default")
-            : sampleImageId.Trim();
+        var hasBindingsArg = !string.IsNullOrWhiteSpace(nodeImageBindingsJson);
+        var requestedIdLabel = hasBindingsArg
+            ? "多图绑定"
+            : (string.IsNullOrWhiteSpace(sampleImageId)
+                ? (_sessionState.DefaultSampleImageId ?? "default")
+                : sampleImageId.Trim());
 
         var runDetail = string.IsNullOrWhiteSpace(stopAtNodeRef)
             ? $"样本 {requestedIdLabel}"
             : $"样本 {requestedIdLabel} · 截断至 {stopAtNodeRef.Trim()}";
         Notify(new AgentV2ProgressEvent(
             "tool_call",
-            $"run_flow_on_image(imageId={requestedIdLabel}, stopAt={stopAtNodeRef})",
+            $"run_flow_on_image(imageId={requestedIdLabel}, bindings={(hasBindingsArg ? "yes" : "none")}, stopAt={stopAtNodeRef})",
             new { tool = "RunFlowOnImage", label = "沙盒试跑当前流程", detail = runDetail }));
 
-        if (_sessionState.CurrentFlow == null)
+        var flow = _sessionState.CurrentFlow;
+        if (flow == null)
         {
             return JsonSerializer.Serialize(new { success = false, error = "当前没有流程草稿，请先调用 SetFlowDraft。" }, JsonOptions);
         }
 
-        if (!_sessionState.TryResolveSessionSampleImage(sampleImageId, out var sampleArtifact, out var resolveError) ||
-            sampleArtifact == null)
+        // 1. 解析并校验多图节点/端口绑定（每个 imageId 均严格收口到当前会话已注册样本图）
+        var resolvedBindings = new List<AgentV2NodeImageBinding>();
+        var bindingSummaryByTarget = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var boundAcquisitionNodeIds = new HashSet<Guid>();
+        var boundPortsByNode = new Dictionary<Guid, HashSet<string>>();
+
+        if (hasBindingsArg)
         {
-            return JsonSerializer.Serialize(new { success = false, error = resolveError ?? "无效的样本图 ID。" }, JsonOptions);
+            Dictionary<string, string>? rawBindings;
+            try
+            {
+                rawBindings = JsonSerializer.Deserialize<Dictionary<string, string>>(nodeImageBindingsJson!);
+            }
+            catch (Exception ex)
+            {
+                return JsonSerializer.Serialize(new
+                {
+                    success = false,
+                    error = $"nodeImageBindingsJson 解析失败（应为 JSON 对象，如 {{\"acq_base\":\"upload_xxx\",\"acq_compare\":\"upload_yyy\"}}）: {ex.Message}"
+                }, JsonOptions);
+            }
+
+            if (rawBindings == null || rawBindings.Count == 0)
+            {
+                return JsonSerializer.Serialize(new
+                {
+                    success = false,
+                    error = "nodeImageBindingsJson 不能为空对象。"
+                }, JsonOptions);
+            }
+
+            foreach (var (rawTarget, rawImageId) in rawBindings)
+            {
+                var target = (rawTarget ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(target))
+                {
+                    return JsonSerializer.Serialize(new { success = false, error = "nodeImageBindingsJson 包含空的节点键名。" }, JsonOptions);
+                }
+
+                Guid targetNodeId;
+                string portName = "Image";
+                if (_sessionState.TryResolveNodeId(target, out var directNodeId))
+                {
+                    targetNodeId = directNodeId;
+                }
+                else
+                {
+                    var dotIdx = target.LastIndexOf('.');
+                    if (dotIdx <= 0 || dotIdx >= target.Length - 1)
+                    {
+                        var availableNodes = string.Join(", ", flow.Operators.Select(o => _sessionState.GetNodeAlias(o.Id)));
+                        return JsonSerializer.Serialize(new
+                        {
+                            success = false,
+                            error = $"nodeImageBindingsJson 找不到目标节点 '{target}'，当前流程可用节点别名: [{availableNodes}]。"
+                        }, JsonOptions);
+                    }
+
+                    var nodePart = target[..dotIdx].Trim();
+                    var portPart = target[(dotIdx + 1)..].Trim();
+                    if (!_sessionState.TryResolveNodeId(nodePart, out targetNodeId))
+                    {
+                        var availableNodes = string.Join(", ", flow.Operators.Select(o => _sessionState.GetNodeAlias(o.Id)));
+                        return JsonSerializer.Serialize(new
+                        {
+                            success = false,
+                            error = $"nodeImageBindingsJson 找不到目标节点 '{nodePart}'（来自 '{target}'），当前流程可用节点别名: [{availableNodes}]。"
+                        }, JsonOptions);
+                    }
+
+                    portName = portPart;
+                }
+
+                var targetOp = flow.Operators.FirstOrDefault(o => o.Id == targetNodeId);
+                if (targetOp == null)
+                {
+                    return JsonSerializer.Serialize(new { success = false, error = $"找不到目标节点 '{target}'。" }, JsonOptions);
+                }
+
+                var resolvedTargetType = OperatorTypeAliasResolver.Resolve(targetOp.Type);
+                if (resolvedTargetType != OperatorType.ImageAcquisition)
+                {
+                    var nodeAlias = _sessionState.GetNodeAlias(targetOp.Id);
+                    var targetDesc = string.Equals(portName, "Image", StringComparison.OrdinalIgnoreCase)
+                        ? nodeAlias
+                        : $"{nodeAlias}.{portName}";
+                    return JsonSerializer.Serialize(new
+                    {
+                        success = false,
+                        error = $"节点 '{nodeAlias}' ({targetOp.Type}) 不是 ImageAcquisition 采集节点，不支持在 nodeImageBindingsJson 中直接绑定样本图到 '{targetDesc}'（仅沙盒内存注入无法随流程持久化到工程）。请为该输入额外添加一个 ImageAcquisition 节点并连接到 '{nodeAlias}.{portName}'，再在 nodeImageBindingsJson 中绑定该 ImageAcquisition 节点。"
+                    }, JsonOptions);
+                }
+
+                if (!string.Equals(portName, "Image", StringComparison.OrdinalIgnoreCase))
+                {
+                    return JsonSerializer.Serialize(new
+                    {
+                        success = false,
+                        error = $"图像采集节点 '{_sessionState.GetNodeAlias(targetOp.Id)}' 仅支持绑定到节点别名或 Image 端口，不支持端口 '{portName}'。"
+                    }, JsonOptions);
+                }
+                portName = "Image";
+                boundAcquisitionNodeIds.Add(targetOp.Id);
+
+                if (!_sessionState.TryResolveSessionSampleImage(rawImageId, out var boundArtifact, out var bindErr) ||
+                    boundArtifact == null)
+                {
+                    return JsonSerializer.Serialize(new
+                    {
+                        success = false,
+                        error = $"节点 '{target}' 绑定样本图失败: {bindErr ?? "无效的样本图 ID。"}"
+                    }, JsonOptions);
+                }
+
+                resolvedBindings.Add(new AgentV2NodeImageBinding(
+                    targetOp.Id,
+                    portName,
+                    boundArtifact.ImageId,
+                    boundArtifact.FilePath));
+
+                if (!boundPortsByNode.TryGetValue(targetOp.Id, out var portSet))
+                {
+                    portSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    boundPortsByNode[targetOp.Id] = portSet;
+                }
+                portSet.Add(portName);
+
+                var targetLabel = resolvedTargetType == OperatorType.ImageAcquisition
+                    ? _sessionState.GetNodeAlias(targetOp.Id)
+                    : $"{_sessionState.GetNodeAlias(targetOp.Id)}.{portName}";
+                bindingSummaryByTarget[targetLabel] = boundArtifact.ImageId;
+            }
+        }
+
+        // 2. 防静默自比对门禁：流程有多个启用的 ImageAcquisition 节点时，必须显式为每个采集节点绑定样本图
+        var enabledAcqOps = flow.Operators
+            .Where(o => o.IsEnabled && OperatorTypeAliasResolver.Resolve(o.Type) == OperatorType.ImageAcquisition)
+            .ToList();
+        if (enabledAcqOps.Count >= 2)
+        {
+            var unboundAcqAliases = enabledAcqOps
+                .Where(o => !boundAcquisitionNodeIds.Contains(o.Id))
+                .Select(o => _sessionState.GetNodeAlias(o.Id))
+                .ToList();
+            if (unboundAcqAliases.Count > 0)
+            {
+                var allAcqAliases = enabledAcqOps.Select(o => _sessionState.GetNodeAlias(o.Id)).ToList();
+                var availableIds = _sessionState.ListSampleImages().Select(img => $"{img.ImageId}({img.NodeName})").ToList();
+                var sampleHint = availableIds.Count > 0
+                    ? $"当前会话可用样本图: [{string.Join(", ", availableIds)}]"
+                    : "当前会话尚未上传足够样本图";
+                return JsonSerializer.Serialize(new
+                {
+                    success = false,
+                    error = $"当前流程包含 {enabledAcqOps.Count} 个启用的 ImageAcquisition 节点 ([{string.Join(", ", allAcqAliases)}])，其中 [{string.Join(", ", unboundAcqAliases)}] 未指定样本图。请通过 nodeImageBindingsJson 为每个采集节点分别绑定本会话已注册的 imageId（例如 {{\"{allAcqAliases[0]}\":\"<imageId1>\",\"{allAcqAliases[1]}\":\"<imageId2>\"}}），避免多路输入误用同一张图。{sampleHint}。"
+                }, JsonOptions);
+            }
+        }
+        else if (enabledAcqOps.Count == 0)
+        {
+            // 若未放 ImageAcquisition 且存在多必填图像输入端口未连线的算子，提醒显式绑定各端口或改用多个 ImageAcquisition
+            var connectedTargetPorts = flow.Connections
+                .Select(c => (c.TargetOperatorId, c.TargetPortId))
+                .ToHashSet();
+            foreach (var op in flow.Operators.Where(o => o.IsEnabled))
+            {
+                var missingRequiredImagePorts = op.InputPorts
+                    .Where(p => p.IsRequired &&
+                                p.DataType == PortDataType.Image &&
+                                !connectedTargetPorts.Contains((op.Id, p.Id)) &&
+                                !(boundPortsByNode.TryGetValue(op.Id, out var boundSet) && boundSet.Contains(p.Name)))
+                    .Select(p => p.Name)
+                    .ToList();
+                if (missingRequiredImagePorts.Count >= 2)
+                {
+                    var alias = _sessionState.GetNodeAlias(op.Id);
+                    return JsonSerializer.Serialize(new
+                    {
+                        success = false,
+                        error = $"节点 '{alias}' ({op.Type}) 有多个未连线的必填图像输入端口 ([{string.Join(", ", missingRequiredImagePorts)}])。请为每个图像输入分别添加 ImageAcquisition 节点并连入对应端口，再在 nodeImageBindingsJson 中为各 ImageAcquisition 节点绑定样本图。"
+                    }, JsonOptions);
+                }
+            }
+        }
+
+        // 3. 解析默认样本图（若已提供完整多图绑定且未显式指定 sampleImageId，自动以首张绑定图作为主记录兜底）
+        AgentV2ImageArtifact? sampleArtifact = null;
+        if (!string.IsNullOrWhiteSpace(sampleImageId) || resolvedBindings.Count == 0)
+        {
+            if (!_sessionState.TryResolveSessionSampleImage(sampleImageId, out sampleArtifact, out var resolveError) ||
+                sampleArtifact == null)
+            {
+                return JsonSerializer.Serialize(new { success = false, error = resolveError ?? "无效的样本图 ID。" }, JsonOptions);
+            }
+        }
+        else
+        {
+            var primaryBinding = resolvedBindings[0];
+            _sessionState.TryResolveSessionSampleImage(primaryBinding.SampleImageId, out sampleArtifact, out _);
         }
 
         Guid? stopAtId = null;
@@ -510,8 +711,10 @@ public sealed class AgentV2VisionTools
 
         var record = await _sandboxRunner.RunAsync(
             _sessionState,
-            _sessionState.CurrentFlow,
-            sampleArtifact.FilePath,
+            flow,
+            sampleArtifact?.FilePath,
+            sampleArtifact?.ImageId,
+            resolvedBindings,
             stopAtId,
             enqueueVisualObservation: true,
             cancellationToken);
@@ -524,7 +727,8 @@ public sealed class AgentV2VisionTools
         return JsonSerializer.Serialize(new
         {
             runIndex = record.RunIndex,
-            sampleImageId = sampleArtifact.ImageId,
+            sampleImageId = sampleArtifact?.ImageId,
+            nodeImageBindings = bindingSummaryByTarget.Count > 0 ? bindingSummaryByTarget : null,
             success = record.IsSuccess,
             executionTimeMs = record.ExecutionTimeMs,
             errorMessage = record.ErrorMessage,
@@ -553,17 +757,24 @@ public sealed class AgentV2VisionTools
         }, JsonOptions);
     }
 
-    [Description("把最近一次沙盒执行中任意指定中间节点的输出图（或输入图）发送给你亲自查看，用于排查二值化、滤波或形态学环节的效果。")]
+    [Description("把最近一次沙盒执行中任意指定中间节点的输出图（或输入图）发送给你亲自查看，用于排查二值化、滤波、双图差分或形态学环节的效果。")]
     public string InspectNodeImage(
-        [Description("节点别名（如 'th'）或节点名称")]
+        [Description("节点别名（如 'th' 或 'diff'）或节点名称")]
         string nodeRef,
         [Description("可选图像角色：RenderedOverlay、ActualOutput 或 Input，默认优先返回 ActualOutput/RenderedOverlay")]
-        string? role = null)
+        string? role = null,
+        [Description("可选图像端口/键名（如 'DiffImage'、'BaseImage'、'CompareImage'、'DefectMask'），同一节点多张图时用于精确指定")]
+        string? sourceKey = null)
     {
-        var inspectDetail = string.IsNullOrWhiteSpace(role) ? nodeRef : $"{nodeRef} ({role.Trim()})";
+        var inspectDetail = string.Join(" · ", new[]
+        {
+            nodeRef,
+            string.IsNullOrWhiteSpace(role) ? null : role.Trim(),
+            string.IsNullOrWhiteSpace(sourceKey) ? null : sourceKey.Trim()
+        }.Where(s => !string.IsNullOrWhiteSpace(s)));
         Notify(new AgentV2ProgressEvent(
             "tool_call",
-            $"inspect_node_image({nodeRef}, role={role})",
+            $"inspect_node_image({nodeRef}, role={role}, sourceKey={sourceKey})",
             new { tool = "InspectNodeImage", label = $"查看中间节点图像 · {nodeRef}", detail = inspectDetail }));
 
         var lastRun = _sessionState.RunHistory.LastOrDefault();
@@ -583,15 +794,27 @@ public sealed class AgentV2VisionTools
             return JsonSerializer.Serialize(new { success = false, error = $"节点 '{nodeRef}' 在最近一次运行中没有产出任何图像（可能为纯数据算子或未执行）。" }, JsonOptions);
         }
 
+        IEnumerable<AgentV2ImageArtifact> filtered = candidates;
+        if (!string.IsNullOrWhiteSpace(sourceKey))
+        {
+            var keyMatches = candidates
+                .Where(i => string.Equals(i.SourceKey, sourceKey.Trim(), StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (keyMatches.Count > 0)
+            {
+                filtered = keyMatches;
+            }
+        }
+
         AgentV2ImageArtifact? picked = null;
         if (!string.IsNullOrWhiteSpace(role) && Enum.TryParse<AgentV2ImageRole>(role.Trim(), ignoreCase: true, out var parsedRole))
         {
-            picked = candidates.FirstOrDefault(i => i.Role == parsedRole);
+            picked = filtered.FirstOrDefault(i => i.Role == parsedRole);
         }
 
-        picked ??= candidates.FirstOrDefault(i => i.Role == AgentV2ImageRole.RenderedOverlay)
-                   ?? candidates.FirstOrDefault(i => i.Role == AgentV2ImageRole.ActualOutput)
-                   ?? candidates.First();
+        picked ??= filtered.FirstOrDefault(i => i.Role == AgentV2ImageRole.RenderedOverlay)
+                   ?? filtered.FirstOrDefault(i => i.Role == AgentV2ImageRole.ActualOutput)
+                   ?? filtered.First();
 
         _sessionState.PendingVisualObservations.Enqueue(picked);
         return JsonSerializer.Serialize(new

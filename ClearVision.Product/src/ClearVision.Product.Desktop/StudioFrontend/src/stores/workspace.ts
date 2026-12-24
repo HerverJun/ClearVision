@@ -1,6 +1,5 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import { getOperatorPreviewCostPolicy, type OperatorPreviewCostPolicy } from '@/lib/previewCostPolicy';
 import {
   apiClient, ApiError, captureApiSessionSnapshot, describeApiError,
   isPersistenceConflictError, isStaleSessionError,
@@ -9,20 +8,23 @@ import { useAuthStore } from '@/stores/auth';
 import { useProjectsStore } from '@/stores/projects';
 import { createProjectDraftController, LOCAL_DRAFT_DEBOUNCE_MS, type LocalProjectDraft } from '@/lib/localDraft';
 import {
-  createClientUuid, createDraftExecutionAuthority, mergeFlowWithBaseMetadata,
+  AUTO_PREVIEW_DEBOUNCE_MS,
+  useWorkspacePreview,
+  type PreviewImageSourceKind,
+} from '@/lib/useWorkspacePreview';
+import {
+  createClientUuid, mergeFlowWithBaseMetadata,
   readPersistenceRevision, toUpdateFlowRequest,
 } from '@/lib/utils';
-import type { FlowOperatorNode, NodePreviewResult, OperatorMetadata, ProjectDetail, ProjectFlowData } from '@/types/studio';
+import type { FlowOperatorNode, OperatorMetadata, ProjectDetail, ProjectFlowData } from '@/types/studio';
 
-export const AUTO_PREVIEW_DEBOUNCE_MS = 350;
-export { LOCAL_DRAFT_DEBOUNCE_MS, type LocalProjectDraft };
+export { AUTO_PREVIEW_DEBOUNCE_MS, LOCAL_DRAFT_DEBOUNCE_MS, type LocalProjectDraft, type PreviewImageSourceKind };
 
 export interface SaveProjectOptions {
   /** 仅用于测试或显式验证过期版本冲突，默认使用当前工程权威版本 */
   expectedRevisionOverride?: number;
 }
 export interface SaveProjectResult { revision: number | null; }
-export type PreviewImageSourceKind = 'output' | 'input-fallback' | 'summary-only';
 
 export const useWorkspaceStore = defineStore('workspace', () => {
   const currentProject = ref<ProjectDetail | null>(null);
@@ -40,101 +42,49 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const selectedNode = ref<FlowOperatorNode | null>(null);
   const flowRevision = ref(0);
 
-  const autoPreviewEnabled = ref(true);
-  const previewLoading = ref(false);
-  const previewPendingDebounce = ref(false);
-  const previewStale = ref(false);
-  const previewResult = ref<NodePreviewResult | null>(null);
-  const previewError = ref<string | null>(null);
-  const previewLastUpdatedAt = ref<string | null>(null);
-  const previewInputImageBase64 = ref<string | null>(null);
-  const previewInputImageName = ref<string | null>(null);
-
-  const debugSessionId = ref(createClientUuid());
   let openRequestSequence = 0;
-  let previewSequence = 0;
-  let previewAbort: AbortController | null = null;
-  let previewDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   let flowSnapshotProvider: (() => ProjectFlowData | null) | null = null;
   const inflightSaveCounts = new Map<string, number>();
   const syncSavingState = (): void => {
     const id = currentProject.value?.id;
     saving.value = Boolean(id && (inflightSaveCounts.get(id) ?? 0) > 0);
   };
+  const getLiveFlow = (): ProjectFlowData | null =>
+    currentProject.value
+      ? mergeFlowWithBaseMetadata(flowSnapshotProvider?.(), currentProject.value.flow)
+      : null;
+
   const projectDraft = createProjectDraftController({
     userProvider: () => useAuthStore().user,
     getProject: () => currentProject.value,
-    getLiveFlow: () =>
-      currentProject.value
-        ? mergeFlowWithBaseMetadata(flowSnapshotProvider?.(), currentProject.value.flow)
-        : null,
+    getLiveFlow,
     getGlobalVariables: () => currentProject.value?.globalVariables ?? null,
     getBaseRevision: () => persistenceRevision.value,
     isDirty: () => dirty.value,
   });
 
   const operatorMap = computed(() => new Map(operators.value.map((op) => [op.type, op])));
-
   const selectedMetadata = computed<OperatorMetadata | undefined>(() =>
     selectedNode.value ? operatorMap.value.get(selectedNode.value.type) : undefined
   );
 
-  function getPreviewPolicyFor(node: FlowOperatorNode | null): OperatorPreviewCostPolicy {
-    const meta = node ? operatorMap.value.get(node.type) : undefined;
-    return getOperatorPreviewCostPolicy(
-      node as Record<string, unknown> | null,
-      (meta as Record<string, unknown> | undefined) ?? null
-    );
-  }
-
-  const selectedPreviewPolicy = computed<OperatorPreviewCostPolicy>(() => getPreviewPolicyFor(selectedNode.value));
-
-  const previewWarning = computed<string | null>(() => {
-    const data = previewResult.value?.outputData;
-    if (!data || typeof data !== 'object') return null;
-    const raw = (data as Record<string, unknown>)._previewWarning;
-    return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
-  });
-
-  const previewImageSourceKind = computed<PreviewImageSourceKind>(() => {
-    if (previewResult.value?.outputImageBase64) return 'output';
-    if (previewResult.value?.inputImageBase64) return 'input-fallback';
-    return 'summary-only';
+  const preview = useWorkspacePreview({
+    currentProject,
+    persistenceRevision,
+    operatorMap,
+    selectedNode,
+    flowRevision,
+    getLiveFlow,
   });
 
   function setFlowSnapshotProvider(provider: (() => ProjectFlowData | null) | null): void {
     flowSnapshotProvider = provider;
   }
 
-  function clearPreviewDebounce(): void {
-    if (previewDebounceTimer !== null) {
-      clearTimeout(previewDebounceTimer);
-      previewDebounceTimer = null;
-    }
-    previewPendingDebounce.value = false;
-  }
-
-  function invalidatePendingPreview(): void {
-    clearPreviewDebounce();
-    previewSequence += 1;
-    if (previewAbort) {
-      previewAbort.abort();
-      previewAbort = null;
-    }
-    previewLoading.value = false;
-  }
-
-  function resetPreviewState(): void {
-    previewStale.value = false;
-    previewResult.value = null;
-    previewError.value = null;
-    previewLastUpdatedAt.value = null;
-  }
-
   function clearCurrentProject(): void {
     openRequestSequence += 1;
     projectDraft.cancel();
-    invalidatePendingPreview();
+    preview.resetPreviewSession();
     currentProject.value = null;
     persistenceRevision.value = null;
     savedGlobalVariablesSignature.value = '';
@@ -145,10 +95,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     pendingLocalDraft.value = null;
     selectedNode.value = null;
     flowRevision.value = 0;
-    resetPreviewState();
-    previewInputImageBase64.value = null;
-    previewInputImageName.value = null;
-    debugSessionId.value = createClientUuid();
+    preview.previewInputImageBase64.value = null;
+    preview.previewInputImageName.value = null;
+    preview.debugSessionId.value = createClientUuid();
   }
 
   function discardLocalDraft(): void {
@@ -173,8 +122,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       pendingLocalDraft.value = null;
       return null;
     }
-    invalidatePendingPreview();
-    resetPreviewState();
+    preview.resetPreviewSession();
     selectedNode.value = null;
     const restoredGlobalVariables =
       draft.globalVariables && typeof draft.globalVariables === 'object'
@@ -231,7 +179,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (!currentProject.value) return null;
     return {
       project: currentProject.value,
-      flow: mergeFlowWithBaseMetadata(flowSnapshotProvider?.(), currentProject.value.flow),
+      flow: getLiveFlow(),
       dirty: dirty.value,
     };
   }
@@ -262,12 +210,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function openProject(projectId: string): Promise<ProjectDetail | null> {
     const requestSeq = ++openRequestSequence;
     projectDraft.cancel();
-    invalidatePendingPreview();
+    preview.resetPreviewSession();
     conflictMessage.value = null;
     saveError.value = null;
     pendingLocalDraft.value = null;
     selectedNode.value = null;
-    resetPreviewState();
 
     try {
       const detail = await apiClient.get<ProjectDetail>(`/projects/${projectId}`);
@@ -278,7 +225,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       flowRevision.value = 0;
       const auth = useAuthStore();
       pendingLocalDraft.value = !auth.isAuthenticated || auth.canEditProject ? projectDraft.read(detail.id) : null;
-      debugSessionId.value = createClientUuid();
+      preview.debugSessionId.value = createClientUuid();
       useProjectsStore().upsertProjectSummary(detail);
       return detail;
     } catch (error) {
@@ -296,7 +243,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       typeof nextFlowRevision === 'number' && Number.isFinite(nextFlowRevision)
         ? Math.max(flowRevision.value + 1, nextFlowRevision)
         : flowRevision.value + 1;
-    if (previewResult.value) previewStale.value = true;
+    preview.markPreviewStale();
     projectDraft.scheduleWrite();
   }
 
@@ -327,63 +274,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const nextId = node?.id ?? null;
     selectedNode.value = node ? (JSON.parse(JSON.stringify(node)) as FlowOperatorNode) : null;
     if (previousId !== nextId) {
-      invalidatePendingPreview();
-      resetPreviewState();
+      preview.handleSelectedNodeChanged(nextId);
     }
-  }
-
-  function setAutoPreviewEnabled(enabled: boolean): void {
-    autoPreviewEnabled.value = enabled;
-    if (!enabled) {
-      clearPreviewDebounce();
-    }
-  }
-
-  function setPreviewInputImage(base64: string | null, fileName?: string | null): void {
-    invalidatePendingPreview();
-    previewInputImageBase64.value = base64 && base64.trim() ? base64.trim() : null;
-    previewInputImageName.value = previewInputImageBase64.value ? (fileName ?? '测试图像') : null;
-    if (previewResult.value) {
-      previewStale.value = true;
-    }
-    const auth = useAuthStore();
-    if (
-      previewInputImageBase64.value &&
-      currentProject.value &&
-      selectedNode.value &&
-      (!auth.isAuthenticated || auth.canPreviewDraft)
-    ) {
-      void previewNode(selectedNode.value.id);
-    }
-  }
-
-  function notifyParameterEdited(nodeId: string): void {
-    invalidatePendingPreview();
-    if (previewResult.value) previewStale.value = true;
-
-    const auth = useAuthStore();
-    if (auth.isAuthenticated && !auth.canPreviewDraft) return;
-
-    const activeProject = currentProject.value;
-    const activeNode = selectedNode.value;
-    if (!autoPreviewEnabled.value || !activeProject || !activeNode || activeNode.id !== nodeId) return;
-    if (!getPreviewPolicyFor(activeNode).autoPreviewAllowed) return;
-
-    const scheduledSeq = previewSequence;
-    const scheduledProjectId = activeProject.id;
-    previewPendingDebounce.value = true;
-    previewDebounceTimer = setTimeout(() => {
-      previewDebounceTimer = null;
-      previewPendingDebounce.value = false;
-      if (
-        scheduledSeq !== previewSequence ||
-        currentProject.value?.id !== scheduledProjectId ||
-        selectedNode.value?.id !== nodeId
-      ) {
-        return;
-      }
-      void previewNode(nodeId);
-    }, AUTO_PREVIEW_DEBOUNCE_MS);
   }
 
   async function saveProject(options: SaveProjectOptions = {}): Promise<SaveProjectResult> {
@@ -402,7 +294,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const startFlowRevision = flowRevision.value;
     const startProjectName = project.name;
     const startProjectDescription = project.description ?? '';
-    const liveFlow = mergeFlowWithBaseMetadata(flowSnapshotProvider?.(), project.flow);
+    const liveFlow = getLiveFlow();
     const expectedRevision = options.expectedRevisionOverride !== undefined ? options.expectedRevisionOverride : persistenceRevision.value;
     let completedSteps = 0;
     const syncRevision = (rev: number) => {
@@ -518,93 +410,36 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
-  function cancelPreview(): void {
-    invalidatePendingPreview();
-  }
-
-  async function previewNode(targetNodeId?: string): Promise<NodePreviewResult | null> {
-    const auth = useAuthStore();
-    if (auth.isAuthenticated && !auth.canPreviewDraft) {
-      return null;
-    }
-
-    const project = currentProject.value;
-    const nodeId = targetNodeId ?? selectedNode.value?.id;
-    if (!project || !nodeId) {
-      return null;
-    }
-
-    invalidatePendingPreview();
-    const seq = previewSequence;
-    const projectId = project.id;
-    const controller = new AbortController();
-    previewAbort = controller;
-    previewLoading.value = true;
-    previewError.value = null;
-
-    const liveFlow = mergeFlowWithBaseMetadata(flowSnapshotProvider?.(), project.flow);
-    const targetNode = selectedNode.value?.id === nodeId ? selectedNode.value : null;
-    const policy = getPreviewPolicyFor(targetNode);
-
-    const parameters: Record<string, unknown> = {};
-    for (const param of Array.isArray(targetNode?.parameters) ? targetNode.parameters : []) {
-      const key = String(param.name ?? param.Name ?? '');
-      if (key) parameters[key] = param.value ?? param.Value ?? param.defaultValue;
-    }
-
-    const normalizedFlow = liveFlow ? toUpdateFlowRequest(liveFlow) : undefined;
-    const draftAuthority = createDraftExecutionAuthority(persistenceRevision.value);
-
-    const isStillCurrent = (): boolean =>
-      seq === previewSequence && currentProject.value?.id === projectId && selectedNode.value?.id === nodeId;
-
-    try {
-      const response = await apiClient.post<NodePreviewResult>(
-        '/flows/preview-node',
-        {
-          ...draftAuthority,
-          projectId,
-          targetNodeId: nodeId,
-          debugSessionId: debugSessionId.value,
-          clientRequestSequence: seq,
-          flowRevision: flowRevision.value,
-          flowData: normalizedFlow,
-          inputImageBase64: previewInputImageBase64.value ?? undefined,
-          parameters,
-          timeoutMs: policy.timeoutMs,
-        },
-        { signal: controller.signal }
-      );
-
-      if (!isStillCurrent()) return null;
-
-      previewResult.value = response;
-      previewStale.value = false;
-      previewLastUpdatedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-      if (!response.success && response.errorMessage) previewError.value = response.errorMessage;
-      return response;
-    } catch (error) {
-      if (isStaleSessionError(error) || !isStillCurrent()) return null;
-      if (error instanceof DOMException && error.name === 'AbortError') return null;
-      previewError.value = describeApiError(error, '节点预览失败');
-      return null;
-    } finally {
-      if (previewAbort === controller) previewAbort = null;
-      if (seq === previewSequence) previewLoading.value = false;
-    }
-  }
-
   return {
     currentProject, persistenceRevision, dirty, saving, saveError, conflictMessage, pendingLocalDraft,
-    operators, loadingOperators, operatorMap, selectedNode, selectedMetadata, selectedPreviewPolicy,
-    flowRevision, autoPreviewEnabled, previewLoading, previewPendingDebounce, previewStale,
-    previewResult, previewError, previewLastUpdatedAt, previewInputImageBase64, previewInputImageName,
-    previewWarning, previewImageSourceKind, debugSessionId,
-    setFlowSnapshotProvider, invalidatePendingPreview, clearCurrentProject, discardUnsavedChanges,
-    restoreLocalDraft, discardLocalDraft, syncCurrentProjectDetail, syncRenamedProject, syncCalibrationAssetSaved,
+    operators, loadingOperators, operatorMap, selectedNode, selectedMetadata, flowRevision,
+    selectedPreviewPolicy: preview.selectedPreviewPolicy,
+    autoPreviewEnabled: preview.autoPreviewEnabled,
+    previewLoading: preview.previewLoading,
+    previewTargetNodeId: preview.previewTargetNodeId,
+    previewPendingDebounce: preview.previewPendingDebounce,
+    previewStale: preview.previewStale,
+    previewResult: preview.previewResult,
+    previewError: preview.previewError,
+    previewLastUpdatedAt: preview.previewLastUpdatedAt,
+    previewInputImageBase64: preview.previewInputImageBase64,
+    previewInputImageName: preview.previewInputImageName,
+    previewWarning: preview.previewWarning,
+    previewImageSourceKind: preview.previewImageSourceKind,
+    nodeExecutionStatuses: preview.nodeExecutionStatuses,
+    debugSessionId: preview.debugSessionId,
+    setFlowSnapshotProvider,
+    invalidatePendingPreview: preview.invalidatePendingPreview,
+    resetPreviewSession: preview.resetPreviewSession,
+    clearCurrentProject, discardUnsavedChanges, restoreLocalDraft, discardLocalDraft,
+    syncCurrentProjectDetail, syncRenamedProject, syncCalibrationAssetSaved,
     getDraftExportSnapshot, resetWorkspaceSession, fetchOperatorLibrary, openProject, markDirty,
-    setGlobalVariables, setDecisionConfiguration,
-    setSelectedNode, setAutoPreviewEnabled, setPreviewInputImage, notifyParameterEdited,
-    saveProject, cancelPreview, previewNode,
+    setGlobalVariables, setDecisionConfiguration, setSelectedNode,
+    setAutoPreviewEnabled: preview.setAutoPreviewEnabled,
+    setPreviewInputImage: preview.setPreviewInputImage,
+    notifyParameterEdited: preview.notifyParameterEdited,
+    saveProject,
+    cancelPreview: preview.cancelPreview,
+    previewNode: preview.previewNode,
   };
 });

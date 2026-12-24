@@ -73,17 +73,24 @@ public static class ExecutionSideEffectCatalog
         OperatorType.DeepLearning,
         OperatorType.SemanticSegmentation,
         OperatorType.AnomalyDetection,
+        OperatorType.CalibrationLoader,
+        OperatorType.CameraCalibration,
+        OperatorType.FisheyeCalibration,
+        OperatorType.StereoCalibration
+    ];
+
+    /// <summary>
+    /// 支持在线 Template 图像端口输入、仅在显式配置 TemplatePath 离线模板路径时才访问磁盘的匹配算子。
+    /// </summary>
+    private static readonly HashSet<OperatorType> OptionalTemplateFileReadOperators =
+    [
         OperatorType.ShapeMatching,
         OperatorType.AkazeFeatureMatch,
         OperatorType.OrbFeatureMatch,
         OperatorType.GradientShapeMatch,
         OperatorType.PyramidShapeMatch,
         OperatorType.PlanarMatching,
-        OperatorType.LocalDeformableMatching,
-        OperatorType.CalibrationLoader,
-        OperatorType.CameraCalibration,
-        OperatorType.FisheyeCalibration,
-        OperatorType.StereoCalibration
+        OperatorType.LocalDeformableMatching
     ];
 
     private static readonly HashSet<OperatorType> AlwaysNetworkWriteOperators =
@@ -251,6 +258,11 @@ public static class ExecutionSideEffectCatalog
             return HasValue(@operator, "ModelPath");
         }
 
+        if (OptionalTemplateFileReadOperators.Contains(resolvedType))
+        {
+            return HasValue(@operator, "TemplatePath");
+        }
+
         return false;
     }
 
@@ -295,6 +307,13 @@ public static class ExecutionSideEffectCatalog
             @operator.Type == OperatorType.ImageAcquisition)
         {
             return "FilePath";
+        }
+
+        if (capabilities.HasFlag(ExecutionSideEffect.FileRead) &&
+            OptionalTemplateFileReadOperators.Contains(OperatorTypeAliasResolver.Resolve(@operator.Type)) &&
+            HasValue(@operator, "TemplatePath"))
+        {
+            return "TemplatePath";
         }
 
         return capabilities.HasFlag(ExecutionSideEffect.DeviceRead) &&

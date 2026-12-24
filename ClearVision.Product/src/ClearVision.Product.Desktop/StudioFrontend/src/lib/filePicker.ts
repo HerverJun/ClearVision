@@ -200,6 +200,31 @@ export function unwrapBridgePayload(event: Record<string, unknown> | null | unde
 }
 
 /**
+ * 从 FilePickedEvent 载荷中提取选中的全部本地文件路径（优先 FilePaths 数组，向后兼容单个 FilePath）。
+ */
+export function extractPickedFilePaths(payload: Record<string, unknown> | null | undefined): string[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const rawList = payload.FilePaths ?? payload.filePaths;
+  const result: string[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (raw: unknown) => {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(trimmed);
+  };
+  if (Array.isArray(rawList)) {
+    for (const item of rawList) pushUnique(item);
+  }
+  if (result.length === 0) {
+    pushUnique(payload.FilePath ?? payload.filePath);
+  }
+  return result;
+}
+
+/**
  * 判断一条 WebMessageRejected 事件是否对应本次 PickFileCommand。
  */
 export function isPickFileRejectedMessage(event: Record<string, unknown> | null | undefined): boolean {

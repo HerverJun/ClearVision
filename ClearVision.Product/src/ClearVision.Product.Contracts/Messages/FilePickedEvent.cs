@@ -20,9 +20,14 @@ public class FilePickedEvent : EventBase
     public string ParameterName { get; set; } = string.Empty;
 
     /// <summary>
-    /// 选择的文件路径
+    /// 选择的文件路径（单选或首项）
     /// </summary>
     public string? FilePath { get; set; }
+
+    /// <summary>
+    /// 选择的全部文件路径（支持多选，单选场景亦保留兼容）
+    /// </summary>
+    public string[]? FilePaths { get; set; }
 
     /// <summary>
     /// 是否取消了选择

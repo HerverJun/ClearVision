@@ -1,5 +1,91 @@
-import type { AgentV2Turn } from '@/types/agentV2';
+import type { AgentV2Attachment, AgentV2Turn } from '@/types/agentV2';
 import type { ProjectFlowData } from '@/types/studio';
+
+export interface AgentV2UnavailabilityBanner {
+  title: string;
+  detail: string;
+  showSettingsAction?: boolean;
+  showRetryAction?: boolean;
+}
+
+export function resolveUnavailabilityBanner(
+  state: 'loading' | 'forbidden' | 'offline' | 'no-models' | 'no-v2-models' | 'ready',
+  modelsError: string | null
+): AgentV2UnavailabilityBanner | null {
+  if (state === 'forbidden') {
+    return {
+      title: '当前账号无权使用 AI 视觉助手',
+      detail: '当前角色仅支持只读查看，无权创建 AI 会话或上传样本图，如需使用请联系管理员。',
+      showSettingsAction: false,
+      showRetryAction: false,
+    };
+  }
+  if (state === 'offline') {
+    return {
+      title: '无法连接 AI 模型服务',
+      detail: modelsError || '加载模型列表失败，请确认本地服务在线或前往 AI 模型设置检查配置。',
+      showSettingsAction: true,
+      showRetryAction: true,
+    };
+  }
+  if (state === 'no-models') {
+    return {
+      title: '尚未配置可用 AI 模型',
+      detail: '请先前往「设置 → AI 模型」添加并启用支持 OpenAI 兼容协议的视觉模型。',
+      showSettingsAction: true,
+    };
+  }
+  if (state === 'no-v2-models') {
+    return {
+      title: '当前没有兼容 Agent V2 的模型',
+      detail: 'Agent V2 需要 OpenAI 兼容协议模型（Responses 或 Chat Completions），请前往 AI 模型设置启用兼容模型。',
+      showSettingsAction: true,
+    };
+  }
+  return null;
+}
+
+export function getTurnBoundImageIds(turn: Pick<AgentV2Turn, 'imageId' | 'imageIds'> | null | undefined): string[] {
+  if (!turn) return [];
+  if (Array.isArray(turn.imageIds) && turn.imageIds.length > 0) return turn.imageIds;
+  return turn.imageId ? [turn.imageId] : [];
+}
+
+export function pickTurnAttachments(
+  attachments: AgentV2Attachment[],
+  activeAttachment: AgentV2Attachment | null,
+  maxCount = 6
+): AgentV2Attachment[] {
+  if (attachments.length <= maxCount) return attachments;
+  const recent = attachments.slice(-maxCount);
+  if (activeAttachment && !recent.some((a) => a.imageId === activeAttachment.imageId)) {
+    return [...recent.slice(1), activeAttachment];
+  }
+  return recent;
+}
+
+export function resolveTurnAttachmentSelection(
+  attachments: AgentV2Attachment[],
+  activeAttachment: AgentV2Attachment | null,
+  options: { imageId?: string | null; imageIds?: string[] },
+  maxCount = 6
+): { selected: AgentV2Attachment[]; primary: AgentV2Attachment | null } {
+  let selected: AgentV2Attachment[] = [];
+  if (Array.isArray(options.imageIds)) {
+    selected = options.imageIds
+      .map((id) => attachments.find((a) => a.imageId === id))
+      .filter((a): a is AgentV2Attachment => Boolean(a));
+  } else if (options.imageId !== undefined) {
+    const matched = options.imageId ? attachments.find((a) => a.imageId === options.imageId) ?? null : null;
+    selected = matched ? [matched] : [];
+  } else {
+    selected = pickTurnAttachments(attachments, activeAttachment, maxCount);
+  }
+  const primary = activeAttachment && selected.some((a) => a.imageId === activeAttachment.imageId)
+    ? activeAttachment
+    : (selected[0] ?? null);
+  return { selected, primary };
+}
 
 export interface AgentV2QuickPrompt {
   label: string;
@@ -100,6 +186,8 @@ function getParamValue(param: LooseRecord): string {
 }
 
 function isUnboundFileAcquisition(op: LooseRecord): boolean {
+  const isEnabled = op.isEnabled ?? op.IsEnabled;
+  if (isEnabled === false || op.disabled === true) return false;
   const opType = String(op.type ?? op.Type ?? '').trim().toLowerCase();
   if (opType !== 'imageacquisition') return false;
   const params = (Array.isArray(op.parameters) ? op.parameters : Array.isArray(op.Parameters) ? op.Parameters : []) as LooseRecord[];
@@ -143,16 +231,41 @@ export function injectSampleImagePathIntoFlow(
   flow: ProjectFlowData,
   filePath: string
 ): { flow: ProjectFlowData; updated: boolean } {
+  const { flow: nextFlow, updated } = injectSampleImagePathsIntoFlow(flow, undefined, filePath);
+  return { flow: nextFlow, updated };
+}
+
+/**
+ * 按节点 ID 精准回填多个 ImageAcquisition 节点的 FilePath（支持双图/多图对比流程），
+ * 未在映射中命中的空采集节点可按 fallbackFilePath 兜底，绝不覆盖 Camera 或已有路径。
+ */
+export function injectSampleImagePathsIntoFlow(
+  flow: ProjectFlowData,
+  pathByNodeId?: Record<string, string> | null,
+  fallbackFilePath?: string | null
+): { flow: ProjectFlowData; updated: boolean; boundCount: number } {
   const cloned = cloneAgentFlowData(flow);
-  const trimmedPath = String(filePath ?? '').trim();
   const operators = readFlowOperators(cloned as unknown as LooseRecord);
-  if (!trimmedPath || !operators) {
-    return { flow: cloned, updated: false };
+  const normalizedFallback = String(fallbackFilePath ?? '').trim();
+  const normalizedMap = new Map<string, string>();
+  if (pathByNodeId) {
+    for (const [k, v] of Object.entries(pathByNodeId)) {
+      const nodeKey = String(k ?? '').trim().toLowerCase();
+      const pathVal = String(v ?? '').trim();
+      if (nodeKey && pathVal) normalizedMap.set(nodeKey, pathVal);
+    }
+  }
+  if (!operators || (normalizedMap.size === 0 && !normalizedFallback)) {
+    return { flow: cloned, updated: false, boundCount: 0 };
   }
 
-  let updated = false;
+  let boundCount = 0;
   for (const op of operators) {
     if (!isUnboundFileAcquisition(op)) continue;
+
+    const opId = String(op.id ?? op.Id ?? '').trim().toLowerCase();
+    const resolvedPath = (opId ? normalizedMap.get(opId) : undefined) || normalizedFallback;
+    if (!resolvedPath) continue;
 
     const paramsKey = Array.isArray(op.Parameters) && !Array.isArray(op.parameters) ? 'Parameters' : 'parameters';
     const params = Array.isArray(op[paramsKey]) ? (op[paramsKey] as LooseRecord[]) : [];
@@ -166,21 +279,31 @@ export function injectSampleImagePathIntoFlow(
 
     const fileParam = params.find((p) => getParamName(p) === 'filepath');
     if (fileParam) {
-      if ('Value' in fileParam && !('value' in fileParam)) fileParam.Value = trimmedPath;
-      else fileParam.value = trimmedPath;
+      if ('Value' in fileParam && !('value' in fileParam)) fileParam.Value = resolvedPath;
+      else fileParam.value = resolvedPath;
     } else {
       params.push({
         name: 'FilePath',
         displayName: '文件路径',
         dataType: 'file',
-        value: trimmedPath,
+        value: resolvedPath,
         defaultValue: '',
       });
     }
-    updated = true;
+    boundCount += 1;
   }
 
-  return { flow: cloned, updated };
+  return { flow: cloned, updated: boundCount > 0, boundCount };
+}
+
+/** 统计流程中未配置 FilePath 的 File 模式 ImageAcquisition 节点 ID 列表。 */
+export function listUnboundFileAcquisitionNodeIds(flow: ProjectFlowData | null | undefined): string[] {
+  const operators = readFlowOperators(flow as LooseRecord | null | undefined);
+  if (!operators) return [];
+  return operators
+    .filter((op) => isUnboundFileAcquisition(op))
+    .map((op) => String(op.id ?? op.Id ?? '').trim())
+    .filter(Boolean);
 }
 
 let turnCounter = 0;

@@ -9,15 +9,20 @@ namespace ClearVision.Product.Desktop.Handlers;
 
 internal sealed class FilePickerMessageHandler
 {
+    internal delegate Task<(string? filePath, string[]? filePaths, bool isCancelled)> FileDialogRunner(PickFileCommand command);
+
     private readonly IWebMessageClient _client;
     private readonly ILogger<FilePickerMessageHandler> _logger;
+    private readonly FileDialogRunner _dialogRunner;
 
     public FilePickerMessageHandler(
         IWebMessageClient client,
-        ILogger<FilePickerMessageHandler> logger)
+        ILogger<FilePickerMessageHandler> logger,
+        FileDialogRunner? dialogRunner = null)
     {
         _client = client;
         _logger = logger;
+        _dialogRunner = dialogRunner ?? ShowFileDialogOnStaThreadAsync;
     }
 
     public async Task HandleAsync(string messageJson, WebMessageDeliveryBinding binding)
@@ -46,12 +51,13 @@ internal sealed class FilePickerMessageHandler
                 return;
             }
 
-            var (filePath, isCancelled) = await ShowFileDialogOnStaThreadAsync(command);
+            var (filePath, filePaths, isCancelled) = await _dialogRunner(command);
 
             _client.SendBoundEvent(new FilePickedEvent
             {
                 ParameterName = command.ParameterName,
                 FilePath = filePath,
+                FilePaths = filePaths,
                 IsCancelled = isCancelled
             }, binding);
         }
@@ -77,9 +83,9 @@ internal sealed class FilePickerMessageHandler
         }
     }
 
-    private Task<(string? filePath, bool isCancelled)> ShowFileDialogOnStaThreadAsync(PickFileCommand command)
+    private Task<(string? filePath, string[]? filePaths, bool isCancelled)> ShowFileDialogOnStaThreadAsync(PickFileCommand command)
     {
-        var tcs = new TaskCompletionSource<(string?, bool)>();
+        var tcs = new TaskCompletionSource<(string?, string[]?, bool)>();
 
         var thread = new Thread(() =>
         {
@@ -88,22 +94,27 @@ internal sealed class FilePickerMessageHandler
                 using var dialog = new System.Windows.Forms.OpenFileDialog
                 {
                     Filter = command.Filter,
-                    Title = "Select file"
+                    Title = command.Multiselect ? "Select files" : "Select file",
+                    Multiselect = command.Multiselect
                 };
 
                 if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
                 {
-                    tcs.SetResult((dialog.FileName, false));
+                    var selectedPaths = command.Multiselect && dialog.FileNames is { Length: > 0 }
+                        ? dialog.FileNames
+                        : (!string.IsNullOrWhiteSpace(dialog.FileName) ? [dialog.FileName] : Array.Empty<string>());
+                    var primaryPath = selectedPaths.Length > 0 ? selectedPaths[0] : dialog.FileName;
+                    tcs.SetResult((primaryPath, selectedPaths, false));
                 }
                 else
                 {
-                    tcs.SetResult((null, true));
+                    tcs.SetResult((null, null, true));
                 }
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "[FilePickerMessageHandler] File picker dialog thread failed.");
-                tcs.SetResult((null, true));
+                tcs.SetResult((null, null, true));
             }
         });
 

@@ -171,3 +171,78 @@ export function getOperatorPreviewCostPolicy(
     timeoutMs: DEFAULT_PREVIEW_TIMEOUT_MS,
   };
 }
+
+/**
+ * 校验目标节点及其整个启用上游依赖子图是否全部允许自动预览（无相机采集、无高成本 AI/匹配算子）。
+ * 用于节点间切换时的智能衔接自动预览门控，防止选中轻量下游节点时意外触发上游高成本算子。
+ */
+export function isUpstreamChainAutoPreviewSafe(
+  targetNodeId: string,
+  flow: { operators?: Record<string, unknown>[]; connections?: Record<string, unknown>[] } | null | undefined,
+  operatorMap: ReadonlyMap<string, Record<string, unknown>> | null | undefined,
+  fallbackNode?: Record<string, unknown> | null
+): boolean {
+  const operators = Array.isArray(flow?.operators) ? flow.operators : [];
+  if (!targetNodeId || operators.length === 0) {
+    if (!fallbackNode) return false;
+    const type = String(fallbackNode.type ?? '');
+    return getOperatorPreviewCostPolicy(fallbackNode, operatorMap?.get(type) ?? null).autoPreviewAllowed;
+  }
+
+  const opById = new Map<string, Record<string, unknown>>();
+  for (const op of operators) {
+    const id = String(op.id ?? op.Id ?? '').trim();
+    if (id) opById.set(id, op);
+  }
+
+  if (!opById.has(targetNodeId)) {
+    if (!fallbackNode) return false;
+    const type = String(fallbackNode.type ?? '');
+    return getOperatorPreviewCostPolicy(fallbackNode, operatorMap?.get(type) ?? null).autoPreviewAllowed;
+  }
+
+  const incomingByTarget = new Map<string, string[]>();
+  const connections = Array.isArray(flow?.connections) ? flow.connections : [];
+  for (const conn of connections) {
+    const src = String(conn.sourceOperatorId ?? conn.SourceOperatorId ?? conn.source ?? '').trim();
+    const tgt = String(conn.targetOperatorId ?? conn.TargetOperatorId ?? conn.target ?? '').trim();
+    if (!src || !tgt) continue;
+    const list = incomingByTarget.get(tgt);
+    if (list) list.push(src);
+    else incomingByTarget.set(tgt, [src]);
+  }
+
+  const visited = new Set<string>();
+  const stack = [targetNodeId];
+  while (stack.length > 0) {
+    const currentId = stack.pop()!;
+    if (visited.has(currentId)) continue;
+    visited.add(currentId);
+
+    const op = opById.get(currentId);
+    if (!op) continue;
+    const isEnabled = op.isEnabled ?? op.IsEnabled;
+    const disabled = isEnabled === false || op.disabled === true;
+    if (!disabled) {
+      const type = String(op.type ?? op.Type ?? '');
+      const normalizedOp = {
+        ...op,
+        type,
+        parameters: op.parameters ?? op.Parameters,
+      };
+      const policy = getOperatorPreviewCostPolicy(normalizedOp, operatorMap?.get(type) ?? null);
+      if (!policy.autoPreviewAllowed) {
+        return false;
+      }
+    }
+
+    const sources = incomingByTarget.get(currentId);
+    if (sources) {
+      for (const srcId of sources) {
+        if (!visited.has(srcId)) stack.push(srcId);
+      }
+    }
+  }
+
+  return true;
+}

@@ -324,7 +324,8 @@ public static class VisionAgentV2Endpoints
                     req.ModelId,
                     maxToolIterations: AgentV2ChatClientFactory.DefaultMaxToolIterations,
                     requestAborted: ct,
-                    clientTurnId: req.ClientTurnId))
+                    clientTurnId: req.ClientTurnId,
+                    imageIds: req.ImageIds))
                 {
                     if (string.Equals(ev.Kind, "heartbeat", StringComparison.Ordinal))
                     {
@@ -508,6 +509,7 @@ public static class VisionAgentV2Endpoints
                         run.ExecutionTimeMs,
                         run.ErrorMessage,
                         run.SkippedSideEffectNodes,
+                        nodeSampleImageIds = run.NodeSampleImageIds?.ToDictionary(kv => kv.Key.ToString(), kv => kv.Value),
                         nodes = run.Nodes.Select(n => new
                         {
                             n.NodeAlias,
@@ -580,6 +582,7 @@ public static class VisionAgentV2Endpoints
     {
         public string Message { get; set; } = string.Empty;
         public string? ImageId { get; set; }
+        public List<string>? ImageIds { get; set; }
         public string? ProjectId { get; set; }
         public JsonElement? CurrentFlow { get; set; }
         public string? CanvasFlowHash { get; set; }

@@ -52,6 +52,12 @@ public class DebugOptions
     public Guid? BreakAtOperatorId { get; set; }
 
     /// <summary>
+    /// 可选：按算子 ID 注入独立初始输入（用于多输入源调试/沙盒试跑，如多个 ImageAcquisition 节点或多图端口）。
+    /// 优先级高于全局 inputData；未指定的键仍按原有规则回退全局 inputData。
+    /// </summary>
+    public Dictionary<Guid, Dictionary<string, object>>? OperatorInitialInputs { get; set; }
+
+    /// <summary>
     /// 归一化快照图像扩展名；非法或未支持的格式安全回退为 <c>.png</c>。
     /// </summary>
     public static string NormalizeImageFormat(string? imageFormat)

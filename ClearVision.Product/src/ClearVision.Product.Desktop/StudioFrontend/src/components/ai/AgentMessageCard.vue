@@ -19,7 +19,7 @@ import { roleLabel } from '@/lib/agentV2Format';
 import { handleMarkdownCopyClick, renderSafeMarkdown } from '@/lib/agentV2Markdown';
 import '@/styles/ai-markdown.css';
 import { resolveTurnPresentation } from '@/lib/agentV2Timeline';
-import type { AgentV2LightboxImage, AgentV2Turn, AgentV2TurnImage } from '@/types/agentV2';
+import type { AgentV2Attachment, AgentV2LightboxImage, AgentV2Turn, AgentV2TurnImage } from '@/types/agentV2';
 
 const props = defineProps<{
   turn: AgentV2Turn;
@@ -165,8 +165,14 @@ function openTurnImage(img: AgentV2TurnImage): void {
   emit('open-lightbox', { src: img.objectUrl, title, meta });
 }
 
-function openUserAttachment(): void {
-  const att = props.turn.attachment;
+const userAttachments = computed<AgentV2Attachment[]>(() => {
+  if (Array.isArray(props.turn.attachments) && props.turn.attachments.length > 0) {
+    return props.turn.attachments;
+  }
+  return props.turn.attachment ? [props.turn.attachment] : [];
+});
+
+function openUserAttachment(att: AgentV2Attachment): void {
   if (!att?.previewUrl) return;
   emit('open-lightbox', {
     src: att.previewUrl,
@@ -184,21 +190,25 @@ function openUserAttachment(): void {
     :data-testid="`turn-user-${turn.id}`"
   >
     <div class="max-w-[78%] space-y-2 rounded-xl rounded-tr-sm border border-action/25 bg-action-soft/65 px-3.5 py-2.5 text-fg">
-      <button
-        v-if="turn.attachment"
-        type="button"
-        class="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-md border border-border bg-surface/90 px-2 py-1 text-left text-xs text-fg-muted transition-colors hover:border-border-strong hover:text-fg"
-        @click="openUserAttachment"
-      >
-        <img
-          v-if="turn.attachment.previewUrl"
-          :src="turn.attachment.previewUrl"
-          :alt="turn.attachment.fileName"
-          class="size-7 shrink-0 rounded object-cover"
-        />
-        <ImageIcon v-else class="size-4 shrink-0 text-fg-subtle" />
-        <span class="truncate">{{ turn.attachment.fileName }} ({{ turn.attachment.width }}×{{ turn.attachment.height }})</span>
-      </button>
+      <div v-if="userAttachments.length > 0" class="flex flex-wrap gap-1.5" data-testid="user-turn-attachments">
+        <button
+          v-for="(att, idx) in userAttachments"
+          :key="`${att.imageId}-${idx}`"
+          type="button"
+          class="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-md border border-border bg-surface/90 px-2 py-1 text-left text-xs text-fg-muted transition-colors hover:border-border-strong hover:text-fg"
+          @click="openUserAttachment(att)"
+        >
+          <span v-if="userAttachments.length > 1" class="font-mono text-[10px] text-fg-subtle">#{{ idx + 1 }}</span>
+          <img
+            v-if="att.previewUrl"
+            :src="att.previewUrl"
+            :alt="att.fileName"
+            class="size-7 shrink-0 rounded object-cover"
+          />
+          <ImageIcon v-else class="size-4 shrink-0 text-fg-subtle" />
+          <span class="truncate">{{ att.fileName }} ({{ att.width }}×{{ att.height }})</span>
+        </button>
+      </div>
       <p class="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-fg">{{ turn.text }}</p>
     </div>
   </article>

@@ -2815,6 +2815,16 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         IDictionary<Guid, Dictionary<string, object>> operatorOutputs,
         FlowInputPreparationIndex? inputPreparationIndex = null)
     {
+        return PrepareOperatorInputs(flow, op, operatorOutputs, inputPreparationIndex, operatorInitialInputs: null);
+    }
+
+    private Dictionary<string, object> PrepareOperatorInputs(
+        OperatorFlow flow,
+        Operator op,
+        IDictionary<Guid, Dictionary<string, object>> operatorOutputs,
+        FlowInputPreparationIndex? inputPreparationIndex,
+        IReadOnlyDictionary<Guid, Dictionary<string, object>>? operatorInitialInputs)
+    {
         var inputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         inputPreparationIndex ??= BuildFlowInputPreparationIndex(flow);
 
@@ -2829,10 +2839,26 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
         // 再按拓扑连接收集上游输出。
         var incomingConnections = inputPreparationIndex.GetIncomingConnections(op.Id);
+        Dictionary<string, object>? perOperatorInitial = null;
+        if (operatorInitialInputs != null)
+        {
+            operatorInitialInputs.TryGetValue(op.Id, out perOperatorInitial);
+        }
 
-        // 如果没有输入连接，尝试从初始输入数据获取 (Guid.Empty)
+        // 如果没有输入连接，优先使用按节点指定的独立初始输入，再回退全局初始输入 (Guid.Empty)
         if (incomingConnections.Count == 0)
         {
+            if (perOperatorInitial != null)
+            {
+                foreach (var kvp in perOperatorInitial)
+                {
+                    if (!inputs.ContainsKey(kvp.Key))
+                    {
+                        inputs[kvp.Key] = kvp.Value;
+                    }
+                }
+            }
+
             if (operatorOutputs.TryGetValue(Guid.Empty, out var initialInputs))
             {
                 foreach (var kvp in initialInputs)
@@ -2912,6 +2938,18 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
                         // A connection transports only its declared source port value. Historical
                         // compatibility is limited to aliases handled by TryResolveConnectedSourceOutputData.
+                    }
+                }
+            }
+
+            // 对已部分连线的多端口节点，允许按节点初始输入补齐尚未由连线填充的端口
+            if (perOperatorInitial != null)
+            {
+                foreach (var kvp in perOperatorInitial)
+                {
+                    if (!inputs.ContainsKey(kvp.Key))
+                    {
+                        inputs[kvp.Key] = kvp.Value;
                     }
                 }
             }
@@ -3621,7 +3659,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 Dictionary<string, object> inputs;
                 try
                 {
-                    inputs = PrepareOperatorInputs(flow, op, operatorOutputs, inputPreparationIndex);
+                    inputs = PrepareOperatorInputs(flow, op, operatorOutputs, inputPreparationIndex, options.OperatorInitialInputs);
                 }
                 catch (OperatorInputPreparationException ex)
                 {
@@ -3879,6 +3917,11 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             if (operatorOutputs != null)
             {
                 ReleaseRemainingImageWrappers(operatorOutputs, inputData);
+            }
+
+            if (options.OperatorInitialInputs is { Count: > 0 })
+            {
+                ReleaseRemainingImageWrappers(options.OperatorInitialInputs, inputData);
             }
 
             foreach (var bareMat in replayedBareMats)

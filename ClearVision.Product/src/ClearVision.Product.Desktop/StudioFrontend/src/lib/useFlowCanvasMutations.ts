@@ -64,6 +64,14 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
     opts.refreshNodeInternals(nodeId);
   }
 
+  function preserveSelectedFlags(nextNodes: StudioFlowNode[]): StudioFlowNode[] {
+    const selectedIds = new Set(opts.vueFlow.getSelectedNodes.value.map((n) => n.id));
+    if (selectedIds.size === 0 && !nextNodes.some((n) => n.selected !== undefined)) {
+      return nextNodes;
+    }
+    return nextNodes.map((n) => ({ ...n, selected: selectedIds.has(n.id) }));
+  }
+
   function patchNodeParameters(
     nodeId: string,
     patch: Record<string, unknown>,
@@ -78,7 +86,7 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
     );
     if (!result.updated) return false;
     history.push(currentGraph());
-    opts.nodes.value = result.nodes;
+    opts.nodes.value = preserveSelectedFlags(result.nodes);
     syncHistoryFlags();
     if (opts.selectedNodeId.value === nodeId) {
       opts.emitSelectedNodeUpdated(toFlowOperatorNode(result.updatedNode));
@@ -202,7 +210,7 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
     };
     const next = opts.nodes.value.slice();
     next[idx] = updated;
-    opts.nodes.value = next;
+    opts.nodes.value = preserveSelectedFlags(next);
     syncHistoryFlags();
     if (opts.selectedNodeId.value === nodeId) {
       opts.emitSelectedNodeUpdated(toFlowOperatorNode(updated));
