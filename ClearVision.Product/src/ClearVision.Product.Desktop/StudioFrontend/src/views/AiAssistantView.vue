@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import {
-  AlertTriangle, Bot, FolderGit2, ImagePlus, Loader2,
-  Plus, RefreshCw, Send, Settings, Square, Upload,
-} from 'lucide-vue-next';
+import { AlertTriangle, Plus, RefreshCw, Settings } from 'lucide-vue-next';
 import webMessageBridge from '@/engine/core/messaging/webMessageBridge.js';
-import AgentAttachmentBar from '@/components/ai/AgentAttachmentBar.vue';
+import AgentComposer from '@/components/ai/AgentComposer.vue';
 import AgentLightbox from '@/components/ai/AgentLightbox.vue';
 import AgentMessageCard from '@/components/ai/AgentMessageCard.vue';
+import AgentWelcomeHero from '@/components/ai/AgentWelcomeHero.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiConfirmDialog from '@/components/ui/UiConfirmDialog.vue';
 import { QUICK_PROMPTS, flowHasCameraSource, getTurnBoundImageIds, resolveUnavailabilityBanner } from '@/lib/agentV2Format';
@@ -30,7 +28,7 @@ const workspaceStore = useWorkspaceStore();
 const aiStore = useAiAgentStore();
 
 const inputText = ref('');
-const fileInputRef = ref<HTMLInputElement | null>(null);
+const composerRef = ref<InstanceType<typeof AgentComposer> | null>(null);
 const messagesContainerRef = ref<HTMLElement | null>(null);
 const dragActive = ref(false);
 const pendingAttachmentOps = ref(0);
@@ -43,11 +41,13 @@ let pickCounter = 0;
 let pendingPickParamName: string | null = null;
 let offFilePicked: (() => void) | null = null;
 
+const isWelcomeStage = computed(() => aiStore.turns.length === 0);
+
 const projectBadgeText = computed(() => {
   const project = workspaceStore.currentProject;
   if (!project) return '未打开工程（应用时自动创建）';
   const rev = workspaceStore.persistenceRevision;
-  return rev !== null ? `当前工程：${project.name} · Rev ${rev}` : `当前工程：${project.name}`;
+  return rev !== null ? `${project.name} · Rev ${rev}` : project.name;
 });
 
 const isForbidden = computed(() => aiStore.availabilityState === 'forbidden');
@@ -174,10 +174,13 @@ function handlePickImageClick(): void {
     });
     return;
   }
-  if (fileInputRef.value) {
-    fileInputRef.value.value = '';
-    fileInputRef.value.click();
-  }
+  composerRef.value?.openFileInput();
+}
+
+function handleSelectPrompt(text: string): void {
+  if (isForbidden.value || aiStore.streaming) return;
+  inputText.value = text;
+  void nextTick(() => composerRef.value?.focus());
 }
 
 function uploadSelectedImageFiles(files: File[], invalidNotice: string, errorFallback: string): void {
@@ -270,14 +273,6 @@ async function handleSend(): Promise<void> {
   scrollToBottom();
 }
 
-function handleInputKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-    event.preventDefault();
-    if (!canSend.value) return;
-    void handleSend();
-  }
-}
-
 async function handleNewSession(): Promise<void> {
   if (attachmentBusy.value) return;
   await aiStore.startNewSession();
@@ -345,51 +340,64 @@ async function handleUndoFlow(turnId: string): Promise<void> {
 
 <template>
   <div
-    class="relative flex h-full flex-col overflow-hidden bg-bg"
+    class="relative flex h-full flex-col overflow-hidden"
+    :class="isWelcomeStage ? 'cv-ai-hero-stage' : 'bg-bg'"
     data-testid="ai-assistant-view"
     @dragover.prevent="!isForbidden && (dragActive = true)"
     @dragleave.self="dragActive = false"
     @drop.prevent="handleDrop"
   >
-    <!-- Top Bar -->
-    <header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-surface px-4 py-3">
-      <div class="flex min-w-0 items-center gap-3">
-        <div class="grid size-9 shrink-0 place-items-center rounded-md border border-action/30 bg-action-soft text-action">
-          <Bot class="size-5" />
-        </div>
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <h1 class="text-base font-semibold text-fg">视觉流程助手</h1>
-            <span class="rounded border border-info/30 bg-info-soft px-2 py-0.5 font-mono text-xs font-medium text-info-soft-fg">Agent V2</span>
-            <span class="inline-flex max-w-[400px] items-center gap-1.5 truncate rounded border border-border bg-toolbar px-2.5 py-0.5 text-xs text-fg-muted" data-testid="ai-project-status-badge">
-              <FolderGit2 class="size-3.5 shrink-0 text-fg-subtle" />
-              <span class="truncate">{{ projectBadgeText }}</span>
-            </span>
-          </div>
-          <p class="mt-0.5 truncate text-xs text-fg-subtle">上传样本图并描述检测目标，自动查算子、沙盒试跑与视觉调参，确认后手动应用到工程</p>
-        </div>
+    <!-- Ambient Welcome Stage Aura + Subtle Optical Dot Grid -->
+    <div
+      v-if="isWelcomeStage"
+      aria-hidden="true"
+      class="pointer-events-none absolute inset-0 overflow-hidden"
+    >
+      <div class="cv-ai-hero-aura absolute -inset-12" />
+      <div class="cv-ai-hero-grid absolute inset-0" />
+    </div>
+
+    <!-- Lightweight Top Bar -->
+    <header
+      class="relative z-10 flex h-12 shrink-0 items-center justify-between gap-3 px-4 transition-colors duration-200"
+      :class="isWelcomeStage ? 'bg-transparent' : 'border-b border-border/75 bg-surface/90 backdrop-blur-sm'"
+    >
+      <div class="flex min-w-0 items-center gap-2">
+        <span
+          class="inline-flex max-w-[360px] items-center gap-2 truncate rounded-full border px-2.5 py-1 text-xs text-fg-muted"
+          :class="isWelcomeStage ? 'border-border/55 bg-surface/65 backdrop-blur-sm' : 'border-border bg-toolbar'"
+          data-testid="ai-project-status-badge"
+        >
+          <span
+            class="size-1.5 shrink-0 rounded-full"
+            :class="workspaceStore.currentProject ? 'bg-ok' : 'bg-fg-subtle/60'"
+            aria-hidden="true"
+          />
+          <span class="truncate">{{ projectBadgeText }}</span>
+        </span>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <select
-          v-model="aiStore.selectedModelId"
-          :disabled="aiStore.streaming || aiStore.modelsLoading || aiStore.supportedModels.length === 0"
-          aria-label="选择 V2 模型"
-          data-testid="ai-model-select"
-          class="cv-native-select h-9 max-w-[320px] rounded-md border border-border bg-surface px-3 text-[13px] text-fg focus:border-action focus:outline-none disabled:opacity-50 cursor-pointer"
+      <div class="flex shrink-0 items-center gap-1.5">
+        <UiButton
+          variant="ghost"
+          size="xs"
+          :disabled="aiStore.modelsLoading"
+          title="刷新模型列表"
+          aria-label="刷新模型列表"
+          data-testid="btn-refresh-models"
+          class="rounded-full"
+          @click="handleRefreshModels"
         >
-          <option v-if="aiStore.modelsLoading && !aiStore.modelsLoaded" value="">正在加载模型...</option>
-          <option v-else-if="aiStore.supportedModels.length === 0" value="">无可用 V2 模型</option>
-          <option v-else-if="!aiStore.selectedModelId" value="" disabled>请选择可用模型...</option>
-          <option v-for="item in aiStore.models" :key="item.id" :value="item.id" :disabled="!item.supportedByV2">
-            {{ item.name || item.model }} ({{ item.model }}{{ item.supportedByV2 ? (item.isActive ? ' · 默认' : '') : ' · 暂不支持协议' }})
-          </option>
-        </select>
-
-        <UiButton variant="ghost" size="sm" :disabled="aiStore.modelsLoading" title="刷新模型列表" data-testid="btn-refresh-models" @click="handleRefreshModels">
           <RefreshCw class="size-3.5" :class="{ 'animate-spin': aiStore.modelsLoading }" />
         </UiButton>
-        <UiButton variant="secondary" size="sm" :disabled="isForbidden || attachmentBusy" data-testid="btn-new-session" @click="handleNewSession">
+        <UiButton
+          variant="ghost"
+          size="xs"
+          :disabled="isForbidden || attachmentBusy"
+          data-testid="btn-new-session"
+          class="rounded-full px-2.5"
+          @click="handleNewSession"
+        >
           <Plus class="size-3.5" />
           <span>新建会话</span>
         </UiButton>
@@ -399,7 +407,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
     <!-- Model Unavailable / Offline Banner -->
     <div
       v-if="unavailabilityBanner"
-      class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-warn/35 bg-warn-soft px-4 py-2.5 text-xs text-warn-soft-fg"
+      class="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-warn/35 bg-warn-soft/95 px-4 py-2.5 text-xs text-warn-soft-fg backdrop-blur-sm"
       role="alert"
       data-testid="ai-models-unavailable-banner"
     >
@@ -425,7 +433,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
     <!-- Selected Model Invalidated Banner -->
     <div
       v-else-if="aiStore.modelInvalidatedNotice"
-      class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-warn/35 bg-warn-soft px-4 py-2 text-xs text-warn-soft-fg"
+      class="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-warn/35 bg-warn-soft/95 px-4 py-2 text-xs text-warn-soft-fg backdrop-blur-sm"
       role="alert"
       data-testid="ai-model-invalidated-banner"
     >
@@ -439,34 +447,52 @@ async function handleUndoFlow(turnId: string): Promise<void> {
       </UiButton>
     </div>
 
-    <!-- Messages Timeline -->
-    <section ref="messagesContainerRef" aria-label="视觉助手对话记录" class="flex-1 overflow-y-auto px-5 py-5">
-      <div
-        v-if="aiStore.turns.length === 0"
-        class="cv-ai-step-enter mx-auto mt-12 max-w-3xl rounded-xl border border-border bg-surface p-8 text-center cv-shadow-card"
-      >
-        <div class="mx-auto grid size-12 place-items-center rounded-xl border border-border bg-toolbar text-fg-muted">
-          <ImagePlus class="size-6" />
-        </div>
-        <h2 class="mt-3.5 text-lg font-semibold text-fg">给一张或多张样本图，描述你的视觉检测目标</h2>
-        <p class="mt-2 text-[13px] text-fg-muted">
-          支持一次选择或拖入多张样本图（如双图对比/模板匹配），或在输入框按 <kbd class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs">Ctrl+V</kbd> 粘贴截图。
-        </p>
-        <div class="mt-5 flex flex-wrap justify-center gap-2">
-          <button
-            v-for="prompt in QUICK_PROMPTS"
-            :key="prompt.label"
-            type="button"
-            :disabled="isForbidden"
-            class="cursor-pointer rounded-full border border-border bg-toolbar px-3.5 py-1.5 text-[13px] text-fg-muted transition-colors hover:border-action/40 hover:bg-action-soft/40 hover:text-fg disabled:cursor-not-allowed disabled:opacity-45"
-            @click="inputText = prompt.text"
-          >
-            {{ prompt.label }}
-          </button>
-        </div>
+    <!-- Welcome Stage or Messages Timeline -->
+    <section
+      ref="messagesContainerRef"
+      aria-label="视觉助手对话记录"
+      class="relative z-10 flex-1 overflow-y-auto px-5"
+      :class="isWelcomeStage ? 'flex flex-col py-6' : 'py-5'"
+    >
+      <div v-if="isWelcomeStage" class="my-auto w-full">
+        <AgentWelcomeHero
+          :prompts="QUICK_PROMPTS"
+          :disabled="isForbidden"
+          :has-active-project="Boolean(workspaceStore.currentProject)"
+          @select-prompt="handleSelectPrompt"
+        >
+          <template #composer>
+            <AgentComposer
+              ref="composerRef"
+              v-model="inputText"
+              v-model:selected-model-id="aiStore.selectedModelId"
+              mode="hero"
+              :is-forbidden="isForbidden"
+              :streaming="aiStore.streaming"
+              :attachment-busy="attachmentBusy"
+              :can-send="canSend"
+              :models="aiStore.models"
+              :models-loading="aiStore.modelsLoading"
+              :models-loaded="aiStore.modelsLoaded"
+              :supported-models-count="aiStore.supportedModels.length"
+              :attachments="aiStore.attachments"
+              :active-attachment="aiStore.activeAttachment"
+              :quick-prompts="QUICK_PROMPTS"
+              @send="handleSend"
+              @cancel="aiStore.cancelStream()"
+              @pick-image="handlePickImageClick"
+              @file-change="handleFileInputChange"
+              @paste="handlePaste"
+              @select-attachment="aiStore.activeAttachmentId = $event"
+              @remove-attachment="handleRemoveAttachment"
+              @preview-attachment="openLightbox"
+              @select-prompt="handleSelectPrompt"
+            />
+          </template>
+        </AgentWelcomeHero>
       </div>
 
-      <div v-else class="mx-auto max-w-[1200px] space-y-4">
+      <div v-else class="mx-auto max-w-[960px] space-y-4">
         <AgentMessageCard
           v-for="turn in aiStore.turns"
           :key="turn.id"
@@ -491,71 +517,41 @@ async function handleUndoFlow(turnId: string): Promise<void> {
       </div>
     </section>
 
-    <!-- Composer Footer (ClearVision Quiet Precision Elevated Container) -->
-    <footer class="shrink-0 border-t border-border/80 bg-bg/90 px-5 py-3">
-      <div class="cv-ai-composer mx-auto max-w-[1200px] overflow-hidden rounded-xl border border-border bg-surface cv-shadow-card">
-        <div class="space-y-2 p-2.5">
-          <AgentAttachmentBar
-            v-if="aiStore.activeAttachment"
-            :attachments="aiStore.attachments"
-            :active-attachment="aiStore.activeAttachment"
-            :disabled="isForbidden || aiStore.streaming || attachmentBusy"
-            @select="aiStore.activeAttachmentId = $event"
-            @remove="handleRemoveAttachment"
-            @preview="openLightbox"
-          />
-
-          <textarea
-            v-model="inputText"
-            rows="2"
-            :disabled="isForbidden || aiStore.streaming"
-            :placeholder="isForbidden ? '当前角色无权使用 AI 视觉助手' : '例如：统计图中所有零件数量并滤除噪点，试跑后把标注图发给我看...'"
-            data-testid="ai-prompt-input"
-            class="min-h-[54px] max-h-44 w-full resize-y bg-transparent px-1.5 py-1 text-sm text-fg placeholder:text-fg-subtle focus:outline-none disabled:opacity-55"
-            @keydown="handleInputKeydown"
-            @paste="handlePaste"
-          />
-
-          <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <UiButton variant="secondary" size="xs" :disabled="isForbidden || aiStore.streaming || attachmentBusy" data-testid="btn-pick-sample-image" @click="handlePickImageClick">
-                <Loader2 v-if="attachmentBusy" class="size-3 animate-spin" />
-                <Upload v-else class="size-3" />
-                <span>选择样本图</span>
-              </UiButton>
-              <input ref="fileInputRef" type="file" multiple accept="image/png,image/jpeg,image/bmp,image/webp,image/*" class="hidden" data-testid="ai-sample-file-input" @change="handleFileInputChange" />
-              <template v-if="aiStore.turns.length > 0">
-                <button
-                  v-for="prompt in QUICK_PROMPTS"
-                  :key="prompt.label"
-                  type="button"
-                  :disabled="isForbidden || aiStore.streaming"
-                  class="cursor-pointer rounded-full border border-border bg-toolbar px-2.5 py-0.5 text-xs text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:opacity-45"
-                  @click="inputText = prompt.text"
-                >
-                  {{ prompt.label }}
-                </button>
-              </template>
-            </div>
-
-            <div class="flex items-center gap-2.5">
-              <span class="hidden text-[11px] text-fg-subtle md:inline">Enter 发送 · Shift+Enter 换行 · 支持拖拽或 Ctrl+V 贴图</span>
-              <UiButton v-if="aiStore.streaming" variant="danger" size="sm" class="rounded-lg px-3.5" data-testid="btn-cancel-stream" @click="aiStore.cancelStream()">
-                <Square class="size-3.5 fill-current" />
-                <span>停止</span>
-              </UiButton>
-              <UiButton v-else variant="primary" size="sm" class="rounded-lg px-4" :disabled="!canSend" data-testid="btn-send-message" @click="handleSend">
-                <Send class="size-3.5" />
-                <span>发送</span>
-              </UiButton>
-            </div>
-          </div>
-        </div>
-      </div>
+    <!-- Docked Composer Footer (shown after first message) -->
+    <footer
+      v-if="!isWelcomeStage"
+      class="relative z-10 shrink-0 bg-gradient-to-t from-bg via-bg/95 to-transparent px-5 pt-2 pb-3"
+    >
+      <AgentComposer
+        ref="composerRef"
+        v-model="inputText"
+        v-model:selected-model-id="aiStore.selectedModelId"
+        mode="docked"
+        :is-forbidden="isForbidden"
+        :streaming="aiStore.streaming"
+        :attachment-busy="attachmentBusy"
+        :can-send="canSend"
+        :models="aiStore.models"
+        :models-loading="aiStore.modelsLoading"
+        :models-loaded="aiStore.modelsLoaded"
+        :supported-models-count="aiStore.supportedModels.length"
+        :attachments="aiStore.attachments"
+        :active-attachment="aiStore.activeAttachment"
+        :quick-prompts="QUICK_PROMPTS"
+        @send="handleSend"
+        @cancel="aiStore.cancelStream()"
+        @pick-image="handlePickImageClick"
+        @file-change="handleFileInputChange"
+        @paste="handlePaste"
+        @select-attachment="aiStore.activeAttachmentId = $event"
+        @remove-attachment="handleRemoveAttachment"
+        @preview-attachment="openLightbox"
+        @select-prompt="handleSelectPrompt"
+      />
     </footer>
 
     <div v-if="dragActive" class="pointer-events-none fixed inset-0 z-[150] grid place-items-center bg-bg/75 backdrop-blur-[1px]">
-      <div class="rounded-lg border-2 border-dashed border-action bg-surface px-6 py-4 text-sm font-medium text-fg cv-shadow-float">
+      <div class="rounded-2xl border-2 border-dashed border-action bg-surface px-6 py-4 text-sm font-medium text-fg cv-shadow-float">
         松开鼠标即可作为样本图加入当前 AI 会话
       </div>
     </div>
