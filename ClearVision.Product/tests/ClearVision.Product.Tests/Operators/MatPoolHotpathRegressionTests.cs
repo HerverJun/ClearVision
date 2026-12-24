@@ -207,6 +207,7 @@ public sealed class MatPoolHotpathRegressionTests
             ("MinArea", 15, "int"),
             ("MaxArea", 50_000, "int"),
             ("MorphCleanSize", 3, "int"),
+            ("MorphMode", "CloseOnly", "enum"),
             ("ThresholdMode", "Auto", "enum"),
             ("NormalizationMode", "LocalMean", "enum"));
 
@@ -272,7 +273,7 @@ public sealed class MatPoolHotpathRegressionTests
                 {
                     result.IsSuccess.Should().BeTrue(result.ErrorMessage);
                     var count = Convert.ToInt32(result.OutputData!["DefectCount"], CultureInfo.InvariantCulture);
-                    count.Should().BeGreaterOrEqualTo(1);
+                    count.Should().BeGreaterOrEqualTo(1, $"scenario {op.Name} should detect at least one defect");
                     var mask = ((ImageWrapper)result.OutputData["DefectMask"]).MatReadOnly.Clone();
                     var response = ((ImageWrapper)result.OutputData["ResponseImage"]).MatReadOnly.Clone();
                     baseline = (count, mask, response);
@@ -350,19 +351,25 @@ public sealed class MatPoolHotpathRegressionTests
             "defect_reject_pool",
             OperatorType.SurfaceDefectDetection,
             ("Method", "ReferenceDiff", "enum"),
+            ("Threshold", 20.0, "double"),
+            ("ThresholdMode", "ReferenceStats", "enum"),
             ("AlignmentMode", "PhaseCorrelation", "enum"),
-            ("NormalizationMode", "LocalMean", "enum"));
+            ("NormalizationMode", "LocalMean", "enum"),
+            ("MinArea", 10, "int"),
+            ("MaxArea", 200_000, "int"));
 
-        using var flatSource = new ImageWrapper(new Mat(height, width, MatType.CV_8UC1, Scalar.All(80)));
-        using var flatRef = new ImageWrapper(new Mat(height, width, MatType.CV_8UC1, Scalar.All(80)));
+        using var rejectRefMat = CreateRotatedAlignmentReferenceBgr(width, height);
+        using var rejectSourceMat = CreateRotatedAlignmentSourceBgr(rejectRefMat);
+        using var rejectRef = new ImageWrapper(rejectRefMat.Clone());
+        using var rejectSource = new ImageWrapper(rejectSourceMat.Clone());
 
-        var warmupFailure = await defectSut.ExecuteAsync(defectRejectOp, CreateSurfaceInputs(flatSource, flatRef));
-        warmupFailure.IsSuccess.Should().BeFalse("flat zero-texture images should be rejected by phase correlation alignment");
+        var warmupFailure = await defectSut.ExecuteAsync(defectRejectOp, CreateSurfaceInputs(rejectSource, rejectRef));
+        warmupFailure.IsSuccess.Should().BeFalse("11-degree rotated source should be rejected by translation-only phase correlation alignment");
 
         var hitsBeforeFailureLoop = MatPool.Shared.HitCount;
         for (var i = 0; i < 5; i++)
         {
-            var failed = await defectSut.ExecuteAsync(defectRejectOp, CreateSurfaceInputs(flatSource, flatRef));
+            var failed = await defectSut.ExecuteAsync(defectRejectOp, CreateSurfaceInputs(rejectSource, rejectRef));
             failed.IsSuccess.Should().BeFalse();
         }
 
@@ -564,17 +571,44 @@ public sealed class MatPoolHotpathRegressionTests
 
     private static Mat CreateSurfaceReferenceBgr(int width, int height)
     {
-        var mat = new Mat(height, width, MatType.CV_8UC3, new Scalar(120, 120, 120));
-        Cv2.Rectangle(mat, new Rect(12, 12, 24, 24), new Scalar(165, 165, 165), -1);
-        Cv2.Circle(mat, new Point(width - 28, height - 26), 12, new Scalar(90, 90, 90), -1);
+        var mat = new Mat(height, width, MatType.CV_8UC3, new Scalar(80, 80, 80));
+        Cv2.Rectangle(mat, new Rect(14, 14, 46, 28), new Scalar(210, 210, 210), -1);
+        Cv2.Circle(mat, new Point(width - 36, height - 30), 14, new Scalar(195, 195, 195), -1);
+        Cv2.Rectangle(mat, new Rect(14, height - 42, 22, 26), new Scalar(20, 20, 20), -1);
         return mat;
     }
 
     private static Mat CreateSurfaceWithDefectBgr(Mat reference)
     {
         var mat = reference.Clone();
-        Cv2.Rectangle(mat, new Rect(reference.Width / 2 - 12, reference.Height / 2 - 4, 26, 8), new Scalar(245, 245, 245), -1);
+        Cv2.Rectangle(mat, new Rect(reference.Width / 2 - 12, reference.Height / 2 - 8, 24, 16), new Scalar(245, 245, 245), -1);
         return mat;
+    }
+
+    private static Mat CreateRotatedAlignmentReferenceBgr(int width, int height)
+    {
+        var mat = new Mat(height, width, MatType.CV_8UC3, Scalar.Black);
+        Cv2.Rectangle(mat, new Rect(36, 32, 50, 30), Scalar.White, -1);
+        Cv2.Circle(mat, new Point(112, 84), 14, new Scalar(180, 180, 180), -1);
+        return mat;
+    }
+
+    private static Mat CreateRotatedAlignmentSourceBgr(Mat reference)
+    {
+        var source = new Mat();
+        using var rotation = Cv2.GetRotationMatrix2D(
+            new Point2f(reference.Width / 2f, reference.Height / 2f),
+            11.0,
+            1.0);
+        Cv2.WarpAffine(
+            reference,
+            source,
+            rotation,
+            reference.Size(),
+            InterpolationFlags.Linear,
+            BorderTypes.Constant);
+        Cv2.Rectangle(source, new Rect(reference.Width - 40, 22, 12, 12), Scalar.White, -1);
+        return source;
     }
 
     private sealed class WindowsOnlyFactAttribute : FactAttribute
