@@ -804,7 +804,7 @@ public static class StationEndpoints
             try
             {
                 await hubContext.Clients.Client(connectionId)
-                    .SendAsync(StationHubMethods.CommandAvailable, commandId, CancellationToken.None);
+                    .SendAsync(StationHubClientEvents.CommandAvailable, commandId, CancellationToken.None);
             }
             catch
             {

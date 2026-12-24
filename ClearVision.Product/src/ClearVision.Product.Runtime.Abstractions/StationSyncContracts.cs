@@ -44,6 +44,13 @@ public static class StationHubMethods
     public const string GetReplayCursor = nameof(GetReplayCursor);
     public const string PollCommand = nameof(PollCommand);
     public const string ReportCommandResult = nameof(ReportCommandResult);
+}
+
+/// <summary>
+/// SignalR server-to-client push event names sent by Studio to connected Station clients.
+/// </summary>
+public static class StationHubClientEvents
+{
     public const string CommandAvailable = nameof(CommandAvailable);
 }
 

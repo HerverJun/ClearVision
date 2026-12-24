@@ -668,7 +668,7 @@ internal sealed class SignalRStationHubConnection : IStationHubConnection
     {
         _inner = inner;
         _commandAvailableSubscription = _inner.On<string?>(
-            StationHubMethods.CommandAvailable,
+            StationHubClientEvents.CommandAvailable,
             commandId => CommandAvailable?.Invoke(commandId));
     }
 
