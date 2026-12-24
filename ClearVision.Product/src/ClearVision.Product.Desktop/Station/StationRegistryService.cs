@@ -417,21 +417,35 @@ public sealed class StationRegistryService
 
     public StationCommandDto? PollCommand(string stationId)
     {
-        var command = _centralStore?.PollCommand(stationId);
-        if (command == null)
+        if (_centralStore == null)
         {
             return null;
         }
 
-        StoredStationRegistryEvent storedEvent;
+        var command = _centralStore.PollCommand(stationId, out var expiredCommands);
+        if (command == null && expiredCommands.Count == 0)
+        {
+            return null;
+        }
+
+        List<StoredStationRegistryEvent> events = [];
         lock (_syncRoot)
         {
             var entry = GetOrCreateEntryLocked(stationId);
-            UpsertCommandLocked(entry, command);
-            storedEvent = CreateEventLocked("stationCommandUpdated", command);
+            foreach (var expired in expiredCommands)
+            {
+                UpsertCommandLocked(entry, expired);
+                events.Add(CreateEventLocked("stationCommandUpdated", expired));
+            }
+
+            if (command != null)
+            {
+                UpsertCommandLocked(entry, command);
+                events.Add(CreateEventLocked("stationCommandUpdated", command));
+            }
         }
 
-        PublishEvents([storedEvent]);
+        PublishEvents(events);
         return command;
     }
 

@@ -571,7 +571,10 @@ public sealed class StationCentralStore
         return ToDto(command);
     }
 
-    public StationCommandDto? PollCommand(string stationId)
+    public StationCommandDto? PollCommand(string stationId) =>
+        PollCommand(stationId, out _);
+
+    public StationCommandDto? PollCommand(string stationId, out IReadOnlyList<StationCommandDto> expiredCommands)
     {
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<VisionDbContext>();
@@ -612,12 +615,14 @@ public sealed class StationCentralStore
         if (command == null)
         {
             db.SaveChanges();
+            expiredCommands = expired.Select(ToDto).ToList();
             return null;
         }
 
         command.Status = StationCommandStatus.Delivered.ToString();
         command.DeliveredAtUtc = now;
         db.SaveChanges();
+        expiredCommands = expired.Select(ToDto).ToList();
         return ToDto(command);
     }
 
