@@ -22,6 +22,8 @@ public sealed class KeyedConnectionPool<TConnection> : IAsyncDisposable
     private readonly ConcurrentDictionary<string, GateBox> _operationGates = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, GateBox> _connectGates = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<PoolEntry> _retiring = new();
+    private int _pendingCreations;
+    private TaskCompletionSource<bool> _capacitySignal = CreateCapacitySignal();
     private long _generation;
     private bool _disposed;
 
@@ -106,35 +108,55 @@ public sealed class KeyedConnectionPool<TConnection> : IAsyncDisposable
 
         using var connectGate = AcquireGate(_connectGates, normalizedKey);
         await connectGate.Semaphore.WaitAsync(cancellationToken);
+        var slotReserved = false;
         try
         {
-            if (TryRentExisting(normalizedKey, out existingLease))
+            long observedGeneration = 0;
+            while (!slotReserved)
             {
-                return existingLease!;
-            }
-
-            long observedGeneration;
-            List<PoolEntry> toDisposeAfterLock;
-            lock (_sync)
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                toDisposeAfterLock = EvictExpiredAndStaleLocked();
-                observedGeneration = _generation;
-
-                // Remove any dead entry for the same key before creating a replacement (prevents TOCTOU collision).
-                if (_entries.TryGetValue(normalizedKey, out var deadEntry))
+                if (TryRentExisting(normalizedKey, out existingLease))
                 {
-                    _entries.Remove(normalizedKey);
-                    ScheduleRetireLocked(deadEntry);
-                    toDisposeAfterLock.Add(deadEntry);
+                    return existingLease!;
                 }
 
-                EvictForCapacityLocked(toDisposeAfterLock);
-            }
+                Task<bool>? waitTask = null;
+                List<PoolEntry> toDisposeAfterLock;
+                lock (_sync)
+                {
+                    ObjectDisposedException.ThrowIf(_disposed, this);
+                    toDisposeAfterLock = EvictExpiredAndStaleLocked();
+                    observedGeneration = _generation;
 
-            foreach (var evictedEntry in toDisposeAfterLock)
-            {
-                TryStartDisposeIfIdle(evictedEntry);
+                    // Remove any dead entry for the same key before creating a replacement (prevents TOCTOU collision).
+                    if (_entries.TryGetValue(normalizedKey, out var deadEntry))
+                    {
+                        _entries.Remove(normalizedKey);
+                        ScheduleRetireLocked(deadEntry);
+                        toDisposeAfterLock.Add(deadEntry);
+                    }
+
+                    EvictForCapacityLocked(toDisposeAfterLock);
+
+                    if (_entries.Count + _pendingCreations < _maxConnections)
+                    {
+                        _pendingCreations++;
+                        slotReserved = true;
+                    }
+                    else
+                    {
+                        waitTask = _capacitySignal.Task;
+                    }
+                }
+
+                foreach (var evictedEntry in toDisposeAfterLock)
+                {
+                    TryStartDisposeIfIdle(evictedEntry);
+                }
+
+                if (!slotReserved)
+                {
+                    await waitTask!.WaitAsync(cancellationToken);
+                }
             }
 
             var created = await factory(cancellationToken);
@@ -144,11 +166,15 @@ public sealed class KeyedConnectionPool<TConnection> : IAsyncDisposable
             bool shouldRetireImmediately = false;
             lock (_sync)
             {
+                _pendingCreations = Math.Max(0, _pendingCreations - 1);
+                slotReserved = false;
+
                 if (_disposed || _generation != observedGeneration)
                 {
                     // Pool was invalidated or disposed while connecting; still honor this single call,
                     // then dispose the connection when the lease finishes.
                     shouldRetireImmediately = true;
+                    SignalCapacityChangedLocked();
                 }
                 else
                 {
@@ -173,6 +199,15 @@ public sealed class KeyedConnectionPool<TConnection> : IAsyncDisposable
         }
         finally
         {
+            if (slotReserved)
+            {
+                lock (_sync)
+                {
+                    _pendingCreations = Math.Max(0, _pendingCreations - 1);
+                    SignalCapacityChangedLocked();
+                }
+            }
+
             connectGate.Semaphore.Release();
         }
     }
@@ -227,6 +262,7 @@ public sealed class KeyedConnectionPool<TConnection> : IAsyncDisposable
             if (_entries.Remove(normalizedKey, out removed))
             {
                 ScheduleRetireLocked(removed);
+                SignalCapacityChangedLocked();
             }
         }
 
@@ -243,6 +279,7 @@ public sealed class KeyedConnectionPool<TConnection> : IAsyncDisposable
             if (_entries.TryGetValue(normalizedKey, out var current) && ReferenceEquals(current, target))
             {
                 _entries.Remove(normalizedKey);
+                SignalCapacityChangedLocked();
             }
 
             ScheduleRetireLocked(target);
@@ -266,6 +303,11 @@ public sealed class KeyedConnectionPool<TConnection> : IAsyncDisposable
             foreach (var entry in toRetire)
             {
                 ScheduleRetireLocked(entry);
+            }
+
+            if (toRetire.Count > 0)
+            {
+                SignalCapacityChangedLocked();
             }
         }
 
@@ -324,6 +366,10 @@ public sealed class KeyedConnectionPool<TConnection> : IAsyncDisposable
         lock (_sync)
         {
             evicted = EvictExpiredAndStaleLocked();
+            if (evicted.Count > 0)
+            {
+                SignalCapacityChangedLocked();
+            }
         }
 
         foreach (var entry in evicted)
@@ -351,6 +397,8 @@ public sealed class KeyedConnectionPool<TConnection> : IAsyncDisposable
                 entry.MarkRetired();
                 _retiring.Add(entry);
             }
+
+            SignalCapacityChangedLocked();
         }
 
         foreach (var entry in all)
@@ -405,6 +453,7 @@ public sealed class KeyedConnectionPool<TConnection> : IAsyncDisposable
 
                 _entries.Remove(normalizedKey);
                 ScheduleRetireLocked(entry);
+                SignalCapacityChangedLocked();
                 deadToDispose = entry;
             }
         }
@@ -443,7 +492,7 @@ public sealed class KeyedConnectionPool<TConnection> : IAsyncDisposable
 
     private void EvictForCapacityLocked(List<PoolEntry> toDispose)
     {
-        while (_entries.Count >= _maxConnections)
+        while (_entries.Count + _pendingCreations >= _maxConnections)
         {
             var candidate = _entries.Values
                 .Where(e => e.ActiveLeases == 0)
@@ -482,9 +531,13 @@ public sealed class KeyedConnectionPool<TConnection> : IAsyncDisposable
         lock (_sync)
         {
             entry.ReleaseRef();
-            if (entry.IsRetired && entry.ActiveLeases == 0)
+            if (entry.ActiveLeases == 0)
             {
-                shouldDispose = true;
+                SignalCapacityChangedLocked();
+                if (entry.IsRetired)
+                {
+                    shouldDispose = true;
+                }
             }
         }
 
@@ -492,6 +545,16 @@ public sealed class KeyedConnectionPool<TConnection> : IAsyncDisposable
         {
             TryStartDisposeIfIdle(entry);
         }
+    }
+
+    private static TaskCompletionSource<bool> CreateCapacitySignal() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private void SignalCapacityChangedLocked()
+    {
+        var previous = _capacitySignal;
+        _capacitySignal = CreateCapacitySignal();
+        previous.TrySetResult(true);
     }
 
     private void TryStartDisposeIfIdle(PoolEntry entry)

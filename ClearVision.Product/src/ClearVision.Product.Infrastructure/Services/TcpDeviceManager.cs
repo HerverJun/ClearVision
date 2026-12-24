@@ -732,13 +732,14 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         {
             while (true)
             {
-                var client = await session.WaitForClientWithDataAsync(timeoutCts.Token);
-                if (client == null)
+                var ready = await session.WaitForBufferWithDataAsync(timeoutCts.Token);
+                if (ready == null)
                     return TcpDeviceSendResult.Fail("TCP Server 监听已停止。", BuildServerStatus(profile, session));
 
+                var (clientId, rxBuffer) = ready.Value;
                 try
                 {
-                    var rawBytes = await client.RxBuffer.ReadFrameAsync(options, timeoutCts.Token);
+                    var rawBytes = await rxBuffer.ReadFrameAsync(options, timeoutCts.Token);
                     if (rawBytes.Length == 0)
                     {
                         // 该客户端在缓冲为空时断开，继续等待其他客户端数据直至超时
@@ -750,7 +751,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 }
                 finally
                 {
-                    client.ReleaseReference();
+                    session.CleanupArchivedBufferIfEmpty(clientId, rxBuffer);
                 }
             }
         }
@@ -851,6 +852,11 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         finally
         {
             client.RxBuffer.MarkCompleted();
+            if (client.RxBuffer.HasBufferedBytes)
+            {
+                session.ArchiveUnreadBuffer(client.Id, client.RxBuffer);
+            }
+
             session.RemoveClient(client.Id);
             session.UntrackClientReadTask(client.Id);
             await client.DisposeAsync();
@@ -1544,6 +1550,11 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             get { lock (_sync) return _bytes.Count > 0; }
         }
 
+        public bool IsCompleted
+        {
+            get { lock (_sync) return _completed; }
+        }
+
         public void Append(ReadOnlySpan<byte> chunk)
         {
             if (chunk.IsEmpty) return;
@@ -1885,7 +1896,10 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
 
     private sealed class ServerSession : IAsyncDisposable
     {
+        private const int MaxDisconnectedUnreadBuffers = MaxServerClients * 2;
         private readonly ConcurrentDictionary<string, ServerClientSession> _clients = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, ServerClientRxBuffer> _disconnectedUnread = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentQueue<string> _disconnectedOrder = new();
         private readonly ConcurrentDictionary<string, Task> _clientReadTasks = new(StringComparer.OrdinalIgnoreCase);
         private readonly Channel<string> _readyClientIds;
         private int _disposed;
@@ -1919,27 +1933,61 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         public void UntrackClientReadTask(string id) => _clientReadTasks.TryRemove(id, out _);
         public void NotifyClientDataAvailable(string clientId) => _readyClientIds.Writer.TryWrite(clientId);
 
-        public async Task<ServerClientSession?> WaitForClientWithDataAsync(CancellationToken cancellationToken)
+        public void ArchiveUnreadBuffer(string clientId, ServerClientRxBuffer rxBuffer)
+        {
+            if (!IsListening || !rxBuffer.HasBufferedBytes) return;
+            _disconnectedUnread[clientId] = rxBuffer;
+            _disconnectedOrder.Enqueue(clientId);
+            while (_disconnectedUnread.Count > MaxDisconnectedUnreadBuffers && _disconnectedOrder.TryDequeue(out var oldestId))
+            {
+                _disconnectedUnread.TryRemove(oldestId, out _);
+            }
+
+            _readyClientIds.Writer.TryWrite(clientId);
+        }
+
+        public void CleanupArchivedBufferIfEmpty(string clientId, ServerClientRxBuffer rxBuffer)
+        {
+            if (rxBuffer.IsCompleted && !rxBuffer.HasBufferedBytes)
+            {
+                _disconnectedUnread.TryRemove(new KeyValuePair<string, ServerClientRxBuffer>(clientId, rxBuffer));
+            }
+        }
+
+        public async Task<(string ClientId, ServerClientRxBuffer Buffer)?> WaitForBufferWithDataAsync(CancellationToken cancellationToken)
         {
             while (true)
             {
-                // 优先尝试按到达顺序消费通知队列中仍有数据的客户端
+                if (!IsListening)
+                {
+                    return null;
+                }
+
+                // 优先尝试按到达顺序消费通知队列中仍有数据的客户端（含已断开但仍有未读缓冲的客户端）
                 while (_readyClientIds.Reader.TryRead(out var readyId))
                 {
-                    if (_clients.TryGetValue(readyId, out var queuedClient) &&
-                        queuedClient.RxBuffer.HasBufferedBytes &&
-                        queuedClient.TryRetain())
+                    if (TryGetReadableBuffer(readyId, out var queuedBuffer))
                     {
-                        return queuedClient;
+                        return (readyId, queuedBuffer!);
                     }
                 }
 
-                // 兜底检查当前全部在线客户端是否已有缓冲字节（如之前 DropOldest 或未消费尾部）
+                // 兜底检查已断连但尚未消费完的缓冲，再检查当前在线客户端
+                foreach (var archived in _disconnectedUnread)
+                {
+                    if (archived.Value.HasBufferedBytes)
+                    {
+                        return (archived.Key, archived.Value);
+                    }
+
+                    CleanupArchivedBufferIfEmpty(archived.Key, archived.Value);
+                }
+
                 foreach (var candidate in _clients.Values)
                 {
-                    if (candidate.RxBuffer.HasBufferedBytes && candidate.TryRetain())
+                    if (candidate.RxBuffer.HasBufferedBytes)
                     {
-                        return candidate;
+                        return (candidate.Id, candidate.RxBuffer);
                     }
                 }
 
@@ -1948,6 +1996,29 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                     return null;
                 }
             }
+        }
+
+        private bool TryGetReadableBuffer(string clientId, out ServerClientRxBuffer? buffer)
+        {
+            if (_clients.TryGetValue(clientId, out var liveClient) && liveClient.RxBuffer.HasBufferedBytes)
+            {
+                buffer = liveClient.RxBuffer;
+                return true;
+            }
+
+            if (_disconnectedUnread.TryGetValue(clientId, out var archived))
+            {
+                if (archived.HasBufferedBytes)
+                {
+                    buffer = archived;
+                    return true;
+                }
+
+                CleanupArchivedBufferIfEmpty(clientId, archived);
+            }
+
+            buffer = null;
+            return false;
         }
 
         public ServerClientSession? GetLatestClient() =>
@@ -1960,6 +2031,13 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             try { CancellationSource.Cancel(); } catch { }
             DisposeListenerSafe(Listener);
             _readyClientIds.Writer.TryComplete();
+
+            var archivedBuffers = _disconnectedUnread.Values.ToArray();
+            _disconnectedUnread.Clear();
+            foreach (var rx in archivedBuffers)
+            {
+                rx.MarkCompleted();
+            }
 
             var clients = _clients.Values.ToArray();
             _clients.Clear();

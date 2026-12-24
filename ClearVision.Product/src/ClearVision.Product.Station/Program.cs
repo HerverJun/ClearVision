@@ -40,6 +40,7 @@ internal static class Program
                     StationSettingsPaths.GetStationProjectVariableStatesPath()));
                 services.AddSingleton<RuntimeHost>();
                 services.AddSingleton<IConfigurationService, JsonConfigurationService>();
+                services.AddSingleton<ICommunicationProfileService, CommunicationProfileService>();
                 services.AddSingleton<StationHardwareSettingsService>();
                 services.AddSingleton<StationLocalSettingsStore>();
                 services.AddSingleton<StationSiteProfileStore>();

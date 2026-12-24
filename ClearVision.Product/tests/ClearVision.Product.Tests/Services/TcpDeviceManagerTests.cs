@@ -976,6 +976,57 @@ public class TcpDeviceManagerTests
         }
     }
 
+    [Fact]
+    public async Task ReceiveOnly_ServerMode_WhenShortLivedClientSendsAndDisconnectsBeforeReceive_ShouldPreserveUnreadMessages()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var listenPort = GetFreeLoopbackPort();
+        var profile = CreateServerProfile("srv-short-lived", listenPort);
+        profile.FrameMode = TcpCommunicationProfile.FrameModeLine;
+        profile.LineEnding = TcpCommunicationProfile.LineEndingLf;
+
+        await using var manager = CreateManager(profile);
+        var started = await manager.StartServerAsync("srv-short-lived", cts.Token);
+        started.Success.Should().BeTrue(started.Message);
+
+        using (var client = new TcpClient { NoDelay = true })
+        {
+            await client.ConnectAsync(IPAddress.Loopback, listenPort, cts.Token);
+            await using var stream = client.GetStream();
+            var payload = Encoding.UTF8.GetBytes("FRAME-1\nFRAME-2\n");
+            await stream.WriteAsync(payload, cts.Token);
+            await stream.FlushAsync(cts.Token);
+        }
+
+        // Wait until the server read loop has received the frames and observed the client disconnect.
+        await WaitForFramesAsync(manager, "srv-short-lived", f => f.Direction == "Rx" && f.Text.Contains("FRAME-2"), cts.Token);
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(3);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var status = await manager.GetStatusAsync("srv-short-lived", cts.Token);
+            if (status.ConnectedClients == 0)
+            {
+                break;
+            }
+
+            await Task.Delay(20, cts.Token);
+        }
+
+        var first = await manager.SendAsync(
+            "srv-short-lived",
+            new TcpDeviceSendRequest(Operation: "ReceiveOnly", ResponseTimeoutMs: 2000, StripDelimiter: true),
+            cts.Token);
+        first.Success.Should().BeTrue(first.Message);
+        first.Response.Should().Be("FRAME-1");
+
+        var second = await manager.SendAsync(
+            "srv-short-lived",
+            new TcpDeviceSendRequest(Operation: "ReceiveOnly", ResponseTimeoutMs: 2000, StripDelimiter: true),
+            cts.Token);
+        second.Success.Should().BeTrue(second.Message);
+        second.Response.Should().Be("FRAME-2");
+    }
+
     private static TcpDeviceManager CreateManager(params TcpCommunicationProfile[] profiles)
     {
         var config = new AppConfig();

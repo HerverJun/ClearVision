@@ -86,7 +86,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`8FA1E16120F395873A7F48446BDF4DD23AED0E1CFCCF4128C1A082207DC496B6`
+- 组合指纹 (Generation Fingerprint)：`2968175580A3E729B8F76DE9F50DB176AC8AD75FA7FAC274C2ABC7103D4EA35E`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Mitsubishi/McAddressParser.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Mitsubishi/McFrameBuilder.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Mitsubishi/MitsubishiMcClient.cs`

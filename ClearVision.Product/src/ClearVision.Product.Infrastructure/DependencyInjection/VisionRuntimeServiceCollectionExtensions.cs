@@ -64,7 +64,6 @@ public static class VisionRuntimeServiceCollectionExtensions
             sp.GetService<IConfigurationService>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<TcpDeviceManager>>()));
         services.AddSingleton<ICommunicationLifecycleCoordinator, CommunicationLifecycleCoordinator>();
-        services.TryAddSingleton<ICommunicationProfileService, CommunicationProfileService>();
         services.AddHostedService<TcpStartupHostedService>();
         services.AddScoped<OperatorPreviewService>();
 
@@ -196,6 +195,7 @@ public static class VisionRuntimeServiceCollectionExtensions
         services.AddSingleton<IProjectSerializer, ProjectJsonSerializer>();
         services.AddSingleton<IResultExporter, CsvResultExporter>();
         services.AddSingleton<IConfigurationService, JsonConfigurationService>();
+        services.TryAddSingleton<ICommunicationProfileService, CommunicationProfileService>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddScoped<AuthService>();

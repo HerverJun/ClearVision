@@ -86,7 +86,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B7DC8A2F058E93943E3B8F9081786A322E8B9EA11FC9B9C606F5394160577A08`
+- 组合指纹 (Generation Fingerprint)：`436AABF10A0EDF573588BB98CA379DB79D26E83D4800EB8822D650F5F93D16A0`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Omron/FinsAddressParser.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Omron/FinsFrameBuilder.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Omron/OmronFinsClient.cs`

@@ -91,7 +91,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`85D4658BBC3F7ECBB123B2C40CAA6538F319C0852532163A9A998D2429D0127E`
+- 组合指纹 (Generation Fingerprint)：`8AAC271CBCA878FEEA31D9C79E896B1C149EC9B4D5CAA3D72FE3CE85B20D9A78`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 

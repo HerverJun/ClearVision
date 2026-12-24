@@ -1,5 +1,7 @@
 using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Tests.Services;
 
@@ -182,6 +184,104 @@ public sealed class KeyedConnectionPoolTests
         pool.SweepIdle();
         await WaitUntilAsync(() => created["k2"].IsDisposed && created["k3"].IsDisposed);
         pool.ActiveCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AcquireLeaseAsync_ConcurrentDifferentKeysAtMaxCapacity_ShouldReserveSlotsAndNeverExceedLimit()
+    {
+        var firstEnteredFactory = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstFactory = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondFactoryStarted = 0;
+        var inFlightFactories = 0;
+        var maxInFlightFactories = 0;
+
+        await using var pool = new KeyedConnectionPool<FakeConnection>(
+            static c => c.Alive,
+            static c => c.DisposeAsync(),
+            maxConnections: 1);
+
+        var firstAcquire = pool.AcquireLeaseAsync("k1", async _ =>
+        {
+            var current = Interlocked.Increment(ref inFlightFactories);
+            maxInFlightFactories = Math.Max(maxInFlightFactories, current);
+            firstEnteredFactory.TrySetResult();
+            await releaseFirstFactory.Task;
+            Interlocked.Decrement(ref inFlightFactories);
+            return new FakeConnection();
+        });
+
+        await firstEnteredFactory.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        using var secondCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var secondAcquire = pool.AcquireLeaseAsync("k2", _ =>
+        {
+            Interlocked.Increment(ref secondFactoryStarted);
+            var current = Interlocked.Increment(ref inFlightFactories);
+            maxInFlightFactories = Math.Max(maxInFlightFactories, current);
+            Interlocked.Decrement(ref inFlightFactories);
+            return Task.FromResult(new FakeConnection());
+        }, secondCts.Token);
+
+        // Give k2 time to reach the capacity gate while k1's factory is still in flight.
+        await Task.Delay(50);
+        Volatile.Read(ref secondFactoryStarted).Should().Be(0, "pending factory for k1 must reserve the single pool slot");
+        secondAcquire.IsCompleted.Should().BeFalse();
+
+        // Complete k1's factory; k1 is now actively leased, so k2 must still wait.
+        releaseFirstFactory.TrySetResult();
+        var lease1 = await firstAcquire;
+        pool.ActiveCount.Should().Be(1);
+
+        await Task.Delay(50);
+        Volatile.Read(ref secondFactoryStarted).Should().Be(0, "leased entry for k1 cannot be evicted until released");
+        secondAcquire.IsCompleted.Should().BeFalse();
+
+        // Release lease1; k2 should evict idle k1 and acquire the single slot.
+        await lease1.DisposeAsync();
+        await using var lease2 = await secondAcquire.WaitAsync(TimeSpan.FromSeconds(2));
+
+        Volatile.Read(ref secondFactoryStarted).Should().Be(1);
+        maxInFlightFactories.Should().Be(1);
+        pool.ActiveCount.Should().Be(1);
+        pool.GetActiveKeys().Should().Equal(["k2"]);
+        await WaitUntilAsync(() => lease1.Connection.IsDisposed);
+    }
+
+    [Fact]
+    public async Task AcquireLeaseAsync_WhenAllEntriesLeasedAndCancelled_ShouldThrowWithoutExceedingCapacity()
+    {
+        await using var pool = new KeyedConnectionPool<FakeConnection>(
+            static c => c.Alive,
+            static c => c.DisposeAsync(),
+            maxConnections: 1);
+
+        await using var lease1 = await pool.AcquireLeaseAsync("k1", _ => Task.FromResult(new FakeConnection()));
+        pool.ActiveCount.Should().Be(1);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(80));
+        var act = () => pool.AcquireLeaseAsync("k2", _ => Task.FromResult(new FakeConnection()), cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        pool.ActiveCount.Should().Be(1);
+        pool.GetActiveKeys().Should().Equal(["k1"]);
+    }
+
+    [Fact]
+    public void AddVisionRuntimeCoreServices_ShouldPassValidateOnBuildWithoutConfigurationService()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        ClearVision.Product.Infrastructure.DependencyInjection.VisionRuntimeServiceCollectionExtensions.AddVisionRuntimeCoreServices(services);
+        services.AddSingleton(NSubstitute.Substitute.For<ClearVision.Product.Core.Interfaces.IProjectRepository>());
+
+        using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions
+            {
+                ValidateScopes = true,
+                ValidateOnBuild = true
+            });
+
+        provider.Should().NotBeNull();
     }
 
     private static async Task WaitUntilAsync(Func<bool> predicate, int timeoutMs = 1500)

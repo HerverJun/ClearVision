@@ -86,7 +86,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3DFBB0365900128C7088DCC05581D9FA773793029BA772AF95A8200EA172E6C1`
+- 组合指纹 (Generation Fingerprint)：`C6CB5FF463543DAAE0E9F2AEADE9E5D768138628CDED5352D65D6E106763D6E3`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Siemens/S7AddressParser.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Siemens/SiemensS7Client.cs`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs`

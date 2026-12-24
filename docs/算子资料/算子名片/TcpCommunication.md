@@ -90,7 +90,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`595BA28D3E60F9B5EA2BA7D3C1A1E7FF219ABEBFC3C24C205BEDBE1B1F5BDFB3`
+- 组合指纹 (Generation Fingerprint)：`B328A667AC7B426ED7181458ED55127892BAC5B17B307D55B90C93D7CF1A4B2B`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 - `type:ClearVision.Product.Infrastructure.Services.TcpDeviceManager`
 
