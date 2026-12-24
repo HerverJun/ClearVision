@@ -40,7 +40,7 @@ internal static class ImageInputRuntimeContractEvaluator
                 if (hasConflict)
                 {
                     error = $"IMAGE_INPUT_KEY_CONFLICT: OperatorType={operatorType}; InputPort={contract.InputPort}; " +
-                            $"Diagnostic=Input dictionary contains ambiguous case-variant keys ({conflictKeys}).";
+                            $"Diagnostic=Ambiguous duplicate input image keys (输入图像键大小写冲突): {conflictKeys}.";
                     return false;
                 }
 

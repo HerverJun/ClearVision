@@ -91,7 +91,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`77027F33327D471E914E3A6DA413CF0285EC2145436B61BFC8D3FB63F0BBACE2`
+- 组合指纹 (Generation Fingerprint)：`2449FA86E7719F9537B3EFD6C353EB5B3039FB3CEF86AE267E1AFF7D4858CB1A`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`

@@ -98,7 +98,7 @@
 | `Image` | - | `MORPHOLOGICAL_OPERATION_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`DC17F6A19296C93804561AC1B8F8A2F5B008FB29B49F65C52697D88535548E0A`
+- 组合指纹 (Generation Fingerprint)：`1D461CA683967F2071D4D7A6C6A496310D0404D689C31A5D8E8B86DA931921E0`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.MorphologicalOperationCore`
 - `type:ClearVision.Product.Infrastructure.Operators.MorphologicalOperationImageContractProvider`

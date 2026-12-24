@@ -108,7 +108,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`58AAB805D63617F04C63B7348292A4AB10E854CF3CFFE7A61F66A2693A59AF7C`
+- 组合指纹 (Generation Fingerprint)：`DE9059337F6287B122BE394B9D4A37A06947BDD97478CB3EA01841E8DD618F1A`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Calibration/SpatialContextV1.cs`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`

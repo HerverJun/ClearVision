@@ -108,7 +108,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`E2CAC5C9F047B3F867D0C54F1C56BC580BEE9C9BB6DC33AACBE09F8D56628A06`
+- 组合指纹 (Generation Fingerprint)：`86712568F269588C64FAAF1D7B1E4AC4115900BC15ED1C7B8ADA9D38A6A2D86E`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.MinEnclosingGeometryCore`

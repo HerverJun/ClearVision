@@ -94,7 +94,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F1C8C4FD501AF663B7B817CA04BF79305B5028C98A877AE884E6A667D274813E`
+- 组合指纹 (Generation Fingerprint)：`F32F3857B3DD79FDAA845DCF24E7E1AB54D09418DA69A1959E02994C281CEAE6`
 - `source:ClearVision.Product/src/ClearVision.Product.Application/Exports/CsvSanitizer.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`

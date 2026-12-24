@@ -116,7 +116,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B3DE48195D041B62152F3ABCF4972C0C5CA1466A84B1E4066E9F4CA6DDA1AFE1`
+- 组合指纹 (Generation Fingerprint)：`26EBD3E8F8F2D355A435386C31B9F9C960B9E44F577C891E8B1D34890CAA0B9A`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs`
 - `type:ClearVision.Product.Infrastructure.AI.Runtime.ModelCatalog`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
