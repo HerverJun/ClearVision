@@ -201,6 +201,13 @@ public sealed class AgentV2SessionState
         }
     }
 
+    public void ClearPendingVisualObservations()
+    {
+        while (PendingVisualObservations.TryDequeue(out _))
+        {
+        }
+    }
+
     /// <summary>
     /// 是否存在尚未应用到工程的有效草稿。
     /// </summary>

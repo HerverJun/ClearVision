@@ -21,8 +21,9 @@ import '@/styles/ai-markdown.css';
 import { resolveTurnPresentation } from '@/lib/agentV2Timeline';
 import type { AgentV2Attachment, AgentV2LightboxImage, AgentV2Turn, AgentV2TurnImage } from '@/types/agentV2';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   turn: AgentV2Turn;
+  isLatestAssistant?: boolean;
   canEditProject: boolean;
   canUndo: boolean;
   applying: boolean;
@@ -32,7 +33,9 @@ const props = defineProps<{
   selectedModelId?: string;
   hasActiveProject: boolean;
   currentProjectId?: string | null;
-}>();
+}>(), {
+  isLatestAssistant: true,
+});
 
 const emit = defineEmits<{
   retry: [turnId: string];
@@ -44,28 +47,37 @@ const emit = defineEmits<{
 }>();
 
 const isStreamingTurn = computed(() => props.turn.status === 'streaming');
+const isLatestAssistantTurn = computed(() => props.isLatestAssistant);
 const isIncompleteDone = computed(
   () => props.turn.status === 'done' && Boolean(props.turn.completionStatus && props.turn.completionStatus !== 'completed')
 );
+const isActiveIncompleteDone = computed(() => isIncompleteDone.value && isLatestAssistantTurn.value);
+const isSupersededIncomplete = computed(() => isIncompleteDone.value && !isLatestAssistantTurn.value);
 
-// 方案 A：运行中或异常/未完成时展开实时展示，正常完成后自动平滑折叠为摘要条
-const timelineOpen = ref(props.turn.status !== 'done' || isIncompleteDone.value);
+// 方案 A：运行中或异常/未完成时展开实时展示，正常完成或已被后续轮次接续后自动平滑折叠为摘要条
+const timelineOpen = ref(props.turn.status !== 'done' || isActiveIncompleteDone.value);
 const userToggledTimeline = ref(false);
 
 watch(
-  () => [props.turn.status, isIncompleteDone.value] as const,
-  ([nextStatus, nextIncomplete], prev) => {
+  () => [props.turn.status, isActiveIncompleteDone.value] as const,
+  ([nextStatus, nextActiveIncomplete], prev) => {
     const prevStatus = prev?.[0];
+    const prevActiveIncomplete = prev?.[1];
     if (nextStatus === 'streaming') {
       timelineOpen.value = true;
       userToggledTimeline.value = false;
       return;
     }
-    if (prevStatus === 'streaming' && nextStatus === 'done' && !nextIncomplete && !userToggledTimeline.value) {
+    if (
+      nextStatus === 'done' &&
+      !nextActiveIncomplete &&
+      (prevStatus === 'streaming' || prevActiveIncomplete) &&
+      !userToggledTimeline.value
+    ) {
       timelineOpen.value = false;
       return;
     }
-    if ((nextStatus === 'error' || nextStatus === 'cancelled' || nextIncomplete) && !userToggledTimeline.value) {
+    if ((nextStatus === 'error' || nextStatus === 'cancelled' || nextActiveIncomplete) && !userToggledTimeline.value) {
       timelineOpen.value = true;
     }
   }
@@ -91,6 +103,7 @@ const statusLabel = computed(() => {
   if (props.turn.status === 'error') return '运行中断';
   if (props.turn.status === 'cancelled') return '已停止';
   const suffix = props.turn.modelName ? ` · ${props.turn.modelName}` : '';
+  if (isSupersededIncomplete.value) return `已继续调试${suffix}`;
   if (props.turn.completionStatus === 'max_iterations_reached') return `达到步数上限${suffix}`;
   if (props.turn.completionStatus === 'incomplete_unverified') return `未完成验证${suffix}`;
   return `已完成${suffix}`;
@@ -98,8 +111,8 @@ const statusLabel = computed(() => {
 
 const statusDotClass = computed(() => {
   if (props.turn.status === 'error') return 'bg-ng';
-  if (props.turn.status === 'cancelled' || isIncompleteDone.value) return 'bg-warn';
-  if (props.turn.status === 'streaming') return 'bg-fg-subtle';
+  if (props.turn.status === 'cancelled' || isActiveIncompleteDone.value) return 'bg-warn';
+  if (props.turn.status === 'streaming' || isSupersededIncomplete.value) return 'bg-fg-subtle';
   return 'bg-ok';
 });
 
@@ -239,7 +252,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
       :items="presentation.processItems"
       :images-by-id="imagesById"
       :streaming="isStreamingTurn"
-      :incomplete="isIncompleteDone"
+      :incomplete="isActiveIncompleteDone"
       :status="turn.status"
       :active-hint="presentation.activeStatusHint"
       :summary-text="progressSummary"
@@ -380,7 +393,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
 
     <!-- Incomplete / Max-Iterations Notice + Continue -->
     <div
-      v-if="isIncompleteDone"
+      v-if="isActiveIncompleteDone"
       class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg"
       data-testid="agent-completion-notice"
     >

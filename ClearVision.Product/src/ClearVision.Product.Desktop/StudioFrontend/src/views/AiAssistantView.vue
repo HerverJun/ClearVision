@@ -57,6 +57,14 @@ const canSend = computed(
   () => !isForbidden.value && Boolean(inputText.value.trim()) && !aiStore.streaming && !attachmentBusy.value && Boolean(aiStore.selectedModelId)
 );
 
+const latestAssistantTurnId = computed(() => {
+  for (let i = aiStore.turns.length - 1; i >= 0; i -= 1) {
+    const item = aiStore.turns[i];
+    if (item?.role === 'assistant') return item.id;
+  }
+  return null;
+});
+
 const isSupportedImageFile = (file: File): boolean =>
   file.type.startsWith('image/') || /\.(png|jpe?g|bmp|webp|tiff?)$/i.test(file.name);
 
@@ -463,6 +471,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
           v-for="turn in aiStore.turns"
           :key="turn.id"
           :turn="turn"
+          :is-latest-assistant="turn.id === latestAssistantTurnId"
           :can-edit-project="authStore.canEditProject"
           :can-undo="aiStore.canUndoTurn(turn.id)"
           :applying="aiStore.applyingTurnId === turn.id"

@@ -1740,6 +1740,196 @@ public sealed class AgentV2CompletionAndValidationTests
         }
     }
 
+    [Fact]
+    public async Task ContinueTurnAfterUnverifiedDraft_ShouldIsolateSummaryFallback_InjectVerificationAndResetContext_AndExposeVerificationFlags()
+    {
+        var tempDir = CreateTempDir();
+        await using var fakeUpstream = FakeOpenAiServer.Start();
+        try
+        {
+            var stubExec = Substitute.For<IFlowExecutionService>();
+            stubExec.ClearDebugCacheAsync(Arg.Any<Guid>()).Returns(Task.CompletedTask);
+            stubExec.ExecuteDebugWithSnapshotAsync(
+                    Arg.Any<ExecutionSnapshot>(),
+                    Arg.Any<DebugOptions>(),
+                    Arg.Any<Dictionary<string, object>?>(),
+                    Arg.Any<ClearVision.Product.Core.ProjectVariables.ProjectVariableExecutionContext?>(),
+                    Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    var flow = call.Arg<ExecutionSnapshot>().CreateExecutionFlow();
+                    var breakAt = call.Arg<DebugOptions>().BreakAtOperatorId;
+                    var nodeResults = new List<OperatorDebugResult>();
+                    foreach (var op in flow.GetExecutionOrder())
+                    {
+                        nodeResults.Add(new OperatorDebugResult
+                        {
+                            OperatorId = op.Id,
+                            OperatorName = op.Name,
+                            IsSuccess = true,
+                            ExecutionTimeMs = 5,
+                            OutputSnapshot = new Dictionary<string, object> { ["BlobCount"] = 3 }
+                        });
+                        if (breakAt.HasValue && op.Id == breakAt.Value)
+                        {
+                            break;
+                        }
+                    }
+                    return Task.FromResult(new FlowDebugExecutionResult
+                    {
+                        IsSuccess = true,
+                        ExecutionTimeMs = 10,
+                        DebugOperatorResults = nodeResults,
+                        OperatorResults = nodeResults.Cast<OperatorExecutionResult>().ToList()
+                    });
+                });
+
+            var services = new ServiceCollection();
+            services.AddLogging(b => b.SetMinimumLevel(LogLevel.Warning));
+            services.AddSingleton<IOperatorFactory, OperatorFactory>();
+            services.AddSingleton<FlowLinter>();
+            services.AddSingleton(stubExec);
+            await using var provider = services.BuildServiceProvider();
+
+            var factory = provider.GetRequiredService<IOperatorFactory>();
+            var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
+            var configStore = new AiConfigStore(Options.Create(new AiGenerationOptions()), NullLogger<AiConfigStore>.Instance, tempDir);
+            var model = configStore.Add(new AiModelConfig
+            {
+                Id = "m-continue-verify",
+                Name = "Continue Verify",
+                Provider = "OpenAI Compatible",
+                Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+                WireApi = AiModelConfig.WireApiChatCompletions,
+                Model = "gpt-5.2",
+                BaseUrl = $"{fakeUpstream.BaseUrl}/v1",
+                ApiKey = "",
+                IsEnabled = true,
+                IsActive = true
+            });
+
+            var samplePng = Path.Combine(tempDir, "sample.png");
+            await File.WriteAllBytesAsync(samplePng, [137, 80, 78, 71]);
+
+            // 1. 工具返回值直接暴露验证状态：截断试跑标注 isPartialRun=true / draftVerified=false，完整试跑后清零
+            AgentV2ChatClientFactory.DefaultMaxToolIterations.Should().Be(48);
+            AgentV2ChatClientFactory.MaxAllowedToolIterations.Should().BeGreaterOrEqualTo(AgentV2ChatClientFactory.DefaultMaxToolIterations);
+            var toolState = new AgentV2SessionState(tempDir);
+            toolState.RegisterSampleImage(new AgentV2ImageArtifact(
+                "img_tool", 0, "user", Guid.Empty, "sample.png",
+                OperatorType.ImageAcquisition, AgentV2ImageRole.Input, "Upload", samplePng, 10, 10, "sample"));
+            var tools = new AgentV2VisionTools(factory, new AgentV2FlowDraftBuilder(factory), new AgentV2SandboxRunner(stubExec), toolState);
+
+            var nodesJson = """[{"alias":"acq","operatorType":"ImageAcquisition"},{"alias":"th","operatorType":"Thresholding"}]""";
+            var connsJson = """[{"sourceNode":"acq","sourcePort":"Image","targetNode":"th","targetPort":"Image"}]""";
+            using (var setDoc = JsonDocument.Parse(tools.SetFlowDraft(nodesJson, connsJson, "测试流程")))
+            {
+                setDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+            }
+
+            using (var flowDoc1 = JsonDocument.Parse(tools.GetCurrentFlow()))
+            {
+                flowDoc1.RootElement.GetProperty("hasUnverifiedDraftChanges").GetBoolean().Should().BeTrue();
+                flowDoc1.RootElement.GetProperty("draftRevision").GetInt32().Should().Be(1);
+                flowDoc1.RootElement.GetProperty("lastRun").ValueKind.Should().Be(JsonValueKind.Null);
+            }
+
+            using (var partialRunDoc = JsonDocument.Parse(await tools.RunFlowOnImage(sampleImageId: "img_tool", stopAtNodeRef: "acq")))
+            {
+                partialRunDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+                partialRunDoc.RootElement.GetProperty("isPartialRun").GetBoolean().Should().BeTrue();
+                partialRunDoc.RootElement.GetProperty("draftVerified").GetBoolean().Should().BeFalse();
+                partialRunDoc.RootElement.GetProperty("visualObservationHint").GetString().Should().Contain("stopAtNodeRef");
+            }
+            toolState.HasUnverifiedDraftChanges.Should().BeTrue();
+
+            using (var fullRunDoc = JsonDocument.Parse(await tools.RunFlowOnImage(sampleImageId: "img_tool")))
+            {
+                fullRunDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+                fullRunDoc.RootElement.GetProperty("isPartialRun").GetBoolean().Should().BeFalse();
+                fullRunDoc.RootElement.GetProperty("draftVerified").GetBoolean().Should().BeTrue();
+            }
+            toolState.HasUnverifiedDraftChanges.Should().BeFalse();
+            using (var flowDoc2 = JsonDocument.Parse(tools.GetCurrentFlow()))
+            {
+                flowDoc2.RootElement.GetProperty("hasUnverifiedDraftChanges").GetBoolean().Should().BeFalse();
+                flowDoc2.RootElement.GetProperty("lastRun").GetProperty("isSuccess").GetBoolean().Should().BeTrue();
+            }
+
+            // 2. Turn 1 触顶且空文本触发无工具收口总结（useIsolatedSession 必须隔离主会话），不得把“禁止再调用工具”写入后续轮次
+            var manager = new AgentV2SessionManager(scopeFactory, factory, configStore);
+            var managed = manager.CreateSession(projectId: "proj-cont");
+            managed.State.RegisterSampleImage(new AgentV2ImageArtifact(
+                "img_1", 0, "user", Guid.Empty, "sample.png",
+                OperatorType.ImageAcquisition, AgentV2ImageRole.Input, "Upload", samplePng, 10, 10, "sample"));
+
+            var setFlowArgs = JsonSerializer.Serialize(new { nodesJson, connectionsJson = connsJson, flowName = "复杂检测流程" });
+            fakeUpstream.EnqueueSseToolCall("call_set_1", "SetFlowDraft", setFlowArgs);
+            fakeUpstream.EnqueueSseText(string.Empty); // 触顶剥离 tools 后返回空文本 -> 触发 RunFinalSummaryFallbackAsync
+            fakeUpstream.EnqueueSseText("【实测结果】已搭完初稿，尚未试跑。");
+
+            var t1Events = new List<AgentV2ProgressEvent>();
+            await foreach (var ev in manager.StreamTurnAsync(managed, "搭建流程", projectId: "proj-cont", modelId: model.Id, maxToolIterations: 1))
+            {
+                t1Events.Add(ev);
+            }
+            managed.State.HasUnverifiedDraftChanges.Should().BeTrue();
+
+            // 模拟上轮异常遗留 PendingVisualObservations，验证下一轮入口会清空而不跨轮误推
+            managed.State.PendingVisualObservations.Enqueue(new AgentV2ImageArtifact(
+                "stale_prev_img", 99, "th", Guid.NewGuid(), "旧节点",
+                OperatorType.Thresholding, AgentV2ImageRole.ActualOutput, "Image", samplePng, 10, 10, "stale"));
+
+            // Turn 2（继续调试）：执行完整 RunFlowOnImage 并完成收口
+            var capturedBeforeTurn2 = fakeUpstream.CapturedBodies.Count;
+            fakeUpstream.EnqueueSseToolCall("call_run_2", "RunFlowOnImage", """{"sampleImageId":"img_1"}""");
+            fakeUpstream.EnqueueSseText("已完成完整沙盒试跑验证。");
+
+            var t2Events = new List<AgentV2ProgressEvent>();
+            await foreach (var ev in manager.StreamTurnAsync(
+                managed,
+                "请基于当前流程草稿继续完成尚未执行的调整与沙盒试跑验证，并输出最终实测结果与生效参数总结。",
+                projectId: "proj-cont",
+                modelId: model.Id,
+                maxToolIterations: 4))
+            {
+                t2Events.Add(ev);
+            }
+
+            var turn2FirstBody = fakeUpstream.CapturedBodies[capturedBeforeTurn2];
+            turn2FirstBody.Should().Contain("系统验证状态").And.Contain("不传 stopAtNodeRef 的完整 RunFlowOnImage");
+            turn2FirstBody.Should().NotContain("本轮工具调用已结束，禁止再调用或宣布后续工具操作");
+            t2Events.Any(e => e.Kind == "vision_image_sent" && e.Data is AgentV2ImageArtifact art && art.ImageId == "stale_prev_img").Should().BeFalse();
+
+            var t2Done = t2Events.Last(e => e.Kind == "done");
+            using (var t2Doc = JsonDocument.Parse(JsonSerializer.Serialize(t2Done.Data)))
+            {
+                t2Doc.RootElement.GetProperty("completionStatus").GetString().Should().Be(AgentV2CompletionStatus.Completed);
+                t2Doc.RootElement.GetProperty("completionNotice").ValueKind.Should().Be(JsonValueKind.Null);
+                t2Doc.RootElement.GetProperty("flow").ValueKind.Should().Be(JsonValueKind.Object);
+            }
+
+            // 3. 若某轮因悬空未执行 tool_calls 结束而重置会话，下一轮必须注入同步提示
+            fakeUpstream.EnqueueSseToolCall("call_spec_3", "GetOperatorSpec", """{"operatorType":"Thresholding"}""");
+            fakeUpstream.EnqueueSseToolCall("call_hanging_3", "GetOperatorSpec", """{"operatorType":"BlobAnalysis"}""");
+            fakeUpstream.EnqueueSseText("已临时收口。");
+            await foreach (var _ in manager.StreamTurnAsync(managed, "继续检查", projectId: "proj-cont", modelId: model.Id, maxToolIterations: 1))
+            {
+            }
+
+            var capturedBeforeTurn4 = fakeUpstream.CapturedBodies.Count;
+            fakeUpstream.EnqueueSseText("已同步当前草稿。");
+            await foreach (var _ in manager.StreamTurnAsync(managed, "再继续", projectId: "proj-cont", modelId: model.Id, maxToolIterations: 2))
+            {
+            }
+            fakeUpstream.CapturedBodies[capturedBeforeTurn4].Should().Contain("已重置对话记忆").And.Contain("GetCurrentFlow");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private sealed class StubManagedAcquisitionExecutor : IOperatorExecutor
     {
         public OperatorType OperatorType => OperatorType.ImageAcquisition;

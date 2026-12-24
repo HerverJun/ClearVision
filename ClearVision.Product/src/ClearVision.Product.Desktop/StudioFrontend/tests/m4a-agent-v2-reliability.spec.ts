@@ -339,4 +339,61 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     await store.continueTurn('turn-incomplete');
     expect([continuedImageId, store.attachments.length]).toEqual([null, 0]);
   });
+
+  it('hides stale incomplete notice and collapses superseded turn once a newer assistant turn follows', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(json({ models: [] }))));
+    const store = useAiAgentStore();
+    const prevTurn: AgentV2Turn = {
+      id: 'a-prev', role: 'assistant', status: 'done', text: '已搭完待试跑',
+      steps: [], parameterChanges: [], runs: [], images: [], errorMessage: '', retryable: false,
+      modelName: 'gpt-5', commitId: 'c1', appliedProjectId: null, flow: null,
+      completionStatus: 'incomplete_unverified',
+      completionNotice: '当前流程草稿在最后一次修改后尚未通过完整沙盒试跑验证，建议点击「继续调试」完成试跑验证后再应用。',
+      timeline: [{ id: 'tl-1', kind: 'tool', toolName: 'SetFlowDraft', title: '构建视觉流程草稿', detail: 'v1', status: 'done', ts: '18:00:00' }],
+    };
+    store.turns = [prevTurn];
+
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/ai', component: AiAssistantView }] });
+    await router.push('/ai'); await router.isReady();
+    const view = mount(AiAssistantView, { global: { plugins: [router], stubs: { DialogPortal: { template: '<div><slot /></div>' } } } });
+    await flushPromises();
+
+    // 仅存在旧轮次时：显示黄色未验证提示、继续调试按钮且时间线保持展开
+    const prevCard = view.get('[data-testid="turn-assistant-a-prev"]');
+    expect(prevCard.find('[data-testid="agent-completion-notice"]').exists()).toBe(true);
+    expect(prevCard.find('[data-testid="btn-continue-turn"]').exists()).toBe(true);
+    expect(prevCard.get('[data-testid="agent-timeline-body"]').attributes('data-open')).toBe('true');
+
+    // 追加后续「继续调试」完成的轮次：旧卡片自动隐藏过时告警条与按钮、归档为“已继续调试”并折叠时间线
+    const nextTurn: AgentV2Turn = {
+      id: 'a-next', role: 'assistant', status: 'done', text: '已完成完整试跑验证。',
+      steps: [], parameterChanges: [], runs: [], images: [], errorMessage: '', retryable: false,
+      modelName: 'gpt-5', commitId: 'c2', appliedProjectId: null, flow: null,
+      completionStatus: 'completed', completionNotice: null,
+    };
+    store.turns.push(
+      { id: 'u-cont', role: 'user', status: 'done', text: '继续调试', steps: [], parameterChanges: [], runs: [], images: [], errorMessage: '', retryable: false, modelName: '', commitId: null, flow: null, appliedProjectId: null },
+      nextTurn
+    );
+    await flushPromises();
+
+    expect(prevCard.find('[data-testid="agent-completion-notice"]').exists()).toBe(false);
+    expect(prevCard.find('[data-testid="btn-continue-turn"]').exists()).toBe(false);
+    expect(prevCard.text()).toContain('已继续调试');
+    expect(prevCard.get('[data-testid="agent-timeline-body"]').attributes('data-open')).toBe('false');
+
+    const nextCard = view.get('[data-testid="turn-assistant-a-next"]');
+    expect(nextCard.find('[data-testid="agent-completion-notice"]').exists()).toBe(false);
+    expect(nextCard.text()).toContain('已完成');
+
+    // 若最新轮次本身仍未验证，则仅最新轮次展示提示条与继续调试按钮
+    const reactiveNext = store.turns.at(-1)!;
+    reactiveNext.completionStatus = 'incomplete_unverified';
+    reactiveNext.completionNotice = '当前流程草稿在最后一次修改后尚未通过完整沙盒试跑验证，建议点击「继续调试」完成试跑验证后再应用。';
+    await flushPromises();
+    expect(prevCard.find('[data-testid="agent-completion-notice"]').exists()).toBe(false);
+    expect(nextCard.find('[data-testid="agent-completion-notice"]').exists()).toBe(true);
+    expect(nextCard.find('[data-testid="btn-continue-turn"]').exists()).toBe(true);
+    view.unmount();
+  });
 });

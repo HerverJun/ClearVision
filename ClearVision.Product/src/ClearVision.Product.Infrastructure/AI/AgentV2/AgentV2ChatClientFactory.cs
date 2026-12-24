@@ -18,8 +18,8 @@ namespace ClearVision.Product.Infrastructure.AI.AgentV2;
 /// </summary>
 public static class AgentV2ChatClientFactory
 {
-    public const int DefaultMaxToolIterations = 24;
-    public const int MaxAllowedToolIterations = 32;
+    public const int DefaultMaxToolIterations = 48;
+    public const int MaxAllowedToolIterations = 64;
 
     public static IChatClient CreateChatClient(
         AiModelConfig config,

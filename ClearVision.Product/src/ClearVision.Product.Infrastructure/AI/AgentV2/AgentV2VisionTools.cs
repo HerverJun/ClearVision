@@ -90,6 +90,7 @@ public sealed class AgentV2VisionTools
         var portNames = flow.Operators.ToDictionary(
             op => op.Id,
             op => op.InputPorts.Concat(op.OutputPorts).ToDictionary(p => p.Id, p => p.Name));
+        var lastRun = _sessionState.RunHistory.LastOrDefault();
 
         return JsonSerializer.Serialize(new
         {
@@ -97,6 +98,16 @@ public sealed class AgentV2VisionTools
             projectId = _sessionState.BoundProjectId,
             flowId = _sessionState.OriginalFlowId ?? flow.Id,
             flowName = flow.Name,
+            draftRevision = _sessionState.DraftBuildRevision,
+            hasUnverifiedDraftChanges = _sessionState.HasUnverifiedDraftChanges,
+            lastRun = lastRun == null
+                ? null
+                : new
+                {
+                    runIndex = lastRun.RunIndex,
+                    isSuccess = lastRun.IsSuccess,
+                    errorMessage = lastRun.ErrorMessage
+                },
             hasDecisionConfiguration = flow.DecisionConfiguration != null,
             operatorCount = flow.Operators.Count,
             connectionCount = flow.Connections.Count,
@@ -724,12 +735,22 @@ public sealed class AgentV2VisionTools
             $"沙盒执行 #{record.RunIndex}: {(record.IsSuccess ? "成功" : "失败")} ({record.ExecutionTimeMs}ms)，产出 {record.Images.Count} 张图像",
             record));
 
+        var isPartialRun = stopAtId.HasValue;
+        var draftVerified = !_sessionState.HasUnverifiedDraftChanges;
+        var visualObservationHint = !record.IsSuccess
+            ? "本次沙盒试跑存在节点失败，当前流程草稿尚未通过完整验证，请根据错误信息修复后重新执行不带 stopAtNodeRef 的完整 RunFlowOnImage。"
+            : isPartialRun
+                ? "已自动将最新可视化标注图/输出图附在紧随其后的观察消息中供你查看。注意：本次使用了 stopAtNodeRef 截断试跑，尚未标记为完整流程验证通过；最终交付前请执行一次不带 stopAtNodeRef 的完整 RunFlowOnImage。"
+                : "已自动将最新可视化标注图/输出图附在紧随其后的观察消息中供你查看；如需查看其他中间节点图像，可调用 InspectNodeImage。";
+
         return JsonSerializer.Serialize(new
         {
             runIndex = record.RunIndex,
             sampleImageId = sampleArtifact?.ImageId,
             nodeImageBindings = bindingSummaryByTarget.Count > 0 ? bindingSummaryByTarget : null,
             success = record.IsSuccess,
+            isPartialRun,
+            draftVerified,
             executionTimeMs = record.ExecutionTimeMs,
             errorMessage = record.ErrorMessage,
             skippedSideEffectNodes = record.SkippedSideEffectNodes,
@@ -753,7 +774,7 @@ public sealed class AgentV2VisionTools
                 size = $"{i.Width}x{i.Height}",
                 i.Note
             }),
-            visualObservationHint = "已自动将最新可视化标注图/输出图附在紧随其后的观察消息中供你查看；如需查看其他中间节点图像，可调用 InspectNodeImage。"
+            visualObservationHint
         }, JsonOptions);
     }
 
