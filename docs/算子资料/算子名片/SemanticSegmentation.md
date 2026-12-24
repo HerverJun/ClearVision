@@ -116,7 +116,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B1B413E2B748C6CA6C0D6D62D7A2B1ED9D00438BE0D93FE4EAB761A6D6181DC1`
+- 组合指纹 (Generation Fingerprint)：`B3DE48195D041B62152F3ABCF4972C0C5CA1466A84B1E4066E9F4CA6DDA1AFE1`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs`
 - `type:ClearVision.Product.Infrastructure.AI.Runtime.ModelCatalog`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
@@ -159,4 +159,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

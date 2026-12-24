@@ -179,7 +179,7 @@ internal static class FindContoursCore
     {
         var raw = FindRaw(@operator, paramName);
         if (raw is null or JsonElement { ValueKind: JsonValueKind.Null }) { value = defaultValue; return true; }
-        const NumberStyles floatStyle = NumberStyles.Float | NumberStyles.AllowThousands;
+        const NumberStyles floatStyle = NumberStyles.Float;
         switch (raw)
         {
             case double d: value = d; return double.IsFinite(d);

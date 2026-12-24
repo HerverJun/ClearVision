@@ -285,7 +285,18 @@ public abstract class OperatorBase : IOperatorExecutor
                 return converted is null ? defaultValue : converted;
             }
 
-            return (T)Convert.ChangeType(rawValue, typeof(T));
+            if (rawValue is string rawText &&
+                TryParseInvariantStringScalar(rawText, typeof(T), out var parsedScalar))
+            {
+                return (T)parsedScalar!;
+            }
+
+            if (rawValue is string && IsNumericTargetType(typeof(T)))
+            {
+                return defaultValue;
+            }
+
+            return (T)Convert.ChangeType(rawValue, typeof(T), CultureInfo.InvariantCulture);
         }
         catch (Exception ex)
         {
@@ -319,7 +330,18 @@ public abstract class OperatorBase : IOperatorExecutor
                 return ConvertJsonElement<T?>(jsonElement, null);
             }
 
-            return (T)Convert.ChangeType(rawValue, typeof(T));
+            if (rawValue is string rawText &&
+                TryParseInvariantStringScalar(rawText, typeof(T), out var parsedScalar))
+            {
+                return (T)parsedScalar!;
+            }
+
+            if (rawValue is string && IsNumericTargetType(typeof(T)))
+            {
+                return null;
+            }
+
+            return (T)Convert.ChangeType(rawValue, typeof(T), CultureInfo.InvariantCulture);
         }
         catch
         {
@@ -425,6 +447,69 @@ public abstract class OperatorBase : IOperatorExecutor
     /// <param name="key">图像键名，默认为 "Image"</param>
     /// <param name="image">输出图像包装器</param>
     /// <returns>是否成功获取</returns>
+    internal static bool TryLookupInputCaseInsensitive(
+        IReadOnlyDictionary<string, object>? inputs,
+        string key,
+        out string matchedKey,
+        out object? value,
+        out bool hasConflict,
+        out string conflictKeys)
+    {
+        matchedKey = string.Empty;
+        value = null;
+        hasConflict = false;
+        conflictKeys = string.Empty;
+
+        if (inputs == null || inputs.Count == 0 || string.IsNullOrEmpty(key))
+        {
+            return false;
+        }
+
+        if (inputs is Dictionary<string, object> dict && ReferenceEquals(dict.Comparer, StringComparer.OrdinalIgnoreCase))
+        {
+            if (dict.TryGetValue(key, out value))
+            {
+                matchedKey = key;
+                return true;
+            }
+
+            return false;
+        }
+
+        List<string>? conflicts = null;
+        var found = false;
+        foreach (var kvp in inputs)
+        {
+            if (!string.Equals(kvp.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!found)
+            {
+                matchedKey = kvp.Key;
+                value = kvp.Value;
+                found = true;
+            }
+            else
+            {
+                conflicts ??= [matchedKey];
+                conflicts.Add(kvp.Key);
+            }
+        }
+
+        if (conflicts != null)
+        {
+            hasConflict = true;
+            conflictKeys = string.Join(", ", conflicts.Select(static k => $"'{k}'"));
+            matchedKey = string.Empty;
+            value = null;
+            return false;
+        }
+
+        return found;
+    }
+
     protected bool TryGetInputImage(Dictionary<string, object>? inputs, string key, out ImageWrapper? image)
     {
         image = null;
@@ -435,9 +520,17 @@ public abstract class OperatorBase : IOperatorExecutor
             return false;
         }
 
-        if (!inputs.TryGetValue(key, out var value))
+        if (!TryLookupInputCaseInsensitive(inputs, key, out var matchedKey, out var value, out var hasConflict, out var conflictKeys))
         {
-            Logger.LogDebug("[{OperatorType}] 未找到图像输入键: {Key}", OperatorType, key);
+            if (hasConflict)
+            {
+                Logger.LogWarning("[{OperatorType}] 图像输入键存在大小写冲突: {Key} -> {ConflictKeys}", OperatorType, key, conflictKeys);
+            }
+            else
+            {
+                Logger.LogDebug("[{OperatorType}] 未找到图像输入键: {Key}", OperatorType, key);
+            }
+
             return false;
         }
 
@@ -445,16 +538,16 @@ public abstract class OperatorBase : IOperatorExecutor
         {
             if (ownsCreatedWrapper && image != null)
             {
-                inputs[key] = image;
+                inputs[matchedKey] = image;
             }
 
             Logger.LogDebug("[{OperatorType}] 成功获取图像: {Key}, 类型={Type}",
-                OperatorType, key, value?.GetType().Name ?? "null");
+                OperatorType, matchedKey, value?.GetType().Name ?? "null");
             return true;
         }
 
         Logger.LogWarning("[{OperatorType}] 图像类型不支持: {Key}, 类型={Type}",
-            OperatorType, key, value?.GetType().Name ?? "null");
+            OperatorType, matchedKey, value?.GetType().Name ?? "null");
         return false;
     }
 
@@ -487,7 +580,17 @@ public abstract class OperatorBase : IOperatorExecutor
     {
         value = default;
 
-        if (inputs == null || !inputs.TryGetValue(key, out var obj) || obj == null)
+        if (!TryLookupInputCaseInsensitive(inputs, key, out _, out var obj, out var hasConflict, out var conflictKeys))
+        {
+            if (hasConflict)
+            {
+                Logger.LogWarning("[{OperatorType}] 输入键存在大小写冲突: {Key} -> {ConflictKeys}", OperatorType, key, conflictKeys);
+            }
+
+            return false;
+        }
+
+        if (obj == null)
         {
             return false;
         }
@@ -531,6 +634,17 @@ public abstract class OperatorBase : IOperatorExecutor
                     value = (T)parsedEnum;
                     return true;
                 }
+            }
+
+            if (obj is string rawText && IsNumericTargetType(targetType))
+            {
+                if (TryParseInvariantStringScalar(rawText, targetType, out var parsedScalar))
+                {
+                    value = (T)parsedScalar!;
+                    return true;
+                }
+
+                return false;
             }
 
             var converted = Convert.ChangeType(obj, targetType, CultureInfo.InvariantCulture);
@@ -636,7 +750,7 @@ public abstract class OperatorBase : IOperatorExecutor
             }
 
             if (element.ValueKind == JsonValueKind.String &&
-                double.TryParse(element.GetString(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsedDouble) &&
+                double.TryParse(element.GetString()?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedDouble) &&
                 double.IsFinite(parsedDouble))
             {
                 value = (T)Convert.ChangeType(parsedDouble, targetType, CultureInfo.InvariantCulture);
@@ -937,12 +1051,115 @@ public abstract class OperatorBase : IOperatorExecutor
                 return (T?)(object)element.GetInt64();
 
             // 其他简单类型回退到字符串转换。
-            return (T?)Convert.ChangeType(element.ToString(), targetType);
+            var text = element.ToString();
+            if (IsNumericTargetType(targetType))
+            {
+                return TryParseInvariantStringScalar(text, targetType, out var parsedScalar)
+                    ? (T?)parsedScalar
+                    : defaultValue;
+            }
+
+            return (T?)Convert.ChangeType(text, targetType, CultureInfo.InvariantCulture);
         }
         catch
         {
             return defaultValue;
         }
+    }
+
+    private static bool IsNumericTargetType(Type type)
+    {
+        var underlying = Nullable.GetUnderlyingType(type) ?? type;
+        return IsIntegralTargetType(underlying) ||
+               underlying == typeof(double) ||
+               underlying == typeof(float) ||
+               underlying == typeof(decimal);
+    }
+
+    private static bool TryParseInvariantStringScalar(string? rawText, Type targetType, out object? parsedValue)
+    {
+        parsedValue = null;
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            return false;
+        }
+
+        var trimmed = rawText.Trim();
+        var underlying = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (underlying == typeof(double))
+        {
+            if (double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d))
+            {
+                parsedValue = d;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (underlying == typeof(float))
+        {
+            if (float.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) && float.IsFinite(f))
+            {
+                parsedValue = f;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (underlying == typeof(decimal))
+        {
+            if (decimal.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var m))
+            {
+                parsedValue = m;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (underlying == typeof(int))
+        {
+            if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i))
+            {
+                parsedValue = i;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (underlying == typeof(long))
+        {
+            if (long.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l))
+            {
+                parsedValue = l;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (IsIntegralTargetType(underlying))
+        {
+            if (long.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l))
+            {
+                try
+                {
+                    parsedValue = Convert.ChangeType(l, underlying, CultureInfo.InvariantCulture);
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        return false;
     }
 
     /// <summary>

@@ -79,6 +79,12 @@ public class AffineTransformOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid"));
         }
 
+        if ((src.Depth() == MatType.CV_32F || src.Depth() == MatType.CV_64F) && !Cv2.CheckRange(src, quiet: true))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                "IMAGE_NONFINITE_INPUT: AffineTransform input image contains NaN or Infinity."));
+        }
+
         if (!AffineTransformCore.TryResolveSettings(@operator, out var settings, out var validationError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(validationError));

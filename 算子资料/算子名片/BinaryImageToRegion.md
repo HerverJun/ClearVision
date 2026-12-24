@@ -96,7 +96,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`79A2CA238B3DC0D5EA8E126D8AA5802518AFFDA3F5965F10FD97591914DE0435`
+- 组合指纹 (Generation Fingerprint)：`29414A5FAFCCC4413C4DF1FF491637110FA0DB87492A2640DBB87B748F404B31`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.BinaryImageToRegionCore`
 - `type:ClearVision.Product.Infrastructure.Operators.BinaryImageToRegionImageContractProvider`
@@ -139,4 +139,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -129,7 +129,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`6B7CED507ED80A8EF7922D9C6D823D4A99871093ED5AFF1BE1F242BCE8A75F68`
+- 组合指纹 (Generation Fingerprint)：`2F7F611C07F7B0E4067AB1A22320D01BE20A839438854469AF9B51AECE4E8061`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs`
 - `type:ClearVision.Product.Infrastructure.Memory.ResourceFingerprint`
 - `type:ClearVision.Product.Infrastructure.Operators.AkazeFeatureMatchCore`
@@ -183,4 +183,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

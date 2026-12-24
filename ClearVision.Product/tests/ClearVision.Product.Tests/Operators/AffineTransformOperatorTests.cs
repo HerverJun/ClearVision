@@ -153,6 +153,68 @@ public class AffineTransformOperatorTests
             () => sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image), cts.Token));
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithLowercaseImageKeyInOrdinalDictionaryAndInvalidMat_ShouldRejectByImageContract()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Mode", "RotateScaleTranslate" },
+            { "Angle", 10.0 },
+            { "Scale", 1.0 }
+        });
+
+        // CV_8SC1 is explicitly rejected by AffineTransform's image contract.
+        using var invalidMat = new Mat(32, 32, MatType.CV_8SC1, Scalar.All(1));
+        using var wrapper = new ImageWrapper(invalidMat.Clone());
+        wrapper.AddRef();
+
+        // Default StringComparer.Ordinal dictionary with lowercase "image" key must NOT bypass contract validation.
+        var ordinalInputs = new Dictionary<string, object>
+        {
+            ["image"] = wrapper
+        };
+
+        var result = await sut.ExecuteAsync(op, ordinalInputs);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("IMAGE_DEPTH_UNSUPPORTED", result.ErrorMessage ?? string.Empty);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task ExecuteAsync_WithFloatingPointNonFiniteInput_ShouldRejectWithNonFiniteError(bool useFloat64, bool useInfinity)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Mode", "RotateScaleTranslate" },
+            { "Angle", 5.0 },
+            { "Scale", 1.0 }
+        });
+
+        using var mat = new Mat(32, 32, useFloat64 ? MatType.CV_64FC1 : MatType.CV_32FC1, Scalar.All(1.0));
+        if (useFloat64)
+        {
+            mat.Set(10, 10, useInfinity ? double.PositiveInfinity : double.NaN);
+        }
+        else
+        {
+            mat.Set(10, 10, useInfinity ? float.PositiveInfinity : float.NaN);
+        }
+
+        using var wrapper = new ImageWrapper(mat.Clone());
+        wrapper.AddRef();
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["image"] = wrapper });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("IMAGE_NONFINITE_INPUT", result.ErrorMessage ?? string.Empty);
+    }
+
     private static AffineTransformOperator CreateSut()
     {
         return new AffineTransformOperator(Substitute.For<ILogger<AffineTransformOperator>>());

@@ -455,7 +455,7 @@ public abstract class PlcCommunicationOperatorBase : OperatorBase
             ["Value"] = value,
             ["DataType"] = dataType,
             ["Status"] = true,
-            ["Timestamp"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")
+            ["Timestamp"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture)
         });
     }
 

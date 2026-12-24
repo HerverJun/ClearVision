@@ -146,7 +146,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A39DFDFAFF5C71B221CEDF335E1C81A1917A153DEA49390123F76AB4FEF26D02`
+- 组合指纹 (Generation Fingerprint)：`69E29E12911F9CDCB256E53A77845A8E6D2940A1D203D20054BF07E2BA00C8FD`
 - `type:ClearVision.Product.Infrastructure.Memory.ResourceFingerprint`
 - `type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatchCore`
 - `type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatchImageContractProvider`
@@ -206,4 +206,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.3.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

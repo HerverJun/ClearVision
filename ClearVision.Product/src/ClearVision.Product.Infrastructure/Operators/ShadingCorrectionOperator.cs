@@ -464,7 +464,7 @@ public class ShadingCorrectionOperator : OperatorBase
             return true;
         }
 
-        return double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
             && double.IsFinite(value);
     }
 

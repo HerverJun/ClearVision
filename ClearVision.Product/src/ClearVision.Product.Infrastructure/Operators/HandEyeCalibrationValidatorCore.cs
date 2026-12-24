@@ -1405,7 +1405,7 @@ internal static class HandEyeCalibrationValidatorCore
         var sb = new StringBuilder(1024);
         sb.AppendLine("<html><head><meta charset=\"utf-8\"><title>HandEye Calibration Report</title></head><body>");
         sb.AppendLine("<h1>Hand-Eye Calibration Validation Report</h1>");
-        sb.AppendLine($"<p><strong>Calibration Type:</strong> {encodedCalibrationType}</p>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"<p><strong>Calibration Type:</strong> {encodedCalibrationType}</p>");
 
         if (sourceBundle != null)
         {
@@ -1415,10 +1415,10 @@ internal static class HandEyeCalibrationValidatorCore
                 : sourceBundle.TargetFrame);
             var encodedUnit = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(sourceBundle.Unit) ? "m" : sourceBundle.Unit);
 
-            sb.Append($"<p><strong>Frames:</strong> {encodedSourceFrame} -&gt; {encodedTargetFrame} | <strong>Unit:</strong> {encodedUnit}");
+            sb.Append(CultureInfo.InvariantCulture, $"<p><strong>Frames:</strong> {encodedSourceFrame} -&gt; {encodedTargetFrame} | <strong>Unit:</strong> {encodedUnit}");
             if (!string.IsNullOrWhiteSpace(sourceBundle.ProducerOperator))
             {
-                sb.Append($" | <strong>Source Producer:</strong> {WebUtility.HtmlEncode(sourceBundle.ProducerOperator)}");
+                sb.Append(CultureInfo.InvariantCulture, $" | <strong>Source Producer:</strong> {WebUtility.HtmlEncode(sourceBundle.ProducerOperator)}");
             }
 
             sb.AppendLine("</p>");
@@ -1426,10 +1426,10 @@ internal static class HandEyeCalibrationValidatorCore
 
         sb.AppendLine("<table border=\"1\" cellspacing=\"0\" cellpadding=\"6\">");
         sb.AppendLine("<tr><th>Metric</th><th>Value</th></tr>");
-        sb.AppendLine($"<tr><td>Mean Error</td><td>{FormatInvariantMetric(meanError, "F6", "E6")}</td></tr>");
-        sb.AppendLine($"<tr><td>Max Error</td><td>{FormatInvariantMetric(maxError, "F6", "E6")}</td></tr>");
-        sb.AppendLine($"<tr><td>Mean Rotation Error (deg)</td><td>{FormatInvariantMetric(meanRotationErrorDegrees, "F3", "E3")}</td></tr>");
-        sb.AppendLine($"<tr><td>Quality</td><td>{encodedQuality}</td></tr>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"<tr><td>Mean Error</td><td>{FormatInvariantMetric(meanError, "F6", "E6")}</td></tr>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"<tr><td>Max Error</td><td>{FormatInvariantMetric(maxError, "F6", "E6")}</td></tr>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"<tr><td>Mean Rotation Error (deg)</td><td>{FormatInvariantMetric(meanRotationErrorDegrees, "F3", "E3")}</td></tr>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"<tr><td>Quality</td><td>{encodedQuality}</td></tr>");
         sb.AppendLine("</table>");
         sb.AppendLine("<h2>Sample Errors</h2>");
         sb.AppendLine("<table border=\"1\" cellspacing=\"0\" cellpadding=\"6\">");
@@ -1441,14 +1441,14 @@ internal static class HandEyeCalibrationValidatorCore
             var idxText = (i + 1).ToString(CultureInfo.InvariantCulture);
             var transText = FormatInvariantMetric(translationErrors[i], "F6", "E6");
             var rotText = FormatInvariantMetric(rotationErrorsDegrees[i], "F3", "E3");
-            sb.AppendLine($"<tr><td>{idxText}</td><td>{transText}</td><td>{rotText}</td></tr>");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"<tr><td>{idxText}</td><td>{transText}</td><td>{rotText}</td></tr>");
         }
 
         sb.AppendLine("</table>");
         sb.AppendLine("<h2>Suggestions</h2><ul>");
         foreach (var suggestion in suggestions)
         {
-            sb.AppendLine($"<li>{WebUtility.HtmlEncode(suggestion ?? string.Empty)}</li>");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"<li>{WebUtility.HtmlEncode(suggestion ?? string.Empty)}</li>");
         }
 
         sb.AppendLine("</ul></body></html>");

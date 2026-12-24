@@ -362,13 +362,29 @@ internal static class GeometricToleranceCore
             return false;
         }
 
-        if (!inputs.TryGetValue("FeaturePrimary", out var featureObj) || IsNullPayload(featureObj))
+        if (!OperatorBase.TryLookupInputCaseInsensitive(inputs, "FeaturePrimary", out _, out var featureObj, out var hasFeatureConflict, out var featureConflictKeys))
+        {
+            error = hasFeatureConflict
+                ? $"FeaturePrimary contains ambiguous case-variant keys ({featureConflictKeys})."
+                : "FeaturePrimary is required.";
+            return false;
+        }
+
+        if (featureObj is null || IsNullPayload(featureObj))
         {
             error = "FeaturePrimary is required.";
             return false;
         }
 
-        if (!inputs.TryGetValue("DatumA", out var datumAObj) || IsNullPayload(datumAObj))
+        if (!OperatorBase.TryLookupInputCaseInsensitive(inputs, "DatumA", out _, out var datumAObj, out var hasDatumAConflict, out var datumAConflictKeys))
+        {
+            error = hasDatumAConflict
+                ? $"DatumA contains ambiguous case-variant keys ({datumAConflictKeys})."
+                : "DatumA is required.";
+            return false;
+        }
+
+        if (datumAObj is null || IsNullPayload(datumAObj))
         {
             error = "DatumA is required.";
             return false;
@@ -792,7 +808,15 @@ internal static class GeometricToleranceCore
             return false;
         }
 
-        if (!inputs.TryGetValue("DatumB", out var datumBObj) || IsNullPayload(datumBObj))
+        if (!OperatorBase.TryLookupInputCaseInsensitive(inputs, "DatumB", out _, out var datumBObj, out var hasDatumBConflict, out var datumBConflictKeys))
+        {
+            error = hasDatumBConflict
+                ? $"DatumB contains ambiguous case-variant keys ({datumBConflictKeys})."
+                : "Position requires DatumB as a valid line.";
+            return false;
+        }
+
+        if (datumBObj is null || IsNullPayload(datumBObj))
         {
             error = "Position requires DatumB as a valid line.";
             return false;

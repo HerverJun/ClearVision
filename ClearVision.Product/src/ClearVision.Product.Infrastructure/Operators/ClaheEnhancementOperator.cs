@@ -63,7 +63,7 @@ public class ClaheEnhancementOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
 
         var depthName = src.Depth() == MatType.CV_8U ? ClaheEnhancementCore.DepthCv8U
-            : src.Depth() == MatType.CV_16U ? ClaheEnhancementCore.DepthCv16U : src.Depth().ToString();
+            : src.Depth() == MatType.CV_16U ? ClaheEnhancementCore.DepthCv16U : src.Depth().ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (!ClaheEnhancementCore.TryBuildExecutionPlan(parameters, depthName, src.Channels(), out var plan, out var planError))
             return Task.FromResult(OperatorExecutionOutput.Failure(planError));
 

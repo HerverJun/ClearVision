@@ -274,7 +274,7 @@ public class CannyEdgeOperator : OperatorBase
                 { "AutoThreshold", settings.EffectiveAutoThreshold },
                 { "AutoThresholdStrategy", settings.EffectiveAutoStrategyName },
                 { "EdgePixelRatio", edgePixelRatio },
-                { "InputBitDepth", gray8u.Depth().ToString() }
+                { "InputBitDepth", gray8u.Depth().ToString(System.Globalization.CultureInfo.InvariantCulture) }
             }));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

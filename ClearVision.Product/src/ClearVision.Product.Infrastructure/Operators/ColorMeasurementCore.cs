@@ -584,10 +584,10 @@ internal static class ColorMeasurementCore
             case int i: value = i; return true;
             case long l: value = l; return true;
             case decimal dec: value = (double)dec; return double.IsFinite(value);
-            case string s: return double.TryParse(s.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+            case string s: return double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
             case JsonElement { ValueKind: JsonValueKind.Number } je when je.TryGetDouble(out var jd): value = jd; return double.IsFinite(jd);
-            case JsonElement { ValueKind: JsonValueKind.String } je: return double.TryParse(je.GetString()?.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
-            default: return double.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture)?.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+            case JsonElement { ValueKind: JsonValueKind.String } je: return double.TryParse(je.GetString()?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+            default: return double.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture)?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
         }
     }
 }

@@ -1856,10 +1856,37 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             };
         }
 
+        Dictionary<string, object> normalizedInputs;
+        if (inputs == null)
+        {
+            normalizedInputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        }
+        else if (ReferenceEquals(inputs.Comparer, StringComparer.OrdinalIgnoreCase))
+        {
+            normalizedInputs = inputs;
+        }
+        else
+        {
+            normalizedInputs = new Dictionary<string, object>(inputs.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var kvp in inputs)
+            {
+                if (!normalizedInputs.TryAdd(kvp.Key, kvp.Value))
+                {
+                    return new OperatorExecutionResult
+                    {
+                        OperatorId = @operator.Id,
+                        OperatorName = @operator.Name,
+                        IsSuccess = false,
+                        ErrorMessage = $"IMAGE_INPUT_KEY_CONFLICT: 输入字典包含大小写冲突键 '{kvp.Key}'。"
+                    };
+                }
+            }
+        }
+
         return await ExecuteOperatorInternalAsync(
             @operator,
             executor,
-            inputs ?? new Dictionary<string, object>(),
+            normalizedInputs,
             cancellationToken);
     }
 

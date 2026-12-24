@@ -107,7 +107,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`1B87721C3BAB142AF36CF56E3CF01744CFBFCAC118DF0ABD0DDAFAA303637AD7`
+- 组合指纹 (Generation Fingerprint)：`E11EA3D13834B65607256743E8F22CFE1C47B3962E6B2E98C4CE8159ACB03C00`
 - `type:ClearVision.Product.Infrastructure.Operators.GeometricToleranceCore`
 - `type:ClearVision.Product.Infrastructure.Operators.GeometricToleranceImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
@@ -130,7 +130,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：机加工件或冲压件正交平面视图中边缘平行度、直角边垂直度、孔位相对双基准边位置度及内外圆同心度的在线合格判定。
@@ -148,4 +148,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -166,7 +166,7 @@ internal static class ClaheEnhancementCore
         var raw = FindRawParameterValue(@operator, paramName);
         if (raw is null or JsonElement { ValueKind: JsonValueKind.Null }) { value = defaultValue; return true; }
 
-        const NumberStyles styles = NumberStyles.Float | NumberStyles.AllowThousands;
+        const NumberStyles styles = NumberStyles.Float;
         switch (raw)
         {
             case double d: value = d; return double.IsFinite(d);

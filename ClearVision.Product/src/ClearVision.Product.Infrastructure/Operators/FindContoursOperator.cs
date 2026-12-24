@@ -130,7 +130,7 @@ public class FindContoursOperator : OperatorBase
                     var cx = (int)Math.Round(centroid.X);
                     var cy = (int)Math.Round(centroid.Y);
                     Cv2.Circle(resultImg, cx, cy, 3, new Scalar(0, 0, 255), -1);
-                    Cv2.PutText(resultImg, i.ToString(), new Point(cx + 5, cy - 5),
+                    Cv2.PutText(resultImg, i.ToString(System.Globalization.CultureInfo.InvariantCulture), new Point(cx + 5, cy - 5),
                         HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 0, 0), 1);
                 }
 

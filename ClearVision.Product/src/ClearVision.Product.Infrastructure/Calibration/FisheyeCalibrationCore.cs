@@ -157,7 +157,7 @@ internal static class FisheyeCalibrationCore
                 value = (double)dec;
                 return true;
             case string s:
-                if (double.TryParse(s, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed))
+                if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
                 {
                     value = parsed;
                     return double.IsFinite(parsed);
@@ -169,7 +169,7 @@ internal static class FisheyeCalibrationCore
                 value = jd;
                 return double.IsFinite(jd);
             case JsonElement je when je.ValueKind == JsonValueKind.String &&
-                                     double.TryParse(je.GetString(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var jsd):
+                                     double.TryParse(je.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var jsd):
                 value = jsd;
                 return double.IsFinite(jsd);
             default:

@@ -159,8 +159,8 @@ internal static class MeasurementGeometryHelper
         var text = value?.ToString()?.Trim('(', ')', '[', ']', ' ');
         var parts = text?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts is not { Length: 2 } ||
-            !double.TryParse(parts[0], out var x) ||
-            !double.TryParse(parts[1], out var y) ||
+            !double.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) ||
+            !double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y) ||
             !double.IsFinite(x) ||
             !double.IsFinite(y))
         {
@@ -637,7 +637,11 @@ internal static class MeasurementGeometryHelper
             int i => (value = i) == i,
             long l => (value = l) == l,
             decimal m => (value = (double)m) == (double)m,
-            _ => double.TryParse(raw.ToString(), out value)
+            _ => double.TryParse(
+                Convert.ToString(raw, System.Globalization.CultureInfo.InvariantCulture)?.Trim(),
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out value) && double.IsFinite(value)
         };
     }
 }

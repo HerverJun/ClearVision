@@ -29,7 +29,25 @@ internal static class ImageInputRuntimeContractEvaluator
             type => OperatorImageContractResolver.Resolve(type, operatorType));
         foreach (var contract in contracts)
         {
-            if (!inputs.TryGetValue(contract.InputPort, out var raw) || raw is null)
+            if (!OperatorBase.TryLookupInputCaseInsensitive(
+                    inputs,
+                    contract.InputPort,
+                    out var matchedKey,
+                    out var raw,
+                    out var hasConflict,
+                    out var conflictKeys))
+            {
+                if (hasConflict)
+                {
+                    error = $"IMAGE_INPUT_KEY_CONFLICT: OperatorType={operatorType}; InputPort={contract.InputPort}; " +
+                            $"Diagnostic=Input dictionary contains ambiguous case-variant keys ({conflictKeys}).";
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (raw is null)
             {
                 continue;
             }
@@ -41,7 +59,7 @@ internal static class ImageInputRuntimeContractEvaluator
 
             if (ownsCreatedWrapper)
             {
-                inputs[contract.InputPort] = wrapper;
+                inputs[matchedKey] = wrapper;
             }
 
             var mat = wrapper.GetMat();

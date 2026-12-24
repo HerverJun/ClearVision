@@ -162,7 +162,7 @@ public class AdaptiveThresholdOperator : OperatorBase
                 ["ThresholdType"] = parameters.CanonicalThresholdType,
                 ["BlockSize"] = parameters.BlockSize,
                 ["C"] = parameters.C,
-                ["InputBitDepth"] = gray.Depth().ToString(),
+                ["InputBitDepth"] = gray.Depth().ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["OutputMatType"] = outputMat.Type().ToString()
             })));
         }

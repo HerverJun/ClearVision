@@ -289,7 +289,7 @@ internal static class AffineTransformCore
     private static bool Fail(string message, out string error) { error = message; return false; }
 
     private static bool TryParseInvariantDoubleString(string? text, out double value) =>
-        double.TryParse(text?.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value) &&
+        double.TryParse(text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
         double.IsFinite(value);
 
     private static bool AssignFiniteDouble(double source, out double target) { target = source; return double.IsFinite(source); }
@@ -427,7 +427,11 @@ public sealed class AffineTransformImageContractProvider : IOperatorImageContrac
             (_, _) => ImageContractVerification.VerifiedSupport, "None",
             "Preserve admitted input depth and channel count.",
             "Preserve the admitted source numeric domain; out-of-bounds pixels fill with constant zero.",
-            "E2_EXECUTABLE_PROBE"));
+            "E2_EXECUTABLE_PROBE",
+            failureCode: "IMAGE_NONFINITE_INPUT",
+            inputValuePolicy: static depth => depth is "CV_32F" or "CV_64F"
+                ? ImageContractInputValuePolicy.RejectNonFinite
+                : ImageContractInputValuePolicy.Any));
         variants.AddRange(ImageContractVariantFactory.Rejected(
             "Default", ["CV_8S", "CV_32S"], AdmittedChannels,
             "Cv2.WarpAffine linear interpolation does not admit CV_8S or CV_32S depths.",

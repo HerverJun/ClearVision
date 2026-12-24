@@ -289,7 +289,7 @@ public class DeepLearningOperator : OperatorBase
                 configured = Environment.GetEnvironmentVariable(environmentKey);
             }
 
-            return int.TryParse(configured, out var parsed)
+            return int.TryParse(configured, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
                 ? Math.Clamp(parsed, min, max)
                 : fallback;
         }
@@ -302,7 +302,7 @@ public class DeepLearningOperator : OperatorBase
                 configured = Environment.GetEnvironmentVariable(environmentKey);
             }
 
-            if (!long.TryParse(configured, out var parsed))
+            if (!long.TryParse(configured, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
             {
                 return fallback;
             }
