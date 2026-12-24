@@ -25,6 +25,7 @@ import { STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
 import { getCurrentTheme, toggleStudioTheme } from '@/lib/theme';
 import AccountMenu from '@/components/shell/AccountMenu.vue';
 import CommandPalette from '@/components/shell/CommandPalette.vue';
+import ClearVisionLogo from '@/components/ui/ClearVisionLogo.vue';
 import UiBadge from '@/components/ui/UiBadge.vue';
 import UiTooltip from '@/components/ui/UiTooltip.vue';
 
@@ -99,7 +100,8 @@ function handleToggleTheme(): void {
       <div class="flex items-center gap-2 2xl:gap-3 min-w-0 flex-1">
         <!-- Brand -->
         <div class="flex items-center gap-2 select-none shrink-0">
-          <span class="max-w-28 2xl:max-w-44 truncate text-base font-bold tracking-tight text-fg" data-testid="shell-brand-title">{{ brandTitle }}</span>
+          <ClearVisionLogo class="size-5.5 shrink-0" />
+          <span class="max-w-44 lg:max-w-60 truncate text-[15px] font-semibold tracking-tight text-fg" data-testid="shell-brand-title">{{ brandTitle }}</span>
           <UiBadge tone="action" class="hidden min-[1720px]:inline-flex font-semibold">Studio</UiBadge>
         </div>
 

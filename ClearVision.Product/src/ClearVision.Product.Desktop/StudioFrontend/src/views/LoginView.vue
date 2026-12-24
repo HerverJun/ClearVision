@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Eye, EyeOff, Loader2, Moon, Sun } from 'lucide-vue-next';
+import ClearVisionLogo from '@/components/ui/ClearVisionLogo.vue';
 import {
   REMEMBERED_USERNAME_KEY,
   consumeAuthNotice,
@@ -181,44 +182,42 @@ async function handleSetupSubmit(): Promise<void> {
 </script>
 
 <template>
-  <div class="relative flex h-full w-full flex-col overflow-y-auto bg-bg px-6 py-4">
+  <div class="cv-optical-stage relative flex h-full w-full flex-col overflow-y-auto px-6 py-4">
+    <!-- Shared ClearVision Optical Aura + Reticle Grid -->
+    <div aria-hidden="true" class="pointer-events-none fixed inset-0 overflow-hidden">
+      <div class="cv-optical-aura absolute -inset-12" />
+      <div class="cv-optical-grid absolute inset-0" />
+    </div>
+
     <!-- Subtle top-right host utilities without breaking centered card symmetry -->
     <div class="fixed top-4 right-4 z-10 flex items-center gap-1.5">
       <button
         type="button"
-        class="inline-flex size-8 items-center justify-center rounded-md border border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg cursor-pointer transition-colors"
+        class="inline-flex size-8.5 items-center justify-center rounded-xl border border-border/75 bg-surface/75 text-fg-muted backdrop-blur-sm hover:border-border-strong hover:text-fg cursor-pointer transition-colors"
         :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
         data-testid="login-theme-toggle"
         @click="handleToggleTheme"
       >
-        <Sun v-if="theme === 'dark'" class="size-3.5" />
-        <Moon v-else class="size-3.5" />
+        <Sun v-if="theme === 'dark'" class="size-4" />
+        <Moon v-else class="size-4" />
       </button>
     </div>
 
     <div
-      class="mx-auto my-auto w-full max-w-[420px] shrink-0 rounded-[10px] border border-border bg-surface cv-shadow-float"
+      class="cv-optical-glass-card cv-ai-step-enter relative z-10 mx-auto my-auto w-full max-w-[420px] shrink-0 rounded-2xl"
       :class="isSetupMode ? 'p-6' : 'p-9'"
     >
-      <!-- Centered ClearVision Hexagonal Reticle Brand Header (Legacy Parity) -->
+      <!-- Centered ClearVision Snowflake Brand Header -->
       <div class="flex flex-col items-center gap-1 text-center" :class="isSetupMode ? 'mb-3.5' : 'mb-7 gap-1.5'">
         <div
-          class="grid place-items-center rounded-[10px] border border-action/30 bg-action-soft text-action"
-          :class="isSetupMode ? 'mb-0.5 size-11' : 'mb-1.5 size-[52px]'"
+          class="grid place-items-center rounded-2xl border border-border/75 bg-surface/90 cv-shadow-card"
+          :class="isSetupMode ? 'mb-0.5 size-12' : 'mb-1.5 size-14'"
           data-testid="login-brand-logo"
         >
-          <svg viewBox="0 0 64 64" :class="isSetupMode ? 'size-6' : 'size-[29px]'" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <path d="M32 4L58 19V45L32 60L6 45V19L32 4Z" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-            <circle cx="32" cy="32" r="16" stroke="currentColor" stroke-width="3" />
-            <path d="M32 16V22" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            <path d="M32 42V48" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            <path d="M48 32H42" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            <path d="M22 32H16" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            <circle cx="32" cy="32" r="6" fill="currentColor" />
-          </svg>
+          <ClearVisionLogo :class="isSetupMode ? 'size-7' : 'size-8.5'" />
         </div>
-        <h1 class="text-[27px] leading-tight font-bold tracking-[-0.03em] text-fg">ClearVision</h1>
-        <p class="text-[13px] font-medium text-fg-muted" data-testid="login-subtitle">
+        <h1 class="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-fg">ClearVision</h1>
+        <p class="text-[13px] font-normal text-fg-muted" data-testid="login-subtitle">
           {{ isSetupMode ? '首次启动管理员初始化' : '工业视觉检测平台' }}
         </p>
       </div>
@@ -305,7 +304,7 @@ async function handleSetupSubmit(): Promise<void> {
           type="submit"
           :disabled="submitting"
           data-testid="login-submit-btn"
-          class="mt-0.5 inline-flex h-[44px] w-full items-center justify-center gap-2 rounded-md border border-action bg-action px-4 text-sm font-semibold text-action-fg hover:border-action-hover hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-colors"
+          class="mt-0.5 inline-flex h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-action bg-action px-4 text-sm font-semibold text-action-fg hover:border-action-hover hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-colors"
         >
           <Loader2 v-if="submitting" class="size-4 animate-spin" />
           <span>{{ submitting ? '登录中...' : '登录' }}</span>
@@ -436,7 +435,7 @@ async function handleSetupSubmit(): Promise<void> {
           type="submit"
           :disabled="submitting"
           data-testid="setup-submit-btn"
-          class="mt-0.5 inline-flex h-[44px] w-full items-center justify-center gap-2 rounded-md border border-action bg-action px-4 text-sm font-semibold text-action-fg hover:border-action-hover hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-colors"
+          class="mt-0.5 inline-flex h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-action bg-action px-4 text-sm font-semibold text-action-fg hover:border-action-hover hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-colors"
         >
           <Loader2 v-if="submitting" class="size-4 animate-spin" />
           <span>{{ submitting ? '初始化中...' : '创建管理员并进入系统' }}</span>

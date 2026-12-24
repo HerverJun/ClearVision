@@ -352,20 +352,24 @@
   border-color: var(--cv-border-strong);
 }
 
-/* AI Assistant Welcome Stage: ClearVision optical cold-mist aura + subtle dot reticle + cinnabar accent */
+/* Shared ClearVision Optical Stage: cold-mist diagonal aura + subtle dot reticle + cinnabar warmth */
 @keyframes cv-ai-aura-drift {
   0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
   50% { transform: translate3d(1.2%, -1%, 0) scale(1.025); }
 }
 
+.cv-optical-stage,
 .cv-ai-hero-stage {
   background-color: #f7f8fb;
 }
+:root[data-theme="dark"] .cv-optical-stage,
+.dark .cv-optical-stage,
 :root[data-theme="dark"] .cv-ai-hero-stage,
 .dark .cv-ai-hero-stage {
   background-color: var(--cv-bg);
 }
 
+.cv-optical-aura,
 .cv-ai-hero-aura {
   background:
     radial-gradient(ellipse 38% 36% at 80% 34%, rgba(182, 69, 60, 0.13) 0%, rgba(206, 112, 102, 0.05) 48%, transparent 76%),
@@ -374,6 +378,8 @@
   animation: cv-ai-aura-drift 28s ease-in-out infinite;
   will-change: transform;
 }
+:root[data-theme="dark"] .cv-optical-aura,
+.dark .cv-optical-aura,
 :root[data-theme="dark"] .cv-ai-hero-aura,
 .dark .cv-ai-hero-aura {
   background:
@@ -382,15 +388,37 @@
     radial-gradient(ellipse 54% 40% at 54% 22%, rgba(104, 158, 192, 0.13) 0%, transparent 72%);
 }
 
+.cv-optical-grid,
 .cv-ai-hero-grid {
   background-image: radial-gradient(circle, rgba(71, 115, 143, 0.18) 1px, transparent 1px);
   background-size: 28px 28px;
   -webkit-mask-image: radial-gradient(ellipse 68% 62% at 50% 46%, #000 0%, rgba(0, 0, 0, 0.45) 48%, transparent 100%);
   mask-image: radial-gradient(ellipse 68% 62% at 50% 46%, #000 0%, rgba(0, 0, 0, 0.45) 48%, transparent 100%);
 }
+:root[data-theme="dark"] .cv-optical-grid,
+.dark .cv-optical-grid,
 :root[data-theme="dark"] .cv-ai-hero-grid,
 .dark .cv-ai-hero-grid {
   background-image: radial-gradient(circle, rgba(145, 189, 213, 0.13) 1px, transparent 1px);
+}
+
+.cv-optical-glass-card {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(196, 204, 214, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 18px 48px rgba(30, 52, 74, 0.08),
+    0 2px 8px rgba(16, 18, 22, 0.035);
+}
+:root[data-theme="dark"] .cv-optical-glass-card,
+.dark .cv-optical-glass-card {
+  background: rgba(23, 25, 30, 0.8);
+  border-color: rgba(58, 66, 78, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    0 22px 54px rgba(0, 0, 0, 0.48);
 }
 
 .cv-ai-hero-title {
@@ -480,6 +508,7 @@
   .cv-vf-handle-compatible.vue-flow__handle,
   .cv-ai-shimmer-text,
   .cv-ai-step-enter,
+  .cv-optical-aura,
   .cv-ai-hero-aura {
     animation: none !important;
   }
