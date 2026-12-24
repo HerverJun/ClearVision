@@ -163,7 +163,7 @@ function formatConfidence(score: number | null | undefined): string {
       </div>
 
       <div v-else class="py-3 text-center text-[13px] text-fg-subtle">
-        等待检测结果，运行后展示 OK/NG 判定与结构化分析卡片
+        等待检测结果，运行后展示判定与分析卡片
       </div>
     </div>
 

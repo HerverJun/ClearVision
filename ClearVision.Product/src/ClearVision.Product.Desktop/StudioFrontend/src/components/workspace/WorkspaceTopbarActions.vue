@@ -269,9 +269,9 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       </UiButton>
     </UiTooltip>
 
-    <UiTooltip :content="isReadOnly ? '只读模式：保存工程需要工程师或管理员权限' : '保存当前工程'" shortcut="Ctrl+S">
+    <UiTooltip :content="isReadOnly ? '只读模式：保存工程需要工程师或管理员权限' : dirty ? '保存未提交的工程修改' : '当前工程已保存'" shortcut="Ctrl+S">
       <UiButton
-        variant="primary"
+        :variant="dirty ? 'primary' : 'secondary'"
         size="sm"
         :disabled="isReadOnly || saving || !hasProject"
         data-testid="btn-save-project"

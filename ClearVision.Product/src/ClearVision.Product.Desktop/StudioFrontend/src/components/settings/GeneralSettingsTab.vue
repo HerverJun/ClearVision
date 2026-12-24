@@ -303,7 +303,7 @@ onMounted(() => {
 
       <!-- 单一保存操作栏 -->
       <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
-        <p class="text-xs text-fg-subtle">仅提交常规设置域（saveScope = general），不覆盖其他系统设置（乐观锁版本控制）。</p>
+        <p class="text-xs text-fg-subtle">仅保存常规设置，不会覆盖其他系统配置。</p>
         <div class="flex flex-wrap items-center gap-2">
           <UiButton variant="secondary" size="sm" :disabled="formDisabled || !generalStore.dirty" data-testid="btn-general-discard" @click="generalStore.discardChanges()">
             <RotateCcw class="size-3.5" />

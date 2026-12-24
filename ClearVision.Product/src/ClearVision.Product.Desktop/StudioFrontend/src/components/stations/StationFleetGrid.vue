@@ -88,9 +88,12 @@ function formatMs(ms: number): string {
   >
     <MonitorOff class="mb-3 size-10 text-fg-subtle/60" />
     <p class="text-base font-semibold text-fg">暂无匹配的工位</p>
-    <p class="mt-1.5 max-w-md text-[13px] text-fg-subtle">
-      {{ emptyHint || '等待工站通过 /hubs/station-ingest 注册、上报心跳与检测结果。' }}
+    <p class="mt-1.5 max-w-md text-[13px] leading-relaxed text-fg-subtle">
+      {{ emptyHint || '尚未检测到已接入的工站，请确认现场工站已启动并完成通讯配置。' }}
     </p>
+    <div v-if="$slots['empty-action']" class="mt-4">
+      <slot name="empty-action" />
+    </div>
   </div>
 
   <div
