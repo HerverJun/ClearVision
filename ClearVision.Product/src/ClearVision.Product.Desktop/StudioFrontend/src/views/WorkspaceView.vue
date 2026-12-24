@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import { AlertTriangle } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
@@ -11,6 +11,7 @@ import { pushToast } from '@/lib/toast';
 import { mergeFlowWithBaseMetadata, safePanelStorage } from '@/lib/utils';
 import { useWorkspacePanelFocus } from '@/lib/useWorkspacePanelFocus';
 import { useWorkspaceGlobalVariableBindings } from '@/lib/useWorkspaceGlobalVariableBindings';
+import { useWorkspaceUnsavedGuard } from '@/lib/useWorkspaceUnsavedGuard';
 import type { FlowTemplateDto } from '@/lib/templateFlowConverter';
 import { buildNodeRuntimeStatuses } from '@/lib/flowNodeVisuals';
 import UiButton from '@/components/ui/UiButton.vue';
@@ -53,11 +54,6 @@ const templateLibraryOpen = ref(false);
 const runtimePackageDialogOpen = ref(false);
 const dialogFlowSnapshot = shallowRef<ProjectFlowData | null>(null);
 
-// Unsaved changes navigation guard state (covers both leave & same-component project switch)
-const unsavedGuardOpen = ref(false);
-const unsavedGuardAction = ref<'leave' | 'switch'>('leave');
-const unsavedGuardSaving = ref(false);
-let pendingNavigationResolve: ((allow: boolean) => void) | null = null;
 let loadSequence = 0;
 
 const projectId = computed(() => String(route.params.id ?? ''));
@@ -213,66 +209,21 @@ async function loadProject(id: string): Promise<void> {
   }
 }
 
-function requestUnsavedDecision(action: 'leave' | 'switch'): Promise<boolean> {
-  if (!workspace.dirty || isReadOnly.value) return Promise.resolve(true);
-  if (pendingNavigationResolve) {
-    pendingNavigationResolve(false);
-    pendingNavigationResolve = null;
-  }
-  unsavedGuardAction.value = action;
-  unsavedGuardSaving.value = false;
-  unsavedGuardOpen.value = true;
-  return new Promise<boolean>((resolve) => {
-    pendingNavigationResolve = resolve;
-  });
-}
-
-function resolveUnsavedGuard(allow: boolean): void {
-  unsavedGuardOpen.value = false;
-  unsavedGuardSaving.value = false;
-  const resolver = pendingNavigationResolve;
-  pendingNavigationResolve = null;
-  resolver?.(allow);
-}
-
-function handleUnsavedGuardOpenChange(nextOpen: boolean): void {
-  if (unsavedGuardSaving.value && !nextOpen) return;
-  if (!nextOpen) resolveUnsavedGuard(false);
-}
-
-async function handleUnsavedSaveAndContinue(): Promise<void> {
-  if (unsavedGuardSaving.value) return;
-  unsavedGuardSaving.value = true;
-  try {
-    const { revision } = await workspace.saveProject();
-    if (workspace.dirty) {
-      pushToast(`工程已保存（rev #${revision ?? '--'}），期间产生的新修改待再次保存`, 'warning');
-      resolveUnsavedGuard(false);
-      return;
-    }
-    pushToast(`工程已保存（rev #${revision ?? '--'}）`, 'success');
-    resolveUnsavedGuard(true);
-  } catch (err) {
-    if (isStaleSessionError(err)) {
-      resolveUnsavedGuard(true);
-      return;
-    }
-    notifySaveError(err);
-    resolveUnsavedGuard(false);
-  } finally {
-    unsavedGuardSaving.value = false;
-  }
-}
-
-function handleUnsavedDiscardAndContinue(): void {
-  workspace.discardUnsavedChanges();
-  resolveUnsavedGuard(true);
-}
-
-onBeforeRouteLeave(() => requestUnsavedDecision('leave'));
-onBeforeRouteUpdate((to, from) =>
-  String(to.params.id ?? '') === String(from.params.id ?? '') ? true : requestUnsavedDecision('switch')
-);
+const {
+  unsavedGuardOpen,
+  unsavedGuardAction,
+  unsavedGuardSaving,
+  resolveUnsavedGuard,
+  handleUnsavedGuardOpenChange,
+  handleUnsavedSaveAndContinue,
+  handleUnsavedDiscardAndContinue,
+} = useWorkspaceUnsavedGuard({
+  dirty: () => workspace.dirty,
+  isReadOnly,
+  saveProject: () => workspace.saveProject(),
+  discardUnsavedChanges: () => workspace.discardUnsavedChanges(),
+  onSaveError: notifySaveError,
+});
 
 const handleSelectionChange = (node: FlowOperatorNode | null): void => workspace.setSelectedNode(node);
 const handleStructureChange = (nextFlowRev: number): void => { if (!isReadOnly.value) workspace.markDirty(nextFlowRev); };
@@ -429,10 +380,6 @@ watch(projectId, (nextId, prevId) => {
 });
 
 onUnmounted(() => {
-  if (pendingNavigationResolve) {
-    pendingNavigationResolve(false);
-    pendingNavigationResolve = null;
-  }
   window.removeEventListener('keydown', handleKeyDown);
   window.removeEventListener('cv:workspace-add-operator', handleCommandAddOperator);
   window.removeEventListener('cv:workspace-fit-canvas', handleCommandFitCanvas);

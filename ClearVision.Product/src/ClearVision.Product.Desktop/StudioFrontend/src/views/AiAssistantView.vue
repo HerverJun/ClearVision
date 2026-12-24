@@ -407,23 +407,21 @@ async function handleUndoFlow(turnId: string): Promise<void> {
     <!-- Model Unavailable / Offline Banner -->
     <div
       v-if="unavailabilityBanner"
-      class="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-warn/35 bg-warn-soft/95 px-4 py-2.5 text-xs text-warn-soft-fg backdrop-blur-sm"
+      class="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-warn/25 bg-warn-soft/75 px-4 py-1.5 text-xs text-warn-soft-fg backdrop-blur-sm"
       role="alert"
       data-testid="ai-models-unavailable-banner"
     >
-      <div class="flex min-w-0 items-start gap-2">
-        <AlertTriangle class="mt-0.5 size-4 shrink-0" />
-        <div class="min-w-0">
-          <div class="font-semibold">{{ unavailabilityBanner.title }}</div>
-          <div class="text-xs opacity-90">{{ unavailabilityBanner.detail }}</div>
-        </div>
+      <div class="flex min-w-0 items-center gap-2">
+        <AlertTriangle class="size-3.5 shrink-0 text-warn" />
+        <span class="font-semibold">{{ unavailabilityBanner.title }}</span>
+        <span class="hidden sm:inline opacity-85">· {{ unavailabilityBanner.detail }}</span>
       </div>
-      <div v-if="unavailabilityBanner.showRetryAction || unavailabilityBanner.showSettingsAction" class="flex shrink-0 items-center gap-2">
-        <UiButton v-if="unavailabilityBanner.showRetryAction" variant="secondary" size="xs" :disabled="aiStore.modelsLoading" @click="handleRefreshModels">
+      <div v-if="unavailabilityBanner.showRetryAction || unavailabilityBanner.showSettingsAction" class="flex shrink-0 items-center gap-1.5">
+        <UiButton v-if="unavailabilityBanner.showRetryAction" variant="ghost" size="xs" :disabled="aiStore.modelsLoading" @click="handleRefreshModels">
           <RefreshCw class="size-3" />
-          <span>重试连接</span>
+          <span>重试</span>
         </UiButton>
-        <UiButton v-if="unavailabilityBanner.showSettingsAction" variant="primary" size="xs" data-testid="btn-goto-ai-settings" @click="gotoAiSettings">
+        <UiButton v-if="unavailabilityBanner.showSettingsAction" variant="secondary" size="xs" data-testid="btn-goto-ai-settings" @click="gotoAiSettings">
           <Settings class="size-3" />
           <span>前往 AI 模型设置</span>
         </UiButton>
