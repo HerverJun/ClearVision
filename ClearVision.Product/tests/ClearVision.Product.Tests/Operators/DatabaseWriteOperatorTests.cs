@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
@@ -233,6 +234,72 @@ public sealed class DatabaseWriteOperatorTests
         release!.Invoke(null, new[] { cacheKey, entry });
 
         ContainsTableEnsureLock(cacheKey).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ShouldNormalizeInputPortCaseAndUnwrapJsonRecordIdWithInvariantCulture()
+    {
+        var tableName = $"Inspection_{Guid.NewGuid():N}".Substring(0, 20);
+        var connectionString = $"Data Source=file:{Guid.NewGuid():N}?mode=memory&cache=shared";
+        await using var keepAlive = new SqliteConnection(connectionString);
+        await keepAlive.OpenAsync();
+
+        var op = CreateOperator(connectionString, tableName);
+        var sut = CreateWithDatabaseProfile(connectionString, tableName, "SQLite");
+
+        // 1. 小写 data / recordid 归一化，并保留未声明框架注入键，JsonValue 数值按 InvariantCulture 格式化
+        var inputsWithJsonValue = new Dictionary<string, object>
+        {
+            ["data"] = new { Value = 42 },
+            ["recordid"] = JsonValue.Create(123.5)!,
+            ["__InjectedFrameTag"] = "keep-me"
+        };
+        var res1 = await sut.ExecuteAsync(op, inputsWithJsonValue);
+        res1.IsSuccess.Should().BeTrue(res1.ErrorMessage);
+        res1.OutputData!["RecordId"].Should().Be("123.5");
+        inputsWithJsonValue.Should().ContainKey("__InjectedFrameTag");
+
+        // 2. JsonElement 字符串与 JSON null 解包
+        using var strDoc = JsonDocument.Parse("\"REC-JSON-EL\"");
+        var res2 = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["DATA"] = new { Value = 43 },
+            ["RecordID"] = strDoc.RootElement.Clone()
+        });
+        res2.IsSuccess.Should().BeTrue(res2.ErrorMessage);
+        res2.OutputData!["RecordId"].Should().Be("REC-JSON-EL");
+
+        using var nullDoc = JsonDocument.Parse("null");
+        var res3 = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Data"] = new { Value = 44 },
+            ["RecordId"] = nullDoc.RootElement.Clone()
+        });
+        res3.IsSuccess.Should().BeTrue(res3.ErrorMessage);
+        res3.OutputData!["RecordId"].Should().BeOfType<string>().Which.Should().HaveLength(32);
+
+        // 3. 拦截大小写重复键冲突、非有限浮点与复合 JSON RecordId
+        var conflictRes = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Data"] = new { A = 1 },
+            ["data"] = new { A = 2 }
+        });
+        conflictRes.IsSuccess.Should().BeFalse();
+
+        var nanRes = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Data"] = new { A = 1 },
+            ["RecordId"] = JsonValue.Create(double.NaN)!
+        });
+        nanRes.IsSuccess.Should().BeFalse();
+
+        using var objDoc = JsonDocument.Parse("{\"k\":1}");
+        var objRes = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Data"] = new { A = 1 },
+            ["RecordId"] = objDoc.RootElement.Clone()
+        });
+        objRes.IsSuccess.Should().BeFalse();
     }
 
     private static Operator CreateOperator(

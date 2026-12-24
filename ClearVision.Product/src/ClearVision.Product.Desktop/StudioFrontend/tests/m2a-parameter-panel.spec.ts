@@ -5,6 +5,7 @@ import ParameterPanel from '@/components/workspace/ParameterPanel.vue';
 import { apiClient } from '@/lib/apiClient';
 import { isPathLikeParameter } from '@/lib/filePicker';
 import {
+  buildCommunicationProfileSelectOptions,
   buildNormalizedParameters,
   getOutputAvailabilityStates,
   withSavedCameraBindingFallback,
@@ -176,5 +177,68 @@ describe('M2-A ParameterPanel dependency rules, cameraBinding & filePicker fixes
     expect(wrapper.get('[data-testid="param-input-RoiWidth"]').attributes('disabled')).toBeDefined();
     expect(wrapper.get('[data-testid="roi-slot"]').text()).toBe('op-9-false');
     wrapper.unmount();
+  });
+
+  it('resolves plc_profile/tcp_profile/serial_profile dropdowns, filters by operator protocol, and keeps fallback/empty hints', async () => {
+    const optionsPayload = {
+      plcProfiles: [
+        { id: 's7-1', name: '主线S7', protocolOrMode: 'S7', endpointSummary: '192.168.1.10:102', enabled: true },
+        { id: 'mb-1', name: '从站仪表', protocolOrMode: 'MODBUS_TCP', endpointSummary: '192.168.1.20:502', enabled: false },
+      ],
+      tcpProfiles: [
+        { id: 'tcp-1', name: '机器人通道', protocolOrMode: 'Client', endpointSummary: '127.0.0.1:9000', enabled: true },
+      ],
+      serialProfiles: [
+        { id: 'ser-1', name: '光源串口', protocolOrMode: 'Serial', endpointSummary: 'COM3 (9600)', enabled: true },
+      ],
+    };
+
+    const s7Meta: OperatorMetadata = {
+      type: 'SiemensS7Communication',
+      displayName: '西门子 S7 通信',
+      category: '通讯',
+      parameters: [{ name: 'ProfileId', displayName: 'PLC Profile', dataType: 'string', defaultValue: '' }],
+      parameterConstraints: [{ parameter: 'ProfileId', requiredPolicy: 'required', resourceKind: 'plc_profile' }],
+    };
+    const tcpMeta: OperatorMetadata = {
+      type: 'TcpCommunication',
+      displayName: 'TCP 通信',
+      category: '通讯',
+      parameters: [{ name: 'ProfileId', displayName: 'TCP Profile', dataType: 'string', defaultValue: '' }],
+      parameterConstraints: [{ parameter: 'ProfileId', requiredPolicy: 'required', resourceKind: 'tcp_profile' }],
+    };
+    const serialMeta: OperatorMetadata = {
+      type: 'SerialCommunication',
+      displayName: '串口通信',
+      category: '通讯',
+      parameters: [{ name: 'ProfileId', displayName: '串口 Profile', dataType: 'string', defaultValue: '' }],
+      parameterConstraints: [{ parameter: 'ProfileId', requiredPolicy: 'required', resourceKind: 'serial_profile' }],
+    };
+
+    const s7Opts = buildCommunicationProfileSelectOptions('plcProfile', 'SiemensS7Communication', optionsPayload, '');
+    expect(s7Opts).toEqual([{ value: 's7-1', label: '主线S7 (s7-1) · 192.168.1.10:102' }]);
+    const mbOpts = buildCommunicationProfileSelectOptions('plcProfile', 'ModbusCommunication', optionsPayload, 'legacy-mb');
+    expect(mbOpts[0]?.label).toContain('legacy-mb');
+    expect(mbOpts[1]?.label).toContain('从站仪表 (mb-1) · 192.168.1.20:502（已禁用）');
+    expect(buildCommunicationProfileSelectOptions('tcpProfile', 'TcpCommunication', optionsPayload, '')[0]?.value).toBe('tcp-1');
+    expect(buildCommunicationProfileSelectOptions('serialProfile', 'SerialCommunication', optionsPayload, '')[0]?.value).toBe('ser-1');
+
+    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValue(optionsPayload);
+    const s7Node: FlowOperatorNode = { id: 's7-n1', type: 'SiemensS7Communication', parameters: [{ name: 'ProfileId', value: 's7-1' }] };
+    const wrapper = mount(ParameterPanel, { props: { projectId: 'p1', node: s7Node, metadata: s7Meta } });
+    await flushPromises();
+    expect(getSpy).toHaveBeenCalledWith('/communication/profiles/options');
+    expect(wrapper.find('[data-param-name="ProfileId"]').attributes('data-param-kind')).toBe('plcProfile');
+    expect(wrapper.get('[data-testid="param-select-ProfileId"]').text()).toContain('主线S7 (s7-1) · 192.168.1.10:102');
+    wrapper.unmount();
+
+    expect(buildNormalizedParameters({ id: 't1', type: 'TcpCommunication', parameters: [] }, tcpMeta)[0]?.kind).toBe('tcpProfile');
+    expect(buildNormalizedParameters({ id: 'c1', type: 'SerialCommunication', parameters: [] }, serialMeta)[0]?.kind).toBe('serialProfile');
+
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ plcProfiles: [], tcpProfiles: [], serialProfiles: [] });
+    const emptyWrapper = mount(ParameterPanel, { props: { projectId: 'p1', node: { id: 's7-n2', type: 'SiemensS7Communication', parameters: [{ name: 'ProfileId', value: '' }] }, metadata: s7Meta } });
+    await flushPromises();
+    expect(emptyWrapper.get('[data-testid="param-profile-empty-hint-ProfileId"]').text()).toContain('系统设置 → 设备通讯');
+    emptyWrapper.unmount();
   });
 });

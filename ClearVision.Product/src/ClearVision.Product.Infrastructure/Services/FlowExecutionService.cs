@@ -106,7 +106,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _executionCancellations = new();
     private readonly IVariableContext _variableContext;
     private readonly IProjectVariableExecutionContextAccessor _projectVariableContextAccessor;
-    private readonly IOperatorDispatchJournal _operatorDispatchJournal;
+    private readonly IExecutionResourceProfileResolver? _resourceProfileResolver;
 
     // 调试输出缓存按调试会话和算子分桶；大小索引在 _debugCacheEvictionGate 下同步维护。
     private readonly ConcurrentDictionary<(Guid DebugSessionId, Guid OperatorId), Dictionary<string, object>> _debugCache = new();
@@ -536,13 +536,13 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         long? debugCacheMaxBytes = null,
         int? debugCacheMaxEntries = null,
         long? debugCacheMaxEntryBytes = null,
-        IOperatorDispatchJournal? operatorDispatchJournal = null)
+        IExecutionResourceProfileResolver? resourceProfileResolver = null)
     {
         _executors = BuildExecutorLookup(executors);
         _logger = logger;
         _variableContext = variableContext;
         _projectVariableContextAccessor = projectVariableContextAccessor ?? new ProjectVariableExecutionContextAccessor();
-        _operatorDispatchJournal = operatorDispatchJournal ?? new InMemoryOperatorDispatchJournal();
+        _resourceProfileResolver = resourceProfileResolver;
         _debugCacheMaxBytes = Math.Max(0, debugCacheMaxBytes ?? DefaultDebugCacheMaxBytes);
         _debugCacheMaxEntries = Math.Max(0, debugCacheMaxEntries ?? DefaultDebugCacheMaxEntries);
         _debugCacheMaxEntryBytes = Math.Min(
@@ -1542,8 +1542,117 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         return layers;
     }
 
-    // 单算子默认超时，防止外设、脚本或模型推理调用永久挂起。
+    // 单算子默认超时与最大超时保护（通讯算子可根据自身超时/轮询配置动态放宽至上限）。
     private const int DefaultOperatorTimeoutMs = 30000;
+    private const int MaxOperatorTimeoutMs = 600000;
+    private const int TimeoutBufferMs = 5000;
+
+    private const ExecutionSideEffect WriteAuditCapabilities =
+        ExecutionSideEffect.NetworkWrite | ExecutionSideEffect.FileWrite | ExecutionSideEffect.DeviceWrite;
+
+    private int ResolveOperatorTimeoutMs(Operator op)
+    {
+        var resolvedType = OperatorTypeAliasResolver.Resolve(op.Type);
+        var requiredMs = DefaultOperatorTimeoutMs;
+
+        switch (resolvedType)
+        {
+            case OperatorType.SiemensS7Communication:
+            case OperatorType.MitsubishiMcCommunication:
+            case OperatorType.OmronFinsCommunication:
+            {
+                var pollingMode = ReadOperatorParamString(op, "PollingMode");
+                if (string.Equals(pollingMode, "WaitForValue", StringComparison.OrdinalIgnoreCase))
+                {
+                    var pollingTimeout = ReadOperatorParamInt(op, "PollingTimeout", DefaultOperatorTimeoutMs);
+                    requiredMs = Math.Max(requiredMs, pollingTimeout + TimeoutBufferMs);
+                }
+                else
+                {
+                    var timeoutMs = ReadOperatorParamInt(op, "TimeoutMs", DefaultOperatorTimeoutMs);
+                    requiredMs = Math.Max(requiredMs, timeoutMs + TimeoutBufferMs);
+                }
+                break;
+            }
+            case OperatorType.HttpRequest:
+            {
+                var timeoutMs = ReadOperatorParamInt(op, "TimeoutMs", 10000);
+                var retryCount = Math.Clamp(ReadOperatorParamInt(op, "RetryCount", 0), 0, 5);
+                var retryDelayMs = Math.Clamp(ReadOperatorParamInt(op, "RetryDelayMs", 1000), 0, 10000);
+                var totalBudget = (long)(timeoutMs + retryDelayMs) * (retryCount + 1) + TimeoutBufferMs;
+                requiredMs = (int)Math.Clamp(Math.Max(requiredMs, totalBudget), DefaultOperatorTimeoutMs, MaxOperatorTimeoutMs);
+                break;
+            }
+            case OperatorType.TcpCommunication:
+            {
+                var timeoutMs = ReadOperatorParamInt(op, "TimeoutMs", 0);
+                if (timeoutMs <= 0 && _resourceProfileResolver != null)
+                {
+                    var profileId = ReadOperatorParamString(op, "ProfileId");
+                    if (!string.IsNullOrWhiteSpace(profileId))
+                    {
+                        var resolution = _resourceProfileResolver.ResolveTcp(profileId);
+                        if (resolution.Resolved && resolution.Resource != null && resolution.Resource.Profile.TimeoutMs > 0)
+                        {
+                            timeoutMs = resolution.Resource.Profile.TimeoutMs;
+                        }
+                    }
+                }
+
+                if (timeoutMs > 0)
+                {
+                    requiredMs = Math.Max(requiredMs, timeoutMs + TimeoutBufferMs);
+                }
+                break;
+            }
+            case OperatorType.SerialCommunication:
+            case OperatorType.ModbusCommunication:
+            {
+                var timeoutMs = ReadOperatorParamInt(op, "TimeoutMs", DefaultOperatorTimeoutMs);
+                requiredMs = Math.Max(requiredMs, timeoutMs + TimeoutBufferMs);
+                break;
+            }
+        }
+
+        return Math.Clamp(requiredMs, DefaultOperatorTimeoutMs, MaxOperatorTimeoutMs);
+    }
+
+    private static string ReadOperatorParamString(Operator op, string name)
+    {
+        var raw = op.Parameters.FirstOrDefault(p =>
+            string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))?.GetValue()?.ToString()?.Trim();
+        if (string.IsNullOrEmpty(raw))
+        {
+            return string.Empty;
+        }
+
+        var separator = raw.IndexOf('|', StringComparison.Ordinal);
+        return separator >= 0 ? raw[..separator].Trim() : raw;
+    }
+
+    private static int ReadOperatorParamInt(Operator op, string name, int fallback)
+    {
+        var raw = op.Parameters.FirstOrDefault(p =>
+            string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))?.GetValue();
+        if (raw == null)
+        {
+            return fallback;
+        }
+
+        if (raw is int i)
+        {
+            return i;
+        }
+
+        if (raw is JsonElement element && element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out var jsonInt))
+        {
+            return jsonInt;
+        }
+
+        return int.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : fallback;
+    }
 
     /// <summary>
     /// 执行单个算子，并将异常、取消和超时归一化为 OperatorExecutionResult
@@ -1556,52 +1665,43 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
     {
         op.MarkExecutionStarted();
         var opStopwatch = System.Diagnostics.Stopwatch.StartNew();
-        OperatorDispatchJournalEntry? dispatchEntry = null;
-        var handlerInvoked = false;
+        var effectiveTimeoutMs = ResolveOperatorTimeoutMs(op);
+        var capabilities = ExecutionSideEffectCatalog.GetCapabilities(op);
+        var requiresWriteAudit = (capabilities & WriteAuditCapabilities) != ExecutionSideEffect.None;
+        var runId = ExecutionAuthorityContext.Current?.RunId ?? Guid.Empty;
 
         try
         {
-            // 为算子执行添加全局超时保护
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(DefaultOperatorTimeoutMs));
-
-            var capabilities = ExecutionSideEffectCatalog.GetCapabilities(op);
-            if (capabilities != ExecutionSideEffect.None)
-            {
-                dispatchEntry = await _operatorDispatchJournal.PrepareAsync(
-                    OperatorDispatchIdentity.Capture(op),
-                    timeoutCts.Token);
-            }
-
+            timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(effectiveTimeoutMs));
             timeoutCts.Token.ThrowIfCancellationRequested();
-            if (dispatchEntry != null)
+
+            if (requiresWriteAudit)
             {
-                dispatchEntry = await _operatorDispatchJournal.MarkDispatchedAsync(
-                    dispatchEntry.CorrelationId,
-                    timeoutCts.Token);
+                _logger.LogInformation(
+                    "Side-effect write starting. RunId={RunId}, OperatorId={OperatorId}, OperatorType={OperatorType}, Capabilities={Capabilities}",
+                    runId,
+                    op.Id,
+                    op.Type,
+                    capabilities);
             }
 
             // 具体执行器负责核心逻辑；OperatorBase 会统一释放输入中的 ImageWrapper 引用。
-            // This gate is deliberately adjacent to the only production executor call;
-            // arbitrary IOperatorExecutor implementations cannot bypass it.
-            timeoutCts.Token.ThrowIfCancellationRequested();
-            handlerInvoked = true;
             var opResult = await executor.ExecuteAsync(op, inputs, timeoutCts.Token);
-            if (dispatchEntry != null)
-            {
-                dispatchEntry = await _operatorDispatchJournal.ConfirmAsync(
-                    dispatchEntry.CorrelationId,
-                    opResult.IsSuccess
-                        ? OperatorDispatchOutcome.Succeeded
-                        : OperatorDispatchOutcome.Failed,
-                    opResult.IsSuccess ? null : "EXECUTOR_REPORTED_FAILURE",
-                    CancellationToken.None);
-            }
-
             opStopwatch.Stop();
 
             if (cancellationToken.IsCancellationRequested)
             {
+                if (requiresWriteAudit)
+                {
+                    _logger.LogWarning(
+                        "Side-effect write canceled after invocation (outcome unknown). RunId={RunId}, OperatorId={OperatorId}, OperatorType={OperatorType}, ElapsedMs={ElapsedMs}",
+                        runId,
+                        op.Id,
+                        op.Type,
+                        opStopwatch.ElapsedMilliseconds);
+                }
+
                 return new OperatorExecutionResult
                 {
                     OperatorId = op.Id,
@@ -1617,6 +1717,15 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 var inputImage = CaptureAcquisitionInputImage(op, opResult.OutputData);
                 op.MarkExecutionCompleted(opStopwatch.ElapsedMilliseconds);
                 _logger.LogOperatorExecution(op.Id, op.Name, opStopwatch.ElapsedMilliseconds, true);
+                if (requiresWriteAudit)
+                {
+                    _logger.LogInformation(
+                        "Side-effect write succeeded. RunId={RunId}, OperatorId={OperatorId}, OperatorType={OperatorType}, ElapsedMs={ElapsedMs}",
+                        runId,
+                        op.Id,
+                        op.Type,
+                        opStopwatch.ElapsedMilliseconds);
+                }
 
                 return new OperatorExecutionResult
                 {
@@ -1635,6 +1744,16 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 _logger.LogOperatorExecution(op.Id, op.Name, opStopwatch.ElapsedMilliseconds, false);
                 _logger.LogError("算子执行失败: {OperatorName} ({OperatorId}), 错误: {ErrorMessage}",
                     SanitizeLogValue(op.Name), SanitizeLogValue(op.Id), SanitizeLogValue(opResult.ErrorMessage));
+                if (requiresWriteAudit)
+                {
+                    _logger.LogWarning(
+                        "Side-effect write failed. RunId={RunId}, OperatorId={OperatorId}, OperatorType={OperatorType}, ElapsedMs={ElapsedMs}, Error={Error}",
+                        runId,
+                        op.Id,
+                        op.Type,
+                        opStopwatch.ElapsedMilliseconds,
+                        SanitizeLogValue(opResult.ErrorMessage));
+                }
 
                 return new OperatorExecutionResult
                 {
@@ -1649,14 +1768,22 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            await FinalizeUnconfirmedDispatchAsync(
-                dispatchEntry,
-                handlerInvoked,
-                "DISPATCH_TIMEOUT_OUTCOME_UNKNOWN",
-                "DISPATCH_TIMEOUT_BEFORE_HANDLER");
             opStopwatch.Stop();
-            op.MarkExecutionFailed($"Operator timed out ({DefaultOperatorTimeoutMs / 1000}s)");
-            _logger.LogError("算子执行超时: {OperatorName} ({OperatorId})", SanitizeLogValue(op.Name), SanitizeLogValue(op.Id));
+            var timeoutSeconds = Math.Max(1, effectiveTimeoutMs / 1000);
+            op.MarkExecutionFailed($"Operator timed out ({timeoutSeconds}s)");
+            if (requiresWriteAudit)
+            {
+                _logger.LogWarning(
+                    "Side-effect write timed out (outcome unknown). RunId={RunId}, OperatorId={OperatorId}, OperatorType={OperatorType}, TimeoutMs={TimeoutMs}, ElapsedMs={ElapsedMs}",
+                    runId,
+                    op.Id,
+                    op.Type,
+                    effectiveTimeoutMs,
+                    opStopwatch.ElapsedMilliseconds);
+            }
+
+            _logger.LogError("算子执行超时: {OperatorName} ({OperatorId}), 超时={TimeoutMs}ms",
+                SanitizeLogValue(op.Name), SanitizeLogValue(op.Id), effectiveTimeoutMs);
 
             return new OperatorExecutionResult
             {
@@ -1664,31 +1791,42 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 OperatorName = op.Name,
                 IsSuccess = false,
                 ExecutionTimeMs = opStopwatch.ElapsedMilliseconds,
-                ErrorMessage = $"Operator '{op.Name}' timed out ({DefaultOperatorTimeoutMs / 1000}s)"
+                ErrorMessage = $"Operator '{op.Name}' timed out ({timeoutSeconds}s)"
             };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            await FinalizeUnconfirmedDispatchAsync(
-                dispatchEntry,
-                handlerInvoked,
-                "DISPATCH_CANCELED_OUTCOME_UNKNOWN",
-                "DISPATCH_CANCELED_BEFORE_HANDLER");
             opStopwatch.Stop();
             op.MarkExecutionFailed("Operator execution was canceled.");
+            if (requiresWriteAudit)
+            {
+                _logger.LogWarning(
+                    "Side-effect write canceled (outcome unknown). RunId={RunId}, OperatorId={OperatorId}, OperatorType={OperatorType}, ElapsedMs={ElapsedMs}",
+                    runId,
+                    op.Id,
+                    op.Type,
+                    opStopwatch.ElapsedMilliseconds);
+            }
+
             _logger.LogWarning("算子执行被取消: {OperatorName} ({OperatorId})", SanitizeLogValue(op.Name), SanitizeLogValue(op.Id));
 
             return CreateCanceledOperatorResult(op, opStopwatch.ElapsedMilliseconds);
         }
         catch (Exception ex)
         {
-            await FinalizeUnconfirmedDispatchAsync(
-                dispatchEntry,
-                handlerInvoked,
-                "DISPATCH_EXCEPTION_OUTCOME_UNKNOWN",
-                "DISPATCH_FAILED_BEFORE_HANDLER");
             opStopwatch.Stop();
             op.MarkExecutionFailed(ex.Message);
+            if (requiresWriteAudit)
+            {
+                _logger.LogError(
+                    ex,
+                    "Side-effect write threw exception (outcome unknown). RunId={RunId}, OperatorId={OperatorId}, OperatorType={OperatorType}, ElapsedMs={ElapsedMs}",
+                    runId,
+                    op.Id,
+                    op.Type,
+                    opStopwatch.ElapsedMilliseconds);
+            }
+
             _logger.LogError(ex, "算子执行异常: {OperatorName} ({OperatorId})", SanitizeLogValue(op.Name), SanitizeLogValue(op.Id));
 
             return new OperatorExecutionResult
@@ -1699,62 +1837,6 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 ExecutionTimeMs = opStopwatch.ElapsedMilliseconds,
                 ErrorMessage = ex.Message
             };
-        }
-    }
-
-    private async Task FinalizeUnconfirmedDispatchAsync(
-        OperatorDispatchJournalEntry? entry,
-        bool handlerInvoked,
-        string unknownFailureCode,
-        string beforeHandlerFailureCode)
-    {
-        if (entry == null || entry.Outcome != OperatorDispatchOutcome.Pending)
-        {
-            return;
-        }
-
-        try
-        {
-            if (entry.Stage == OperatorDispatchStage.Prepared)
-            {
-                await _operatorDispatchJournal.MarkPreparedFailedAsync(
-                    entry.CorrelationId,
-                    beforeHandlerFailureCode,
-                    CancellationToken.None);
-                return;
-            }
-
-            if (entry.Stage != OperatorDispatchStage.Dispatched)
-            {
-                return;
-            }
-
-            if (!handlerInvoked)
-            {
-                await _operatorDispatchJournal.ConfirmAsync(
-                    entry.CorrelationId,
-                    OperatorDispatchOutcome.Failed,
-                    beforeHandlerFailureCode,
-                    CancellationToken.None);
-                return;
-            }
-
-            await _operatorDispatchJournal.MarkIndeterminateAsync(
-                entry.CorrelationId,
-                unknownFailureCode,
-                CancellationToken.None);
-            _logger.LogWarning(
-                "Operator dispatch outcome is indeterminate. CorrelationId={CorrelationId}, OperatorId={OperatorId}; no rollback is claimed.",
-                entry.CorrelationId,
-                entry.OperatorId);
-        }
-        catch (Exception journalException)
-        {
-            _logger.LogCritical(
-                journalException,
-                "Failed to persist operator dispatch outcome. CorrelationId={CorrelationId}, OperatorId={OperatorId}; no rollback is claimed.",
-                entry.CorrelationId,
-                entry.OperatorId);
         }
     }
 

@@ -200,6 +200,62 @@ public class FrameCodecTests
         cdab.ToBool(dirtyBuffer, -1).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(0x20u, "连接")]
+    [InlineData(0x21u, "节点")]
+    [InlineData(0x22u, "IP")]
+    public void FinsFrameBuilder_ParseNodeAddressResponse_With16ByteErrorRejection_ShouldReturnRealErrorImmediately(
+        uint errorCode,
+        string expectedHint)
+    {
+        var builder = new FinsFrameBuilder();
+        var frame = new byte[16];
+        frame[0] = 0x46;
+        frame[1] = 0x49;
+        frame[2] = 0x4E;
+        frame[3] = 0x53;
+        BinaryPrimitives.WriteUInt32BigEndian(frame.AsSpan(4, 4), 8u);
+        BinaryPrimitives.WriteUInt32BigEndian(frame.AsSpan(8, 4), 1u);
+        BinaryPrimitives.WriteUInt32BigEndian(frame.AsSpan(12, 4), errorCode);
+
+        var (success, clientNode, serverNode, error) = builder.ParseNodeAddressResponse(frame);
+
+        success.Should().BeFalse();
+        clientNode.Should().Be(0);
+        serverNode.Should().Be(0);
+        error.Should().Contain($"0x{errorCode:X8}");
+        error.Should().Contain(expectedHint);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    [InlineData(255, 1)]
+    [InlineData(1, 255)]
+    public void FinsFrameBuilder_ParseNodeAddressResponse_WithOutOfRangeNodes_ShouldFail(byte clientNode, byte serverNode)
+    {
+        var builder = new FinsFrameBuilder();
+        var response = BuildFinsNodeAddressResponse(clientNode, serverNode);
+
+        var (success, _, _, error) = builder.ParseNodeAddressResponse(response);
+
+        success.Should().BeFalse();
+        error.Should().Contain("1..254");
+    }
+
+    [Fact]
+    public void FrameBuilders_ErrorMessages_ShouldMatchOfficialSpecifications()
+    {
+        McFrameBuilder.GetErrorMessage(0xC051).Should().Contain("点数");
+        McFrameBuilder.GetErrorMessage(0xC056).Should().Contain("地址");
+        McFrameBuilder.GetErrorMessage(0xCF30).Should().Contain("超时");
+
+        FinsFrameBuilder.GetErrorMessage(0x01, 0x01, 0x0401).Should().Contain("未定义");
+        FinsFrameBuilder.GetErrorMessage(0x01, 0x01, 0x1001).Should().Contain("过长");
+        FinsFrameBuilder.GetErrorMessage(0x01, 0x01, 0x1002).Should().Contain("过短");
+        FinsFrameBuilder.GetErrorMessage(0x01, 0x01, 0x2201).Should().Contain("运行模式");
+    }
+
     private static byte[] BuildMcReadResponse(params byte[] data)
     {
         var response = new byte[11 + data.Length];

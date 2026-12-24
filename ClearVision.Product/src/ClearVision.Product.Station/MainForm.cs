@@ -1,7 +1,12 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Outcomes;
 using ClearVision.Product.Core.ProjectVariables;
+using ClearVision.Product.Core.Services;
 using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Runtime;
 using ClearVision.Product.Runtime.Abstractions;
@@ -19,6 +24,8 @@ public sealed class MainForm : Form
     private readonly StationStudioConnectionTester _studioConnectionTester;
     private readonly StationHardwareSettingsService _hardwareSettingsService;
     private readonly ICameraManager _cameraManager;
+    private readonly IExecutionResourceProfileResolver? _profileResolver;
+    private readonly ICommunicationLifecycleCoordinator? _lifecycleCoordinator;
     private readonly System.Windows.Forms.Timer _statusRefreshTimer = new();
     private readonly Label _selectedPathLabel = new();
     private readonly Label _stationStatusValueLabel = new();
@@ -72,6 +79,13 @@ public sealed class MainForm : Form
     private const int LeftSidebarWidth = 300;
     private const int RightSidebarWidth = 320;
 
+    private const int MaxSubGraphDepth = 16;
+    private static readonly JsonSerializerOptions SubGraphJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: true) }
+    };
+
     private static readonly HashSet<OperatorType> PlcOperatorTypes =
     [
         OperatorType.ModbusCommunication,
@@ -88,7 +102,9 @@ public sealed class MainForm : Form
         StationHubClient stationHubClient,
         StationStudioConnectionTester studioConnectionTester,
         StationHardwareSettingsService hardwareSettingsService,
-        ICameraManager cameraManager)
+        ICameraManager cameraManager,
+        IExecutionResourceProfileResolver? profileResolver = null,
+        ICommunicationLifecycleCoordinator? lifecycleCoordinator = null)
     {
         _runtimeHost = runtimeHost;
         _settingsStore = settingsStore;
@@ -98,6 +114,8 @@ public sealed class MainForm : Form
         _studioConnectionTester = studioConnectionTester;
         _hardwareSettingsService = hardwareSettingsService;
         _cameraManager = cameraManager;
+        _profileResolver = profileResolver;
+        _lifecycleCoordinator = lifecycleCoordinator;
 
         Text = "ClearVision 工作站";
         Width = 1280;
@@ -1594,49 +1612,266 @@ public sealed class MainForm : Form
             return;
         }
 
-        var plcOperators = _loadedPackage.Flow.Operators
-            .Where(op => PlcOperatorTypes.Contains(op.Type))
-            .ToList();
-
+        var plcOperators = EnumerateEnabledPlcOperators(_loadedPackage.Flow);
         if (plcOperators.Count == 0)
         {
             _plcStatusValueLabel.Text = "未使用";
             _plcStatusValueLabel.ForeColor = Color.DimGray;
-            _plcStatusDetailLabel.Text = "当前流程未包含 PLC 通信算子";
+            _plcStatusDetailLabel.Text = "当前流程未包含启用的 PLC 通信算子";
             return;
         }
 
-        var connectionStates = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var snapshot = GetCombinedPlcConnectionStates();
+        var referencedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unresolvedCount = 0;
+
+        foreach (var op in plcOperators)
+        {
+            var resolvedType = OperatorTypeAliasResolver.Resolve(op.Type);
+            var key = TryBuildPlcConnectionKey(op, resolvedType);
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                unresolvedCount += 1;
+            }
+            else
+            {
+                referencedKeys.Add(key);
+            }
+        }
+
+        if (referencedKeys.Count == 0)
+        {
+            _plcStatusValueLabel.Text = "未配置";
+            _plcStatusValueLabel.ForeColor = Color.DarkOrange;
+            _plcStatusDetailLabel.Text = $"流程包含 {plcOperators.Count} 个 PLC 算子，但其 Profile 未配置或不可用";
+            return;
+        }
+
+        var onlineCount = 0;
+        var offlineCount = 0;
+        var pendingCount = 0;
+        foreach (var key in referencedKeys)
+        {
+            if (!snapshot.TryGetValue(key, out var isConnected))
+            {
+                pendingCount += 1;
+            }
+            else if (isConnected)
+            {
+                onlineCount += 1;
+            }
+            else
+            {
+                offlineCount += 1;
+            }
+        }
+
+        if (offlineCount > 0)
+        {
+            _plcStatusValueLabel.Text = "异常";
+            _plcStatusValueLabel.ForeColor = Color.Firebrick;
+            _plcStatusDetailLabel.Text = $"在线 {onlineCount} / 异常 {offlineCount}" +
+                (pendingCount > 0 ? $" / 待连 {pendingCount}" : string.Empty);
+            return;
+        }
+
+        if (onlineCount == 0)
+        {
+            _plcStatusValueLabel.Text = "待连接";
+            _plcStatusValueLabel.ForeColor = Color.DarkOrange;
+            _plcStatusDetailLabel.Text = $"引用 {referencedKeys.Count} 个 PLC 端点，尚未建立运行时连接" +
+                (unresolvedCount > 0 ? $"（{unresolvedCount} 个算子未绑定 Profile）" : string.Empty);
+            return;
+        }
+
+        if (pendingCount > 0 || unresolvedCount > 0)
+        {
+            _plcStatusValueLabel.Text = "部分就绪";
+            _plcStatusValueLabel.ForeColor = Color.DodgerBlue;
+            _plcStatusDetailLabel.Text = $"在线 {onlineCount} / 待连 {pendingCount}" +
+                (unresolvedCount > 0 ? $" / 未配置 {unresolvedCount}" : string.Empty);
+            return;
+        }
+
+        _plcStatusValueLabel.Text = "已连接";
+        _plcStatusValueLabel.ForeColor = Color.SeaGreen;
+        _plcStatusDetailLabel.Text = $"在线 {onlineCount} / 总计 {referencedKeys.Count}";
+    }
+
+    private Dictionary<string, bool> GetCombinedPlcConnectionStates()
+    {
+        var states = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        if (_lifecycleCoordinator != null)
+        {
+            foreach (var pair in _lifecycleCoordinator.GetPlcConnectionStateSnapshot())
+            {
+                states[pair.Key] = pair.Value;
+            }
+
+            return states;
+        }
+
         foreach (var pair in PlcCommunicationOperatorBase.GetConnectionStateSnapshot())
         {
-            connectionStates[pair.Key] = pair.Value;
+            states[pair.Key] = pair.Value;
         }
 
         foreach (var pair in ModbusCommunicationOperator.GetConnectionStateSnapshot())
         {
-            connectionStates[pair.Key] = pair.Value;
-        }
-        if (connectionStates.Count == 0)
-        {
-            _plcStatusValueLabel.Text = "待连接";
-            _plcStatusValueLabel.ForeColor = Color.DarkOrange;
-            _plcStatusDetailLabel.Text = $"当前流程包含 {plcOperators.Count} 个 PLC 算子，尚未建立运行时连接";
-            return;
+            var key = pair.Key.StartsWith("MODBUS:", StringComparison.OrdinalIgnoreCase)
+                ? pair.Key
+                : $"MODBUS:{pair.Key}";
+            states[key] = pair.Value;
         }
 
-        var onlineCount = connectionStates.Count(item => item.Value);
-        var offlineCount = connectionStates.Count - onlineCount;
-        if (offlineCount == 0)
+        return states;
+    }
+
+    private string? TryBuildPlcConnectionKey(OperatorDto plcOperator, OperatorType type)
+    {
+        if (_profileResolver == null)
         {
-            _plcStatusValueLabel.Text = "已连接";
-            _plcStatusValueLabel.ForeColor = Color.SeaGreen;
-            _plcStatusDetailLabel.Text = $"在线 {onlineCount} / 总计 {connectionStates.Count}";
-            return;
+            return null;
         }
 
-        _plcStatusValueLabel.Text = "异常";
-        _plcStatusValueLabel.ForeColor = Color.Firebrick;
-        _plcStatusDetailLabel.Text = $"在线 {onlineCount} / 异常 {offlineCount}";
+        var profileId = GetParameterString(plcOperator, "ProfileId", string.Empty);
+        if (string.IsNullOrWhiteSpace(profileId))
+        {
+            return null;
+        }
+
+        var resolution = _profileResolver.ResolvePlcEndpoint(profileId);
+        if (!resolution.Resolved || resolution.Resource == null)
+        {
+            return null;
+        }
+
+        var endpoint = resolution.Resource;
+        if (string.IsNullOrWhiteSpace(endpoint.Host) || endpoint.Port is < 1 or > 65535)
+        {
+            return null;
+        }
+
+        var expectedProtocol = type switch
+        {
+            OperatorType.SiemensS7Communication => ExecutionPlcProtocols.SiemensS7,
+            OperatorType.MitsubishiMcCommunication => ExecutionPlcProtocols.MitsubishiMc,
+            OperatorType.OmronFinsCommunication => ExecutionPlcProtocols.OmronFins,
+            OperatorType.ModbusCommunication => ExecutionPlcProtocols.ModbusTcp,
+            _ => null
+        };
+        if (expectedProtocol == null ||
+            !string.Equals(endpoint.Protocol, expectedProtocol, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return expectedProtocol switch
+        {
+            ExecutionPlcProtocols.SiemensS7 =>
+                $"S7:{endpoint.Host}:{endpoint.Port}:{NormalizeS7CpuType(endpoint.CpuType)}:{endpoint.Rack}:{endpoint.Slot}",
+            ExecutionPlcProtocols.MitsubishiMc => $"MC:{endpoint.Host}:{endpoint.Port}",
+            ExecutionPlcProtocols.OmronFins => $"FINS:{endpoint.Host}:{endpoint.Port}",
+            ExecutionPlcProtocols.ModbusTcp => $"MODBUS:{endpoint.Host}:{endpoint.Port}",
+            _ => null
+        };
+    }
+
+    private static string NormalizeS7CpuType(string? value)
+    {
+        var normalized = NormalizeOptionValue(value, "S71200")
+            .Replace("-", string.Empty, StringComparison.Ordinal)
+            .Replace(" ", string.Empty, StringComparison.Ordinal)
+            .ToUpperInvariant();
+        return normalized switch
+        {
+            "S7200" => "S7200",
+            "S7200SMART" => "S7200Smart",
+            "S7300" => "S7300",
+            "S7400" => "S7400",
+            "S71500" => "S71500",
+            _ => "S71200"
+        };
+    }
+
+    private static List<OperatorDto> EnumerateEnabledPlcOperators(OperatorFlowDto flow, int depth = 0)
+    {
+        var result = new List<OperatorDto>();
+        if (depth > MaxSubGraphDepth || flow.Operators == null)
+        {
+            return result;
+        }
+
+        foreach (var op in flow.Operators)
+        {
+            if (op == null || !op.IsEnabled)
+            {
+                continue;
+            }
+
+            var resolvedType = OperatorTypeAliasResolver.Resolve(op.Type);
+            if (PlcOperatorTypes.Contains(resolvedType))
+            {
+                result.Add(op);
+            }
+            else if (resolvedType == OperatorType.ForEach && TryExtractForEachSubGraph(op, out var subGraph) && subGraph != null)
+            {
+                result.AddRange(EnumerateEnabledPlcOperators(subGraph, depth + 1));
+            }
+        }
+
+        return result;
+    }
+
+    private static bool TryExtractForEachSubGraph(OperatorDto forEachOperator, out OperatorFlowDto? subGraph)
+    {
+        subGraph = null;
+        var parameter = forEachOperator.Parameters.FirstOrDefault(item =>
+            string.Equals(item.Name, "SubGraph", StringComparison.OrdinalIgnoreCase));
+        var raw = parameter?.Value ?? parameter?.DefaultValue;
+        if (raw == null)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (raw is OperatorFlowDto directFlow)
+            {
+                subGraph = directFlow;
+                return true;
+            }
+
+            if (raw is string text && !string.IsNullOrWhiteSpace(text))
+            {
+                subGraph = JsonSerializer.Deserialize<OperatorFlowDto>(text, SubGraphJsonOptions);
+                return subGraph != null;
+            }
+
+            if (raw is JsonElement element)
+            {
+                if (element.ValueKind == JsonValueKind.String)
+                {
+                    var nestedJson = element.GetString();
+                    if (!string.IsNullOrWhiteSpace(nestedJson))
+                    {
+                        subGraph = JsonSerializer.Deserialize<OperatorFlowDto>(nestedJson, SubGraphJsonOptions);
+                        return subGraph != null;
+                    }
+                }
+                else if (element.ValueKind == JsonValueKind.Object)
+                {
+                    subGraph = element.Deserialize<OperatorFlowDto>(SubGraphJsonOptions);
+                    return subGraph != null;
+                }
+            }
+        }
+        catch
+        {
+            return false;
+        }
+
+        return false;
     }
 
     private void RefreshPackageSummaryCard()
@@ -1656,7 +1891,7 @@ public sealed class MainForm : Form
             : (GetImageAcquisitionSourceType(imageOp).Equals("File", StringComparison.OrdinalIgnoreCase)
                 ? "图片文件"
                 : "现场相机");
-        var plcCount = flow.Operators.Count(op => PlcOperatorTypes.Contains(op.Type));
+        var plcCount = EnumerateEnabledPlcOperators(flow).Count;
         var flowName = string.IsNullOrWhiteSpace(flow.Name) ? "未命名流程" : flow.Name.Trim();
         var flowHash = _loadedPackage.Manifest.FlowHash;
         var shortFlowHash = flowHash[..Math.Min(10, flowHash.Length)];

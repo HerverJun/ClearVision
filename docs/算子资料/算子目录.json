@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-23T21:31:42.7935371+08:00",
-  "generationFingerprint": "889721E4A65E805EDBA46D83B7271C794191A155773C4E786B0CBAD6030EE1F9",
+  "generatedAt": "2026-12-24T12:42:18.7179714+08:00",
+  "generationFingerprint": "F9BBE127DE6D28E42528BC3BC99A804BF1A009529DC42A546480B474960B1BE7",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -4159,7 +4159,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.FrameAveragingWindowStore",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "1D162E28BF89E27D1E33E716185FAEF3CE7FBA14CECB88B6206F4D20225FA2DE",
+      "generationFingerprint": "FF882475A80D70BCC8A7A4F0D587A6C5730F76CE8C0077FBB7522977F8664EFC",
       "docPath": "算子资料/算子名片/FrameAveraging.md"
     },
     {
@@ -18822,7 +18822,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.0.1",
       "keywords": [
         "Legacy",
         "Morphology",
@@ -19010,8 +19010,12 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "9574A26046666F58F5C146AB900B9BF134BF40A1EA0A47A9A6BCF6F0B5A048D6",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.MorphologyCore",
+        "type:ClearVision.Product.Infrastructure.Operators.MorphologyExecutionHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
+      ],
+      "generationFingerprint": "51A10F2B5E90EEA17976F3F4236C4D5A2F9026D3D61251F4C778766D60EFF952",
       "docPath": "算子资料/算子名片/Morphology.md"
     },
     {
@@ -52028,7 +52032,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.0.1",
       "keywords": [
         "bundle",
         "calibration",
@@ -52088,7 +52092,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "772C8E1900969B5A7FA7A540D0356E88EE7AF76BD0A38104F60FCA221FC5125E",
+      "generationFingerprint": "61032F538E5D6F71E7994728ABB77B829B1E18343BD47EA6B7E8A604BC268EA2",
       "docPath": "算子资料/算子名片/CalibrationLoader.md"
     },
     {
@@ -64551,7 +64555,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
         "type:ClearVision.Product.Infrastructure.Operators.StatisticsCore"
       ],
-      "generationFingerprint": "17D18CE543DB7DEB034242541D251A315F6073F6E02E6C8FDB1AFF4492F43782",
+      "generationFingerprint": "469F02F638A2AF90F9F227B0C3A4EACAE451B7479B46689DC1D7FFED200C2F76",
       "docPath": "算子资料/算子名片/Statistics.md"
     },
     {
@@ -64982,7 +64986,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.StatisticsCore",
         "type:ClearVision.Product.Infrastructure.Operators.TimerStatisticsCore"
       ],
-      "generationFingerprint": "F7AED71408E1EC96C8987082FD3FC7AE24563829F6FB265A423BEB24E2A8CB36",
+      "generationFingerprint": "22C59D302AA23FD5D21736B10D7297A0FB03D5E35DCEC9651B040760DBD2C4AB",
       "docPath": "算子资料/算子名片/TimerStatistics.md"
     },
     {
@@ -67932,7 +67936,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "52FBCABF6A2065A13EC122A5FE845B0B717023DFD9C36E1FD49C6FA16FF4E9DD",
+      "generationFingerprint": "19A50788EC85582EF01C0A78D5943CB03BF0E337E1589EADA1A9276883D0C3CA",
       "docPath": "算子资料/算子名片/FrameChangeTrigger.md"
     },
     {
@@ -68582,7 +68586,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.1",
+      "version": "2.0.0",
       "keywords": [
         "HTTP Request",
         "HTTP请求"
@@ -68604,14 +68608,14 @@
           "displayName": "请求体",
           "dataType": "String",
           "isRequired": false,
-          "description": "可选的 HTTP 请求正文文本（如序列化后的 JSON 字符串），通常在 POST/PUT 请求中发送。"
+          "description": "可选的 HTTP 请求正文文本（如序列化后的 JSON 字符串），通常在 POST/PUT/PATCH 请求中发送。"
         },
         {
           "name": "Headers",
           "displayName": "请求头",
           "dataType": "Any",
           "isRequired": false,
-          "description": "可选的自定义 HTTP 请求头键值字典（Dictionary<string, object>），各键值自动转为字符串注入请求。"
+          "description": "可选的自定义 HTTP 请求头键值集合（支持 IDictionary/IReadOnlyDictionary 与 JsonElement Object）。"
         }
       ],
       "outputPorts": [
@@ -68620,7 +68624,7 @@
           "displayName": "响应内容",
           "dataType": "String",
           "isRequired": false,
-          "description": "远端 HTTP 服务端在 2xx 成功状态下返回的响应正文字符串。"
+          "description": "远端 HTTP 服务端返回的响应正文字符串。"
         },
         {
           "name": "StatusCode",
@@ -68653,7 +68657,7 @@
           "name": "Method",
           "displayName": "方法",
           "dataType": "enum",
-          "description": "HTTP 请求动作类型；其中仅 GET 请求允许在失败时触发自动重试，写请求不自动重试。",
+          "description": "HTTP 请求动作类型；其中仅 GET/HEAD/OPTIONS 等幂等只读请求允许在失败时触发自动重试，写请求不自动重试。",
           "defaultValue": "POST",
           "min": null,
           "max": null,
@@ -68674,6 +68678,10 @@
             {
               "value": "DELETE",
               "label": "DELETE删除"
+            },
+            {
+              "value": "PATCH",
+              "label": "PATCH局部更新"
             }
           ]
         },
@@ -68692,7 +68700,7 @@
           "name": "RetryCount",
           "displayName": "最大重试",
           "dataType": "int",
-          "description": "GET 等幂等请求失败或超时后的最大额外重试次数（0~5）；POST/PUT/DELETE 忽略此配置。",
+          "description": "GET 等幂等请求失败或超时后的最大额外重试次数（0~5）；POST/PUT/DELETE/PATCH 忽略此配置。",
           "defaultValue": "0",
           "min": "0",
           "max": "5",
@@ -68703,7 +68711,7 @@
           "name": "ContentType",
           "displayName": "内容类型",
           "dataType": "string",
-          "description": "发送请求体时声明的 MIME 内容类型标头（例如 application/json 或 text/plain）。",
+          "description": "发送请求体时声明的 MIME 内容类型标头（例如 application/json 或 text/plain; charset=gbk）。",
           "defaultValue": "application/json",
           "min": null,
           "max": null,
@@ -68753,8 +68761,11 @@
           "satisfiedByInputPorts": []
         }
       ],
-      "generationDependencies": [],
-      "generationFingerprint": "90941C8C972EE5AB506FAA3D1328F724E92331C1F36F6B6EAFF862F302E63C18",
+      "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Services/HttpResourceBroker.cs",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
+      ],
+      "generationFingerprint": "66D2E341B4BAD7B965BA3AC6BCFDF4C9306D0D76C525337C27C4F9A73A7F21B5",
       "docPath": "算子资料/算子名片/HttpRequest.md"
     },
     {
@@ -68782,7 +68793,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "2.0.0",
       "keywords": [
         "MC",
         "Mitsubishi",
@@ -68800,7 +68811,7 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "基于自研 PlcComm 协议栈与连接池租约的三菱 MC 协议 PLC 受控读写",
+      "algorithm": "基于自研 PlcComm 协议栈与统一连接池的三菱 MC 协议 PLC 受控读写",
       "inputPorts": [
         {
           "name": "Data",
@@ -68816,7 +68827,7 @@
           "displayName": "响应",
           "dataType": "String",
           "isRequired": false,
-          "description": "读取操作解析后的软元件值字符串，或写入成功回显的写入值文本。"
+          "description": "读取操作解析后的软元件标量/数组/字符串文本，或写入成功回显的写入值文本。"
         },
         {
           "name": "Status",
@@ -68840,7 +68851,7 @@
         },
         {
           "name": "Address",
-          "displayName": "PLC Address",
+          "displayName": "PLC地址",
           "dataType": "string",
           "description": "目标三菱 PLC 软元件起始地址（如 D100、M10、W0），须在所选 Profile 授权列表内。",
           "defaultValue": "D100",
@@ -68851,9 +68862,9 @@
         },
         {
           "name": "Length",
-          "displayName": "Read Length",
+          "displayName": "读取长度",
           "dataType": "int",
-          "description": "Read 模式下请求的软元件字数或位数（范围 1~999，不得超过服务端 Profile 授权上限）。",
+          "description": "Read 模式下连续读取的软元件元素数或字数（范围 1~999，不得超过服务端 Profile 授权上限）。",
           "defaultValue": "1",
           "min": "1",
           "max": "999",
@@ -68882,7 +68893,7 @@
         },
         {
           "name": "WriteValue",
-          "displayName": "Write Value",
+          "displayName": "写入值",
           "dataType": "string",
           "description": "Write 模式下当上游未提供非空动态输入时写入 PLC 的静态值文本。",
           "defaultValue": "",
@@ -68893,7 +68904,7 @@
         },
         {
           "name": "PollingMode",
-          "displayName": "Polling Mode",
+          "displayName": "轮询模式",
           "dataType": "enum",
           "description": "读取时是否启用轮询等待：None 单次立即读取，WaitForValue 循环读取直至满足条件或超时。",
           "defaultValue": "None",
@@ -68913,7 +68924,7 @@
         },
         {
           "name": "PollingCondition",
-          "displayName": "Polling Condition",
+          "displayName": "等待条件",
           "dataType": "enum",
           "description": "轮询等待模式下判定读取值是否命中的比较条件。",
           "defaultValue": "Equal",
@@ -68949,7 +68960,7 @@
         },
         {
           "name": "PollingValue",
-          "displayName": "Polling Value",
+          "displayName": "等待值",
           "dataType": "string",
           "description": "轮询等待模式下期望匹配的软元件目标值（如到位触发信号 1）。",
           "defaultValue": "1",
@@ -68960,7 +68971,7 @@
         },
         {
           "name": "PollingTimeout",
-          "displayName": "Polling Timeout (ms)",
+          "displayName": "等待超时(ms)",
           "dataType": "int",
           "description": "轮询等待模式允许的最长总等待超时时间（毫秒，范围 100~300000）。",
           "defaultValue": "30000",
@@ -68971,7 +68982,7 @@
         },
         {
           "name": "PollingInterval",
-          "displayName": "Polling Interval (ms)",
+          "displayName": "轮询间隔(ms)",
           "dataType": "int",
           "description": "轮询等待模式下相邻两次读取之间的休眠间隔时间（毫秒，范围 10~5000）。",
           "defaultValue": "50",
@@ -69422,8 +69433,16 @@
           "satisfiedByInputPorts": []
         }
       ],
-      "generationDependencies": [],
-      "generationFingerprint": "E460C63A0AA5001DBD3406978D3BF11E9750B87238E0CCB8AFBDEF221735D332",
+      "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.PlcComm/Mitsubishi/McAddressParser.cs",
+        "source:ClearVision.Product/src/ClearVision.PlcComm/Mitsubishi/McFrameBuilder.cs",
+        "source:ClearVision.Product/src/ClearVision.PlcComm/Mitsubishi/MitsubishiMcClient.cs",
+        "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.PlcCommunicationOperatorBase",
+        "type:ClearVision.Product.Infrastructure.Operators.PlcOperatorParameterContract"
+      ],
+      "generationFingerprint": "2968175580A3E729B8F76DE9F50DB176AC8AD75FA7FAC274C2ABC7103D4EA35E",
       "docPath": "算子资料/算子名片/MitsubishiMcCommunication.md"
     },
     {
@@ -69432,7 +69451,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "Modbus TCP通信",
-      "description": "通过受服务器 PLC 配置约束的 Modbus TCP 读写线圈和保持寄存器。",
+      "description": "通过受服务器 PLC Profile 管控的 Modbus TCP 异步读写线圈、离散输入与多类型寄存器。",
       "categoryId": "Communication",
       "categoryOrder": 13,
       "category": "通信",
@@ -69451,7 +69470,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.1",
+      "version": "2.0.0",
       "keywords": [
         "Communication",
         "Industrial",
@@ -69472,14 +69491,14 @@
         "生命周期:Stable",
         "算法类型:第三方SDK"
       ],
-      "algorithm": "受服务端 Profile 管控与引用计数连接池保护的 Modbus TCP 主站通信",
+      "algorithm": "基于 KeyedConnectionPool 统一连接池与 IByteTransform 字节序编解码的异步 Modbus TCP 通信",
       "inputPorts": [
         {
           "name": "Data",
           "displayName": "数据",
           "dataType": "Any",
           "isRequired": false,
-          "description": "写功能码下可选的上游动态写入值（按 Data > JudgmentValue > Value 顺序读取，非空时覆盖静态 WriteValue）。"
+          "description": "写功能码下可选的上游动态写入值（按 JudgmentValue > Value > Data 顺序读取，非空时覆盖静态 WriteValue）。"
         }
       ],
       "outputPorts": [
@@ -69488,7 +69507,7 @@
           "displayName": "响应",
           "dataType": "String",
           "isRequired": false,
-          "description": "读取功能码返回的逗号分隔线圈布尔值或无符号 16 位寄存器十进制序列，或写入成功摘要文本。"
+          "description": "读取功能码按 Profile DataType 与 ByteOrder 解码后的文本结果，或写入成功摘要文本。"
         },
         {
           "name": "Status",
@@ -69496,6 +69515,13 @@
           "dataType": "Boolean",
           "isRequired": false,
           "description": "本次 Modbus TCP 事务执行成功时输出 true（失败时算子直接返回失败状态）。"
+        },
+        {
+          "name": "Value",
+          "displayName": "解析值",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "读取功能码解码后的强类型值或数组；写入功能码下为写入后的值或数组。"
         }
       ],
       "parameters": [
@@ -69503,7 +69529,7 @@
           "name": "ProfileId",
           "displayName": "PLC Profile",
           "dataType": "string",
-          "description": "服务端预授权的 Modbus TCP 设备 Profile 标识（必填，绑定目标 IP、端口、从站号及寄存器权限）。",
+          "description": "服务端预授权的 Modbus TCP 设备 Profile 标识（必填，绑定目标 IP、端口、从站号、字节序及寄存器权限）。",
           "defaultValue": "",
           "min": null,
           "max": null,
@@ -69514,10 +69540,10 @@
           "name": "RegisterAddress",
           "displayName": "Register Address",
           "dataType": "int",
-          "description": "零基起始线圈或保持寄存器偏移地址（如 0、100），须在所选 Profile 授权范围内。",
+          "description": "零基起始线圈或寄存器地址（0~65535），须在所选 Profile 授权范围内。",
           "defaultValue": "0",
-          "min": null,
-          "max": null,
+          "min": "0",
+          "max": "65535",
           "isRequired": true,
           "options": null
         },
@@ -69525,10 +69551,10 @@
           "name": "RegisterCount",
           "displayName": "Register Count",
           "dataType": "int",
-          "description": "读线圈（ReadCoils）或读保持寄存器（ReadHolding）时连续读取的元素数量（范围 1~125）。",
+          "description": "读功能码连续读取的元素数量（线圈/离散输入 1~2000；寄存器总字数 1~125）。",
           "defaultValue": "1",
           "min": "1",
-          "max": "125",
+          "max": "2000",
           "isRequired": true,
           "options": null
         },
@@ -69536,19 +69562,27 @@
           "name": "FunctionCode",
           "displayName": "Function Code",
           "dataType": "enum",
-          "description": "Modbus 功能码操作类型：支持 01 读线圈、03 读保持寄存器、06 写单寄存器与 16 写多寄存器。",
+          "description": "Modbus TCP 功能码操作类型：支持 01/02/03/04 读取及 06/16 写入。",
           "defaultValue": "ReadHolding",
           "min": null,
           "max": null,
           "isRequired": true,
           "options": [
             {
-              "value": "ReadCoils",
-              "label": "读线圈(01)"
+              "value": "ReadHolding",
+              "label": "读取保持寄存器(03)"
             },
             {
-              "value": "ReadHolding",
-              "label": "读保持寄存器(03)"
+              "value": "ReadInputRegisters",
+              "label": "读取输入寄存器(04)"
+            },
+            {
+              "value": "ReadCoils",
+              "label": "读取线圈(01)"
+            },
+            {
+              "value": "ReadDiscreteInputs",
+              "label": "读取离散输入(02)"
             },
             {
               "value": "WriteSingle",
@@ -69564,7 +69598,7 @@
           "name": "WriteValue",
           "displayName": "Write Value",
           "dataType": "string",
-          "description": "写寄存器时的静态无符号 16 位整数值（0~65535）；写多个寄存器时以英文逗号分隔（如 10,20,30）。",
+          "description": "写操作静态值；多值以英文逗号分隔，按绑定 DataType 与 Profile ByteOrder 编码。",
           "defaultValue": "",
           "min": null,
           "max": null,
@@ -69575,7 +69609,7 @@
           "name": "TimeoutMs",
           "displayName": "超时（ms）",
           "dataType": "int",
-          "description": "TCP 建连与单次 Modbus 事务读写的超时时间（毫秒，范围 100~60000）。",
+          "description": "等锁、建连与单次 Modbus 事务的总超时时间（毫秒，范围 100~60000）。",
           "defaultValue": "5000",
           "min": "100",
           "max": "60000",
@@ -69650,7 +69684,17 @@
               {
                 "parameter": "FunctionCode",
                 "comparison": "equals",
+                "value": "ReadDiscreteInputs"
+              },
+              {
+                "parameter": "FunctionCode",
+                "comparison": "equals",
                 "value": "ReadHolding"
+              },
+              {
+                "parameter": "FunctionCode",
+                "comparison": "equals",
+                "value": "ReadInputRegisters"
               }
             ]
           },
@@ -69746,7 +69790,17 @@
               {
                 "parameter": "FunctionCode",
                 "comparison": "equals",
+                "value": "ReadDiscreteInputs"
+              },
+              {
+                "parameter": "FunctionCode",
+                "comparison": "equals",
                 "value": "ReadHolding"
+              },
+              {
+                "parameter": "FunctionCode",
+                "comparison": "equals",
+                "value": "ReadInputRegisters"
               }
             ]
           },
@@ -69761,7 +69815,17 @@
               {
                 "parameter": "FunctionCode",
                 "comparison": "equals",
+                "value": "ReadDiscreteInputs"
+              },
+              {
+                "parameter": "FunctionCode",
+                "comparison": "equals",
                 "value": "ReadHolding"
+              },
+              {
+                "parameter": "FunctionCode",
+                "comparison": "equals",
+                "value": "ReadInputRegisters"
               }
             ]
           },
@@ -69788,8 +69852,11 @@
           "satisfiedByInputPorts": []
         }
       ],
-      "generationDependencies": [],
-      "generationFingerprint": "70A3A275048CDEE59B005399D1F42897446311BB030DF5A14E86C229FADCED99",
+      "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
+      ],
+      "generationFingerprint": "93783920A74A6BA8BDAC22564483243F6F275E3D1DD9B9F1AB25C0F39E4171D3",
       "docPath": "算子资料/算子名片/ModbusCommunication.md"
     },
     {
@@ -69817,7 +69884,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "2.0.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -69829,7 +69896,7 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "基于自研 PlcComm 协议栈与连接池租约的欧姆龙 FINS/TCP 受控通信",
+      "algorithm": "基于自研 PlcComm 协议栈与统一连接池的欧姆龙 FINS/TCP 受控通信",
       "inputPorts": [
         {
           "name": "Data",
@@ -69845,7 +69912,7 @@
           "displayName": "响应",
           "dataType": "String",
           "isRequired": false,
-          "description": "从欧姆龙 PLC 读取并按授权类型解码后的值文本，或写入成功回显的文本值。"
+          "description": "从欧姆龙 PLC 读取并按授权类型解码后的标量/数组/字符串文本，或写入成功回显的文本值。"
         },
         {
           "name": "Status",
@@ -69991,7 +70058,7 @@
           "name": "PollingTimeout",
           "displayName": "等待超时(ms)",
           "dataType": "int",
-          "description": "最长等待时间（毫秒）",
+          "description": "最长等待时间（毫秒，范围 100~300000）",
           "defaultValue": "30000",
           "min": "100",
           "max": "300000",
@@ -70002,7 +70069,7 @@
           "name": "PollingInterval",
           "displayName": "轮询间隔(ms)",
           "dataType": "int",
-          "description": "每次读取间隔（毫秒）",
+          "description": "每次读取间隔（毫秒，范围 10~5000）",
           "defaultValue": "50",
           "min": "10",
           "max": "5000",
@@ -70451,8 +70518,16 @@
           "satisfiedByInputPorts": []
         }
       ],
-      "generationDependencies": [],
-      "generationFingerprint": "3A9DAA1BEC3F14CC8BE1040DBDDCFD8507D7FD1407228B7223F17E2025AC0A15",
+      "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.PlcComm/Omron/FinsAddressParser.cs",
+        "source:ClearVision.Product/src/ClearVision.PlcComm/Omron/FinsFrameBuilder.cs",
+        "source:ClearVision.Product/src/ClearVision.PlcComm/Omron/OmronFinsClient.cs",
+        "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.PlcCommunicationOperatorBase",
+        "type:ClearVision.Product.Infrastructure.Operators.PlcOperatorParameterContract"
+      ],
+      "generationFingerprint": "436AABF10A0EDF573588BB98CA379DB79D26E83D4800EB8822D650F5F93D16A0",
       "docPath": "算子资料/算子名片/OmronFinsCommunication.md"
     },
     {
@@ -70480,7 +70555,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "2.0.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -70492,31 +70567,45 @@
         "生命周期:Stable",
         "算法类型:第三方SDK"
       ],
-      "algorithm": "基于共享串口池租约与定界符/字节间静默防截断拼包的 RS-232/485 通信",
+      "algorithm": "基于 KeyedConnectionPool 独占租约与单调超时预算/定界符截断拼包的 RS-232/485 串口通信",
       "inputPorts": [
         {
           "name": "Data",
           "displayName": "发送数据",
           "dataType": "Any",
           "isRequired": false,
-          "description": "可选的上游动态发送内容（按 Data > JudgmentValue > Value 优先级读取，非空时覆盖静态 SendData）。"
+          "description": "可选的上游动态发送内容（按 Data > JudgmentValue > Value 优先级读取，非空时覆盖静态 SendData；非字符串复合对象自动 JSON 序列化）。"
         }
       ],
       "outputPorts": [
         {
           "name": "Response",
-          "displayName": "接收数据",
-          "dataType": "Any",
+          "displayName": "响应内容",
+          "dataType": "String",
           "isRequired": false,
-          "description": "解码后的串口响应字符串（HEX 模式下输出以空格分隔的大写十六进制字节串，无回包时为空字符串）。"
+          "description": "接收到的串口响应内容（Text 模式按所选字符编码解码，Hex 模式输出连续大写十六进制字符串；仅发送模式为空字符串）。"
+        },
+        {
+          "name": "IsSuccess",
+          "displayName": "是否成功",
+          "dataType": "Boolean",
+          "isRequired": false,
+          "description": "本次串口通信是否执行成功。"
+        },
+        {
+          "name": "BytesReceived",
+          "displayName": "接收字节数",
+          "dataType": "Integer",
+          "isRequired": false,
+          "description": "本次操作实际接收的完整响应帧原始字节数（仅发送模式为 0）。"
         }
       ],
       "parameters": [
         {
           "name": "ProfileId",
-          "displayName": "串口Profile",
+          "displayName": "串口 Profile",
           "dataType": "string",
-          "description": "服务端预授权的串口资源 Profile 标识（必填，运行时以此配置的物理端口与串口通信参数为准）。",
+          "description": "服务端预授权的串口资源 Profile 标识（必填，物理串口号、波特率、数据位、停止位与校验位均由该 Profile 权威决定）。",
           "defaultValue": "",
           "min": null,
           "max": null,
@@ -70524,88 +70613,89 @@
           "options": null
         },
         {
-          "name": "PortName",
-          "displayName": "串口号",
+          "name": "Operation",
+          "displayName": "操作类型",
+          "dataType": "enum",
+          "description": "串口通信操作模式：发送并接收、仅发送或仅接收。",
+          "defaultValue": "SendAndReceive",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "SendAndReceive",
+              "label": "发送并接收"
+            },
+            {
+              "value": "SendOnly",
+              "label": "仅发送"
+            },
+            {
+              "value": "ReceiveOnly",
+              "label": "仅接收"
+            }
+          ]
+        },
+        {
+          "name": "SendData",
+          "displayName": "发送内容",
           "dataType": "string",
-          "description": "串口设备名称（如 Windows 下 COM1 或 Linux 下 /dev/ttyUSB0，受服务端串口 Profile 绑定管控）。",
-          "defaultValue": "COM1",
+          "description": "未提供上游动态输入时发送的静态内容（文本模式支持 \\r、\\n、\\t、\\\\ 转义；十六进制模式填写偶数位十六进制字节串，支持空格、换行、制表符或连字符分隔）。",
+          "defaultValue": "",
           "min": null,
           "max": null,
           "isRequired": true,
           "options": null
         },
         {
-          "name": "BaudRate",
-          "displayName": "波特率",
+          "name": "DataFormat",
+          "displayName": "数据格式",
           "dataType": "enum",
-          "description": "串口通信每秒传输符号速率（bps，需与下位机硬件设置一致，运行时由所选 Profile 权威决定）。",
-          "defaultValue": "9600",
+          "description": "收发数据格式：文本（按所选字符编码编解码）或十六进制（原始字节流，输出统一大写无空格 HEX）。",
+          "defaultValue": "Text",
           "min": null,
           "max": null,
           "isRequired": true,
           "options": [
             {
-              "value": "9600",
-              "label": "9600波特"
+              "value": "Text",
+              "label": "文本"
             },
             {
-              "value": "19200",
-              "label": "19200波特"
-            },
-            {
-              "value": "38400",
-              "label": "38400波特"
-            },
-            {
-              "value": "57600",
-              "label": "57600波特"
-            },
-            {
-              "value": "115200",
-              "label": "115200波特"
+              "value": "Hex",
+              "label": "十六进制"
             }
           ]
         },
         {
-          "name": "DataBits",
-          "displayName": "数据位",
-          "dataType": "int",
-          "description": "每个串口字符帧包含的数据位长度（范围 5~8 位，常规工业设备为 8 位）。",
-          "defaultValue": "8",
-          "min": "5",
-          "max": "8",
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "StopBits",
-          "displayName": "停止位",
+          "name": "Encoding",
+          "displayName": "字符编码",
           "dataType": "enum",
-          "description": "串口帧尾停止位位数（1 位、1.5 位或 2 位，运行时由所选串口 Profile 权威决定）。",
-          "defaultValue": "One",
+          "description": "文本数据格式下使用的字符编码（UTF-8、ASCII 或 GBK）。",
+          "defaultValue": "UTF8",
           "min": null,
           "max": null,
           "isRequired": true,
           "options": [
             {
-              "value": "One",
-              "label": "1"
+              "value": "UTF8",
+              "label": "UTF-8"
             },
             {
-              "value": "OnePointFive",
-              "label": "1.5"
+              "value": "ASCII",
+              "label": "ASCII"
             },
             {
-              "value": "Two",
-              "label": "2"
+              "value": "GBK",
+              "label": "GBK"
             }
           ]
         },
         {
-          "name": "Parity",
-          "displayName": "校验位",
+          "name": "LineEnding",
+          "displayName": "发送行尾",
           "dataType": "enum",
-          "description": "串口单字节奇偶校验方式（无校验、奇校验或偶校验，运行时由所选串口 Profile 权威决定）。",
+          "description": "文本发送时自动追加至发送内容末尾的行尾控制符。",
           "defaultValue": "None",
           "min": null,
           "max": null,
@@ -70616,20 +70706,24 @@
               "label": "无"
             },
             {
-              "value": "Odd",
-              "label": "奇校验"
+              "value": "CR",
+              "label": "CR(\\r)"
             },
             {
-              "value": "Even",
-              "label": "偶校验"
+              "value": "LF",
+              "label": "LF(\\n)"
+            },
+            {
+              "value": "CRLF",
+              "label": "CRLF(\\r\\n)"
             }
           ]
         },
         {
-          "name": "SendData",
-          "displayName": "发送内容",
+          "name": "FrameDelimiter",
+          "displayName": "接收结束符",
           "dataType": "string",
-          "description": "未提供上游动态输入时发送的静态报文（HEX 模式下填偶数位十六进制字节串，支持空格或连字符分隔）。",
+          "description": "接收响应帧的结束定界符（文本模式支持 \\r、\\n、\\t、\\\\ 转义；十六进制模式填偶数位十六进制字节序列）；命中首次出现位置即截断返回并保留多余尾部。",
           "defaultValue": "",
           "min": null,
           "max": null,
@@ -70637,80 +70731,356 @@
           "options": null
         },
         {
-          "name": "Encoding",
-          "displayName": "编码",
-          "dataType": "enum",
-          "description": "收发报文的字节编解码格式：UTF-8 文本、ASCII 文本或原始十六进制（HEX）字节流。",
-          "defaultValue": "UTF8",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": [
-            {
-              "value": "UTF8",
-              "label": "UTF-8编码"
-            },
-            {
-              "value": "ASCII",
-              "label": "ASCII编码"
-            },
-            {
-              "value": "HEX",
-              "label": "十六进制(HEX)"
-            }
-          ]
-        },
-        {
           "name": "TimeoutMs",
-          "displayName": "超时(毫秒)",
+          "displayName": "总超时(ms)",
           "dataType": "int",
-          "description": "串口底层读写及单次完整响应帧拼包的最大总超时上限（毫秒，范围 100~30000）。",
+          "description": "单次串口收发操作的单一总超时上限（毫秒，范围 100~60000）。",
           "defaultValue": "3000",
           "min": "100",
-          "max": "30000",
+          "max": "60000",
           "isRequired": true,
           "options": null
         },
         {
           "name": "ResponseWaitMs",
-          "displayName": "响应等待(毫秒)",
+          "displayName": "首字节等待(ms)",
           "dataType": "int",
-          "description": "发送完成后等待下位机返回首个响应字节的最长等待时间（毫秒，0~30000，运行时自动钳制不超过 TimeoutMs）。",
-          "defaultValue": "100",
-          "min": "0",
-          "max": "30000",
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "FrameDelimiter",
-          "displayName": "帧尾定界符",
-          "dataType": "string",
-          "description": "文本编码模式下的完整响应帧结束标记（支持 \\r、\\n、\\t 转义），命中后缀即刻结束读取返回；HEX 模式下无效。",
-          "defaultValue": "",
-          "min": null,
-          "max": null,
+          "description": "等待设备返回首个响应字节的最长时间（毫秒，范围 50~60000，受 TimeoutMs 总预算约束）。",
+          "defaultValue": "1000",
+          "min": "50",
+          "max": "60000",
           "isRequired": true,
           "options": null
         },
         {
           "name": "InterCharacterTimeoutMs",
-          "displayName": "字节间超时(毫秒)",
+          "displayName": "字节间静默(ms)",
           "dataType": "int",
-          "description": "未配置帧尾定界符（或处于 HEX 模式）时判定分片报文收齐的字节间最大静默间隔（毫秒，范围 0~1000）。",
-          "defaultValue": "15",
+          "description": "未配置接收结束符时，用于判定分片响应收齐的字节间最大静默间隔（毫秒，范围 0~5000）。",
+          "defaultValue": "30",
           "min": "0",
-          "max": "1000",
+          "max": "5000",
           "isRequired": true,
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "Encoding",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "DataFormat",
+                "comparison": "equals",
+                "value": "Hex"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SERIAL_ENCODING_DISABLED_IN_HEX_FORMAT",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "DataFormat",
+                "comparison": "equals",
+                "value": "Hex"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "DataFormat",
+                "comparison": "equals",
+                "value": "Hex"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "FrameDelimiter",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "SendOnly"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SERIAL_RECEIVE_PARAM_DISABLED_IN_SEND_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "SendOnly"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "SendOnly"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "InterCharacterTimeoutMs",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "SendOnly"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SERIAL_RECEIVE_PARAM_DISABLED_IN_SEND_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "SendOnly"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "SendOnly"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "LineEnding",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "ReceiveOnly"
+              },
+              {
+                "parameter": "DataFormat",
+                "comparison": "equals",
+                "value": "Hex"
+              }
+            ]
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SERIAL_LINE_ENDING_ONLY_FOR_TEXT_SEND",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "ReceiveOnly"
+              },
+              {
+                "parameter": "DataFormat",
+                "comparison": "equals",
+                "value": "Hex"
+              }
+            ]
+          },
+          "ignoredWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "ReceiveOnly"
+              },
+              {
+                "parameter": "DataFormat",
+                "comparison": "equals",
+                "value": "Hex"
+              }
+            ]
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "ProfileId",
+          "requiredPolicy": "required",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": "serial_profile",
+          "reasonCode": "SERIAL_PROFILE_REQUIRED",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "ResponseWaitMs",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "SendOnly"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SERIAL_RECEIVE_PARAM_DISABLED_IN_SEND_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "SendOnly"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "SendOnly"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "SendData",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "ReceiveOnly"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SERIAL_SEND_DATA_DISABLED_IN_RECEIVE_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "ReceiveOnly"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "ReceiveOnly"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": [
+            "Data"
+          ]
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [],
-      "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "F2EB0421F3B80BCA2318045B3CA5949C1FB39DA6ECAA0CF02867A16C1C9445A9",
+      "resourceRequirements": [
+        {
+          "parameter": "ProfileId",
+          "resourceKind": "serial_profile",
+          "reasonCode": "SERIAL_PROFILE_REQUIRED",
+          "atLeastOneGroup": null,
+          "requiredWhen": null,
+          "satisfiedByInputPorts": []
+        }
+      ],
+      "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
+      ],
+      "generationFingerprint": "1E75775A241C653B6BA84F647A284C156B33F6E9D27CE18666516807B7BCB695",
       "docPath": "算子资料/算子名片/SerialCommunication.md"
     },
     {
@@ -70738,7 +71108,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "2.0.0",
       "keywords": [
         "西门子S7"
       ],
@@ -70752,7 +71122,7 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "基于自研 PlcComm 协议栈与连接池租约的西门子 S7 ISO-on-TCP 受控通信",
+      "algorithm": "基于自研 PlcComm 协议栈与统一连接池的西门子 S7 ISO-on-TCP 受控通信",
       "inputPorts": [
         {
           "name": "Data",
@@ -70768,7 +71138,7 @@
           "displayName": "响应",
           "dataType": "String",
           "isRequired": false,
-          "description": "从西门子 S7 PLC 读取并按授权类型转换后的数值/布尔/字符串，或写入成功的回显值。"
+          "description": "从西门子 S7 PLC 读取并按授权类型转换后的数值/数组/布尔/字符串，或写入成功的回显值。"
         },
         {
           "name": "Status",
@@ -70798,6 +71168,17 @@
           "defaultValue": "DB1.DBW100",
           "min": null,
           "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "Length",
+          "displayName": "读取长度",
+          "dataType": "int",
+          "description": "Read 模式下连续读取的元素个数或 S7 STRING 最大字符数（范围 1~999，String 上限 254，不得超过服务端 Profile 授权上限）。",
+          "defaultValue": "1",
+          "min": "1",
+          "max": "999",
           "isRequired": true,
           "options": null
         },
@@ -70903,7 +71284,7 @@
           "name": "PollingTimeout",
           "displayName": "等待超时(ms)",
           "dataType": "int",
-          "description": "最长等待时间（毫秒）",
+          "description": "最长等待时间（毫秒，范围 100~300000）",
           "defaultValue": "30000",
           "min": "100",
           "max": "300000",
@@ -70914,7 +71295,7 @@
           "name": "PollingInterval",
           "displayName": "轮询间隔(ms)",
           "dataType": "int",
-          "description": "每次读取间隔（毫秒）",
+          "description": "每次读取间隔（毫秒，范围 10~5000）",
           "defaultValue": "50",
           "min": "10",
           "max": "5000",
@@ -70938,6 +71319,50 @@
           "visibleWhen": null,
           "hiddenWhen": null,
           "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "Length",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "Read"
+              }
+            ],
+            "any": null
+          },
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SIEMENS_READ_LENGTH_ONLY_FOR_READ",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "Read"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "Read"
+              }
+            ],
+            "any": null
+          },
           "satisfiedByInputPorts": null
         },
         {
@@ -71319,8 +71744,15 @@
           "satisfiedByInputPorts": []
         }
       ],
-      "generationDependencies": [],
-      "generationFingerprint": "FCC3CAF9C0C46C78945A5EAA28C382CC37EC1CE9148A5AFC87B273777E973325",
+      "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.PlcComm/Siemens/S7AddressParser.cs",
+        "source:ClearVision.Product/src/ClearVision.PlcComm/Siemens/SiemensS7Client.cs",
+        "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.PlcCommunicationOperatorBase",
+        "type:ClearVision.Product.Infrastructure.Operators.PlcOperatorParameterContract"
+      ],
+      "generationFingerprint": "C6CB5FF463543DAAE0E9F2AEADE9E5D768138628CDED5352D65D6E106763D6E3",
       "docPath": "算子资料/算子名片/SiemensS7Communication.md"
     },
     {
@@ -71329,7 +71761,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "TCP通信",
-      "description": "TCP/IP网络通信",
+      "description": "基于服务端 TCP Profile 执行发送与接收通信",
       "categoryId": "Communication",
       "categoryOrder": 13,
       "category": "通信",
@@ -71348,7 +71780,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "2.0.0",
       "keywords": [
         "Communication",
         "IP",
@@ -71370,537 +71802,241 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "基于全局 TCP 设备管理器的模板报文渲染、多模式结构化响应解析与判定",
+      "algorithm": "基于全局 TCP 设备管理器的 Profile 化收发通信",
       "inputPorts": [
         {
           "name": "Data",
-          "displayName": "数据",
+          "displayName": "发送数据",
           "dataType": "Any",
           "isRequired": false,
-          "description": "可选的上游输入载荷；用于直接作为发送文本（未启用固定发送数据时），或为 PayloadTemplate 提供 {Data} 及子字段占位符数据源。"
+          "description": "可选的上游发送数据；非仅接收模式下非空时优先于静态 SendData 发送（字符串直发，非字符串 JSON 序列化）。"
         }
       ],
       "outputPorts": [
         {
           "name": "Response",
-          "displayName": "响应",
+          "displayName": "响应内容",
           "dataType": "String",
           "isRequired": false,
-          "description": "从 TCP 设备接收到的未经裁剪的原始响应字符串（不等待响应时为空）。"
+          "description": "接收并解码后的响应字符串（仅发送模式为空字符串）。"
         },
         {
-          "name": "Status",
-          "displayName": "状态",
+          "name": "IsSuccess",
+          "displayName": "是否成功",
           "dataType": "Boolean",
           "isRequired": false,
-          "description": "综合通信状态：底层收发成功、满足解析策略且响应判定通过（ResponseAccepted=true）时为 true。"
+          "description": "本次 TCP 通信操作是否成功完成。"
         },
         {
-          "name": "NormalizedResponse",
-          "displayName": "归一化响应",
-          "dataType": "String",
+          "name": "BytesReceived",
+          "displayName": "接收字节数",
+          "dataType": "Integer",
           "isRequired": false,
-          "description": "经可选空白裁剪与 ResponseStartMarker/ResponseEndMarker 帧起止标记截取后的归一化响应文本。"
-        },
-        {
-          "name": "RequestPayload",
-          "displayName": "请求报文",
-          "dataType": "String",
-          "isRequired": false,
-          "description": "经模板渲染与可选转义序列解码后实际发往对端的最终请求报文字符串。"
-        },
-        {
-          "name": "ParseSuccess",
-          "displayName": "解析成功",
-          "dataType": "Boolean",
-          "isRequired": false,
-          "description": "按配置的 ResponseParseMode 解析响应且所有 RequiredResponseFields 均存在时为 true。"
-        },
-        {
-          "name": "ParsedValue",
-          "displayName": "解析值",
-          "dataType": "Any",
-          "isRequired": false,
-          "description": "结构化响应解析提取出的主目标字段值（不解析模式下等于归一化响应文本）。"
-        },
-        {
-          "name": "ParsedFields",
-          "displayName": "解析字段",
-          "dataType": "Any",
-          "isRequired": false,
-          "description": "结构化响应解析提取出的全部命名字段字典（Dictionary<string, object>，忽略键名大小写）。"
-        },
-        {
-          "name": "ParseError",
-          "displayName": "解析错误",
-          "dataType": "String",
-          "isRequired": false,
-          "description": "响应结构化解析失败或缺少必需响应字段时的错误诊断文本；成功时为空字符串。"
-        },
-        {
-          "name": "MissingResponseFields",
-          "displayName": "缺失响应字段",
-          "dataType": "Any",
-          "isRequired": false,
-          "description": "在 RequiredResponseFields 中声明但实际响应解析结果中缺失的字段名列表。"
-        },
-        {
-          "name": "ResponseAccepted",
-          "displayName": "响应通过",
-          "dataType": "Boolean",
-          "isRequired": false,
-          "description": "响应内容是否同时满足 ExpectedResponse 期望匹配且未命中 RejectedResponse 拒绝匹配。"
-        },
-        {
-          "name": "ResponseMatchError",
-          "displayName": "响应匹配错误",
-          "dataType": "String",
-          "isRequired": false,
-          "description": "响应未满足期望条件、命中拒绝条件或匹配正则异常时的诊断说明；通过时为空字符串。"
-        },
-        {
-          "name": "ResponseMatchValue",
-          "displayName": "响应匹配值",
-          "dataType": "String",
-          "isRequired": false,
-          "description": "按 ResponseMatchSource 选定并实际参与期望/拒绝规则比对的源文本值。"
+          "description": "实际从对端接收到的原始字节数（仅发送模式为 0）。"
         }
       ],
       "parameters": [
         {
           "name": "ProfileId",
-          "displayName": "全局Profile",
+          "displayName": "通讯 Profile",
           "dataType": "string",
-          "description": "全局 TCP/机器人设备管理器中预配置的权威连接 Profile 标识（必填，禁止直填裸 IP 与端口）。",
+          "description": "服务端预配置的权威 TCP 通讯 Profile 标识（必填）。",
           "defaultValue": "",
           "min": null,
           "max": null,
           "isRequired": true,
           "options": null
+        },
+        {
+          "name": "Operation",
+          "displayName": "操作类型",
+          "dataType": "enum",
+          "description": "选择 TCP 通信操作类型。",
+          "defaultValue": "SendAndReceive",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "SendAndReceive",
+              "label": "发送并接收"
+            },
+            {
+              "value": "SendOnly",
+              "label": "仅发送"
+            },
+            {
+              "value": "ReceiveOnly",
+              "label": "仅接收"
+            }
+          ]
         },
         {
           "name": "SendData",
-          "displayName": "发送数据",
+          "displayName": "发送内容",
           "dataType": "string",
-          "description": "未配置 PayloadTemplate 时使用的静态发送报文（启用 UseFixedSendData 或无上游 Data 输入时生效）。",
+          "description": "未提供上游 Data 输入时的静态发送内容（文本模式支持 \\r、\\n、\\t、\\\\ 转义）。",
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
-          "name": "UseFixedSendData",
-          "displayName": "固定发送数据",
-          "dataType": "bool",
-          "description": "未配置报文模板时，设为 true 强制发送静态 SendData 而忽略上游 Data 端口输入。",
-          "defaultValue": "false",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "PayloadTemplate",
-          "displayName": "报文模板",
-          "dataType": "string",
-          "description": "支持 {Data}、{Field.SubField} 占位符的动态请求报文模板；非空时优先于 SendData 掌控发送内容生成。",
-          "defaultValue": "",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "DecodeEscapeSequences",
-          "displayName": "解码转义序列",
-          "dataType": "bool",
-          "description": "启用后解析发送报文、分隔符和匹配条件中的 \\r、\\n、\\xHH 等转义序列。",
-          "defaultValue": "false",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "WaitResponse",
-          "displayName": "等待响应",
-          "dataType": "bool",
-          "description": "发送报文后是否阻塞等待对端返回响应帧；关闭时仅执行单向发送并跳过后续响应解析与匹配。",
-          "defaultValue": "true",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseTimeoutMs",
-          "displayName": "响应超时(ms)",
-          "dataType": "int",
-          "description": "启用 WaitResponse 时等待对端返回响应帧的最大超时时间（毫秒，范围 100~600000）。",
-          "defaultValue": "5000",
-          "min": "100",
-          "max": "600000",
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "FailOnUnresolvedPayloadPlaceholder",
-          "displayName": "报文占位符未解析时失败",
-          "dataType": "bool",
-          "description": "启用后，请求报文模板中存在未解析占位符时执行失败。",
-          "defaultValue": "true",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "FailOnParseError",
-          "displayName": "解析错误时失败",
-          "dataType": "bool",
-          "description": "启用后，响应解析失败时执行失败。",
-          "defaultValue": "false",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "FailOnUnexpectedResponse",
-          "displayName": "非预期响应时失败",
-          "dataType": "bool",
-          "description": "启用后，响应未满足期望或命中拒绝条件时执行失败。",
-          "defaultValue": "false",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseParseMode",
-          "displayName": "响应解析模式",
+          "name": "DataFormat",
+          "displayName": "数据格式",
           "dataType": "enum",
-          "description": "选择响应解析方式：不解析、JSON路径、键值对、正则、分隔符或固定宽度。",
-          "defaultValue": "None",
+          "description": "收发报文的数据格式。",
+          "defaultValue": "Text",
           "min": null,
           "max": null,
           "isRequired": true,
           "options": [
             {
-              "value": "None",
-              "label": "无"
+              "value": "Text",
+              "label": "文本"
             },
             {
-              "value": "JsonPath",
-              "label": "JSON路径"
-            },
-            {
-              "value": "KeyValue",
-              "label": "键值对解析"
-            },
-            {
-              "value": "Regex",
-              "label": "正则"
-            },
-            {
-              "value": "Delimited",
-              "label": "分隔符解析"
-            },
-            {
-              "value": "FixedWidth",
-              "label": "固定宽度解析"
+              "value": "Hex",
+              "label": "十六进制"
             }
           ]
         },
         {
-          "name": "ResponseFieldName",
-          "displayName": "响应字段名",
+          "name": "Encoding",
+          "displayName": "字符编码",
+          "dataType": "enum",
+          "description": "文本模式下的字符编码（Profile 表示跟随所选 TCP Profile 配置）。",
+          "defaultValue": "Profile",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "Profile",
+              "label": "跟随Profile"
+            },
+            {
+              "value": "UTF8",
+              "label": "UTF-8"
+            },
+            {
+              "value": "ASCII",
+              "label": "ASCII"
+            },
+            {
+              "value": "GBK",
+              "label": "GBK"
+            }
+          ]
+        },
+        {
+          "name": "ReceiveEndMode",
+          "displayName": "接收结束条件",
+          "dataType": "enum",
+          "description": "接收响应时的帧结束判定方式。",
+          "defaultValue": "Profile",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "Profile",
+              "label": "跟随Profile"
+            },
+            {
+              "value": "Raw",
+              "label": "自动断帧(Raw)"
+            },
+            {
+              "value": "Line",
+              "label": "按行结束"
+            },
+            {
+              "value": "Delimiter",
+              "label": "自定义分隔符"
+            },
+            {
+              "value": "FixedLength",
+              "label": "固定字节长度"
+            }
+          ]
+        },
+        {
+          "name": "Delimiter",
+          "displayName": "结束分隔符",
           "dataType": "string",
-          "description": "单字段解析目标，例如 JSONPath 或解析字段名。",
-          "defaultValue": "",
+          "description": "自定义分隔符模式下的帧结束标记（支持 \\r、\\n、\\t、\\\\ 转义）。",
+          "defaultValue": "\\r\\n",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
-          "name": "ResponseFieldNames",
-          "displayName": "响应字段名列表",
-          "dataType": "string",
-          "description": "多字段解析名称列表，通常用逗号分隔。",
-          "defaultValue": "",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "RequiredResponseFields",
-          "displayName": "必需响应字段",
-          "dataType": "string",
-          "description": "必需响应字段列表，缺失时记录 MissingResponseFields。",
-          "defaultValue": "",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseFieldWidths",
-          "displayName": "响应字段宽度",
-          "dataType": "string",
-          "description": "固定宽度解析时每个字段的字符宽度列表。",
-          "defaultValue": "",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseRegexPattern",
-          "displayName": "响应正则表达式",
-          "dataType": "string",
-          "description": "正则解析或正则匹配使用的表达式。",
-          "defaultValue": "",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseRegexIgnoreCase",
-          "displayName": "响应正则忽略大小写",
-          "dataType": "bool",
-          "description": "启用后，响应正则解析忽略大小写。",
-          "defaultValue": "false",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseKeyValuePairDelimiter",
-          "displayName": "响应键值对分隔符",
-          "dataType": "string",
-          "description": "键值对响应中不同键值对之间的主分隔符。",
-          "defaultValue": ";",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseKeyValuePairDelimiters",
-          "displayName": "附加键值对分隔符",
-          "dataType": "string",
-          "description": "键值对响应的附加分隔符，多个值用 | 分隔。",
-          "defaultValue": "",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseKeyValueSeparator",
-          "displayName": "响应键值分隔符",
-          "dataType": "string",
-          "description": "键和值之间的主分隔符。",
-          "defaultValue": "=",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseKeyValueSeparators",
-          "displayName": "附加键值分隔符",
-          "dataType": "string",
-          "description": "键和值之间的附加分隔符，多个值用 | 分隔。",
-          "defaultValue": "",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseDelimiter",
-          "displayName": "响应分隔符",
-          "dataType": "string",
-          "description": "分隔符解析时使用的主分隔符。",
-          "defaultValue": ",",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseDelimiters",
-          "displayName": "附加响应分隔符",
-          "dataType": "string",
-          "description": "分隔符解析时使用的附加分隔符，多个值用 | 分隔。",
-          "defaultValue": "",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseIndex",
-          "displayName": "响应字段索引",
+          "name": "FixedLength",
+          "displayName": "固定接收长度",
           "dataType": "int",
-          "description": "分隔符解析时选取的字段索引，从 0 开始。",
+          "description": "固定字节长度模式下需接收的字节数（1~1048576）。",
           "defaultValue": "0",
           "min": "0",
-          "max": "4096",
-          "isRequired": true,
+          "max": "1048576",
+          "isRequired": false,
           "options": null
         },
         {
-          "name": "TrimResponseBeforeParse",
-          "displayName": "解析前裁剪响应",
+          "name": "StripDelimiter",
+          "displayName": "移除结束符",
           "dataType": "bool",
-          "description": "解析前先裁剪响应两端空白字符。",
-          "defaultValue": "false",
+          "description": "启用后自动移除按行或自定义分隔符响应末尾的结束符。",
+          "defaultValue": "true",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
-          "name": "ResponseStartMarker",
-          "displayName": "响应起始标记",
-          "dataType": "string",
-          "description": "响应帧起始标记，配置后仅截取标记后的内容。",
-          "defaultValue": "",
-          "min": null,
-          "max": null,
-          "isRequired": true,
+          "name": "TimeoutMs",
+          "displayName": "超时时间(ms)",
+          "dataType": "int",
+          "description": "单次操作超时时间（毫秒）；0 表示跟随所选 TCP Profile 超时配置。",
+          "defaultValue": "0",
+          "min": "0",
+          "max": "600000",
+          "isRequired": false,
           "options": null
-        },
-        {
-          "name": "ResponseEndMarker",
-          "displayName": "响应结束标记",
-          "dataType": "string",
-          "description": "响应帧结束标记，配置后仅截取标记前的内容。",
-          "defaultValue": "",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "FailOnMissingResponseFrame",
-          "displayName": "缺失响应帧时失败",
-          "dataType": "bool",
-          "description": "启用后，响应未找到配置的起止标记时执行失败。",
-          "defaultValue": "false",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ExpectedResponse",
-          "displayName": "期望响应",
-          "dataType": "string",
-          "description": "期望响应内容；配置后用于判断响应是否通过。",
-          "defaultValue": "",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "RejectedResponse",
-          "displayName": "拒绝响应",
-          "dataType": "string",
-          "description": "拒绝响应内容；命中后 ResponseAccepted 为 false。",
-          "defaultValue": "",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseMatchMode",
-          "displayName": "响应匹配模式",
-          "dataType": "enum",
-          "description": "响应判断方式：包含、等于、开头、结尾或正则。",
-          "defaultValue": "Contains",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": [
-            {
-              "value": "Contains",
-              "label": "包含"
-            },
-            {
-              "value": "Equals",
-              "label": "等于"
-            },
-            {
-              "value": "StartsWith",
-              "label": "开头匹配"
-            },
-            {
-              "value": "EndsWith",
-              "label": "结尾匹配"
-            },
-            {
-              "value": "Regex",
-              "label": "正则"
-            }
-          ]
-        },
-        {
-          "name": "ResponseMatchIgnoreCase",
-          "displayName": "响应匹配忽略大小写",
-          "dataType": "bool",
-          "description": "启用后，期望/拒绝响应匹配忽略大小写。",
-          "defaultValue": "false",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "ResponseMatchSource",
-          "displayName": "响应匹配来源",
-          "dataType": "enum",
-          "description": "选择响应判断的数据来源：原始响应、归一化响应或解析值。",
-          "defaultValue": "Response",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": [
-            {
-              "value": "Response",
-              "label": "原始响应"
-            },
-            {
-              "value": "NormalizedResponse",
-              "label": "归一化响应"
-            },
-            {
-              "value": "ParsedValue",
-              "label": "解析值"
-            }
-          ]
         }
       ],
       "parameterConditions": [
         {
-          "parameter": "ExpectedResponse",
-          "requiredPolicy": "optional",
-          "requiredWhen": null,
+          "parameter": "Delimiter",
+          "requiredPolicy": "metadata",
+          "requiredWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "SendOnly"
+              },
+              {
+                "parameter": "ReceiveEndMode",
+                "comparison": "equals",
+                "value": "Delimiter"
+              }
+            ],
+            "any": null
+          },
           "enabledWhen": {
             "all": [
               {
-                "parameter": "WaitResponse",
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "SendOnly"
+              },
+              {
+                "parameter": "ReceiveEndMode",
                 "comparison": "equals",
-                "value": true
+                "value": "Delimiter"
               }
             ],
             "any": null
@@ -71911,48 +72047,67 @@
           "aliasFor": null,
           "deprecated": false,
           "resourceKind": null,
-          "reasonCode": "TCP_EXPECTED_RESPONSE_ONLY_WHEN_WAITING",
+          "reasonCode": "TCP_DELIMITER_REQUIRED_FOR_DELIMITER_MODE",
           "visibleWhen": null,
           "hiddenWhen": null,
           "ignoredWhen": null,
           "satisfiedByInputPorts": null
         },
         {
-          "parameter": "FailOnMissingResponseFrame",
+          "parameter": "Encoding",
           "requiredPolicy": "metadata",
           "requiredWhen": null,
-          "enabledWhen": {
+          "enabledWhen": null,
+          "disabledWhen": {
             "all": [
               {
-                "parameter": "WaitResponse",
+                "parameter": "DataFormat",
                 "comparison": "equals",
-                "value": true
+                "value": "Hex"
               }
             ],
             "any": null
           },
-          "disabledWhen": null,
           "atLeastOneGroup": null,
           "mutuallyExclusiveGroup": null,
           "aliasFor": null,
           "deprecated": false,
           "resourceKind": null,
-          "reasonCode": "TCP_RESPONSE_FRAME_POLICY_ONLY_WHEN_WAITING",
+          "reasonCode": "TCP_ENCODING_DISABLED_FOR_HEX",
           "visibleWhen": null,
           "hiddenWhen": null,
           "ignoredWhen": null,
           "satisfiedByInputPorts": null
         },
         {
-          "parameter": "FailOnParseError",
+          "parameter": "FixedLength",
           "requiredPolicy": "metadata",
-          "requiredWhen": null,
+          "requiredWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "SendOnly"
+              },
+              {
+                "parameter": "ReceiveEndMode",
+                "comparison": "equals",
+                "value": "FixedLength"
+              }
+            ],
+            "any": null
+          },
           "enabledWhen": {
             "all": [
               {
-                "parameter": "WaitResponse",
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "SendOnly"
+              },
+              {
+                "parameter": "ReceiveEndMode",
                 "comparison": "equals",
-                "value": true
+                "value": "FixedLength"
               }
             ],
             "any": null
@@ -71963,33 +72118,7 @@
           "aliasFor": null,
           "deprecated": false,
           "resourceKind": null,
-          "reasonCode": "TCP_PARSE_FAILURE_POLICY_ONLY_WHEN_WAITING",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "FailOnUnexpectedResponse",
-          "requiredPolicy": "metadata",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_RESPONSE_FAILURE_POLICY_ONLY_WHEN_WAITING",
+          "reasonCode": "TCP_FIXED_LENGTH_REQUIRED_FOR_FIXED_LENGTH_MODE",
           "visibleWhen": null,
           "hiddenWhen": null,
           "ignoredWhen": null,
@@ -72013,772 +72142,16 @@
           "satisfiedByInputPorts": null
         },
         {
-          "parameter": "RejectedResponse",
-          "requiredPolicy": "optional",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_REJECTED_RESPONSE_ONLY_WHEN_WAITING",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "RequiredResponseFields",
-          "requiredPolicy": "optional",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_REQUIRED_RESPONSE_FIELDS_ONLY_WHEN_WAITING",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseDelimiter",
-          "requiredPolicy": "metadata",
-          "requiredWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "Delimited"
-              }
-            ],
-            "any": null
-          },
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "Delimited"
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": "tcp-response-delimiters",
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_DELIMITER_ONLY_FOR_DELIMITED_PARSE",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseDelimiters",
-          "requiredPolicy": "metadata",
-          "requiredWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "Delimited"
-              }
-            ],
-            "any": null
-          },
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "Delimited"
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": "tcp-response-delimiters",
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_DELIMITERS_ONLY_FOR_DELIMITED_PARSE",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseEndMarker",
-          "requiredPolicy": "optional",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_RESPONSE_FRAME_ONLY_WHEN_WAITING",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseFieldName",
-          "requiredPolicy": "optional",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "not-equals",
-                "value": "None"
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_RESPONSE_FIELD_ONLY_WHEN_PARSING",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseFieldNames",
-          "requiredPolicy": "optional",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              }
-            ],
-            "any": [
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "Delimited"
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "FixedWidth"
-              }
-            ]
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_RESPONSE_FIELD_NAMES_ONLY_FOR_POSITIONAL_PARSE",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseFieldWidths",
-          "requiredPolicy": "metadata",
-          "requiredWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "FixedWidth"
-              }
-            ],
-            "any": null
-          },
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "FixedWidth"
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_FIXED_WIDTHS_REQUIRED_FOR_FIXED_WIDTH_PARSE",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseIndex",
-          "requiredPolicy": "metadata",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              }
-            ],
-            "any": [
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "Delimited"
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "FixedWidth"
-              }
-            ]
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_RESPONSE_INDEX_ONLY_FOR_POSITIONAL_PARSE",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseKeyValuePairDelimiter",
-          "requiredPolicy": "metadata",
-          "requiredWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "KeyValue"
-              }
-            ],
-            "any": null
-          },
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "KeyValue"
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": "tcp-key-value-pair-delimiters",
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_KEY_VALUE_PAIR_DELIMITER_ONLY_FOR_KEY_VALUE_PARSE",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseKeyValuePairDelimiters",
-          "requiredPolicy": "metadata",
-          "requiredWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "KeyValue"
-              }
-            ],
-            "any": null
-          },
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "KeyValue"
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": "tcp-key-value-pair-delimiters",
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_KEY_VALUE_PAIR_DELIMITERS_ONLY_FOR_KEY_VALUE_PARSE",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseKeyValueSeparator",
-          "requiredPolicy": "metadata",
-          "requiredWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "KeyValue"
-              }
-            ],
-            "any": null
-          },
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "KeyValue"
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": "tcp-key-value-separators",
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_KEY_VALUE_SEPARATOR_ONLY_FOR_KEY_VALUE_PARSE",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseKeyValueSeparators",
-          "requiredPolicy": "metadata",
-          "requiredWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "KeyValue"
-              }
-            ],
-            "any": null
-          },
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "KeyValue"
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": "tcp-key-value-separators",
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_KEY_VALUE_SEPARATORS_ONLY_FOR_KEY_VALUE_PARSE",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseMatchIgnoreCase",
-          "requiredPolicy": "metadata",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_RESPONSE_MATCH_ONLY_WHEN_WAITING",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseMatchMode",
-          "requiredPolicy": "metadata",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_RESPONSE_MATCH_ONLY_WHEN_WAITING",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseMatchSource",
-          "requiredPolicy": "metadata",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_RESPONSE_MATCH_ONLY_WHEN_WAITING",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseParseMode",
-          "requiredPolicy": "metadata",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_RESPONSE_PARSE_ONLY_WHEN_WAITING",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseRegexIgnoreCase",
-          "requiredPolicy": "metadata",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "Regex"
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_REGEX_OPTIONS_ONLY_FOR_REGEX_PARSE",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseRegexPattern",
-          "requiredPolicy": "metadata",
-          "requiredWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "Regex"
-              }
-            ],
-            "any": null
-          },
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              },
-              {
-                "parameter": "ResponseParseMode",
-                "comparison": "equals",
-                "value": "Regex"
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_REGEX_PATTERN_REQUIRED_FOR_REGEX_PARSE",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseStartMarker",
-          "requiredPolicy": "optional",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_RESPONSE_FRAME_ONLY_WHEN_WAITING",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "ResponseTimeoutMs",
-          "requiredPolicy": "metadata",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_RESPONSE_TIMEOUT_ONLY_WHEN_WAITING",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "TrimResponseBeforeParse",
-          "requiredPolicy": "metadata",
-          "requiredWhen": null,
-          "enabledWhen": {
-            "all": [
-              {
-                "parameter": "WaitResponse",
-                "comparison": "equals",
-                "value": true
-              }
-            ],
-            "any": null
-          },
-          "disabledWhen": null,
-          "atLeastOneGroup": null,
-          "mutuallyExclusiveGroup": null,
-          "aliasFor": null,
-          "deprecated": false,
-          "resourceKind": null,
-          "reasonCode": "TCP_RESPONSE_TRIM_ONLY_WHEN_WAITING",
-          "visibleWhen": null,
-          "hiddenWhen": null,
-          "ignoredWhen": null,
-          "satisfiedByInputPorts": null
-        },
-        {
-          "parameter": "UseFixedSendData",
+          "parameter": "ReceiveEndMode",
           "requiredPolicy": "metadata",
           "requiredWhen": null,
           "enabledWhen": null,
           "disabledWhen": {
             "all": [
               {
-                "parameter": "PayloadTemplate",
-                "comparison": "not-empty",
-                "value": null
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "SendOnly"
               }
             ],
             "any": null
@@ -72788,7 +72161,59 @@
           "aliasFor": null,
           "deprecated": false,
           "resourceKind": null,
-          "reasonCode": "TCP_PAYLOAD_TEMPLATE_OWNS_PAYLOAD_SELECTION",
+          "reasonCode": "TCP_RECEIVE_MODE_DISABLED_FOR_SEND_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "SendData",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "ReceiveOnly"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "TCP_SEND_DATA_DISABLED_FOR_RECEIVE_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "StripDelimiter",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "SendOnly"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "TCP_STRIP_DELIMITER_DISABLED_FOR_SEND_ONLY",
           "visibleWhen": null,
           "hiddenWhen": null,
           "ignoredWhen": null,
@@ -72807,8 +72232,11 @@
           "satisfiedByInputPorts": []
         }
       ],
-      "generationDependencies": [],
-      "generationFingerprint": "72406A18F0EA6FF4ECF66ABE338B81149193E650B558647936156C36B96A5C37",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
+        "type:ClearVision.Product.Infrastructure.Services.TcpDeviceManager"
+      ],
+      "generationFingerprint": "DD195B07D79BC4C6AE63CE8345B308E87DFA4593742D61374C76B5065D0B22E1",
       "docPath": "算子资料/算子名片/TcpCommunication.md"
     },
     {
@@ -72931,7 +72359,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.2.0",
       "keywords": [
         "MySQL",
         "SQL",
@@ -73048,8 +72476,10 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "BC429BA83E971EFCA2BDB704AD6FC66E83B92237F4975F8E3FF2482CD42589AA",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
+      ],
+      "generationFingerprint": "A625ED041B221354A8CB0CEFAD5722C85C3A314911BB69F507DA526D725CAB43",
       "docPath": "算子资料/算子名片/DatabaseWrite.md"
     },
     {
@@ -73719,7 +73149,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.2",
+      "version": "1.0.3",
       "keywords": [
         "export csv",
         "json export",
@@ -73879,8 +73309,10 @@
           "satisfiedByInputPorts": []
         }
       ],
-      "generationDependencies": [],
-      "generationFingerprint": "DC1AAF879720B2B189BBAB0092CB0440B8E276A18FFB1D163CBF0A1BBD339ED9",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
+      ],
+      "generationFingerprint": "68DDF5C5437F4331FD6ED9AD7EEAF1C364B67498F394E93844B8C5C6B318F4EC",
       "docPath": "算子资料/算子名片/TextSave.md"
     }
   ]

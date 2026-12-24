@@ -24,7 +24,8 @@ public enum OperatorResourceKind
     PlcAddress,
     TcpProfile,
     NetworkEndpoint,
-    PlcProfile
+    PlcProfile,
+    SerialProfile
 }
 
 /// <summary>

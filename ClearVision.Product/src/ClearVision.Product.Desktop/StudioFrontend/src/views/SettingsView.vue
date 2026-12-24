@@ -5,9 +5,7 @@ import { m } from 'motion-v';
 import { SPRING_SNAPPY } from '@/lib/motion';
 import {
   Bot,
-  Cable,
   Camera,
-  Cpu,
   Database,
   HardDrive,
   Network,
@@ -21,21 +19,19 @@ import GeneralSettingsTab from '@/components/settings/GeneralSettingsTab.vue';
 
 const AiSettingsTab = defineAsyncComponent(() => import('@/components/settings/AiSettingsTab.vue'));
 const CameraSettingsTab = defineAsyncComponent(() => import('@/components/settings/CameraSettingsTab.vue'));
+const CommunicationSettingsTab = defineAsyncComponent(
+  () => import('@/components/settings/CommunicationSettingsTab.vue')
+);
 const DatabaseMaintenanceTab = defineAsyncComponent(() => import('@/components/settings/DatabaseMaintenanceTab.vue'));
-const ExecutionResourcesTab = defineAsyncComponent(() => import('@/components/settings/ExecutionResourcesTab.vue'));
-const PlcSettingsTab = defineAsyncComponent(() => import('@/components/settings/PlcSettingsTab.vue'));
 const RuntimeSettingsTab = defineAsyncComponent(() => import('@/components/settings/RuntimeSettingsTab.vue'));
 const StationCommunicationTab = defineAsyncComponent(() => import('@/components/settings/StationCommunicationTab.vue'));
 const StorageSettingsTab = defineAsyncComponent(() => import('@/components/settings/StorageSettingsTab.vue'));
-const TcpSettingsTab = defineAsyncComponent(() => import('@/components/settings/TcpSettingsTab.vue'));
 const UserManagementTab = defineAsyncComponent(() => import('@/components/settings/UserManagementTab.vue'));
 
 type SettingsTabId =
   | 'general'
   | 'camera'
-  | 'plc'
-  | 'tcp'
-  | 'resources'
+  | 'communication'
   | 'station'
   | 'runtime'
   | 'storage'
@@ -64,22 +60,10 @@ const SETTINGS_TABS: readonly SettingsNavItem[] = [
     icon: Camera,
   },
   {
-    id: 'plc',
-    label: 'PLC 通讯',
-    description: '协议连接参数、地址映射与连通性测试',
-    icon: Cpu,
-  },
-  {
-    id: 'tcp',
-    label: 'TCP 通讯',
-    description: '服务端 / 客户端配置与在线收发调试',
+    id: 'communication',
+    label: '设备通讯',
+    description: 'PLC / Modbus、TCP 与串口通讯 Profile 统一管理与调试',
     icon: Network,
-  },
-  {
-    id: 'resources',
-    label: '设备资源 Profile',
-    description: 'Modbus / 通用 PLC 白名单与串口 Profile',
-    icon: Cable,
   },
   {
     id: 'station',
@@ -205,13 +189,7 @@ function selectTab(tab: SettingsTabId): void {
       <div :key="activeTab" class="cv-view-enter h-full min-h-0 overflow-hidden">
         <GeneralSettingsTab v-if="activeTab === 'general'" />
         <CameraSettingsTab v-else-if="activeTab === 'camera'" />
-        <div v-else-if="activeTab === 'plc'" class="h-full overflow-y-auto p-4">
-          <PlcSettingsTab />
-        </div>
-        <TcpSettingsTab v-else-if="activeTab === 'tcp'" />
-        <div v-else-if="activeTab === 'resources'" class="h-full overflow-y-auto p-4">
-          <ExecutionResourcesTab />
-        </div>
+        <CommunicationSettingsTab v-else-if="activeTab === 'communication'" />
         <StationCommunicationTab v-else-if="activeTab === 'station'" />
         <div v-else-if="activeTab === 'runtime'" class="h-full overflow-y-auto p-4">
           <RuntimeSettingsTab />

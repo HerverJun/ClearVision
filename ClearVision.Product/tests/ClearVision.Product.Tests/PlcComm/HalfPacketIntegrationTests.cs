@@ -1,6 +1,9 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
+using ClearVision.PlcComm.Core;
 using ClearVision.PlcComm.Mitsubishi;
 using ClearVision.PlcComm.Omron;
 using FluentAssertions;
@@ -122,6 +125,260 @@ public class HalfPacketIntegrationTests
         readResult.IsSuccess.Should().BeTrue(readResult.Message);
         readResult.Content.Should().NotBeNull();
         readResult.Content.Should().Equal(0x12, 0x34);
+
+        await serverTask;
+    }
+
+    [Fact]
+    public async Task OmronFinsClient_ConnectAsync_WhenServerReturns16ByteErrorRejection_ShouldFailImmediatelyWithRealCode()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var serverTask = Task.Run(async () =>
+        {
+            using var server = await listener.AcceptTcpClientAsync(cts.Token);
+            using var stream = server.GetStream();
+            var handshakeRequest = new byte[20];
+            await ReadExactAsync(stream, handshakeRequest, cts.Token);
+
+            // 16 字节 FINS/TCP 拒绝帧（ErrorCode = 0x20: 所有连接已满），绝不发送后 8 字节
+            var rejection = new byte[16];
+            rejection[0] = 0x46;
+            rejection[1] = 0x49;
+            rejection[2] = 0x4E;
+            rejection[3] = 0x53;
+            BinaryPrimitives.WriteUInt32BigEndian(rejection.AsSpan(4, 4), 8u);
+            BinaryPrimitives.WriteUInt32BigEndian(rejection.AsSpan(8, 4), 1u);
+            BinaryPrimitives.WriteUInt32BigEndian(rejection.AsSpan(12, 4), 0x20u);
+            await stream.WriteAsync(rejection, cts.Token);
+            await stream.FlushAsync(cts.Token);
+            // 保持 TCP 不立即关闭，验证客户端不会死等 10s 超时
+            await Task.Delay(500, cts.Token);
+        }, cts.Token);
+
+        using var client = new OmronFinsClient(IPAddress.Loopback.ToString())
+        {
+            Port = port,
+            ConnectTimeout = 8000,
+            ReadTimeout = 8000,
+            WriteTimeout = 8000
+        };
+
+        PlcErrorEventArgs? capturedError = null;
+        client.ErrorOccurred += (_, args) => capturedError = args;
+
+        var sw = Stopwatch.StartNew();
+        var connected = await client.ConnectAsync(cts.Token);
+        sw.Stop();
+
+        connected.Should().BeFalse();
+        sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
+        capturedError.Should().NotBeNull();
+        capturedError!.Message.Should().Contain("0x00000020");
+
+        await serverTask;
+    }
+
+    [Fact]
+    public async Task MitsubishiMcClient_ReadAsync_WithInvalidSubHeader_ShouldForceDisconnect()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var serverTask = Task.Run(async () =>
+        {
+            using var server = await listener.AcceptTcpClientAsync(cts.Token);
+            using var stream = server.GetStream();
+            _ = await ReadMcFrameAsync(stream, cts.Token);
+
+            // 返回错误的副头 0xDEAD（不是 0x00D0）
+            var corrupted = BuildMcReadResponse(0x12, 0x34);
+            corrupted[0] = 0xAD;
+            corrupted[1] = 0xDE;
+            await stream.WriteAsync(corrupted, cts.Token);
+            await stream.FlushAsync(cts.Token);
+        }, cts.Token);
+
+        using var client = new MitsubishiMcClient(IPAddress.Loopback.ToString())
+        {
+            Port = port,
+            ReconnectPolicy = new ReconnectPolicy { Enabled = false }
+        };
+
+        (await client.ConnectAsync(cts.Token)).Should().BeTrue();
+        var readResult = await client.ReadAsync("D100", 1, cts.Token);
+
+        readResult.IsSuccess.Should().BeFalse();
+        client.IsConnected.Should().BeFalse();
+        await serverTask;
+    }
+
+    [Fact]
+    public async Task OmronFinsClient_ReadAsync_WithMismatchedSid_ShouldForceDisconnect()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var serverTask = Task.Run(async () =>
+        {
+            using var server = await listener.AcceptTcpClientAsync(cts.Token);
+            using var stream = server.GetStream();
+
+            var handshakeRequest = new byte[20];
+            await ReadExactAsync(stream, handshakeRequest, cts.Token);
+            await stream.WriteAsync(BuildFinsNodeAddressResponse(0x22, 0x11), cts.Token);
+            await stream.FlushAsync(cts.Token);
+
+            var request = await ReadFinsWrappedFrameAsync(stream, cts.Token);
+            var response = BuildFinsReadResponse(request, new byte[] { 0x12, 0x34 });
+            // 故意篡改响应 SID（位于 FINS 头 offset 16 + 9 = 25）
+            response[25] = (byte)(response[25] ^ 0xFF);
+            await stream.WriteAsync(response, cts.Token);
+            await stream.FlushAsync(cts.Token);
+        }, cts.Token);
+
+        using var client = new OmronFinsClient(IPAddress.Loopback.ToString())
+        {
+            Port = port,
+            ReconnectPolicy = new ReconnectPolicy { Enabled = false }
+        };
+
+        (await client.ConnectAsync(cts.Token)).Should().BeTrue();
+        var readResult = await client.ReadAsync("DM100", 1, cts.Token);
+
+        readResult.IsSuccess.Should().BeFalse();
+        readResult.Message.Should().Contain("SID");
+        client.IsConnected.Should().BeFalse();
+        await serverTask;
+    }
+
+    [Fact]
+    public async Task MitsubishiMcClient_ShouldAutoChunkOver960Words_AndWriteOddString()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var observedReadChunks = new List<(int Start, ushort Count)>();
+        byte[]? capturedOddStringPayload = null;
+
+        var serverTask = Task.Run(async () =>
+        {
+            using var server = await listener.AcceptTcpClientAsync(cts.Token);
+            using var stream = server.GetStream();
+
+            // 接收两次分片读请求（960 + 40 = 1000 Words）
+            for (var chunk = 0; chunk < 2; chunk++)
+            {
+                var req = await ReadMcFrameAsync(stream, cts.Token);
+                var start = req[15] | (req[16] << 8) | (req[17] << 16);
+                var count = BinaryPrimitives.ReadUInt16LittleEndian(req.AsSpan(19, 2));
+                observedReadChunks.Add((start, count));
+
+                var payload = new byte[count * 2];
+                for (var i = 0; i < count; i++)
+                {
+                    BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(i * 2, 2), (ushort)(start + i));
+                }
+
+                await stream.WriteAsync(BuildMcReadResponse(payload), cts.Token);
+                await stream.FlushAsync(cts.Token);
+            }
+
+            // 接收奇数字符串 "OK1" 写入（应自动补 '\0' 为 4 字节 = 2 Words）
+            var writeReq = await ReadMcFrameAsync(stream, cts.Token);
+            capturedOddStringPayload = writeReq[21..];
+            await stream.WriteAsync(BuildMcWriteResponse(), cts.Token);
+            await stream.FlushAsync(cts.Token);
+        }, cts.Token);
+
+        using var client = new MitsubishiMcClient(IPAddress.Loopback.ToString()) { Port = port };
+        (await client.ConnectAsync(cts.Token)).Should().BeTrue();
+
+        var readResult = await client.ReadAsync("D100", 1000, cts.Token);
+        readResult.IsSuccess.Should().BeTrue(readResult.Message);
+        readResult.Content!.Length.Should().Be(2000);
+        observedReadChunks.Should().Equal((100, (ushort)960), (1060, (ushort)40));
+        BinaryPrimitives.ReadUInt16LittleEndian(readResult.Content.AsSpan(0, 2)).Should().Be(100);
+        BinaryPrimitives.ReadUInt16LittleEndian(readResult.Content.AsSpan(1998, 2)).Should().Be(1099);
+
+        var writeStringResult = await client.WriteStringAsync("D200", "OK1", cts.Token);
+        writeStringResult.IsSuccess.Should().BeTrue(writeStringResult.Message);
+        capturedOddStringPayload.Should().Equal((byte)'O', (byte)'K', (byte)'1', 0x00);
+
+        await serverTask;
+    }
+
+    [Fact]
+    public async Task OmronFinsClient_ShouldAutoChunkOver960Words_AndWriteOddString()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var observedReadChunks = new List<(ushort Start, ushort Count)>();
+        byte[]? capturedOddStringPayload = null;
+
+        var serverTask = Task.Run(async () =>
+        {
+            using var server = await listener.AcceptTcpClientAsync(cts.Token);
+            using var stream = server.GetStream();
+
+            var handshakeRequest = new byte[20];
+            await ReadExactAsync(stream, handshakeRequest, cts.Token);
+            await stream.WriteAsync(BuildFinsNodeAddressResponse(0x22, 0x11), cts.Token);
+            await stream.FlushAsync(cts.Token);
+
+            // 接收两次分片读请求（960 + 40 = 1000 Words）
+            for (var chunk = 0; chunk < 2; chunk++)
+            {
+                var req = await ReadFinsWrappedFrameAsync(stream, cts.Token);
+                var start = BinaryPrimitives.ReadUInt16BigEndian(req.AsSpan(16 + 13, 2));
+                var count = BinaryPrimitives.ReadUInt16BigEndian(req.AsSpan(16 + 16, 2));
+                observedReadChunks.Add((start, count));
+
+                var payload = new byte[count * 2];
+                for (var i = 0; i < count; i++)
+                {
+                    BinaryPrimitives.WriteUInt16BigEndian(payload.AsSpan(i * 2, 2), (ushort)(start + i));
+                }
+
+                await stream.WriteAsync(BuildFinsReadResponse(req, payload), cts.Token);
+                await stream.FlushAsync(cts.Token);
+            }
+
+            // 接收奇数字符串 "OK1" 写入（自动补 '\0' 为 4 字节）
+            var writeReq = await ReadFinsWrappedFrameAsync(stream, cts.Token);
+            capturedOddStringPayload = writeReq[(16 + 18)..];
+            await stream.WriteAsync(BuildFinsWriteResponse(writeReq), cts.Token);
+            await stream.FlushAsync(cts.Token);
+        }, cts.Token);
+
+        using var client = new OmronFinsClient(IPAddress.Loopback.ToString()) { Port = port };
+        (await client.ConnectAsync(cts.Token)).Should().BeTrue();
+
+        var readResult = await client.ReadAsync("DM100", 1000, cts.Token);
+        readResult.IsSuccess.Should().BeTrue(readResult.Message);
+        readResult.Content!.Length.Should().Be(2000);
+        observedReadChunks.Should().Equal(((ushort)100, (ushort)960), ((ushort)1060, (ushort)40));
+        BinaryPrimitives.ReadUInt16BigEndian(readResult.Content.AsSpan(0, 2)).Should().Be(100);
+        BinaryPrimitives.ReadUInt16BigEndian(readResult.Content.AsSpan(1998, 2)).Should().Be(1099);
+
+        var writeStringResult = await client.WriteStringAsync("DM200", "OK1", cts.Token);
+        writeStringResult.IsSuccess.Should().BeTrue(writeStringResult.Message);
+        capturedOddStringPayload.Should().Equal((byte)'O', (byte)'K', (byte)'1', 0x00);
 
         await serverTask;
     }

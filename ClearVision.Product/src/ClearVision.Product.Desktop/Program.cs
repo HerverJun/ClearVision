@@ -385,9 +385,7 @@ static class Program
         app.MapSettingsEndpoints();
         app.MapTemplateMaintenanceEndpoints();
         app.MapVisionAgentV2Endpoints();
-        app.MapPlcEndpoints();
-        app.MapTcpEndpoints();
-        app.MapExecutionResourceEndpoints();
+        app.MapCommunicationProfileEndpoints();
         app.MapStationCommunicationEndpoints();
         app.MapStationEndpoints();
         app.MapDemoEndpoints();
@@ -585,12 +583,28 @@ static class Program
 
     static async Task StopWebServer()
     {
-        if (_host != null)
+        var host = _host;
+        if (host == null)
+        {
+            return;
+        }
+
+        _host = null;
+        try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-            await _host.StopAsync(cts.Token);
-            _host.Dispose();
-            _host = null;
+            await host.StopAsync(cts.Token);
+        }
+        finally
+        {
+            if (host is IAsyncDisposable asyncHost)
+            {
+                await asyncHost.DisposeAsync();
+            }
+            else
+            {
+                host.Dispose();
+            }
         }
     }
 

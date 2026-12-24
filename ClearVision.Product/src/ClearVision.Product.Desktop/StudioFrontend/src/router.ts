@@ -3,17 +3,15 @@ import { useAiAgentStore } from '@/stores/aiAgent';
 import { useAiModelsStore } from '@/stores/aiModels';
 import { useAuthStore } from '@/stores/auth';
 import { useCameraStore } from '@/stores/camera';
+import { useCommunicationProfilesStore } from '@/stores/communicationProfiles';
 import { useDatabaseMaintenanceStore } from '@/stores/databaseMaintenance';
-import { useExecutionResourcesStore } from '@/stores/executionResources';
 import { useGeneralSettingsStore } from '@/stores/generalSettings';
 import { useInspectionStore } from '@/stores/inspection';
-import { usePlcStore } from '@/stores/plc';
 import { useResultsStore } from '@/stores/results';
 import { useRuntimeSettingsStore } from '@/stores/runtimeSettings';
 import { useStationCommunicationStore } from '@/stores/stationCommunication';
 import { useStationsStore } from '@/stores/stations';
 import { useStorageSettingsStore } from '@/stores/storageSettings';
-import { useTcpStore } from '@/stores/tcp';
 import { useUsersStore } from '@/stores/users';
 import { useWorkspaceStore } from '@/stores/workspace';
 
@@ -39,8 +37,7 @@ export function installAuthSessionHooks(targetRouter = router): void {
   const auth = useAuthStore();
   const workspace = useWorkspaceStore();
   const camera = useCameraStore();
-  const plc = usePlcStore();
-  const tcp = useTcpStore();
+  const communicationProfiles = useCommunicationProfilesStore();
   const inspection = useInspectionStore();
   const results = useResultsStore();
   const stations = useStationsStore();
@@ -50,7 +47,6 @@ export function installAuthSessionHooks(targetRouter = router): void {
   const generalSettings = useGeneralSettingsStore();
   const users = useUsersStore();
   const databaseMaintenance = useDatabaseMaintenanceStore();
-  const executionResources = useExecutionResourcesStore();
   const aiModels = useAiModelsStore();
   const aiAgent = useAiAgentStore();
 
@@ -58,8 +54,7 @@ export function installAuthSessionHooks(targetRouter = router): void {
     onResetWorkspace: () => {
       const result = workspace.resetWorkspaceSession();
       camera.reset();
-      plc.reset();
-      tcp.reset();
+      communicationProfiles.reset();
       inspection.reset();
       results.reset();
       stations.reset();
@@ -69,7 +64,6 @@ export function installAuthSessionHooks(targetRouter = router): void {
       generalSettings.reset();
       users.reset();
       databaseMaintenance.reset();
-      executionResources.reset();
       aiModels.reset();
       aiAgent.reset();
       return result;

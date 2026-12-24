@@ -17,8 +17,8 @@ public class McFrameBuilder
     public const int HeaderLength = 9;
     private const int MinResponseLength = 11;
 
-    private const ushort RequestSubHeader = 0x0050;
-    private const ushort ResponseSubHeader = 0x00D0;
+    public const ushort RequestSubHeader = 0x0050;
+    public const ushort ResponseSubHeader = 0x00D0;
 
     private const byte DefaultNetworkNumber = 0x00;
     private const byte DefaultPcNumber = 0xFF;
@@ -109,7 +109,7 @@ public class McFrameBuilder
 
         var expectedBytes = (bitCount + 1) / 2;
         if (packed == null || packed.Length < expectedBytes)
-            throw new InvalidOperationException($"MC 位读取响应字节不足: 预期至少 {expectedBytes} 字节，实际 {packed?.Length ?? 0} 字节");
+            throw new IOException($"MC 位读取响应字节不足: 预期至少 {expectedBytes} 字节，实际 {packed?.Length ?? 0} 字节");
 
         var result = new byte[bitCount];
         for (var i = 0; i < bitCount; i++)
@@ -148,7 +148,7 @@ public class McFrameBuilder
     /// </summary>
     public (bool success, byte[]? data, string? error) ParseReadResponse(byte[] response)
     {
-        var (ok, payloadOffset, error) = ValidateResponseHeader(response);
+        var (ok, _, payloadOffset, _, error) = ValidateResponseHeaderDetailed(response);
         if (!ok)
             return (false, null, error);
 
@@ -158,12 +158,35 @@ public class McFrameBuilder
     }
 
     /// <summary>
+    /// 解析读取响应帧并区分帧失步错误与 PLC 结束码错误
+    /// </summary>
+    internal (bool success, bool isFramingError, int errorCode, byte[]? data, string? error) ParseReadResponseDetailed(byte[] response)
+    {
+        var (ok, isFramingError, payloadOffset, endCode, error) = ValidateResponseHeaderDetailed(response);
+        if (!ok)
+            return (false, isFramingError, endCode, null, error);
+
+        var data = new byte[response.Length - payloadOffset];
+        Array.Copy(response, payloadOffset, data, 0, data.Length);
+        return (true, false, 0, data, null);
+    }
+
+    /// <summary>
     /// 解析写入响应帧
     /// </summary>
     public (bool success, string? error) ParseWriteResponse(byte[] response)
     {
-        var (ok, _, error) = ValidateResponseHeader(response);
+        var (ok, _, _, _, error) = ValidateResponseHeaderDetailed(response);
         return (ok, error);
+    }
+
+    /// <summary>
+    /// 解析写入响应帧并区分帧失步错误与 PLC 结束码错误
+    /// </summary>
+    internal (bool success, bool isFramingError, int errorCode, string? error) ParseWriteResponseDetailed(byte[] response)
+    {
+        var (ok, isFramingError, _, endCode, error) = ValidateResponseHeaderDetailed(response);
+        return (ok, isFramingError, endCode, error);
     }
 
     private int WriteRequestHeader(byte[] frame, ushort dataLength)
@@ -205,41 +228,62 @@ public class McFrameBuilder
         return offset;
     }
 
-    private static (bool ok, int payloadOffset, string? error) ValidateResponseHeader(byte[]? response)
+    private static (bool ok, bool isFramingError, int payloadOffset, int endCode, string? error) ValidateResponseHeaderDetailed(byte[]? response)
     {
         if (response == null || response.Length < MinResponseLength)
-            return (false, 0, "响应帧太短");
+            return (false, true, 0, -1, "响应帧太短");
 
         var subHeader = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(0, 2));
         if (subHeader != ResponseSubHeader)
-            return (false, 0, $"无效的响应副头部: 0x{subHeader:X4}");
+            return (false, true, 0, -1, $"无效的响应副头部: 0x{subHeader:X4}");
 
         var dataLength = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(7, 2));
         if (dataLength < 2)
-            return (false, 0, $"Invalid MC data length: {dataLength}");
+            return (false, true, 0, -1, $"Invalid MC data length: {dataLength}");
 
         if (response.Length != HeaderLength + dataLength)
-            return (false, 0, $"MC response length mismatch: declared {dataLength}, actual {response.Length - HeaderLength}");
+            return (false, true, 0, -1, $"MC response length mismatch: declared {dataLength}, actual {response.Length - HeaderLength}");
 
         var endCode = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(9, 2));
         if (endCode != 0x0000)
-            return (false, 0, $"PLC返回错误码: 0x{endCode:X4} - {GetErrorMessage(endCode)}");
+            return (false, false, 0, endCode, $"PLC返回错误码: 0x{endCode:X4} - {GetErrorMessage(endCode)}");
 
-        return (true, MinResponseLength, null);
+        return (true, false, MinResponseLength, 0, null);
     }
 
-    private static string GetErrorMessage(ushort endCode)
+    /// <summary>
+    /// 按 MELSEC Q/L/iQ-R SLMP 3E 规范映射结束码说明
+    /// </summary>
+    public static string GetErrorMessage(ushort endCode)
     {
         return endCode switch
         {
             0x0000 => "正常完成",
-            0xC050 => "软元件范围超出",
-            0xC051 => "请求长度错误",
-            0xC056 => "软元件代码错误",
-            0xC059 => "命令不支持",
-            0xC061 => "数据长度错误",
-            0xC064 => "请求数据错误",
-            0xC090 => "监视定时器超时",
+            0x0055 => "CPU 禁止 RUN 中写入",
+            0xC050 => "ASCII 编码数据无法转换为二进制",
+            0xC051 => "单次读写点数超出允许上限",
+            0xC052 => "软元件起始地址超出范围",
+            0xC053 => "随机读写点数超出范围",
+            0xC054 => "监视登录点数超出范围",
+            0xC056 => "读写请求超出软元件最大地址范围",
+            0xC058 => "ASCII/二进制转换后的请求数据长度与字符区长度不匹配",
+            0xC059 => "命令或子命令指定错误（不支持或参数无效）",
+            0xC05B => "CPU 模块无法对该软元件执行读写",
+            0xC05C => "请求内容错误（软元件访问单位或参数非法）",
+            0xC05F => "无法对目标站执行该请求",
+            0xC060 => "请求内容错误（写入位软元件数据值非法）",
+            0xC061 => "请求数据长度与帧头声明的 DataLength 不匹配",
+            0xC06F => "通信数据代码（ASCII/Binary）不匹配",
+            0xC070 => "无法对目标站执行软元件内存扩展指定",
+            0xC0B5 => "CPU 模块无法处理指定数据",
+            0xC200 => "远程口令错误",
+            0xC201 => "通信端口处于锁定状态",
+            0xCEE0 => "其他站正在访问，当前无法处理",
+            0xCEE1 => "数据长度超出允许上限",
+            0xCEE2 => "数据长度超出允许上限",
+            0xCF10 => "无法找到目标站",
+            0xCF20 => "无法与目标站通信",
+            0xCF30 => "监视定时器超时（CPU 响应超时）",
             _ => $"未知错误: 0x{endCode:X4}"
         };
     }

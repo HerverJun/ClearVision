@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-23 21:31:42 +08:00`
+> 生成时间 / Generated At: `2026-12-24 12:42:18 +08:00`
 > 算子总数 / Total Operators: **157**
 
 ## 当前版本快照 / Current Snapshot
@@ -40,7 +40,7 @@
 | `OperatorType.BlobAnalysis` | Blob分析 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.4.0` |
 | `OperatorType.DistanceTransform` | 距离变换 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.1.0` |
 | `OperatorType.MorphologicalOperation` | 形态学操作 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.0.0` |
-| `OperatorType.Morphology` | 形态学（旧版） | `SegmentationAndRegion` | 分割与区域 | `Legacy` | `1.0.0` |
+| `OperatorType.Morphology` | 形态学（旧版） | `SegmentationAndRegion` | 分割与区域 | `Legacy` | `1.0.1` |
 | `OperatorType.RectangleRegion` | 矩形框定义 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.0.2` |
 | `OperatorType.RegionClosing` | 区域闭运算 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.1.0` |
 | `OperatorType.RegionComplement` | 区域补集 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.1.0` |
@@ -103,7 +103,7 @@
 | `OperatorType.PhaseClosure` | 相位解缠绕 | `Measurement` | 测量 | `Stable` | `1.0.1` |
 | `OperatorType.PointLineDistance` | 点线距离 | `Measurement` | 测量 | `Stable` | `1.1.0` |
 | `OperatorType.WidthMeasurement` | 宽度测量 | `Measurement` | 测量 | `Stable` | `1.1.0` |
-| `OperatorType.CalibrationLoader` | 标定加载 | `CalibrationAndCoordinates` | 标定与坐标 | `Stable` | `1.0.0` |
+| `OperatorType.CalibrationLoader` | 标定加载 | `CalibrationAndCoordinates` | 标定与坐标 | `Stable` | `1.0.1` |
 | `OperatorType.CameraCalibration` | 相机标定 | `CalibrationAndCoordinates` | 标定与坐标 | `Stable` | `1.3.0` |
 | `OperatorType.CoordinateTransform` | 像素到物理坐标（单点） | `CalibrationAndCoordinates` | 标定与坐标 | `Stable` | `1.1.0` |
 | `OperatorType.FisheyeCalibration` | 鱼眼标定 | `CalibrationAndCoordinates` | 标定与坐标 | `Stable` | `1.3.0` |
@@ -151,18 +151,18 @@
 | `OperatorType.ResultJudgment` | 结果判定 | `FlowControl` | 流程控制 | `Stable` | `1.1.0` |
 | `OperatorType.TriggerModule` | 触发模块 | `FlowControl` | 流程控制 | `Stable` | `1.0.2` |
 | `OperatorType.TryCatch` | Try分支透传 | `FlowControl` | 流程控制 | `Stable` | `1.0.1` |
-| `OperatorType.HttpRequest` | HTTP 请求 | `Communication` | 通信 | `Stable` | `1.0.1` |
-| `OperatorType.MitsubishiMcCommunication` | 三菱MC通信 | `Communication` | 通信 | `Stable` | `1.1.0` |
-| `OperatorType.ModbusCommunication` | Modbus TCP通信 | `Communication` | 通信 | `Stable` | `1.1.1` |
-| `OperatorType.OmronFinsCommunication` | 欧姆龙FINS通信 | `Communication` | 通信 | `Stable` | `1.1.0` |
-| `OperatorType.SerialCommunication` | 串口通信 | `Communication` | 通信 | `Stable` | `1.1.0` |
-| `OperatorType.SiemensS7Communication` | 西门子S7通信 | `Communication` | 通信 | `Stable` | `1.1.0` |
-| `OperatorType.TcpCommunication` | TCP通信 | `Communication` | 通信 | `Stable` | `1.1.0` |
+| `OperatorType.HttpRequest` | HTTP 请求 | `Communication` | 通信 | `Stable` | `2.0.0` |
+| `OperatorType.MitsubishiMcCommunication` | 三菱MC通信 | `Communication` | 通信 | `Stable` | `2.0.0` |
+| `OperatorType.ModbusCommunication` | Modbus TCP通信 | `Communication` | 通信 | `Stable` | `2.0.0` |
+| `OperatorType.OmronFinsCommunication` | 欧姆龙FINS通信 | `Communication` | 通信 | `Stable` | `2.0.0` |
+| `OperatorType.SerialCommunication` | 串口通信 | `Communication` | 通信 | `Stable` | `2.0.0` |
+| `OperatorType.SiemensS7Communication` | 西门子S7通信 | `Communication` | 通信 | `Stable` | `2.0.0` |
+| `OperatorType.TcpCommunication` | TCP通信 | `Communication` | 通信 | `Stable` | `2.0.0` |
 | `OperatorType.Comment` | 注释 | `OutputAndAuxiliary` | 输出与辅助 | `Stable` | `1.0.2` |
-| `OperatorType.DatabaseWrite` | 数据库写入 | `OutputAndAuxiliary` | 输出与辅助 | `Stable` | `1.1.0` |
+| `OperatorType.DatabaseWrite` | 数据库写入 | `OutputAndAuxiliary` | 输出与辅助 | `Stable` | `1.2.0` |
 | `OperatorType.ImageSave` | 图像保存 | `OutputAndAuxiliary` | 输出与辅助 | `Stable` | `1.1.0` |
 | `OperatorType.ResultOutput` | 结果输出 | `OutputAndAuxiliary` | 输出与辅助 | `Stable` | `1.1.0` |
-| `OperatorType.TextSave` | 文本保存 | `OutputAndAuxiliary` | 输出与辅助 | `Stable` | `1.0.2` |
+| `OperatorType.TextSave` | 文本保存 | `OutputAndAuxiliary` | 输出与辅助 | `Stable` | `1.0.3` |
 
 ## 历史变更 / Historical Changes
 
@@ -475,6 +475,7 @@
 ### OperatorType.CalibrationLoader / 标定加载
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-24T12:42:18.7179714+08:00` | `61032F538E5D` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `772C8E190096` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `E8896936329E` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-06T21:35:46.7699945+08:00` | `04537A606E24` | `legacy-source-only` |
@@ -871,6 +872,7 @@
 ### OperatorType.DatabaseWrite / 数据库写入
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-24T12:42:18.7179714+08:00` | `A625ED041B22` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-13T23:24:13.0645499+08:00` | `BC429BA83E97` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-08-31T19:13:00.8983064+08:00` | `B5AD0F86A0D5` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-08-31T19:06:29.2575855+08:00` | `9A69C34AB38B` | `operator-runtime-metadata-v2` |
@@ -1207,6 +1209,7 @@
 ### OperatorType.FrameAveraging / 帧平均
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-24T12:42:18.7179714+08:00` | `FF882475A80D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-23T15:17:34.7413648+08:00` | `1D162E28BF89` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-21T09:17:19.5836846+08:00` | `E798E98584E1` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-19T15:36:16.8825719+08:00` | `93B4034A29D6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1234,6 +1237,7 @@
 ### OperatorType.FrameChangeTrigger / 帧变化触发
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-24T12:42:18.7179714+08:00` | `19A50788EC85` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-23T15:17:34.7413648+08:00` | `52FBCABF6A20` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-21T09:17:19.5836846+08:00` | `CB8B8210596F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-19T10:54:56.9851707+00:00` | `627246957A34` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1508,6 +1512,7 @@
 ### OperatorType.HttpRequest / HTTP 请求
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `66D2E341B4BA` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-16T07:50:08.3274492+00:00` | `90941C8C972E` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `624A21F3EB03` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-09T20:58:38.0158078+08:00` | `645F9021B04A` | `operator-runtime-metadata-v2` |
@@ -2057,6 +2062,7 @@
 ### OperatorType.MitsubishiMcCommunication / 三菱MC通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `2968175580A3` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-13T23:24:13.0645499+08:00` | `E460C63A0AA5` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-09T20:58:38.0158078+08:00` | `C5A53A68A2AA` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-08-31T19:13:00.8983064+08:00` | `D9DAA52E3334` | `operator-runtime-metadata-v2` |
@@ -2081,6 +2087,7 @@
 ### OperatorType.ModbusCommunication / Modbus TCP通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `93783920A74A` | `operator-runtime-metadata-v2` |
 | `1.1.1` | `2026-12-13T23:24:13.0645499+08:00` | `70A3A275048C` | `operator-runtime-metadata-v2` |
 | `1.1.1` | `2026-08-31T21:08:42.6383451+08:00` | `37F4F681C1B9` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-08-31T19:13:00.8983064+08:00` | `BEE816D34543` | `operator-runtime-metadata-v2` |
@@ -2128,6 +2135,7 @@
 ### OperatorType.Morphology / 形态学（旧版）
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-24T12:42:18.7179714+08:00` | `51A10F2B5E90` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `9574A2604666` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-07-15T11:26:25.6098568+08:00` | `8BCC72D1E70D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `972FD419A523` | `operator-runtime-metadata-v2` |
@@ -2189,6 +2197,7 @@
 ### OperatorType.OmronFinsCommunication / 欧姆龙FINS通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `436AABF10A0E` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-13T23:24:13.0645499+08:00` | `3A9DAA1BEC3F` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-09T20:58:38.0158078+08:00` | `554A2A80A672` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-08-31T19:13:00.8983064+08:00` | `119A6776F434` | `operator-runtime-metadata-v2` |
@@ -2973,6 +2982,7 @@
 ### OperatorType.SerialCommunication / 串口通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `1E75775A241C` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-13T23:24:13.0645499+08:00` | `F2EB0421F3B8` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-07T22:02:09.7986765+08:00` | `AB61EB96ADF5` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-08-31T19:13:00.8983064+08:00` | `ADCC4C619D1E` | `operator-runtime-metadata-v2` |
@@ -3077,6 +3087,7 @@
 ### OperatorType.SiemensS7Communication / 西门子S7通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `C6CB5FF46354` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-13T23:24:13.0645499+08:00` | `FCC3CAF9C0C4` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-09T20:58:38.0158078+08:00` | `3EE219D44AF7` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-08-31T19:13:00.8983064+08:00` | `64F3A29E33BD` | `operator-runtime-metadata-v2` |
@@ -3115,6 +3126,7 @@
 ### OperatorType.Statistics / 统计分析
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-24T12:42:18.7179714+08:00` | `469F02F638A2` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T20:47:32.9080887+08:00` | `17D18CE543DB` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T20:36:30.7246518+08:00` | `177371256E17` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T09:45:31.4131337+00:00` | `4D0F7EFC2CAF` | `operator-runtime-metadata-v2` |
@@ -3237,6 +3249,7 @@
 ### OperatorType.TcpCommunication / TCP通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `DD195B07D79B` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-13T23:24:13.0645499+08:00` | `72406A18F0EA` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-07T22:02:09.7986765+08:00` | `B242B1DA29CD` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-08-31T19:13:00.8983064+08:00` | `CE7463C76C44` | `operator-runtime-metadata-v2` |
@@ -3287,6 +3300,7 @@
 ### OperatorType.TextSave / 文本保存
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.3` | `2026-12-24T12:42:18.7179714+08:00` | `68DDF5C5437F` | `operator-runtime-metadata-v2` |
 | `1.0.2` | `2026-12-13T23:24:13.0645499+08:00` | `DC1AAF879720` | `operator-runtime-metadata-v2` |
 | `1.0.2` | `2026-12-07T22:02:09.7986765+08:00` | `82A41B47A5C0` | `operator-runtime-metadata-v2` |
 | `1.0.2` | `2026-12-03T20:18:34.8665094+08:00` | `B030486F5365` | `operator-runtime-metadata-v2` |
@@ -3332,6 +3346,7 @@
 ### OperatorType.TimerStatistics / 计时统计
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-24T12:42:18.7179714+08:00` | `22C59D302AA2` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T20:47:32.9080887+08:00` | `F7AED71408E1` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T20:36:30.7246518+08:00` | `543072936010` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T09:45:31.4131337+00:00` | `01C785D06D6D` | `operator-runtime-metadata-v2` |

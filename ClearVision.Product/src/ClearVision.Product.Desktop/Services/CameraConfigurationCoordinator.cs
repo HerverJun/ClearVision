@@ -266,14 +266,13 @@ public sealed class CameraConfigurationCoordinator
         var defaults = JsonSerializer.Deserialize<AppConfig>(json, CloneOptions) ?? new AppConfig();
         defaults.Normalize();
         candidate.General = defaults.General;
-        candidate.Communication = defaults.Communication;
-        candidate.TcpCommunication = defaults.TcpCommunication;
         candidate.Storage = defaults.Storage;
         candidate.Runtime = defaults.Runtime;
         candidate.Features = defaults.Features;
         candidate.Cameras = defaults.Cameras;
         candidate.Security = defaults.Security;
         candidate.ActiveCameraId = defaults.ActiveCameraId;
+        candidate.ExecutionResources = defaults.ExecutionResources;
     }
 }
 

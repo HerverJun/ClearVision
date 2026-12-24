@@ -31,16 +31,19 @@ public class SettingsThemeEndpointTests
                 Theme = GeneralConfig.ThemeDark,
                 AutoStart = true
             },
-            Communication = new CommunicationConfig
+            ExecutionResources = new ExecutionResourceProfilesConfig
             {
-                ActiveProtocol = CommunicationConfig.ProtocolMc,
-                HeartbeatIntervalMs = 4321,
-                Mc = new PlcCommunicationProfile
-                {
-                    IpAddress = "10.0.0.8",
-                    Port = 5002,
-                    Mappings = new List<PlcAddressMapping>()
-                }
+                PlcProfiles =
+                [
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "mc-main",
+                        Name = "MC Main",
+                        Protocol = "MC",
+                        Host = "10.0.0.8",
+                        Port = 5002
+                    }
+                ]
             },
             Storage = new StorageConfig
             {
@@ -73,8 +76,7 @@ public class SettingsThemeEndpointTests
         committed.General.Theme.Should().Be(GeneralConfig.ThemeLight);
         committed.General.SoftwareTitle.Should().Be(initialConfig.General.SoftwareTitle);
         committed.General.AutoStart.Should().Be(initialConfig.General.AutoStart);
-        committed.Communication.ActiveProtocol.Should().Be(initialConfig.Communication.ActiveProtocol);
-        committed.Communication.HeartbeatIntervalMs.Should().Be(initialConfig.Communication.HeartbeatIntervalMs);
+        committed.ExecutionResources.PlcProfiles.Should().ContainSingle(p => p.Id == "mc-main");
         committed.Storage.RetentionDays.Should().Be(initialConfig.Storage.RetentionDays);
         committed.Storage.MinFreeSpaceGb.Should().Be(initialConfig.Storage.MinFreeSpaceGb);
         committed.Runtime.MissingMaterialTimeoutSeconds.Should().Be(initialConfig.Runtime.MissingMaterialTimeoutSeconds);
@@ -124,8 +126,8 @@ public class SettingsThemeEndpointTests
         committed.General.SoftwareTitle.Should().Be("Updated Station");
         committed.General.Theme.Should().Be(GeneralConfig.ThemeLight);
         committed.General.AutoStart.Should().Be(initialConfig.General.AutoStart);
-        committed.Communication.ActiveProtocol.Should().Be(initialConfig.Communication.ActiveProtocol);
-        committed.TcpCommunication.Profiles.Should().ContainSingle(profile => profile.Id == "robot");
+        committed.ExecutionResources.PlcProfiles.Should().ContainSingle(p => p.Id == "mc-main");
+        committed.ExecutionResources.TcpProfiles.Should().ContainSingle(profile => profile.Id == "robot");
         committed.Cameras.Should().ContainSingle(binding => binding.Id == "cam-001");
         committed.Runtime.RuntimePreviewPilot.Enabled.Should().Be(initialConfig.Runtime.RuntimePreviewPilot.Enabled);
         committed.Security.SessionTimeoutMinutes.Should().Be(initialConfig.Security.SessionTimeoutMinutes);
@@ -157,8 +159,8 @@ public class SettingsThemeEndpointTests
         committed.Storage.SavePolicy.Should().Be(initialConfig.Storage.SavePolicy);
         committed.Storage.MinFreeSpaceGb.Should().Be(initialConfig.Storage.MinFreeSpaceGb);
         committed.General.SoftwareTitle.Should().Be(initialConfig.General.SoftwareTitle);
-        committed.Communication.ActiveProtocol.Should().Be(initialConfig.Communication.ActiveProtocol);
-        committed.TcpCommunication.Profiles.Should().HaveCount(1);
+        committed.ExecutionResources.PlcProfiles.Should().ContainSingle(p => p.Id == "mc-main");
+        committed.ExecutionResources.TcpProfiles.Should().HaveCount(1);
         committed.Cameras.Should().HaveCount(1);
         committed.Security.PasswordMinLength.Should().Be(initialConfig.Security.PasswordMinLength);
     }
@@ -261,20 +263,20 @@ public class SettingsThemeEndpointTests
                 Theme = GeneralConfig.ThemeDark,
                 AutoStart = true
             },
-            Communication = new CommunicationConfig
+            ExecutionResources = new ExecutionResourceProfilesConfig
             {
-                ActiveProtocol = CommunicationConfig.ProtocolMc,
-                HeartbeatIntervalMs = 4321,
-                Mc = new PlcCommunicationProfile
-                {
-                    IpAddress = "10.0.0.8",
-                    Port = 5002,
-                    Mappings = new List<PlcAddressMapping>()
-                }
-            },
-            TcpCommunication = new TcpCommunicationConfig
-            {
-                Profiles =
+                PlcProfiles =
+                [
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "mc-main",
+                        Name = "MC Main",
+                        Protocol = "MC",
+                        Host = "10.0.0.8",
+                        Port = 5002
+                    }
+                ],
+                TcpProfiles =
                 [
                     new TcpCommunicationProfile
                     {

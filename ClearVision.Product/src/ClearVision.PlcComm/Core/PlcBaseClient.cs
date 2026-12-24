@@ -1,5 +1,5 @@
 // PlcBaseClient.cs
-// PLC 客户端抽象基类（统一连接管理、半双工互斥、取消与故障断连重连）
+// PLC 客户端抽象基类（统一连接管理、半双工互斥、取消与故障断连重连、无锁事件回调）
 // 作者：蘅芜君
 
 using System.Globalization;
@@ -16,12 +16,15 @@ namespace ClearVision.PlcComm.Core;
 /// <summary>
 /// PLC 客户端抽象基类
 /// 封装连接管理、半双工串行访问、自动重连与超时/取消故障断连保护。
+/// 锁顺序规范：始终先获取 _communicationLock，再获取 _connectLock，严禁反向加锁。
 /// </summary>
 public abstract class PlcBaseClient : IPlcClient
 {
+    protected const int DefaultIoTimeoutMs = 5000;
+
     // ─── 线程安全：单连接互斥锁 ────────────────────────────
     // PLC 协议为半双工，必须保证 Request-Response 串行。
-    // 注意：不在 Dispose() 主动销毁托管 SemaphoreSlim，避免并发线程在释放或等待时抛 ObjectDisposedException。
+    // 不在 Dispose() 主动销毁托管 SemaphoreSlim，避免并发线程在释放或等待时抛 ObjectDisposedException。
     protected readonly SemaphoreSlim _communicationLock = new(1, 1);
     protected readonly SemaphoreSlim _connectLock = new(1, 1);
 
@@ -29,9 +32,12 @@ public abstract class PlcBaseClient : IPlcClient
     protected TcpClient? _tcpClient;
     protected NetworkStream? _networkStream;
     protected DateTime _lastCommunicationTime = DateTime.MinValue;
-    protected bool _disposed;
     private volatile bool _handshakeCompleted;
     private int _disposeState;
+    private int _activeIoCount;
+    private readonly AsyncLocal<bool> _holdsCommunicationLock = new();
+    private IByteTransform _byteTransform = BigEndianTransform.Instance;
+    private ReconnectPolicy _reconnectPolicy = new();
 
     // ─── 日志 ──────────────────────────────────────────────
     protected readonly ILogger _logger;
@@ -51,41 +57,53 @@ public abstract class PlcBaseClient : IPlcClient
     {
         get
         {
-            if (_disposed || !_handshakeCompleted)
+            if (IsDisposed || !_handshakeCompleted)
                 return false;
 
-            var client = _tcpClient;
+            var client = Volatile.Read(ref _tcpClient);
             if (client?.Connected != true)
                 return false;
 
+            // 正在执行 I/O 时不做无锁 Poll 探测，避免与流读取产生 TOCTOU 误判离线
+            if (Volatile.Read(ref _activeIoCount) > 0)
+                return true;
+
+            // 当前异步流已持有 _communicationLock（如 ExecuteWithReconnectAsync / PingAsync 内部检测）时直接安全探测
+            if (_holdsCommunicationLock.Value)
+                return ProbeManagedSocketAlive();
+
+            // 仅在空闲且非阻塞拿到通信锁时探测物理 Socket，彻底消除并发读期间 Poll&&Available==0 竞态
+            if (!_communicationLock.Wait(0))
+                return true;
+
             try
             {
-                var socket = client.Client;
-                if (socket == null)
-                    return false;
-
-                // 非阻塞探测物理 Socket 是否已被对端优雅关闭或异常重置
-                if (socket.Poll(0, SelectMode.SelectRead) && socket.Available == 0)
-                {
-                    return false;
-                }
-
-                return true;
+                return ProbeManagedSocketAlive();
             }
-            catch
+            finally
             {
-                return false;
+                _communicationLock.Release();
             }
         }
     }
 
     public int ConnectTimeout { get; set; } = 10000;
-    public int ReadTimeout { get; set; } = 5000;
-    public int WriteTimeout { get; set; } = 5000;
-    public ReconnectPolicy ReconnectPolicy { get; set; } = new();
+    public int ReadTimeout { get; set; } = DefaultIoTimeoutMs;
+    public int WriteTimeout { get; set; } = DefaultIoTimeoutMs;
+    public string? HeartbeatAddress { get; set; }
 
-    // ─── 字节序转换器（子类注入） ──────────────────────────
-    public IByteTransform ByteTransform { get; protected set; } = BigEndianTransform.Instance;
+    public ReconnectPolicy ReconnectPolicy
+    {
+        get => _reconnectPolicy;
+        set => _reconnectPolicy = value ?? new ReconnectPolicy { Enabled = false };
+    }
+
+    // ─── 字节序转换器（协议默认，支持按 Profile 自定义覆盖） ──
+    public IByteTransform ByteTransform
+    {
+        get => Volatile.Read(ref _byteTransform);
+        set => Volatile.Write(ref _byteTransform, value ?? throw new ArgumentNullException(nameof(value)));
+    }
 
     // ─── 事件 ──────────────────────────────────────────────
     public event EventHandler<ConnectionEventArgs>? Connected;
@@ -104,138 +122,19 @@ public abstract class PlcBaseClient : IPlcClient
     {
         ObjectDisposedException.ThrowIf(IsDisposed, this);
 
-        await _connectLock.WaitAsync(ct);
-        try
-        {
-            ObjectDisposedException.ThrowIf(IsDisposed, this);
+        var (connected, connectedArgs, disconnectedArgs, errorToRaise) =
+            await ConnectCoreLockedAsync(ct);
 
-            if (IsConnected)
-            {
-                _logger.LogDebug("[{ClientType}] 已经连接，跳过重复连接", GetType().Name);
-                return true;
-            }
-
-            // 清理残留失效句柄，防止重连泄漏旧 TcpClient
-            if (HasActiveConnectionResources())
-            {
-                await DisconnectInternalAsync(
-                    DisconnectionReason.NetworkError,
-                    "重连前清理残留断开句柄");
-            }
-
-            if (Port == 0)
-                Port = DefaultPort;
-
-            _logger.LogInformation("[{ClientType}] 正在连接 {Ip}:{Port}...", GetType().Name, IpAddress, Port);
-
-            using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            if (ConnectTimeout > 0)
-            {
-                connectTimeoutCts.CancelAfter(ConnectTimeout);
-            }
-
-            try
-            {
-                _handshakeCompleted = false;
-                if (UsesManagedTcpTransport)
-                {
-                    var tcpClient = new TcpClient { NoDelay = true };
-                    _tcpClient = tcpClient;
-                    if (IsDisposed)
-                    {
-                        await DisconnectInternalAsync(
-                            DisconnectionReason.UserInitiated,
-                            "Client disposed during connect");
-                        throw new ObjectDisposedException(GetType().Name);
-                    }
-
-                    await tcpClient.ConnectAsync(IpAddress, Port, connectTimeoutCts.Token);
-                    if (IsDisposed)
-                    {
-                        await DisconnectInternalAsync(
-                            DisconnectionReason.UserInitiated,
-                            "Client disposed during connect");
-                        throw new ObjectDisposedException(GetType().Name);
-                    }
-
-                    _networkStream = tcpClient.GetStream();
-                    _networkStream.ReadTimeout = ReadTimeout;
-                    _networkStream.WriteTimeout = WriteTimeout;
-                }
-
-                // 协议特定握手必须受连接超时约束
-                var result = await ConnectCoreAsync(connectTimeoutCts.Token);
-                if (IsDisposed)
-                {
-                    await DisconnectInternalAsync(
-                        DisconnectionReason.UserInitiated,
-                        "Client disposed during connect");
-                    throw new ObjectDisposedException(GetType().Name);
-                }
-
-                if (!result)
-                {
-                    await DisconnectInternalAsync(
-                        DisconnectionReason.ProtocolError,
-                        "协议握手失败，已关闭连接资源");
-                    RaiseError(-1, "协议握手失败", "Connect");
-                    return false;
-                }
-
-                _handshakeCompleted = true;
-                _lastCommunicationTime = DateTime.Now;
-
-                Connected?.Invoke(this, new ConnectionEventArgs
-                {
-                    IpAddress = IpAddress,
-                    Port = Port,
-                    Timestamp = DateTime.Now
-                });
-
-                _logger.LogInformation("[{ClientType}] 连接成功", GetType().Name);
-                return true;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                await DisconnectInternalAsync(
-                    DisconnectionReason.UserInitiated,
-                    "连接已取消");
-                throw;
-            }
-            catch (OperationCanceledException)
-            {
-                _logger.LogError("[{ClientType}] 连接超时 ({Timeout}ms): {Ip}:{Port}", GetType().Name, ConnectTimeout, IpAddress, Port);
-                await DisconnectInternalAsync(
-                    DisconnectionReason.NetworkError,
-                    $"连接超时 ({ConnectTimeout}ms)");
-                RaiseError(-1, $"连接超时 ({ConnectTimeout}ms)", "Connect");
-                return false;
-            }
-            catch (ObjectDisposedException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "[{ClientType}] 连接失败: {Message}", GetType().Name, ex.Message);
-                await DisconnectInternalAsync(
-                    DisconnectionReason.NetworkError,
-                    $"连接失败: {ex.Message}");
-                RaiseError(-1, $"连接失败: {ex.Message}", "Connect");
-                return false;
-            }
-        }
-        finally
-        {
-            _connectLock.Release();
-        }
+        DispatchEvents(connectedArgs, disconnectedArgs, errorToRaise);
+        return connected;
     }
 
     public async Task DisconnectAsync()
     {
-        if (_disposed && !HasActiveConnectionResources())
+        if (IsDisposed && !HasActiveConnectionResources())
             return;
 
+        DisconnectionEventArgs? disconnectedArgs = null;
         await _connectLock.WaitAsync();
         try
         {
@@ -245,7 +144,7 @@ public abstract class PlcBaseClient : IPlcClient
                 return;
             }
 
-            await DisconnectInternalAsync(
+            disconnectedArgs = await DisconnectInternalAsync(
                 DisconnectionReason.UserInitiated,
                 "用户主动断开连接");
         }
@@ -253,53 +152,31 @@ public abstract class PlcBaseClient : IPlcClient
         {
             _connectLock.Release();
         }
+
+        if (disconnectedArgs != null)
+        {
+            SafeInvokeDisconnected(disconnectedArgs);
+        }
     }
 
     // ─── 读写操作 ───────────────────────────────────────────
-    public async Task<OperateResult<byte[]>> ReadAsync(string address, ushort length, CancellationToken ct = default)
-    {
-        return await ExecuteWithReconnectAsync(async () =>
-        {
-            if (!IsConnected)
-            {
-                const string message = "PLC未连接";
-                RaiseError(-1, message, "Read");
-                return OperateResult<byte[]>.Failure(message);
-            }
+    public Task<OperateResult<byte[]>> ReadAsync(string address, ushort length, CancellationToken ct = default) =>
+        ExecuteWithReconnectAsync(() => ReadCoreAsync(address, length, ct), "Read", ct);
 
-            var result = await ReadCoreAsync(address, length, ct);
-            if (!result.IsSuccess)
-                RaiseError(result, "Read");
-            else
-                _lastCommunicationTime = DateTime.Now;
-            return result;
-        }, ct);
-    }
-
-    public async Task<OperateResult> WriteAsync(string address, byte[] value, CancellationToken ct = default)
-    {
-        return await ExecuteWithReconnectAsync(async () =>
-        {
-            if (!IsConnected)
-            {
-                const string message = "PLC未连接";
-                RaiseError(-1, message, "Write");
-                return OperateResult.Failure(message);
-            }
-
-            var result = await WriteCoreAsync(address, value, ct);
-            if (!result.IsSuccess)
-                RaiseError(result, "Write");
-            else
-                _lastCommunicationTime = DateTime.Now;
-            return result;
-        }, ct);
-    }
+    public Task<OperateResult> WriteAsync(string address, byte[] value, CancellationToken ct = default) =>
+        ExecuteWithReconnectAsync(() => WriteCoreAsync(address, value, ct), "Write", ct);
 
     public async Task<OperateResult<T>> ReadAsync<T>(string address, CancellationToken ct = default) where T : struct
     {
         try
         {
+            var validation = ValidateTypedAccess<T>(address, isWrite: false);
+            if (!validation.IsSuccess)
+            {
+                RaiseError(validation.ErrorCode, validation.Message, "ReadTyped");
+                return OperateResult<T>.Failure(validation.ErrorCode, validation.Message);
+            }
+
             var (_, dataType) = GetTypeInfo<T>();
             var length = GetReadLengthForType<T>(address);
 
@@ -325,6 +202,13 @@ public abstract class PlcBaseClient : IPlcClient
     {
         try
         {
+            var validation = ValidateTypedAccess<T>(address, isWrite: true);
+            if (!validation.IsSuccess)
+            {
+                RaiseError(validation.ErrorCode, validation.Message, "WriteTyped");
+                return validation;
+            }
+
             var bytes = ConvertTypeToBytes(value);
             return await WriteAsync(address, bytes, ct);
         }
@@ -360,8 +244,12 @@ public abstract class PlcBaseClient : IPlcClient
         return OperateResult<Dictionary<string, byte[]>>.Success(results);
     }
 
-    public async Task<OperateResult<string>> ReadStringAsync(string address, ushort length, CancellationToken ct = default)
+    public virtual async Task<OperateResult<string>> ReadStringAsync(string address, ushort length, CancellationToken ct = default)
     {
+        var validation = ValidateStringAccess(address, isWrite: false);
+        if (!validation.IsSuccess)
+            return OperateResult<string>.Failure(validation.ErrorCode, validation.Message);
+
         var result = await ReadAsync(address, length, ct);
         if (!result.IsSuccess)
             return OperateResult<string>.Failure(result.ErrorCode, result.Message);
@@ -373,35 +261,53 @@ public abstract class PlcBaseClient : IPlcClient
 
     protected virtual bool RequiresWordAlignedStringWrite(string address) => false;
 
-    public async Task<OperateResult> WriteStringAsync(string address, string value, CancellationToken ct = default)
+    protected virtual OperateResult ValidateStringAccess(string address, bool isWrite) => OperateResult.Success();
+
+    protected virtual OperateResult ValidateTypedAccess<T>(string address, bool isWrite) where T : struct =>
+        OperateResult.Success();
+
+    public virtual async Task<OperateResult> WriteStringAsync(string address, string value, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(value))
-        {
             return OperateResult.Failure("Write value cannot be empty.");
-        }
 
-        // 仅在字对齐协议（如 MC/FINS 字地址）下对奇数 ASCII 字符串补 '\0' 对齐到字边界，避免按字节直写协议（如 S7）覆写相邻字段
+        var validation = ValidateStringAccess(address, isWrite: true);
+        if (!validation.IsSuccess)
+            return validation;
+
+        var rawByteCount = Encoding.ASCII.GetByteCount(value);
+        // 仅在字对齐协议（如 MC/FINS 字地址）下对奇数 ASCII 字符串补 '\0' 对齐到 2 字节字边界
         var targetLength = RequiresWordAlignedStringWrite(address)
-            ? ((value.Length + 1) & ~1)
-            : value.Length;
+            ? ((rawByteCount + 1) & ~1)
+            : rawByteCount;
         var bytes = ByteTransform.GetBytes(value, targetLength, Encoding.ASCII);
         return await WriteAsync(address, bytes, ct);
     }
 
     public async Task<bool> PingAsync(CancellationToken ct = default)
     {
-        if (!IsConnected)
+        if (IsDisposed || !IsConnected)
             return false;
 
+        List<DisconnectionEventArgs>? pendingDisconnects = null;
         await _communicationLock.WaitAsync(ct);
         var enteredTransport = false;
+        _holdsCommunicationLock.Value = true;
         try
         {
-            if (!IsConnected)
+            if (IsDisposed || !IsConnected)
                 return false;
 
             enteredTransport = true;
-            return await PingCoreAsync(ct);
+            Interlocked.Increment(ref _activeIoCount);
+            try
+            {
+                return await PingCoreAsync(ct);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _activeIoCount);
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -409,7 +315,8 @@ public abstract class PlcBaseClient : IPlcClient
             {
                 await DisconnectSafeAfterFaultAsync(
                     DisconnectionReason.NetworkError,
-                    "心跳检测已取消，已关闭可能残留未收响应的连接");
+                    "心跳检测已取消，已关闭可能残留未收响应的连接",
+                    pendingDisconnects ??= new List<DisconnectionEventArgs>(1));
             }
 
             throw;
@@ -420,7 +327,8 @@ public abstract class PlcBaseClient : IPlcClient
             {
                 await DisconnectSafeAfterFaultAsync(
                     DisconnectionReason.NetworkError,
-                    $"心跳检测通信异常: {ex.Message}");
+                    $"心跳检测通信异常: {ex.Message}",
+                    pendingDisconnects ??= new List<DisconnectionEventArgs>(1));
             }
 
             return false;
@@ -431,13 +339,28 @@ public abstract class PlcBaseClient : IPlcClient
         }
         finally
         {
+            _holdsCommunicationLock.Value = false;
             _communicationLock.Release();
+            if (pendingDisconnects != null)
+            {
+                foreach (var args in pendingDisconnects)
+                {
+                    SafeInvokeDisconnected(args);
+                }
+            }
         }
     }
 
     // ─── 自动重连与故障隔离模板方法 ──────────────────────────
     protected async Task<OperateResult> ExecuteWithReconnectAsync(
-        Func<Task<OperateResult>> operation, CancellationToken ct)
+        Func<Task<OperateResult>> operation,
+        CancellationToken ct) =>
+        await ExecuteWithReconnectAsync(operation, "Operation", ct);
+
+    protected async Task<OperateResult> ExecuteWithReconnectAsync(
+        Func<Task<OperateResult>> operation,
+        string operationName,
+        CancellationToken ct)
     {
         var wrapped = await ExecuteWithReconnectAsync<object?>(async () =>
         {
@@ -445,102 +368,298 @@ public abstract class PlcBaseClient : IPlcClient
             return inner.IsSuccess
                 ? OperateResult<object?>.Success(null)
                 : OperateResult<object?>.Failure(inner.ErrorCode, inner.Message);
-        }, ct);
+        }, operationName, ct);
 
         return wrapped.IsSuccess
             ? OperateResult.Success()
             : OperateResult.Failure(wrapped.ErrorCode, wrapped.Message);
     }
 
+    protected Task<OperateResult<T>> ExecuteWithReconnectAsync<T>(
+        Func<Task<OperateResult<T>>> operation,
+        CancellationToken ct) =>
+        ExecuteWithReconnectAsync(operation, "Operation", ct);
+
     protected async Task<OperateResult<T>> ExecuteWithReconnectAsync<T>(
-        Func<Task<OperateResult<T>>> operation, CancellationToken ct)
+        Func<Task<OperateResult<T>>> operation,
+        string operationName,
+        CancellationToken ct)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
 
-        if (!ReconnectPolicy.Enabled)
-        {
-            return await ExecuteOperationLockedAsync(operation, ct);
-        }
+        ConnectionEventArgs? pendingConnect = null;
+        List<DisconnectionEventArgs>? pendingDisconnects = null;
+        List<(int ErrorCode, string Message, string OperationType)>? pendingErrors = null;
 
-        for (int retry = 0; retry <= ReconnectPolicy.MaxRetries; retry++)
+        await _communicationLock.WaitAsync(ct);
+        _holdsCommunicationLock.Value = true;
+        try
         {
-            ct.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
 
             if (!IsConnected)
             {
-                _logger.LogWarning("[{ClientType}] 连接断开，尝试重连... (第{Retry}次)", GetType().Name, retry + 1);
-                var connected = await ConnectAsync(ct);
-                if (!connected)
+                var policy = ReconnectPolicy;
+                if (!policy.Enabled)
                 {
-                    if (retry < ReconnectPolicy.MaxRetries)
+                    const string notConnectedMsg = "PLC未连接";
+                    (pendingErrors ??= new()).Add((-1, notConnectedMsg, operationName));
+                    return OperateResult<T>.Failure(notConnectedMsg);
+                }
+
+                var maxRetries = Math.Max(0, policy.MaxRetries);
+                var reconnected = false;
+                for (int retry = 0; retry <= maxRetries; retry++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    _logger.LogWarning("[{ClientType}] 连接断开，尝试重连... (第{Retry}次)", GetType().Name, retry + 1);
+
+                    var (connected, connArgs, discArgs, err) = await ConnectCoreLockedAsync(ct);
+                    if (discArgs != null)
+                        (pendingDisconnects ??= new()).Add(discArgs);
+                    if (err.HasValue)
+                        (pendingErrors ??= new()).Add(err.Value);
+                    if (connected)
                     {
-                        await Task.Delay(GetRetryDelay(retry), ct);
-                        continue;
+                        pendingConnect = connArgs;
+                        reconnected = true;
+                        break;
                     }
 
-                    RaiseError(-1, "重连失败，超过最大重试次数", "Reconnect");
-                    return OperateResult<T>.Failure("重连失败，超过最大重试次数");
+                    if (retry < maxRetries)
+                    {
+                        var delay = GetRetryDelay(retry);
+                        if (delay > TimeSpan.Zero)
+                        {
+                            await Task.Delay(delay, ct);
+                        }
+                    }
+                }
+
+                if (!reconnected)
+                {
+                    const string reconnectFailed = "重连失败，超过最大重试次数";
+                    (pendingErrors ??= new()).Add((-1, reconnectFailed, "Reconnect"));
+                    return OperateResult<T>.Failure(reconnectFailed);
                 }
             }
 
-            return await ExecuteOperationLockedAsync(operation, ct);
-        }
-
-        RaiseError(-1, "超过最大重试次数", "Reconnect");
-        return OperateResult<T>.Failure("超过最大重试次数");
-    }
-
-    private async Task<OperateResult<T>> ExecuteOperationLockedAsync<T>(
-        Func<Task<OperateResult<T>>> operation,
-        CancellationToken ct)
-    {
-        await _communicationLock.WaitAsync(ct);
-        var enteredTransport = false;
-        try
-        {
-            enteredTransport = true;
-            return await operation();
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // 取消中断正在进行的请求-响应时，立即物理断连避免残留半包导致下次请求 framing desync
-            if (enteredTransport)
+            Interlocked.Increment(ref _activeIoCount);
+            try
             {
-                await DisconnectSafeAfterFaultAsync(DisconnectionReason.NetworkError, "操作被取消，已关闭失效连接");
-            }
+                var result = await operation();
+                if (!result.IsSuccess)
+                {
+                    (pendingErrors ??= new()).Add((result.ErrorCode, result.Message, operationName));
+                }
+                else
+                {
+                    _lastCommunicationTime = DateTime.Now;
+                }
 
-            throw;
-        }
-        catch (TimeoutException ex)
-        {
-            _logger.LogWarning(ex, "[{ClientType}] 通信超时，断开连接以防止帧错位", GetType().Name);
-            var message = $"通信超时: {ex.Message}";
-            RaiseError(-1, message, "Communication");
-            await DisconnectSafeAfterFaultAsync(DisconnectionReason.NetworkError, message);
-            return OperateResult<T>.Failure(message);
-        }
-        catch (Exception ex) when (ex is IOException or SocketException)
-        {
-            // 工业安全契约：单次读写在网络 I/O 异常时不静默重试，先断开连接交由下次调用重连
-            _logger.LogWarning(ex, "[{ClientType}] 通信IO异常，已断开连接", GetType().Name);
-            var message = $"通信IO异常: {ex.Message}";
-            RaiseError(-1, message, "Communication");
-            await DisconnectSafeAfterFaultAsync(DisconnectionReason.NetworkError, message);
-            return OperateResult<T>.Failure(message);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "[{ClientType}] 执行操作异常", GetType().Name);
-            RaiseError(-1, $"执行失败: {ex.Message}", "Operation");
-            return OperateResult<T>.Failure($"执行失败: {ex.Message}");
+                return result;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // 取消中断正在进行的请求-响应时，先物理断连避免残留半包导致下次请求帧失步
+                await DisconnectSafeAfterFaultAsync(
+                    DisconnectionReason.NetworkError,
+                    "操作被取消，已关闭失效连接",
+                    pendingDisconnects ??= new());
+                throw;
+            }
+            catch (TimeoutException ex)
+            {
+                _logger.LogWarning(ex, "[{ClientType}] 通信超时，断开连接以防止帧错位", GetType().Name);
+                var message = $"通信超时: {ex.Message}";
+                await DisconnectSafeAfterFaultAsync(
+                    DisconnectionReason.NetworkError,
+                    message,
+                    pendingDisconnects ??= new());
+                (pendingErrors ??= new()).Add((-1, message, "Communication"));
+                return OperateResult<T>.Failure(message);
+            }
+            catch (Exception ex) when (ex is IOException or SocketException)
+            {
+                // 工业安全契约：单次读写在网络 I/O 或帧错位异常时不静默重试，先完成物理断连再触发错误事件
+                _logger.LogWarning(ex, "[{ClientType}] 通信IO异常，已断开连接", GetType().Name);
+                var message = $"通信IO异常: {ex.Message}";
+                await DisconnectSafeAfterFaultAsync(
+                    DisconnectionReason.NetworkError,
+                    message,
+                    pendingDisconnects ??= new());
+                (pendingErrors ??= new()).Add((-1, message, "Communication"));
+                return OperateResult<T>.Failure(message);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "[{ClientType}] 执行操作异常", GetType().Name);
+                var message = $"执行失败: {ex.Message}";
+                (pendingErrors ??= new()).Add((-1, message, "Operation"));
+                return OperateResult<T>.Failure(message);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _activeIoCount);
+            }
         }
         finally
         {
+            _holdsCommunicationLock.Value = false;
             _communicationLock.Release();
+
+            // 所有事件回调严格在锁外且物理断连之后执行，确保订阅者异常或重入永不破坏连接与锁状态
+            if (pendingConnect != null)
+                SafeInvokeConnected(pendingConnect);
+            if (pendingDisconnects != null)
+            {
+                foreach (var disc in pendingDisconnects)
+                    SafeInvokeDisconnected(disc);
+            }
+            if (pendingErrors != null)
+            {
+                foreach (var (code, msg, op) in pendingErrors)
+                    RaiseError(code, msg, op);
+            }
         }
     }
 
-    private async Task DisconnectSafeAfterFaultAsync(DisconnectionReason reason, string message)
+    private async Task<(bool Connected, ConnectionEventArgs? ConnectedArgs, DisconnectionEventArgs? DisconnectedArgs, (int Code, string Message, string Op)? Error)>
+        ConnectCoreLockedAsync(CancellationToken ct)
+    {
+        ConnectionEventArgs? connectedArgs = null;
+        DisconnectionEventArgs? disconnectedArgs = null;
+        (int Code, string Message, string Op)? errorToRaise = null;
+
+        await _connectLock.WaitAsync(ct);
+        try
+        {
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
+            if (IsConnected)
+            {
+                _logger.LogDebug("[{ClientType}] 已经连接，跳过重复连接", GetType().Name);
+                return (true, null, null, null);
+            }
+
+            if (HasActiveConnectionResources())
+            {
+                disconnectedArgs = await DisconnectInternalAsync(
+                    DisconnectionReason.NetworkError,
+                    "重连前清理残留断开句柄");
+            }
+
+            if (Port == 0)
+                Port = DefaultPort;
+
+            _logger.LogInformation("[{ClientType}] 正在连接 {Ip}:{Port}...", GetType().Name, IpAddress, Port);
+
+            using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            if (ConnectTimeout > 0)
+            {
+                connectTimeoutCts.CancelAfter(ConnectTimeout);
+            }
+
+            try
+            {
+                _handshakeCompleted = false;
+                if (UsesManagedTcpTransport)
+                {
+                    var tcpClient = new TcpClient { NoDelay = true };
+                    Volatile.Write(ref _tcpClient, tcpClient);
+                    if (IsDisposed)
+                    {
+                        disconnectedArgs = await DisconnectInternalAsync(
+                            DisconnectionReason.UserInitiated,
+                            "Client disposed during connect");
+                        throw new ObjectDisposedException(GetType().Name);
+                    }
+
+                    await tcpClient.ConnectAsync(IpAddress, Port, connectTimeoutCts.Token);
+                    if (IsDisposed)
+                    {
+                        disconnectedArgs = await DisconnectInternalAsync(
+                            DisconnectionReason.UserInitiated,
+                            "Client disposed during connect");
+                        throw new ObjectDisposedException(GetType().Name);
+                    }
+
+                    var stream = tcpClient.GetStream();
+                    stream.ReadTimeout = NormalizeStreamTimeout(ReadTimeout);
+                    stream.WriteTimeout = NormalizeStreamTimeout(WriteTimeout);
+                    Volatile.Write(ref _networkStream, stream);
+                }
+
+                var result = await ConnectCoreAsync(connectTimeoutCts.Token);
+                if (IsDisposed)
+                {
+                    disconnectedArgs = await DisconnectInternalAsync(
+                        DisconnectionReason.UserInitiated,
+                        "Client disposed during connect");
+                    throw new ObjectDisposedException(GetType().Name);
+                }
+
+                if (!result)
+                {
+                    disconnectedArgs = await DisconnectInternalAsync(
+                        DisconnectionReason.ProtocolError,
+                        "协议握手失败，已关闭连接资源");
+                    errorToRaise = (-1, "协议握手失败", "Connect");
+                    return (false, null, disconnectedArgs, errorToRaise);
+                }
+
+                _handshakeCompleted = true;
+                _lastCommunicationTime = DateTime.Now;
+                connectedArgs = new ConnectionEventArgs
+                {
+                    IpAddress = IpAddress,
+                    Port = Port,
+                    Timestamp = DateTime.Now
+                };
+
+                _logger.LogInformation("[{ClientType}] 连接成功", GetType().Name);
+                return (true, connectedArgs, disconnectedArgs, null);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                disconnectedArgs = await DisconnectInternalAsync(
+                    DisconnectionReason.UserInitiated,
+                    "连接已取消");
+                throw;
+            }
+            catch (OperationCanceledException)
+            {
+                _logger.LogError("[{ClientType}] 连接超时 ({Timeout}ms): {Ip}:{Port}", GetType().Name, ConnectTimeout, IpAddress, Port);
+                disconnectedArgs = await DisconnectInternalAsync(
+                    DisconnectionReason.NetworkError,
+                    $"连接超时 ({ConnectTimeout}ms)");
+                errorToRaise = (-1, $"连接超时 ({ConnectTimeout}ms)", "Connect");
+                return (false, null, disconnectedArgs, errorToRaise);
+            }
+            catch (ObjectDisposedException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "[{ClientType}] 连接失败: {Message}", GetType().Name, ex.Message);
+                disconnectedArgs = await DisconnectInternalAsync(
+                    DisconnectionReason.NetworkError,
+                    $"连接失败: {ex.Message}");
+                errorToRaise = (-1, $"连接失败: {ex.Message}", "Connect");
+                return (false, null, disconnectedArgs, errorToRaise);
+            }
+        }
+        finally
+        {
+            _connectLock.Release();
+        }
+    }
+
+    private async Task DisconnectSafeAfterFaultAsync(
+        DisconnectionReason reason,
+        string message,
+        List<DisconnectionEventArgs> pendingDisconnects)
     {
         try
         {
@@ -551,7 +670,11 @@ public abstract class PlcBaseClient : IPlcClient
                 {
                     if (HasActiveConnectionResources())
                     {
-                        await DisconnectInternalAsync(reason, message);
+                        var args = await DisconnectInternalAsync(reason, message);
+                        if (args != null)
+                        {
+                            pendingDisconnects.Add(args);
+                        }
                     }
                 }
                 finally
@@ -571,11 +694,13 @@ public abstract class PlcBaseClient : IPlcClient
         Func<Stream, CancellationToken, Task<byte[]>> responseReader,
         CancellationToken ct)
     {
-        var stream = _networkStream ?? throw new IOException("网络流未初始化或已关闭");
+        var stream = Volatile.Read(ref _networkStream) ?? throw new IOException("网络流未初始化或已关闭");
+        var effectiveWriteTimeout = NormalizeOperationTimeoutMs(WriteTimeout);
+        var effectiveReadTimeout = NormalizeOperationTimeoutMs(ReadTimeout);
 
         LogFrame("TX", request);
 
-        using (var writeTimeoutCts = CreateOperationTimeoutCts(WriteTimeout, ct))
+        using (var writeTimeoutCts = CreateOperationTimeoutCts(effectiveWriteTimeout, ct))
         {
             try
             {
@@ -584,11 +709,11 @@ public abstract class PlcBaseClient : IPlcClient
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                throw new TimeoutException($"写入超时 ({WriteTimeout}ms)");
+                throw new TimeoutException($"写入超时 ({effectiveWriteTimeout}ms)");
             }
         }
 
-        using var readTimeoutCts = CreateOperationTimeoutCts(ReadTimeout, ct);
+        using var readTimeoutCts = CreateOperationTimeoutCts(effectiveReadTimeout, ct);
         try
         {
             var response = await responseReader(stream, readTimeoutCts.Token);
@@ -597,16 +722,33 @@ public abstract class PlcBaseClient : IPlcClient
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new TimeoutException($"读取超时 ({ReadTimeout}ms)");
+            throw new TimeoutException($"读取超时 ({effectiveReadTimeout}ms)");
         }
     }
+
+    protected static int NormalizeStreamTimeout(int timeoutMs) =>
+        timeoutMs switch
+        {
+            > 0 => timeoutMs,
+            Timeout.Infinite => Timeout.Infinite,
+            _ => DefaultIoTimeoutMs
+        };
+
+    protected static int NormalizeOperationTimeoutMs(int timeoutMs) =>
+        timeoutMs switch
+        {
+            > 0 => timeoutMs,
+            Timeout.Infinite => Timeout.Infinite,
+            _ => DefaultIoTimeoutMs
+        };
 
     protected static CancellationTokenSource CreateOperationTimeoutCts(int timeoutMs, CancellationToken ct)
     {
         var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        if (timeoutMs > 0)
+        var normalized = NormalizeOperationTimeoutMs(timeoutMs);
+        if (normalized > 0)
         {
-            cts.CancelAfter(timeoutMs);
+            cts.CancelAfter(normalized);
         }
 
         return cts;
@@ -642,7 +784,44 @@ public abstract class PlcBaseClient : IPlcClient
         _logger.LogDebug("[{ClientType}] [{Direction}] {Hex}", GetType().Name, direction, hexString);
     }
 
-    // ─── 辅助方法 ──────────────────────────────────────────
+    // ─── 事件安全派发 ──────────────────────────────────────
+    private void DispatchEvents(
+        ConnectionEventArgs? connectedArgs,
+        DisconnectionEventArgs? disconnectedArgs,
+        (int Code, string Message, string Op)? errorToRaise)
+    {
+        if (disconnectedArgs != null)
+            SafeInvokeDisconnected(disconnectedArgs);
+        if (errorToRaise.HasValue)
+            RaiseError(errorToRaise.Value.Code, errorToRaise.Value.Message, errorToRaise.Value.Op);
+        if (connectedArgs != null)
+            SafeInvokeConnected(connectedArgs);
+    }
+
+    private void SafeInvokeConnected(ConnectionEventArgs args)
+    {
+        try
+        {
+            Connected?.Invoke(this, args);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[{ClientType}] Connected 事件回调异常", GetType().Name);
+        }
+    }
+
+    private void SafeInvokeDisconnected(DisconnectionEventArgs args)
+    {
+        try
+        {
+            Disconnected?.Invoke(this, args);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[{ClientType}] Disconnected 事件回调异常", GetType().Name);
+        }
+    }
+
     protected void RaiseError(OperateResult result, string operationType)
     {
         if (!result.IsSuccess)
@@ -651,32 +830,72 @@ public abstract class PlcBaseClient : IPlcClient
 
     protected void RaiseError(int errorCode, string message, string operationType)
     {
-        ErrorOccurred?.Invoke(this, new PlcErrorEventArgs
+        try
         {
-            Timestamp = DateTime.Now,
-            ErrorCode = errorCode,
-            Message = message,
-            OperationType = operationType
-        });
+            ErrorOccurred?.Invoke(this, new PlcErrorEventArgs
+            {
+                Timestamp = DateTime.Now,
+                ErrorCode = errorCode,
+                Message = message,
+                OperationType = operationType
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[{ClientType}] ErrorOccurred 事件回调异常", GetType().Name);
+        }
     }
 
     private TimeSpan GetRetryDelay(int retry)
     {
-        var calculatedDelay = ReconnectPolicy.ExponentialBackoff
-            ? TimeSpan.FromSeconds(Math.Pow(2, retry))
-            : ReconnectPolicy.RetryInterval;
+        var policy = ReconnectPolicy;
+        var baseInterval = policy.RetryInterval < TimeSpan.Zero ? TimeSpan.Zero : policy.RetryInterval;
+        var maxInterval = policy.MaxRetryInterval < TimeSpan.Zero ? TimeSpan.Zero : policy.MaxRetryInterval;
+        if (baseInterval == TimeSpan.Zero || maxInterval == TimeSpan.Zero)
+            return TimeSpan.Zero;
 
-        return calculatedDelay <= ReconnectPolicy.MaxRetryInterval
-            ? calculatedDelay
-            : ReconnectPolicy.MaxRetryInterval;
+        if (!policy.ExponentialBackoff)
+            return baseInterval <= maxInterval ? baseInterval : maxInterval;
+
+        var clampedRetry = Math.Clamp(retry, 0, 30);
+        var multiplier = 1L << clampedRetry;
+        var maxTicks = maxInterval.Ticks;
+        if (baseInterval.Ticks >= maxTicks || baseInterval.Ticks > maxTicks / multiplier)
+            return maxInterval;
+
+        return TimeSpan.FromTicks(Math.Min(baseInterval.Ticks * multiplier, maxTicks));
     }
 
-    protected virtual bool HasActiveConnectionResources()
+    protected bool ProbeManagedSocketAlive()
     {
-        return _tcpClient != null || _networkStream != null;
+        if (IsDisposed || !_handshakeCompleted)
+            return false;
+
+        var client = Volatile.Read(ref _tcpClient);
+        if (client?.Connected != true)
+            return false;
+
+        try
+        {
+            var socket = client.Client;
+            if (socket == null)
+                return false;
+
+            if (socket.Poll(0, SelectMode.SelectRead) && socket.Available == 0)
+                return false;
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
-    private async Task DisconnectInternalAsync(DisconnectionReason reason, string message)
+    protected virtual bool HasActiveConnectionResources() =>
+        Volatile.Read(ref _tcpClient) != null || Volatile.Read(ref _networkStream) != null;
+
+    private async Task<DisconnectionEventArgs> DisconnectInternalAsync(DisconnectionReason reason, string message)
     {
         _logger.LogInformation("[{ClientType}] 正在断开连接...", GetType().Name);
 
@@ -688,47 +907,47 @@ public abstract class PlcBaseClient : IPlcClient
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[{ClientType}] 协议层断开连接异常: {Message}", GetType().Name, ex.Message);
-            RaiseError(-1, $"协议层断开连接异常: {ex.Message}", "Disconnect");
         }
 
-        try
+        var stream = Interlocked.Exchange(ref _networkStream, null);
+        if (stream != null)
         {
-            _networkStream?.Close();
-            _networkStream?.Dispose();
-            _networkStream = null;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[{ClientType}] 关闭网络流异常: {Message}", GetType().Name, ex.Message);
-            RaiseError(-1, $"关闭网络流异常: {ex.Message}", "Disconnect");
-        }
-
-        try
-        {
-            _tcpClient?.Close();
-            _tcpClient?.Dispose();
-            _tcpClient = null;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[{ClientType}] 关闭TCP连接异常: {Message}", GetType().Name, ex.Message);
-            RaiseError(-1, $"关闭TCP连接异常: {ex.Message}", "Disconnect");
+            try
+            {
+                stream.Close();
+                stream.Dispose();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "[{ClientType}] 关闭网络流异常: {Message}", GetType().Name, ex.Message);
+            }
         }
 
-        Disconnected?.Invoke(this, new DisconnectionEventArgs
+        var tcpClient = Interlocked.Exchange(ref _tcpClient, null);
+        if (tcpClient != null)
+        {
+            try
+            {
+                tcpClient.Close();
+                tcpClient.Dispose();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "[{ClientType}] 关闭TCP连接异常: {Message}", GetType().Name, ex.Message);
+            }
+        }
+
+        _logger.LogInformation("[{ClientType}] 已断开连接", GetType().Name);
+
+        return new DisconnectionEventArgs
         {
             Timestamp = DateTime.Now,
             Reason = reason,
-            Message = message
-        });
-
-        _logger.LogInformation("[{ClientType}] 已断开连接", GetType().Name);
+            Message = message,
+            LastSuccessfulCommunication = _lastCommunicationTime == DateTime.MinValue ? null : _lastCommunicationTime
+        };
     }
 
-    /// <summary>
-    /// 计算泛型读取 <see cref="ReadAsync{T}(string, CancellationToken)"/> 应传入 <see cref="ReadAsync(string, ushort, CancellationToken)"/> 的长度。
-    /// 子类按自身协议寻址单位（如 16 位 Word 数或元素数）重写。
-    /// </summary>
     protected virtual ushort GetReadLengthForType<T>(string address) where T : struct
     {
         var (length, _) = GetTypeInfo<T>();
@@ -753,19 +972,20 @@ public abstract class PlcBaseClient : IPlcClient
 
     private T ConvertBytesToType<T>(byte[] buffer, PlcDataType dataType) where T : struct
     {
+        var transform = ByteTransform;
         var type = typeof(T);
         object value = type.Name switch
         {
             "Boolean" => buffer.Length > 0 && buffer.Any(b => b != 0),
             "Byte" => buffer.Length > 0 ? buffer[0] : throw new ArgumentOutOfRangeException(nameof(buffer), "Buffer is empty."),
-            "Int16" => ByteTransform.ToInt16(buffer, 0),
-            "UInt16" => ByteTransform.ToUInt16(buffer, 0),
-            "Int32" => ByteTransform.ToInt32(buffer, 0),
-            "UInt32" => ByteTransform.ToUInt32(buffer, 0),
-            "Single" => ByteTransform.ToFloat(buffer, 0),
-            "Double" => ByteTransform.ToDouble(buffer, 0),
-            "Int64" => ByteTransform.ToInt64(buffer, 0),
-            "UInt64" => ByteTransform.ToUInt64(buffer, 0),
+            "Int16" => transform.ToInt16(buffer, 0),
+            "UInt16" => transform.ToUInt16(buffer, 0),
+            "Int32" => transform.ToInt32(buffer, 0),
+            "UInt32" => transform.ToUInt32(buffer, 0),
+            "Single" => transform.ToFloat(buffer, 0),
+            "Double" => transform.ToDouble(buffer, 0),
+            "Int64" => transform.ToInt64(buffer, 0),
+            "UInt64" => transform.ToUInt64(buffer, 0),
             _ => throw new NotSupportedException($"不支持的数据类型: {type.Name}")
         };
         return (T)value;
@@ -773,19 +993,20 @@ public abstract class PlcBaseClient : IPlcClient
 
     private byte[] ConvertTypeToBytes<T>(T value) where T : struct
     {
+        var transform = ByteTransform;
         var type = typeof(T);
         return type.Name switch
         {
-            "Boolean" => ByteTransform.GetBytes(Convert.ToBoolean(value, CultureInfo.InvariantCulture)),
+            "Boolean" => transform.GetBytes(Convert.ToBoolean(value, CultureInfo.InvariantCulture)),
             "Byte" => new byte[] { Convert.ToByte(value, CultureInfo.InvariantCulture) },
-            "Int16" => ByteTransform.GetBytes(Convert.ToInt16(value, CultureInfo.InvariantCulture)),
-            "UInt16" => ByteTransform.GetBytes(Convert.ToUInt16(value, CultureInfo.InvariantCulture)),
-            "Int32" => ByteTransform.GetBytes(Convert.ToInt32(value, CultureInfo.InvariantCulture)),
-            "UInt32" => ByteTransform.GetBytes(Convert.ToUInt32(value, CultureInfo.InvariantCulture)),
-            "Single" => ByteTransform.GetBytes(Convert.ToSingle(value, CultureInfo.InvariantCulture)),
-            "Double" => ByteTransform.GetBytes(Convert.ToDouble(value, CultureInfo.InvariantCulture)),
-            "Int64" => ByteTransform.GetBytes(Convert.ToInt64(value, CultureInfo.InvariantCulture)),
-            "UInt64" => ByteTransform.GetBytes(Convert.ToUInt64(value, CultureInfo.InvariantCulture)),
+            "Int16" => transform.GetBytes(Convert.ToInt16(value, CultureInfo.InvariantCulture)),
+            "UInt16" => transform.GetBytes(Convert.ToUInt16(value, CultureInfo.InvariantCulture)),
+            "Int32" => transform.GetBytes(Convert.ToInt32(value, CultureInfo.InvariantCulture)),
+            "UInt32" => transform.GetBytes(Convert.ToUInt32(value, CultureInfo.InvariantCulture)),
+            "Single" => transform.GetBytes(Convert.ToSingle(value, CultureInfo.InvariantCulture)),
+            "Double" => transform.GetBytes(Convert.ToDouble(value, CultureInfo.InvariantCulture)),
+            "Int64" => transform.GetBytes(Convert.ToInt64(value, CultureInfo.InvariantCulture)),
+            "UInt64" => transform.GetBytes(Convert.ToUInt64(value, CultureInfo.InvariantCulture)),
             _ => throw new NotSupportedException($"不支持的数据类型: {type.Name}")
         };
     }
@@ -795,15 +1016,30 @@ public abstract class PlcBaseClient : IPlcClient
     protected abstract Task DisconnectCoreAsync();
     protected abstract Task<OperateResult<byte[]>> ReadCoreAsync(string address, ushort length, CancellationToken ct);
     protected abstract Task<OperateResult> WriteCoreAsync(string address, byte[] value, CancellationToken ct);
-    protected virtual Task<bool> PingCoreAsync(CancellationToken ct) => Task.FromResult(IsConnected);
+
+    /// <summary>
+    /// 默认心跳探测：仅当显式配置了白名单 HeartbeatAddress 时才读 PLC；否则只验证传输连接存活。
+    /// </summary>
+    protected virtual async Task<bool> PingCoreAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var heartbeatAddress = HeartbeatAddress?.Trim();
+        if (string.IsNullOrWhiteSpace(heartbeatAddress))
+        {
+            return IsConnected;
+        }
+
+        var result = await ReadCoreAsync(heartbeatAddress, 1, ct);
+        return result.IsSuccess;
+    }
 
     protected virtual void ForcePhysicalClose()
     {
         _handshakeCompleted = false;
         try
         {
-            _networkStream?.Close();
-            _tcpClient?.Close();
+            Interlocked.Exchange(ref _networkStream, null)?.Close();
+            Interlocked.Exchange(ref _tcpClient, null)?.Close();
         }
         catch
         {
@@ -816,7 +1052,6 @@ public abstract class PlcBaseClient : IPlcClient
         if (Interlocked.Exchange(ref _disposeState, 1) != 0)
             return;
 
-        _disposed = true;
         _handshakeCompleted = false;
         var hasResources = HasActiveConnectionResources();
 
@@ -835,51 +1070,37 @@ public abstract class PlcBaseClient : IPlcClient
                     {
                         _ = Task.Run(async () =>
                         {
-                            try
-                            {
-                                await disconnectTask;
-                            }
-                            catch
-                            {
-                            }
+                            try { await disconnectTask; } catch { }
                         });
                     }
                 }
                 catch
                 {
-                    // 忽略协议层断开异常
                 }
             }
 
             try
             {
-                _networkStream?.Close();
-                _networkStream?.Dispose();
-                _networkStream = null;
+                var stream = Interlocked.Exchange(ref _networkStream, null);
+                stream?.Close();
+                stream?.Dispose();
 
-                _tcpClient?.Close();
-                _tcpClient?.Dispose();
-                _tcpClient = null;
+                var tcpClient = Interlocked.Exchange(ref _tcpClient, null);
+                tcpClient?.Close();
+                tcpClient?.Dispose();
             }
             catch
             {
-                // 忽略物理连接释放过程中的异常
             }
 
             if (hasResources)
             {
-                try
+                SafeInvokeDisconnected(new DisconnectionEventArgs
                 {
-                    Disconnected?.Invoke(this, new DisconnectionEventArgs
-                    {
-                        Timestamp = DateTime.Now,
-                        Reason = DisconnectionReason.UserInitiated,
-                        Message = "Client disposed"
-                    });
-                }
-                catch
-                {
-                }
+                    Timestamp = DateTime.Now,
+                    Reason = DisconnectionReason.UserInitiated,
+                    Message = "Client disposed"
+                });
             }
         }
         finally

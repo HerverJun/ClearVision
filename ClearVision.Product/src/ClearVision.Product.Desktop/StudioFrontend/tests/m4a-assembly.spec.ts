@@ -10,6 +10,7 @@ import { installAuthSessionHooks } from '@/router';
 import { useAiAgentStore } from '@/stores/aiAgent';
 import { useAiModelsStore } from '@/stores/aiModels';
 import { useAuthStore } from '@/stores/auth';
+import { useCommunicationProfilesStore } from '@/stores/communicationProfiles';
 import { useDatabaseMaintenanceStore } from '@/stores/databaseMaintenance';
 import { useGeneralSettingsStore } from '@/stores/generalSettings';
 import { useUsersStore } from '@/stores/users';
@@ -22,9 +23,7 @@ const json = (body: unknown, status = 200) =>
 const ALL_TABS: ReadonlyArray<readonly [string, string]> = [
   ['general', 'general-settings-tab'],
   ['camera', 'camera-settings-tab'],
-  ['plc', 'plc-settings-tab'],
-  ['tcp', 'tcp-settings-tab'],
-  ['resources', 'execution-resources-tab'],
+  ['communication', 'communication-settings-tab'],
   ['station', 'station-communication-tab'],
   ['runtime', 'runtime-settings-tab'],
   ['storage', 'storage-settings-tab'],
@@ -76,10 +75,11 @@ function stubSettingsAndAiApi() {
       if (url.endsWith('/settings/database/status')) return json(DB_STATUS_OK);
       if (url.endsWith('/cameras/bindings')) return json({ bindings: [], activeCameraId: '' });
       if (url.endsWith('/trigger-input/serial-photoelectric-ports')) return json({ ports: [] });
-      if (url.endsWith('/plc/settings')) return json({ revision: 1, communication: { activeProtocol: 'S7', mappings: [] } });
-      if (url.endsWith('/tcp/profiles')) return json({ revision: 1, profiles: [] });
-      if (url.endsWith('/settings/execution-resources')) {
-        return json({ success: true, revision: 1, executionResources: { plcProfiles: [], serialProfiles: [] } });
+      if (url.endsWith('/communication/profiles')) {
+        return json({ success: true, revision: 1, plcProfiles: [], tcpProfiles: [], serialProfiles: [] });
+      }
+      if (url.endsWith('/communication/profiles/options')) {
+        return json({ success: true, plcProfiles: [], tcpProfiles: [], serialProfiles: [] });
       }
       if (url.endsWith('/station-communication/settings')) {
         return json({ saved: { enabled: false, listenMode: 'Loopback', port: 5000 }, currentRunning: { enabled: false, port: 5000 }, requiresRestart: false });
@@ -126,7 +126,7 @@ describe('M4A-3 assembly: 10/10 settings tabs, /ai nav, theme sync & logout rese
     );
     await flushPromises();
 
-    expect(wrapper.findAll('[data-testid^="settings-tab-"]').length).toBe(11);
+    expect(wrapper.findAll('[data-testid^="settings-tab-"]').length).toBe(9);
     expect(wrapper.find('[data-testid="general-settings-tab"]').exists()).toBe(true);
     expect([wrapper.get('[data-testid="shell-brand-title"]').text(), document.title]).toEqual(['ClearVision Studio', 'ClearVision Studio']);
 
@@ -168,12 +168,14 @@ describe('M4A-3 assembly: 10/10 settings tabs, /ai nav, theme sync & logout rese
     installAuthSessionHooks(router);
 
     const general = useGeneralSettingsStore();
+    const communication = useCommunicationProfilesStore();
     const users = useUsersStore();
     const db = useDatabaseMaintenanceStore();
     const aiModels = useAiModelsStore();
     const aiAgent = useAiAgentStore();
 
     general.revision = 9;
+    communication.revision = 7;
     users.users = [{ id: 'u2', username: 'op', displayName: 'Op', role: 'Operator', isActive: true, lastLoginAt: null }];
     db.status = { ...DB_STATUS_OK };
     aiModels.selectedProviderId = 'p1';
@@ -184,6 +186,7 @@ describe('M4A-3 assembly: 10/10 settings tabs, /ai nav, theme sync & logout rese
     await flushPromises();
 
     expect(general.revision).toBeNull();
+    expect(communication.revision).toBeNull();
     expect(users.users).toEqual([]);
     expect(db.status).toBeNull();
     expect(aiModels.selectedProviderId).toBeNull();

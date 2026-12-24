@@ -1,6 +1,8 @@
-using System.Net;
-using System.Net.Sockets;
 using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using ClearVision.Product.Core.Services;
 using Microsoft.Extensions.Options;
@@ -60,7 +62,10 @@ internal sealed class HttpMessageHandlerResourceTransport : IHttpResourceTranspo
     public HttpMessageHandlerResourceTransport(HttpMessageHandler handler, bool disposeHandler = true)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        _client = new HttpClient(handler, disposeHandler);
+        _client = new HttpClient(handler, disposeHandler)
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
     }
 
     public Task<HttpResponseMessage> SendAsync(
@@ -82,6 +87,8 @@ internal sealed class HttpMessageHandlerResourceTransport : IHttpResourceTranspo
 /// </summary>
 public sealed class SecureHttpResourceTransport : IHttpResourceTransport
 {
+    private static readonly TimeSpan PerAddressConnectTimeout = TimeSpan.FromSeconds(2);
+
     private readonly IHttpResourceDnsResolver _resolver;
     private readonly HttpResourcePolicy _policy;
     private readonly HttpClient _client;
@@ -99,11 +106,18 @@ public sealed class SecureHttpResourceTransport : IHttpResourceTransport
             AllowAutoRedirect = false,
             UseProxy = false,
             UseCookies = false,
+            AutomaticDecompression =
+                DecompressionMethods.GZip |
+                DecompressionMethods.Deflate |
+                DecompressionMethods.Brotli,
             ConnectCallback = ConnectValidatedAsync,
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1)
         };
-        _client = new HttpClient(handler, disposeHandler: true);
+        _client = new HttpClient(handler, disposeHandler: true)
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
     }
 
     public Task<HttpResponseMessage> SendAsync(
@@ -130,31 +144,51 @@ public sealed class SecureHttpResourceTransport : IHttpResourceTransport
             .ConfigureAwait(false);
 
         Exception? lastFailure = null;
-        foreach (var address in addresses)
+        for (var index = 0; index < addresses.Count; index++)
         {
+            var address = addresses[index];
             cancellationToken.ThrowIfCancellationRequested();
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
             {
                 NoDelay = true
             };
 
+            CancellationTokenSource? attemptCts = null;
+            var connectToken = cancellationToken;
+            if (addresses.Count > 1 && index < addresses.Count - 1)
+            {
+                attemptCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                attemptCts.CancelAfter(PerAddressConnectTimeout);
+                connectToken = attemptCts.Token;
+            }
+
             try
             {
                 await socket.ConnectAsync(
                         new IPEndPoint(address, context.DnsEndPoint.Port),
-                        cancellationToken)
+                        connectToken)
                     .ConfigureAwait(false);
                 return new NetworkStream(socket, ownsSocket: true);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 socket.Dispose();
                 throw;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (OperationCanceledException)
+            {
+                lastFailure = new TimeoutException(
+                    $"Timed out connecting to validated address '{address}:{context.DnsEndPoint.Port}'.");
+                socket.Dispose();
+            }
+            catch (Exception ex)
             {
                 lastFailure = ex;
                 socket.Dispose();
+            }
+            finally
+            {
+                attemptCts?.Dispose();
             }
         }
 
@@ -171,6 +205,11 @@ public sealed class SecureHttpResourceTransport : IHttpResourceTransport
 /// </summary>
 public sealed class ServerHttpResourceBroker : IHttpResourceBroker
 {
+    static ServerHttpResourceBroker()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    }
+
     private static readonly HashSet<string> AllowedMethods = new(StringComparer.OrdinalIgnoreCase)
     {
         "GET", "HEAD", "OPTIONS", "POST", "PUT", "DELETE", "PATCH"
@@ -180,9 +219,14 @@ public sealed class ServerHttpResourceBroker : IHttpResourceBroker
     {
         "Host",
         "Connection",
+        "Keep-Alive",
         "Content-Length",
         "Transfer-Encoding",
+        "TE",
+        "Trailer",
         "Upgrade",
+        "Expect",
+        "Accept-Encoding",
         "Proxy-Authorization",
         "Proxy-Connection"
     };
@@ -247,10 +291,14 @@ public sealed class ServerHttpResourceBroker : IHttpResourceBroker
                 request.ContentType,
                 currentHeaders);
             cancellationToken.ThrowIfCancellationRequested();
-            using var response = await _transport.SendAsync(message, cancellationToken).ConfigureAwait(false);
+            using var response = await SendTransportAsync(message, cancellationToken).ConfigureAwait(false);
 
             if (IsRedirect(response.StatusCode))
             {
+                var statusCode = response.StatusCode;
+                var location = response.Headers.Location;
+                response.Dispose();
+
                 if (redirectCount >= _policy.MaxRedirects)
                 {
                     throw new HttpResourceBrokerException(
@@ -258,7 +306,6 @@ public sealed class ServerHttpResourceBroker : IHttpResourceBroker
                         $"HTTP response exceeded the redirect limit of {_policy.MaxRedirects}.");
                 }
 
-                var location = response.Headers.Location;
                 if (location == null)
                 {
                     throw new HttpResourceBrokerException(
@@ -280,6 +327,23 @@ public sealed class ServerHttpResourceBroker : IHttpResourceBroker
                 }
 
                 nextUri = HttpResourceDestinationValidator.ParseAndValidateUri(nextUri.AbsoluteUri, _policy);
+
+                var nextMethod = currentMethod;
+                var nextBody = currentBody;
+                ApplyRedirectMethod(statusCode, ref nextMethod, ref nextBody);
+
+                var isSchemeDowngrade =
+                    currentUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+                    nextUri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
+                if (isSchemeDowngrade &&
+                    (statusCode is HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect ||
+                     nextBody != null))
+                {
+                    throw new HttpResourceBrokerException(
+                        "HTTP_REDIRECT_DOWNGRADE_FORBIDDEN",
+                        $"HTTP {(int)statusCode} redirect from HTTPS to HTTP is forbidden.");
+                }
+
                 if (!HasSameOrigin(currentUri, nextUri))
                 {
                     foreach (var header in SensitiveRedirectHeaders)
@@ -288,7 +352,13 @@ public sealed class ServerHttpResourceBroker : IHttpResourceBroker
                     }
                 }
 
-                ApplyRedirectMethod(response.StatusCode, ref currentMethod, ref currentBody);
+                if (currentBody != null && nextBody == null)
+                {
+                    currentHeaders.Remove("Content-Type");
+                }
+
+                currentMethod = nextMethod;
+                currentBody = nextBody;
                 currentUri = nextUri;
                 redirectCount++;
                 continue;
@@ -308,6 +378,47 @@ public sealed class ServerHttpResourceBroker : IHttpResourceBroker
         }
     }
 
+    private async Task<HttpResponseMessage> SendTransportAsync(
+        HttpRequestMessage message,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _transport.SendAsync(message, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (TryFindBrokerException(ex) is { } brokerException)
+        {
+            ExceptionDispatchInfo.Capture(brokerException).Throw();
+            throw;
+        }
+    }
+
+    private static HttpResourceBrokerException? TryFindBrokerException(Exception exception)
+    {
+        if (exception is HttpResourceBrokerException brokerException)
+        {
+            return brokerException;
+        }
+
+        if (exception is AggregateException aggregateException)
+        {
+            foreach (var inner in aggregateException.InnerExceptions)
+            {
+                var found = TryFindBrokerException(inner);
+                if (found != null)
+                {
+                    return found;
+                }
+            }
+
+            return null;
+        }
+
+        return exception.InnerException != null
+            ? TryFindBrokerException(exception.InnerException)
+            : null;
+    }
+
     private static Dictionary<string, string> NormalizeHeaders(IReadOnlyDictionary<string, string>? headers)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -318,16 +429,142 @@ public sealed class ServerHttpResourceBroker : IHttpResourceBroker
 
         foreach (var (name, value) in headers)
         {
-            var normalizedName = name?.Trim() ?? string.Empty;
-            if (normalizedName.Length == 0 || ForbiddenForwardedHeaders.Contains(normalizedName))
+            if (name == null)
+            {
+                throw new HttpResourceBrokerException(
+                    "HTTP_HEADER_INVALID",
+                    "HTTP header name cannot be null.");
+            }
+
+            if (ContainsForbiddenHeaderValueChars(name))
+            {
+                throw new HttpResourceBrokerException(
+                    "HTTP_HEADER_INVALID",
+                    "HTTP header name contains forbidden control characters.");
+            }
+
+            var normalizedName = name.Trim();
+            if (normalizedName.Length == 0 || !IsValidHeaderName(normalizedName))
+            {
+                throw new HttpResourceBrokerException(
+                    "HTTP_HEADER_INVALID",
+                    $"HTTP header name '{normalizedName}' is not a valid RFC 9110 token.");
+            }
+
+            var normalizedValue = value ?? string.Empty;
+            if (ContainsForbiddenHeaderValueChars(normalizedValue))
+            {
+                throw new HttpResourceBrokerException(
+                    "HTTP_HEADER_INVALID",
+                    $"HTTP header '{normalizedName}' value contains forbidden control characters.");
+            }
+
+            if (ForbiddenForwardedHeaders.Contains(normalizedName))
             {
                 continue;
             }
 
-            result[normalizedName] = value ?? string.Empty;
+            result[normalizedName] = normalizedValue;
         }
 
         return result;
+    }
+
+    private static bool IsValidHeaderName(string name)
+    {
+        if (name.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (var ch in name)
+        {
+            var isTokenChar =
+                ch is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or
+                '!' or '#' or '$' or '%' or '&' or '\'' or '*' or '+' or '-' or '.' or '^' or '_' or '`' or '|' or '~';
+            if (!isTokenChar)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool ContainsForbiddenHeaderValueChars(string value)
+    {
+        foreach (var ch in value)
+        {
+            if (ch is '\r' or '\n' or '\0')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ShouldAttachBody(HttpMethod method, string? body)
+    {
+        if (body == null)
+        {
+            return false;
+        }
+
+        if (body.Length == 0 &&
+            (method.Method.Equals("GET", StringComparison.OrdinalIgnoreCase) ||
+             method.Method.Equals("HEAD", StringComparison.OrdinalIgnoreCase) ||
+             method.Method.Equals("OPTIONS", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static (MediaTypeHeaderValue MediaType, Encoding Encoding) ResolveContentTypeAndEncoding(
+        string rawContentType,
+        bool appendDefaultUtf8Charset)
+    {
+        if (string.IsNullOrWhiteSpace(rawContentType) ||
+            ContainsForbiddenHeaderValueChars(rawContentType) ||
+            !MediaTypeHeaderValue.TryParse(rawContentType.Trim(), out var parsedMediaType) ||
+            parsedMediaType is null)
+        {
+            throw new HttpResourceBrokerException(
+                "HTTP_CONTENT_TYPE_INVALID",
+                $"HTTP Content-Type '{rawContentType}' is invalid.");
+        }
+
+        Encoding encoding = Encoding.UTF8;
+        if (parsedMediaType.CharSet != null)
+        {
+            var charset = parsedMediaType.CharSet.Trim().Trim('"');
+            if (string.IsNullOrWhiteSpace(charset))
+            {
+                throw new HttpResourceBrokerException(
+                    "HTTP_CONTENT_TYPE_INVALID",
+                    $"HTTP Content-Type '{rawContentType}' specifies an empty charset.");
+            }
+
+            try
+            {
+                encoding = Encoding.GetEncoding(charset);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new HttpResourceBrokerException(
+                    "HTTP_CONTENT_TYPE_INVALID",
+                    $"HTTP Content-Type specifies an unsupported charset '{charset}'.",
+                    ex);
+            }
+        }
+        else if (appendDefaultUtf8Charset)
+        {
+            parsedMediaType.CharSet = encoding.WebName;
+        }
+
+        return (parsedMediaType, encoding);
     }
 
     private static HttpRequestMessage CreateRequestMessage(
@@ -337,25 +574,41 @@ public sealed class ServerHttpResourceBroker : IHttpResourceBroker
         string? contentType,
         IReadOnlyDictionary<string, string> headers)
     {
-        var message = new HttpRequestMessage(method, uri);
-        if (body != null)
+        var hasContentTypeOverride = headers.TryGetValue("Content-Type", out var headerContentType);
+        var hasBody = ShouldAttachBody(method, body);
+
+        MediaTypeHeaderValue? resolvedMediaType = null;
+        Encoding? resolvedEncoding = null;
+        if (hasBody)
         {
-            message.Content = new StringContent(
-                body,
-                Encoding.UTF8,
-                string.IsNullOrWhiteSpace(contentType) ? "application/json" : contentType);
+            var effectiveContentType = hasContentTypeOverride
+                ? headerContentType!
+                : (string.IsNullOrWhiteSpace(contentType) ? "application/json" : contentType);
+            (resolvedMediaType, resolvedEncoding) = ResolveContentTypeAndEncoding(
+                effectiveContentType,
+                appendDefaultUtf8Charset: !hasContentTypeOverride);
+        }
+        else if (hasContentTypeOverride)
+        {
+            _ = ResolveContentTypeAndEncoding(headerContentType!, appendDefaultUtf8Charset: false);
+        }
+        else if (!string.IsNullOrWhiteSpace(contentType))
+        {
+            _ = ResolveContentTypeAndEncoding(contentType, appendDefaultUtf8Charset: false);
+        }
+
+        var message = new HttpRequestMessage(method, uri);
+        if (hasBody)
+        {
+            var payloadBytes = resolvedEncoding!.GetBytes(body!);
+            message.Content = new ByteArrayContent(payloadBytes);
+            message.Content.Headers.ContentType = resolvedMediaType;
         }
 
         foreach (var (name, value) in headers)
         {
             if (name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
             {
-                if (message.Content != null)
-                {
-                    message.Content.Headers.Remove("Content-Type");
-                    message.Content.Headers.TryAddWithoutValidation("Content-Type", value);
-                }
-
                 continue;
             }
 
@@ -441,7 +694,7 @@ public sealed class ServerHttpResourceBroker : IHttpResourceBroker
         }
 
         var encoding = Encoding.UTF8;
-        var charset = content.Headers.ContentType?.CharSet?.Trim('"');
+        var charset = content.Headers.ContentType?.CharSet?.Trim().Trim('"');
         if (!string.IsNullOrWhiteSpace(charset))
         {
             try
@@ -504,8 +757,8 @@ internal sealed class HttpResourcePolicy
                     "HTTP resource host allowlist contains an empty entry.");
             }
 
-            var normalizedHost = NormalizeHost(host);
-            if (Uri.CheckHostName(normalizedHost) is not (
+            if (!TryNormalizeHost(host, out var normalizedHost) ||
+                Uri.CheckHostName(normalizedHost) is not (
                     UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6))
             {
                 throw new InvalidOperationException(
@@ -532,13 +785,51 @@ internal sealed class HttpResourcePolicy
 
     public static string NormalizeHost(string host)
     {
-        var normalized = host.Trim().TrimEnd('.');
-        if (IPAddress.TryParse(normalized, out var address))
+        if (!TryNormalizeHost(host, out var normalizedHost))
         {
-            return address.ToString();
+            throw new HttpResourceBrokerException(
+                "HTTP_DESTINATION_INVALID",
+                "HTTP destination host is empty or invalid.");
         }
 
-        return new IdnMapping().GetAscii(normalized);
+        return normalizedHost;
+    }
+
+    internal static bool TryNormalizeHost(string? host, out string normalizedHost)
+    {
+        normalizedHost = string.Empty;
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            return false;
+        }
+
+        var trimmed = host.Trim().TrimEnd('.');
+        if (trimmed.Length == 0)
+        {
+            return false;
+        }
+
+        if (IPAddress.TryParse(trimmed, out var address))
+        {
+            normalizedHost = address.ToString();
+            return true;
+        }
+
+        try
+        {
+            var ascii = new IdnMapping().GetAscii(trimmed);
+            if (string.IsNullOrWhiteSpace(ascii))
+            {
+                return false;
+            }
+
+            normalizedHost = ascii;
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 }
 
@@ -664,6 +955,7 @@ internal static class HttpResourceDestinationValidator
         HttpCidrBlock.Parse("169.254.0.0/16"),
         HttpCidrBlock.Parse("192.0.0.0/24"),
         HttpCidrBlock.Parse("192.0.2.0/24"),
+        HttpCidrBlock.Parse("192.88.99.0/24"),
         HttpCidrBlock.Parse("198.18.0.0/15"),
         HttpCidrBlock.Parse("198.51.100.0/24"),
         HttpCidrBlock.Parse("203.0.113.0/24"),
@@ -672,7 +964,14 @@ internal static class HttpResourceDestinationValidator
         HttpCidrBlock.Parse("::/128"),
         HttpCidrBlock.Parse("::1/128"),
         HttpCidrBlock.Parse("::/96"),
+        HttpCidrBlock.Parse("::ffff:0:0:0/96"),
+        HttpCidrBlock.Parse("64:ff9b::/96"),
+        HttpCidrBlock.Parse("64:ff9b:1::/48"),
         HttpCidrBlock.Parse("100::/64"),
+        HttpCidrBlock.Parse("2001::/32"),
+        HttpCidrBlock.Parse("2001:2::/48"),
+        HttpCidrBlock.Parse("2001:10::/28"),
+        HttpCidrBlock.Parse("2001:20::/28"),
         HttpCidrBlock.Parse("2001:db8::/32"),
         HttpCidrBlock.Parse("2002::/16"),
         HttpCidrBlock.Parse("fe80::/10"),
@@ -698,8 +997,8 @@ internal sealed class HttpCidrBlock
         PrefixLength = prefixLength;
     }
 
-    private IPAddress Network { get; }
-    private int PrefixLength { get; }
+    internal IPAddress Network { get; }
+    internal int PrefixLength { get; }
 
     public static HttpCidrBlock Parse(string value) =>
         TryParse(value, out var result)
@@ -711,15 +1010,22 @@ internal sealed class HttpCidrBlock
         result = null;
         var parts = value?.Split('/', StringSplitOptions.TrimEntries);
         if (parts is not { Length: 2 } ||
+            parts[0].Contains('%') ||
             !IPAddress.TryParse(parts[0], out var address) ||
-            !int.TryParse(parts[1], out var prefixLength))
+            !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var prefixLength))
         {
             return false;
         }
 
         if (address.IsIPv4MappedToIPv6)
         {
+            if (prefixLength is < 96 or > 128)
+            {
+                return false;
+            }
+
             address = address.MapToIPv4();
+            prefixLength -= 96;
         }
 
         var bitLength = address.AddressFamily == AddressFamily.InterNetwork ? 32 : 128;

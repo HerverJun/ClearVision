@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `Communication` |
 | 分类 (Category) | 通信 |
 | 分类顺序 (CategoryOrder) | 13 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `2.0.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：校验无内嵌凭据的合法 http/https 绝对 URI，组装可选上游 Body 文本与自定义 Headers 字典，委托 IHttpResourceBroker 执行受出站安全策略约束的异步请求；仅对 GET 等幂等方法在超时、网络异常或非 2xx 响应时按 RetryCount 与 RetryDelayMs 执行延迟重试。
+- 核心实现策略：对声明输入端口 Body/Headers 执行大小写不敏感原位归一化与重键冲突拦截，执行与 ValidateParameters 同源的严格参数校验（URL Scheme/主机/无凭据、Method 合法性及 TimeoutMs/RetryCount/RetryDelayMs 无静默夹紧整数范围校验），委托 IHttpResourceBroker 发送受出站安全策略约束的异步请求；仅对 GET/HEAD/OPTIONS 等幂等只读方法按 RetryCount 与 RetryDelayMs 重试，非 2xx 错误信息截断正文预览并在输出中保留 StatusCode 与 Response。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Body`、`Headers`。
 - 参数解析覆盖 6 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -38,8 +38,10 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `IHttpResourceBroker.SendAsync + CancellationTokenSource 超时链接 + 幂等方法重试控制`
-- `OperatorBase.Get*Param(...)`
+- `IHttpResourceBroker.SendAsync + OperatorScalarInputHelper + CancellationTokenSource 超时链接 + 幂等方法重试控制`
+- `OperatorScalarInputHelper.TryNormalizeInputPorts`
+- `OperatorScalarInputHelper.UnwrapJsonScalar`
+- `OperatorEnumOptionHelper.StripLabel`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -47,23 +49,23 @@
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
 | `Url` | API 地址 | `string` | "" | - | Yes | 目标 REST 接口的完整 http:// 或 https:// 绝对地址（不得包含用户名密码等内嵌凭据）。 |
-| `Method` | 方法 | `enum` | POST | GET/GET请求；POST/POST提交；PUT/PUT更新；DELETE/DELETE删除 | Yes | HTTP 请求动作类型；其中仅 GET 请求允许在失败时触发自动重试，写请求不自动重试。 |
+| `Method` | 方法 | `enum` | POST | GET/GET请求；POST/POST提交；PUT/PUT更新；DELETE/DELETE删除；PATCH/PATCH局部更新 | Yes | HTTP 请求动作类型；其中仅 GET/HEAD/OPTIONS 等幂等只读请求允许在失败时触发自动重试，写请求不自动重试。 |
 | `TimeoutMs` | 超时(ms) | `int` | 10000 | [1000, 60000] | Yes | 单次 HTTP 请求尝试的超时时间（毫秒，范围 1000~60000）。 |
-| `RetryCount` | 最大重试 | `int` | 0 | [0, 5] | Yes | GET 等幂等请求失败或超时后的最大额外重试次数（0~5）；POST/PUT/DELETE 忽略此配置。 |
-| `ContentType` | 内容类型 | `string` | application/json | - | Yes | 发送请求体时声明的 MIME 内容类型标头（例如 application/json 或 text/plain）。 |
+| `RetryCount` | 最大重试 | `int` | 0 | [0, 5] | Yes | GET 等幂等请求失败或超时后的最大额外重试次数（0~5）；POST/PUT/DELETE/PATCH 忽略此配置。 |
+| `ContentType` | 内容类型 | `string` | application/json | - | Yes | 发送请求体时声明的 MIME 内容类型标头（例如 application/json 或 text/plain; charset=gbk）。 |
 | `RetryDelayMs` | 重试延迟(ms) | `int` | 1000 | [0, 10000] | Yes | 相邻两次自动重试之间的异步等待间隔时间（毫秒，范围 0~10000）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Body` | 请求体 | `String` | No | 可选的 HTTP 请求正文文本（如序列化后的 JSON 字符串），通常在 POST/PUT 请求中发送。 |
-| `Headers` | 请求头 | `Any` | No | 可选的自定义 HTTP 请求头键值字典（Dictionary<string, object>），各键值自动转为字符串注入请求。 |
+| `Body` | 请求体 | `String` | No | 可选的 HTTP 请求正文文本（如序列化后的 JSON 字符串），通常在 POST/PUT/PATCH 请求中发送。 |
+| `Headers` | 请求头 | `Any` | No | 可选的自定义 HTTP 请求头键值集合（支持 IDictionary/IReadOnlyDictionary 与 JsonElement Object）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Response` | 响应内容 | `String` | 远端 HTTP 服务端在 2xx 成功状态下返回的响应正文字符串。 |
+| `Response` | 响应内容 | `String` | 远端 HTTP 服务端返回的响应正文字符串。 |
 | `StatusCode` | 状态码 | `Integer` | 远端服务返回的标准 HTTP 整型状态码（如 200、201、204）。 |
 | `IsSuccess` | 是否成功 | `Boolean` | HTTP 响应状态码是否处于 200~299 成功区间。 |
 
@@ -79,14 +81,12 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`90941C8C972EE5AB506FAA3D1328F724E92331C1F36F6B6EAFF862F302E63C18`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`66D2E341B4BAD7B965BA3AC6BCFDF4C9306D0D76C525337C27C4F9A73A7F21B5`
+- `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Services/HttpResourceBroker.cs`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
-| 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
-|------|------|------|
-| `IsSuccessStatusCode` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
-| `ResponseBody` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+- 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
@@ -99,7 +99,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：向工厂 MES、QMS 或立体库/AGV 调度系统上报检测结果 JSON 报文。
@@ -108,12 +108,11 @@
 - 不适合 (Not Suitable)：大体积原始图像或视频流的直接二进制分块上传。
 
 ## 已知限制 / Known Limitations
-1. 为防止重复提交产生业务副作用，POST、PUT、DELETE 等非幂等方法即使配置了 RetryCount > 0 也不会自动重试。
-2. 远端返回非 2xx HTTP 状态码（如 400/500）时算子直接判定为执行失败，且 URL 中禁止包含 user:pass@ 用户凭据。
+1. 为防止重复提交产生业务副作用，POST、PUT、DELETE、PATCH 等非幂等方法即使配置了 RetryCount > 0 也不会自动重试。
+2. 远端返回非 2xx HTTP 状态码（如 400/500）时算子判定为执行失败，ErrorMessage 最多包含 512 字符的响应正文预览，同时保留 StatusCode、Response 与 IsSuccess=false 输出便于诊断。
 3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

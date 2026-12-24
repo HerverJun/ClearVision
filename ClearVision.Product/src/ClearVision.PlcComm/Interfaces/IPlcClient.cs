@@ -1,5 +1,5 @@
 // IPlcClient.cs
-// 错误发生事件
+// 统一 PLC 客户端接口
 // 作者：蘅芜君
 
 using ClearVision.PlcComm.Core;
@@ -43,14 +43,19 @@ public interface IPlcClient : IDisposable
     int WriteTimeout { get; set; }
 
     /// <summary>
+    /// 可选心跳探测地址（白名单地址）；为空时 Ping 仅检测传输层连接存活，不再向未知地址发读包
+    /// </summary>
+    string? HeartbeatAddress { get; set; }
+
+    /// <summary>
     /// 重连策略
     /// </summary>
     ReconnectPolicy ReconnectPolicy { get; set; }
 
     /// <summary>
-    /// 字节序转换器（协议感知）
+    /// 字节序转换器（协议感知，支持按 Profile 自定义覆盖）
     /// </summary>
-    IByteTransform ByteTransform { get; }
+    IByteTransform ByteTransform { get; set; }
 
     // ─── 生命周期 ───────────────────────────────────────────
     /// <summary>

@@ -8,7 +8,7 @@ using ClearVision.Product.Core.Services;
 namespace ClearVision.Product.Infrastructure.Services;
 
 /// <summary>
-/// Production resource broker preflight.  It validates server-issued resource
+/// Production resource broker preflight. Validates server-issued resource
 /// fingerprints and rejects unsafe paths or unbound device/network targets
 /// before an operator executor is selected.
 /// </summary>
@@ -23,6 +23,12 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         OperatorType.TranslationRotationCalibration,
         OperatorType.HandEyeCalibration
     ];
+
+    private const ExecutionSideEffect NetworkOrHardwareCapabilities =
+        ExecutionSideEffect.NetworkRead |
+        ExecutionSideEffect.NetworkWrite |
+        ExecutionSideEffect.DeviceRead |
+        ExecutionSideEffect.DeviceWrite;
 
     private readonly IConfigurationService? _configurationService;
     private readonly IExecutionResourceProfileResolver _resourceProfileResolver;
@@ -44,19 +50,86 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
     public ExecutionResourceAuthorityResult Validate(ExecutionSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        if (snapshot.Source is ExecutionSnapshotSource.Draft or ExecutionSnapshotSource.SandboxDraft &&
+
+        var isDraftPreviewNetworkRead =
+            snapshot.Source == ExecutionSnapshotSource.Draft &&
+            snapshot.RunMode is ExecutionRunMode.Preview or ExecutionRunMode.Debug &&
+            snapshot.ExternalCapabilities == ExecutionSideEffect.None &&
+            (snapshot.CapabilityManifest.Capabilities & ExecutionSideEffect.NetworkRead) != ExecutionSideEffect.None;
+
+        if (snapshot.Source == ExecutionSnapshotSource.SandboxDraft &&
             snapshot.ExternalCapabilities == ExecutionSideEffect.None)
         {
             return ExecutionResourceAuthorityResult.Allow();
         }
 
+        if (snapshot.Source == ExecutionSnapshotSource.Draft &&
+            snapshot.ExternalCapabilities == ExecutionSideEffect.None &&
+            (snapshot.CapabilityManifest.Capabilities & NetworkOrHardwareCapabilities) == ExecutionSideEffect.None)
+        {
+            return ExecutionResourceAuthorityResult.Allow();
+        }
+
+        var flow = snapshot.CreateExecutionFlow();
+        if (!isDraftPreviewNetworkRead)
+        {
+            var manifestCheck = ValidateManifest(snapshot, flow);
+            if (!manifestCheck.Allowed)
+            {
+                return manifestCheck;
+            }
+        }
+
+        AppConfig config;
+        try
+        {
+            if (_configurationService == null)
+            {
+                return ExecutionResourceAuthorityResult.Reject(
+                    "RESOURCE_CONFIGURATION_UNAVAILABLE",
+                    "Authoritative resource configuration is unavailable.");
+            }
+
+            config = _configurationService.GetCurrent();
+            config.Normalize();
+        }
+        catch
+        {
+            return ExecutionResourceAuthorityResult.Reject(
+                "RESOURCE_CONFIGURATION_UNAVAILABLE",
+                "Authoritative resource configuration is unavailable.");
+        }
+
+        if (snapshot.ExternalCapabilities.HasFlag(ExecutionSideEffect.DeviceRead))
+        {
+            var cameraResult = ValidateExternalCamera(snapshot, config);
+            if (!cameraResult.Allowed)
+            {
+                return cameraResult;
+            }
+        }
+
+        var approvedRoots = BuildApprovedRoots(snapshot, config);
+        foreach (var @operator in NestedExecutionFlowCatalog.EnumerateEnabledOperators(flow))
+        {
+            var result = ValidateOperator(@operator, config, approvedRoots, _resourceProfileResolver, isDraftPreviewNetworkRead);
+            if (!result.Allowed)
+            {
+                return result;
+            }
+        }
+
+        return ExecutionResourceAuthorityResult.Allow();
+    }
+
+    private static ExecutionResourceAuthorityResult ValidateManifest(ExecutionSnapshot snapshot, OperatorFlow flow)
+    {
         var authorityName = snapshot.Source switch
         {
             ExecutionSnapshotSource.RuntimePackage => "RuntimePackage",
             ExecutionSnapshotSource.Draft => "Draft",
             _ => "StoredProject"
         };
-        var flow = snapshot.CreateExecutionFlow();
         var seed = snapshot.ResourceBindings
             .Where(pair =>
                 !pair.Key.StartsWith("Resource:", StringComparison.Ordinal) &&
@@ -104,45 +177,6 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
                 "Execution resources are missing a matching server-issued manifest.");
         }
 
-        AppConfig config;
-        try
-        {
-            if (_configurationService == null)
-            {
-                return ExecutionResourceAuthorityResult.Reject(
-                    "RESOURCE_CONFIGURATION_UNAVAILABLE",
-                    "Authoritative resource configuration is unavailable.");
-            }
-
-            config = _configurationService.GetCurrent();
-            config.Normalize();
-        }
-        catch
-        {
-            return ExecutionResourceAuthorityResult.Reject(
-                "RESOURCE_CONFIGURATION_UNAVAILABLE",
-                "Authoritative resource configuration is unavailable.");
-        }
-
-        if (snapshot.ExternalCapabilities.HasFlag(ExecutionSideEffect.DeviceRead))
-        {
-            var cameraResult = ValidateExternalCamera(snapshot, config);
-            if (!cameraResult.Allowed)
-            {
-                return cameraResult;
-            }
-        }
-
-        var approvedRoots = BuildApprovedRoots(snapshot, config);
-        foreach (var @operator in NestedExecutionFlowCatalog.EnumerateEnabledOperators(flow))
-        {
-            var result = ValidateOperator(@operator, config, approvedRoots, _resourceProfileResolver);
-            if (!result.Allowed)
-            {
-                return result;
-            }
-        }
-
         return ExecutionResourceAuthorityResult.Allow();
     }
 
@@ -164,7 +198,8 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         Operator @operator,
         AppConfig config,
         IReadOnlyList<string> approvedRoots,
-        IExecutionResourceProfileResolver resourceProfileResolver)
+        IExecutionResourceProfileResolver resourceProfileResolver,
+        bool skipLocalPathValidation)
     {
         if (@operator.Type == OperatorType.ModbusRtuCommunication ||
             (@operator.Type == OperatorType.ModbusCommunication &&
@@ -175,23 +210,26 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
                 "Modbus RTU is a retired compatibility type and is not supported by this package operator.");
         }
 
-        foreach (var pathField in ExecutionResourceBindingManifest.AuthorityFieldNames(@operator)
-                     .Where(ExecutionResourceBindingManifest.IsPathFieldName))
+        if (!skipLocalPathValidation)
         {
-            var path = Read(@operator, pathField);
-            if (string.IsNullOrWhiteSpace(path))
+            foreach (var pathField in ExecutionResourceBindingManifest.AuthorityFieldNames(@operator)
+                         .Where(ExecutionResourceBindingManifest.IsPathFieldName))
             {
-                continue;
-            }
+                var path = Read(@operator, pathField);
+                if (string.IsNullOrWhiteSpace(path))
+                {
+                    continue;
+                }
 
-            if (!CanonicalPathSafety.TryValidateWithinRoots(
-                    path,
-                    approvedRoots,
-                    out _,
-                    out var code,
-                    out var message))
-            {
-                return ExecutionResourceAuthorityResult.Reject(code, $"{@operator.Type}.{pathField}: {message}");
+                if (!CanonicalPathSafety.TryValidateWithinRoots(
+                        path,
+                        approvedRoots,
+                        out _,
+                        out var code,
+                        out var message))
+                {
+                    return ExecutionResourceAuthorityResult.Reject(code, $"{@operator.Type}.{pathField}: {message}");
+                }
             }
         }
 
@@ -212,7 +250,7 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
             OperatorType.HttpRequest => ValidateHttp(@operator),
             OperatorType.DatabaseWrite => ValidateDatabase(@operator, resourceProfileResolver),
             OperatorType.SerialCommunication => ValidateSerial(@operator, resourceProfileResolver),
-            OperatorType.TcpCommunication => ValidateTcp(@operator, config),
+            OperatorType.TcpCommunication => ValidateTcp(@operator, resourceProfileResolver),
             OperatorType.ModbusCommunication or
             OperatorType.SiemensS7Communication or
             OperatorType.MitsubishiMcCommunication or
@@ -238,15 +276,12 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
                 "CameraId must reference an enabled server camera binding.");
     }
 
-    private static ExecutionResourceAuthorityResult ValidateTcp(Operator @operator, AppConfig config)
+    private static ExecutionResourceAuthorityResult ValidateTcp(
+        Operator @operator,
+        IExecutionResourceProfileResolver resourceProfileResolver)
     {
         var profileId = Read(@operator, "ProfileId");
-        var profile = config.TcpCommunication.FindProfile(profileId);
-        return profile?.Enabled == true
-            ? ExecutionResourceAuthorityResult.Allow()
-            : ExecutionResourceAuthorityResult.Reject(
-                "RESOURCE_TCP_PROFILE_REQUIRED",
-                "TCP execution requires an enabled server profile id.");
+        return ToAuthority(resourceProfileResolver.ResolveTcp(profileId));
     }
 
     private static ExecutionResourceAuthorityResult ValidateDatabase(
@@ -266,24 +301,6 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         return ToAuthority(resourceProfileResolver.ResolveSerial(profileId));
     }
 
-    private static bool IsSupportedDatabaseType(string value) =>
-        value.Equals("SQLite", StringComparison.OrdinalIgnoreCase) ||
-        value.Equals("SQLServer", StringComparison.OrdinalIgnoreCase) ||
-        value.Equals("MySQL", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsValidSerialProfile(SerialExecutionResourceProfile profile) =>
-        !string.IsNullOrWhiteSpace(profile.PortName) &&
-        profile.BaudRate > 0 &&
-        profile.DataBits is >= 5 and <= 8 &&
-        profile.StopBits is not null &&
-        (profile.StopBits.Equals("One", StringComparison.OrdinalIgnoreCase) ||
-         profile.StopBits.Equals("OnePointFive", StringComparison.OrdinalIgnoreCase) ||
-         profile.StopBits.Equals("Two", StringComparison.OrdinalIgnoreCase)) &&
-        profile.Parity is not null &&
-        (profile.Parity.Equals("None", StringComparison.OrdinalIgnoreCase) ||
-         profile.Parity.Equals("Odd", StringComparison.OrdinalIgnoreCase) ||
-         profile.Parity.Equals("Even", StringComparison.OrdinalIgnoreCase));
-
     private static ExecutionResourceAuthorityResult ValidatePlc(
         Operator @operator,
         IExecutionResourceProfileResolver resourceProfileResolver)
@@ -301,7 +318,24 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         var operation = isModbus ? Read(@operator, "FunctionCode") : Read(@operator, "Operation");
         var countName = isModbus ? "RegisterCount" : "Length";
         _ = int.TryParse(Read(@operator, countName), NumberStyles.Integer, CultureInfo.InvariantCulture, out var count);
-        count = operation is "Write" or "WriteSingle" ? 1 : Math.Max(1, count);
+
+        var isSingleElementWrite =
+            operation.Equals("Write", StringComparison.OrdinalIgnoreCase) ||
+            operation.Equals("WriteSingle", StringComparison.OrdinalIgnoreCase);
+
+        if (isModbus && operation.Equals("WriteMultiple", StringComparison.OrdinalIgnoreCase))
+        {
+            var writeValue = Read(@operator, "WriteValue");
+            var valueCount = string.IsNullOrWhiteSpace(writeValue)
+                ? 1
+                : writeValue.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
+            count = Math.Max(1, valueCount);
+        }
+        else
+        {
+            count = isSingleElementWrite ? 1 : Math.Max(1, count);
+        }
+
         return ToAuthority(resourceProfileResolver.ResolvePlc(
             profileId,
             new PlcExecutionResourceRequest(protocol, address, operation, count)));
@@ -328,7 +362,7 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
                 "HTTP destination requires an absolute http/https URI with a valid host and port.");
         }
 
-        if (IPAddress.TryParse(uri.Host, out var address) && IsForbiddenAddress(address))
+        if (IPAddress.TryParse(uri.DnsSafeHost, out var address) && IsForbiddenAddress(address))
         {
             return ExecutionResourceAuthorityResult.Reject(
                 "RESOURCE_HTTP_CIDR_FORBIDDEN",
@@ -340,20 +374,37 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
 
     internal static bool IsForbiddenAddress(IPAddress address)
     {
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
         if (IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any) ||
             address.Equals(IPAddress.None) || address.Equals(IPAddress.IPv6None) || address.IsIPv6Multicast)
         {
             return true;
         }
 
-        var bytes = address.MapToIPv6().GetAddressBytes();
         if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
         {
             var ipv4 = address.GetAddressBytes();
-            return ipv4[0] == 0 || ipv4[0] >= 224 || (ipv4[0] == 169 && ipv4[1] == 254);
+            return ipv4[0] == 0 || ipv4[0] == 127 || ipv4[0] >= 224 || (ipv4[0] == 169 && ipv4[1] == 254);
         }
 
-        return address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || bytes.All(value => value == 0);
+        var bytes = address.GetAddressBytes();
+        var isUniqueLocal = (bytes[0] & 0xFE) == 0xFC;
+        var isNat64WellKnown = bytes[0] == 0x00 && bytes[1] == 0x64 && bytes[2] == 0xFF && bytes[3] == 0x9B &&
+                               bytes[4] == 0 && bytes[5] == 0 && bytes[6] == 0 && bytes[7] == 0 &&
+                               bytes[8] == 0 && bytes[9] == 0 && bytes[10] == 0 && bytes[11] == 0;
+        var isTeredo = bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x00 && bytes[3] == 0x00;
+        var is6To4 = bytes[0] == 0x20 && bytes[1] == 0x02;
+        return address.IsIPv6LinkLocal ||
+               address.IsIPv6SiteLocal ||
+               isUniqueLocal ||
+               isNat64WellKnown ||
+               isTeredo ||
+               is6To4 ||
+               bytes.All(value => value == 0);
     }
 
     private static IReadOnlyList<string> BuildApprovedRoots(ExecutionSnapshot snapshot, AppConfig config)

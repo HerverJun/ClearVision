@@ -18,19 +18,38 @@ namespace ClearVision.Product.Tests.Services;
 [TestClassification(TestDomain.General, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Fast, TestFlakyPolicy.Blocking, "product", Suites = "ServicesRegression")]
 public sealed class ExecutionAdmissionServiceTests
 {
-    // 预览 surface 下必须被阻断的副作用算子类型（覆盖写盘/网络/PLC/数据库/标定）。
-    public static readonly OperatorType[] AlwaysBlockedInPreviewTypes =
+    // 预览 surface 下必须被阻断的写副作用算子配置（覆盖写盘/网络写/PLC写/数据库/标定）。
+    public static readonly (OperatorType Type, (string Name, object Value)[] Params)[] BlockedInPreviewOperators =
     [
-        OperatorType.ImageSave,
-        OperatorType.TextSave,
-        OperatorType.HttpRequest,
-        OperatorType.MqttPublish,
-        OperatorType.DatabaseWrite,
-        OperatorType.TcpCommunication,
-        OperatorType.ModbusCommunication,
-        OperatorType.SiemensS7Communication,
-        OperatorType.MitsubishiMcCommunication,
-        OperatorType.CameraCalibration
+        (OperatorType.ImageSave, []),
+        (OperatorType.TextSave, []),
+        (OperatorType.HttpRequest, [("Method", "POST")]),
+        (OperatorType.MqttPublish, []),
+        (OperatorType.DatabaseWrite, []),
+        (OperatorType.TcpCommunication, [("Operation", "SendAndReceive")]),
+        (OperatorType.SerialCommunication, [("Operation", "SendAndReceive")]),
+        (OperatorType.ModbusCommunication, [("FunctionCode", "WriteSingle")]),
+        (OperatorType.SiemensS7Communication, [("Operation", "Write")]),
+        (OperatorType.MitsubishiMcCommunication, [("Operation", "Write")]),
+        (OperatorType.OmronFinsCommunication, [("Operation", "Write")]),
+        (OperatorType.CameraCalibration, [])
+    ];
+
+    // 预览 surface 下允许的只读网络通讯配置（NetworkRead 开放只读调试）。
+    public static readonly (OperatorType Type, (string Name, object Value)[] Params)[] AllowedReadOnlyNetworkInPreviewOperators =
+    [
+        (OperatorType.HttpRequest, [("Method", "GET")]),
+        (OperatorType.HttpRequest, [("Method", "HEAD")]),
+        (OperatorType.HttpRequest, [("Method", "OPTIONS")]),
+        (OperatorType.TcpCommunication, [("Operation", "ReceiveOnly")]),
+        (OperatorType.SerialCommunication, [("Operation", "ReceiveOnly")]),
+        (OperatorType.ModbusCommunication, [("FunctionCode", "ReadHolding")]),
+        (OperatorType.ModbusCommunication, [("FunctionCode", "ReadInputRegisters")]),
+        (OperatorType.ModbusCommunication, [("FunctionCode", "ReadCoils")]),
+        (OperatorType.ModbusCommunication, [("FunctionCode", "ReadDiscreteInputs")]),
+        (OperatorType.SiemensS7Communication, [("Operation", "Read")]),
+        (OperatorType.MitsubishiMcCommunication, [("Operation", "Read")]),
+        (OperatorType.OmronFinsCommunication, [("Operation", "Read")])
     ];
 
     public static readonly ExecutionAdmissionSurface[] PreviewSurfaces =
@@ -51,9 +70,20 @@ public sealed class ExecutionAdmissionServiceTests
     {
         foreach (var surface in PreviewSurfaces)
         {
-            foreach (var type in AlwaysBlockedInPreviewTypes)
+            foreach (var entry in BlockedInPreviewOperators)
             {
-                yield return [surface, type];
+                yield return [surface, entry.Type, entry.Params];
+            }
+        }
+    }
+
+    public static IEnumerable<object[]> PreviewSurfaceReadOnlyNetworkAllowedMatrix()
+    {
+        foreach (var surface in PreviewSurfaces)
+        {
+            foreach (var entry in AllowedReadOnlyNetworkInPreviewOperators)
+            {
+                yield return [surface, entry.Type, entry.Params];
             }
         }
     }
@@ -61,12 +91,11 @@ public sealed class ExecutionAdmissionServiceTests
     public static IEnumerable<object[]> OfficialSurfaceAllowedMatrix()
     {
         // 正式运行必须允许的全部 I/O 算子（含写盘/相机/网络/PLC/数据库/标定）。
-        var allowedTypes = new List<OperatorType>(AlwaysBlockedInPreviewTypes);
         foreach (var surface in OfficialSurfaces)
         {
-            foreach (var type in allowedTypes)
+            foreach (var entry in BlockedInPreviewOperators)
             {
-                yield return [surface, type];
+                yield return [surface, entry.Type, entry.Params];
             }
         }
     }
@@ -81,16 +110,32 @@ public sealed class ExecutionAdmissionServiceTests
     [MemberData(nameof(PreviewSurfaceBlockedMatrix))]
     public void ValidateFlowSideEffects_OnPreviewSurface_ShouldBlockSideEffectOperators(
         ExecutionAdmissionSurface surface,
-        OperatorType blockedType)
+        OperatorType blockedType,
+        (string Name, object Value)[] parameters)
     {
         var admission = CreateService();
-        var flow = SingleOperatorFlow(blockedType);
+        var flow = SingleOperatorFlow(blockedType, parameters);
 
         var result = admission.ValidateFlowSideEffects(flow, surface);
 
         result.IsAllowed.Should().BeFalse($"{blockedType} 在预览 surface {surface} 必须被阻断");
         result.Code.Should().Contain("PREVIEW_SIDE_EFFECT_BLOCKED");
         result.Message.Should().Contain("预览不会访问外部设备");
+    }
+
+    [Theory]
+    [MemberData(nameof(PreviewSurfaceReadOnlyNetworkAllowedMatrix))]
+    public void ValidateFlowSideEffects_OnPreviewSurface_ShouldAllowReadOnlyNetworkOperators(
+        ExecutionAdmissionSurface surface,
+        OperatorType readOnlyType,
+        (string Name, object Value)[] parameters)
+    {
+        var admission = CreateService();
+        var flow = SingleOperatorFlow(readOnlyType, parameters);
+
+        var result = admission.ValidateFlowSideEffects(flow, surface);
+
+        result.IsAllowed.Should().BeTrue($"{readOnlyType} 只读网络操作在预览 surface {surface} 应允许只读调试");
     }
 
     [Theory]
@@ -152,10 +197,11 @@ public sealed class ExecutionAdmissionServiceTests
     [MemberData(nameof(OfficialSurfaceAllowedMatrix))]
     public void ValidateFlowSideEffects_OnOfficialSurface_ShouldAllowDeclaredIo(
         ExecutionAdmissionSurface surface,
-        OperatorType ioType)
+        OperatorType ioType,
+        (string Name, object Value)[] parameters)
     {
         var admission = CreateService();
-        var flow = SingleOperatorFlow(ioType);
+        var flow = SingleOperatorFlow(ioType, parameters);
 
         admission.ValidateFlowSideEffects(flow, surface).IsAllowed
             .Should().BeTrue($"{ioType} 在正式运行 surface {surface} 必须允许真实 I/O");

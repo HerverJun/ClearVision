@@ -2,7 +2,9 @@
 // PLC 客户端工厂
 // 作者：蘅芜君
 
+using System.Collections.Specialized;
 using System.Globalization;
+using ClearVision.PlcComm.Common;
 using ClearVision.PlcComm.Interfaces;
 using ClearVision.PlcComm.Mitsubishi;
 using ClearVision.PlcComm.Omron;
@@ -17,53 +19,135 @@ namespace ClearVision.PlcComm;
 /// </summary>
 public static class PlcClientFactory
 {
+    private static readonly HashSet<string> AllowedS7QueryKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "cpu",
+        "rack",
+        "slot",
+        "byteOrder",
+        "heartbeatAddress"
+    };
+
+    private static readonly HashSet<string> AllowedCommonQueryKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "byteOrder",
+        "heartbeatAddress"
+    };
+
+    public static int GetDefaultSlot(SiemensCpuType cpuType) =>
+        cpuType switch
+        {
+            SiemensCpuType.S7300 => 2,
+            _ => 1
+        };
+
     public static IPlcClient CreateSiemensS7(
         string ipAddress,
         SiemensCpuType cpuType = SiemensCpuType.S71200,
         int rack = 0,
-        int slot = 1,
-        ILogger? logger = null)
+        int? slot = null,
+        ILogger? logger = null,
+        IByteTransform? byteTransform = null)
     {
-        ValidateRackAndSlot(rack, slot);
-        return new SiemensS7Client(ipAddress, cpuType, rack, slot, logger);
+        ValidateIpAddress(ipAddress);
+        var effectiveSlot = slot ?? GetDefaultSlot(cpuType);
+        ValidateRackAndSlot(rack, effectiveSlot);
+        var client = new SiemensS7Client(ipAddress.Trim(), cpuType, rack, effectiveSlot, logger);
+        if (byteTransform != null)
+            client.ByteTransform = byteTransform;
+        return client;
     }
 
     public static IPlcClient CreateMitsubishiMc(
         string ipAddress,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        IByteTransform? byteTransform = null)
     {
-        return new MitsubishiMcClient(ipAddress, logger);
+        ValidateIpAddress(ipAddress);
+        var client = new MitsubishiMcClient(ipAddress.Trim(), logger);
+        if (byteTransform != null)
+            client.ByteTransform = byteTransform;
+        return client;
     }
 
     public static IPlcClient CreateOmronFins(
         string ipAddress,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        IByteTransform? byteTransform = null)
     {
-        return new OmronFinsClient(ipAddress, logger);
+        ValidateIpAddress(ipAddress);
+        var client = new OmronFinsClient(ipAddress.Trim(), logger);
+        if (byteTransform != null)
+            client.ByteTransform = byteTransform;
+        return client;
+    }
+
+    /// <summary>
+    /// 按名称解析自定义字节序转换器；Default/空字符串返回 null 表示保留协议默认字节序。
+    /// </summary>
+    public static IByteTransform? ResolveByteTransform(string? byteOrder)
+    {
+        var normalized = (byteOrder ?? string.Empty).Trim().ToUpperInvariant();
+        return normalized switch
+        {
+            "" or "DEFAULT" => null,
+            "ABCD" or "BIGENDIAN" => BigEndianTransform.Instance,
+            "DCBA" or "LITTLEENDIAN" => LittleEndianTransform.Instance,
+            "CDAB" => WordSwappedBigEndianTransform.Instance,
+            "BADC" => WordSwappedLittleEndianTransform.Instance,
+            _ => throw new ArgumentException(
+                $"不支持的字节序: '{byteOrder}'。仅支持 Default、ABCD、BADC、CDAB、DCBA。",
+                nameof(byteOrder))
+        };
+    }
+
+    /// <summary>
+    /// 为已创建的 PLC 客户端应用自定义字节序（Default/空时保持默认）。
+    /// </summary>
+    public static IPlcClient ApplyByteOrder(this IPlcClient client, string? byteOrder)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        var custom = ResolveByteTransform(byteOrder);
+        if (custom != null)
+        {
+            client.ByteTransform = custom;
+        }
+
+        return client;
     }
 
     /// <summary>
     /// 从连接字符串创建客户端
     /// 格式: S7://192.168.0.1:102?cpu=S7-1200&rack=0&slot=1
-    ///       MC://192.168.3.1:5002
-    ///       FINS://192.168.250.1:9600
+    ///       S7://[::1]:102?cpu=S7-300
+    ///       MC://192.168.3.1:5002?byteOrder=DCBA
+    ///       FINS://192.168.250.1:9600?byteOrder=CDAB
     /// </summary>
     public static IPlcClient CreateFromConnectionString(string connectionString, ILogger? logger = null)
     {
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new ArgumentException("连接字符串不能为空", nameof(connectionString));
 
-        if (!Uri.TryCreate(connectionString, UriKind.Absolute, out var uri))
+        if (!Uri.TryCreate(connectionString.Trim(), UriKind.Absolute, out var uri))
         {
             throw new ArgumentException(
                 $"无效的 PLC 连接字符串: '{connectionString}'。示例: S7://192.168.0.1:102?cpu=S7-1200&rack=0&slot=1",
                 nameof(connectionString));
         }
 
-        if (string.IsNullOrWhiteSpace(uri.Host))
+        // 使用 DnsSafeHost 自动去除 IPv6 字面量方括号（如 [::1] -> ::1）
+        var host = uri.DnsSafeHost;
+        if (string.IsNullOrWhiteSpace(host))
         {
             throw new ArgumentException(
                 $"PLC 连接字符串缺少主机地址: '{connectionString}'",
+                nameof(connectionString));
+        }
+
+        if (uri.Port == 0 || uri.Port > 65535)
+        {
+            throw new ArgumentException(
+                $"PLC 连接字符串端口无效 ({uri.Port})，有效范围为 1-65535。",
                 nameof(connectionString));
         }
 
@@ -72,19 +156,21 @@ public static class PlcClientFactory
 
         return protocol switch
         {
-            "S7" => CreateS7FromUri(uri, queryParams, logger),
-            "MC" => CreateMcFromUri(uri, logger),
-            "FINS" => CreateFinsFromUri(uri, logger),
+            "S7" => CreateS7FromUri(uri, host, queryParams, logger),
+            "MC" => CreateMcFromUri(uri, host, queryParams, logger),
+            "FINS" => CreateFinsFromUri(uri, host, queryParams, logger),
             _ => throw new NotSupportedException($"不支持的协议类型: {protocol}")
         };
     }
 
     private static IPlcClient CreateS7FromUri(
         Uri uri,
-        System.Collections.Specialized.NameValueCollection queryParams,
+        string host,
+        NameValueCollection queryParams,
         ILogger? logger)
     {
-        var ipAddress = uri.Host;
+        ValidateQueryKeys(queryParams, AllowedS7QueryKeys, "S7");
+
         var cpuRaw = queryParams["cpu"];
         var cpuType = ParseSiemensCpuType(cpuRaw);
 
@@ -97,7 +183,7 @@ public static class PlcClientFactory
         }
 
         var slotRaw = queryParams["slot"];
-        var slot = 1;
+        var slot = GetDefaultSlot(cpuType);
         if (!string.IsNullOrWhiteSpace(slotRaw) &&
             !int.TryParse(slotRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out slot))
         {
@@ -106,11 +192,80 @@ public static class PlcClientFactory
 
         ValidateRackAndSlot(rack, slot);
 
-        var client = new SiemensS7Client(ipAddress, cpuType, rack, slot, logger);
+        var customTransform = ResolveByteTransform(queryParams["byteOrder"]);
+        var client = new SiemensS7Client(host, cpuType, rack, slot, logger);
         if (uri.Port > 0)
             client.Port = uri.Port;
+        if (customTransform != null)
+            client.ByteTransform = customTransform;
+        ApplyOptionalHeartbeat(client, queryParams);
 
         return client;
+    }
+
+    private static IPlcClient CreateMcFromUri(
+        Uri uri,
+        string host,
+        NameValueCollection queryParams,
+        ILogger? logger)
+    {
+        ValidateQueryKeys(queryParams, AllowedCommonQueryKeys, "MC");
+        var customTransform = ResolveByteTransform(queryParams["byteOrder"]);
+        var client = new MitsubishiMcClient(host, logger);
+        if (uri.Port > 0)
+            client.Port = uri.Port;
+        if (customTransform != null)
+            client.ByteTransform = customTransform;
+        ApplyOptionalHeartbeat(client, queryParams);
+
+        return client;
+    }
+
+    private static IPlcClient CreateFinsFromUri(
+        Uri uri,
+        string host,
+        NameValueCollection queryParams,
+        ILogger? logger)
+    {
+        ValidateQueryKeys(queryParams, AllowedCommonQueryKeys, "FINS");
+        var customTransform = ResolveByteTransform(queryParams["byteOrder"]);
+        var client = new OmronFinsClient(host, logger);
+        if (uri.Port > 0)
+            client.Port = uri.Port;
+        if (customTransform != null)
+            client.ByteTransform = customTransform;
+        ApplyOptionalHeartbeat(client, queryParams);
+
+        return client;
+    }
+
+    private static void ApplyOptionalHeartbeat(IPlcClient client, NameValueCollection queryParams)
+    {
+        var heartbeat = queryParams["heartbeatAddress"];
+        if (!string.IsNullOrWhiteSpace(heartbeat))
+        {
+            client.HeartbeatAddress = heartbeat.Trim();
+        }
+    }
+
+    private static void ValidateQueryKeys(
+        NameValueCollection queryParams,
+        HashSet<string> allowedKeys,
+        string protocol)
+    {
+        foreach (string? key in queryParams.AllKeys)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                throw new ArgumentException($"{protocol} 连接字符串包含非法无名查询参数。");
+            }
+
+            if (!allowedKeys.Contains(key))
+            {
+                throw new ArgumentException(
+                    $"{protocol} 连接字符串包含不支持的查询参数: '{key}'。");
+            }
+        }
     }
 
     private static SiemensCpuType ParseSiemensCpuType(string? cpuRaw)
@@ -137,30 +292,18 @@ public static class PlcClientFactory
         };
     }
 
+    private static void ValidateIpAddress(string ipAddress)
+    {
+        if (string.IsNullOrWhiteSpace(ipAddress))
+            throw new ArgumentException("IP 地址不能为空", nameof(ipAddress));
+    }
+
     private static void ValidateRackAndSlot(int rack, int slot)
     {
         if (rack is < 0 or > 15)
             throw new ArgumentOutOfRangeException(nameof(rack), rack, "S7 Rack 必须在 0-15 之间");
 
-        if (slot is < 0 or > 15)
-            throw new ArgumentOutOfRangeException(nameof(slot), slot, "S7 Slot 必须在 0-15 之间");
-    }
-
-    private static IPlcClient CreateMcFromUri(Uri uri, ILogger? logger)
-    {
-        var client = new MitsubishiMcClient(uri.Host, logger);
-        if (uri.Port > 0)
-            client.Port = uri.Port;
-
-        return client;
-    }
-
-    private static IPlcClient CreateFinsFromUri(Uri uri, ILogger? logger)
-    {
-        var client = new OmronFinsClient(uri.Host, logger);
-        if (uri.Port > 0)
-            client.Port = uri.Port;
-
-        return client;
+        if (slot is < 0 or > 31)
+            throw new ArgumentOutOfRangeException(nameof(slot), slot, "S7 Slot 必须在 0-31 之间");
     }
 }

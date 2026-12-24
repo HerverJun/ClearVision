@@ -50,7 +50,8 @@ public enum ExecutionSideEffect
     FileWrite = 4,
     NetworkWrite = 8,
     DeviceWrite = 16,
-    StateWrite = 32
+    StateWrite = 32,
+    NetworkRead = 64
 }
 
 public sealed record ExecutionSideEffectViolation(
@@ -85,19 +86,27 @@ public static class ExecutionSideEffectCatalog
         OperatorType.StereoCalibration
     ];
 
-    private static readonly HashSet<OperatorType> NetworkWriteOperators =
+    private static readonly HashSet<OperatorType> AlwaysNetworkWriteOperators =
     [
-        OperatorType.HttpRequest,
-        OperatorType.TcpCommunication,
-        OperatorType.SerialCommunication,
-        OperatorType.ModbusCommunication,
         OperatorType.ModbusRtuCommunication,
-        OperatorType.SiemensS7Communication,
-        OperatorType.MitsubishiMcCommunication,
-        OperatorType.OmronFinsCommunication,
         OperatorType.MqttPublish,
         OperatorType.DatabaseWrite
     ];
+
+    private static readonly HashSet<string> ReadOnlyHttpMethods = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "GET",
+        "HEAD",
+        "OPTIONS"
+    };
+
+    private static readonly HashSet<string> ReadOnlyModbusFunctions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ReadCoils",
+        "ReadDiscreteInputs",
+        "ReadHolding",
+        "ReadInputRegisters"
+    };
 
     private static readonly HashSet<OperatorType> DeviceWriteOperators =
     [
@@ -119,10 +128,7 @@ public static class ExecutionSideEffectCatalog
             capabilities |= ExecutionSideEffect.FileRead;
         }
 
-        if (NetworkWriteOperators.Contains(resolvedType))
-        {
-            capabilities |= ExecutionSideEffect.NetworkWrite;
-        }
+        capabilities |= ResolveNetworkCapability(@operator, resolvedType);
 
         if (DeviceWriteOperators.Contains(resolvedType))
         {
@@ -155,6 +161,61 @@ public static class ExecutionSideEffectCatalog
         }
 
         return capabilities;
+    }
+
+    private static ExecutionSideEffect ResolveNetworkCapability(Operator @operator, OperatorType resolvedType)
+    {
+        if (AlwaysNetworkWriteOperators.Contains(resolvedType))
+        {
+            return ExecutionSideEffect.NetworkWrite;
+        }
+
+        switch (resolvedType)
+        {
+            case OperatorType.HttpRequest:
+            {
+                var method = NormalizeOption(ReadString(@operator, "Method"));
+                return ReadOnlyHttpMethods.Contains(method)
+                    ? ExecutionSideEffect.NetworkRead
+                    : ExecutionSideEffect.NetworkWrite;
+            }
+            case OperatorType.SiemensS7Communication:
+            case OperatorType.MitsubishiMcCommunication:
+            case OperatorType.OmronFinsCommunication:
+            {
+                var operation = NormalizeOption(ReadString(@operator, "Operation"));
+                if (string.IsNullOrWhiteSpace(operation))
+                {
+                    operation = "Read";
+                }
+
+                return string.Equals(operation, "Read", StringComparison.OrdinalIgnoreCase)
+                    ? ExecutionSideEffect.NetworkRead
+                    : ExecutionSideEffect.NetworkWrite;
+            }
+            case OperatorType.ModbusCommunication:
+            {
+                var functionCode = NormalizeOption(ReadString(@operator, "FunctionCode"));
+                if (string.IsNullOrWhiteSpace(functionCode))
+                {
+                    functionCode = "ReadHolding";
+                }
+
+                return ReadOnlyModbusFunctions.Contains(functionCode)
+                    ? ExecutionSideEffect.NetworkRead
+                    : ExecutionSideEffect.NetworkWrite;
+            }
+            case OperatorType.TcpCommunication:
+            case OperatorType.SerialCommunication:
+            {
+                var operation = NormalizeOption(ReadString(@operator, "Operation"));
+                return string.Equals(operation, "ReceiveOnly", StringComparison.OrdinalIgnoreCase)
+                    ? ExecutionSideEffect.NetworkRead
+                    : ExecutionSideEffect.NetworkWrite;
+            }
+            default:
+                return ExecutionSideEffect.None;
+        }
     }
 
     private static bool RequiresAnomalyDetectionFileWrite(Operator @operator, OperatorType resolvedType)
@@ -285,16 +346,15 @@ public sealed class ExecutionSideEffectPolicy
     {
         ExecutionRunMode.FormalPrimary or ExecutionRunMode.StationRuntime =>
             new ExecutionSideEffectPolicy(runMode, ExecutionSideEffect.DeviceRead | ExecutionSideEffect.FileRead |
-                ExecutionSideEffect.FileWrite | ExecutionSideEffect.NetworkWrite | ExecutionSideEffect.DeviceWrite |
-                ExecutionSideEffect.StateWrite),
+                ExecutionSideEffect.FileWrite | ExecutionSideEffect.NetworkRead | ExecutionSideEffect.NetworkWrite |
+                ExecutionSideEffect.DeviceWrite | ExecutionSideEffect.StateWrite),
         // [Developer Decision] ClearVision Desktop is a local/LAN industrial vision
-        // workbench, not a multi-tenant web sandbox. Preview/Debug intentionally
-        // allow read-only FileRead (local test images, ONNX/OCR models, templates,
-        // calibration files) plus isolated StateWrite, while continuing to block
-        // external writes and live hardware side effects (FileWrite, NetworkWrite,
-        // DeviceWrite, DeviceRead). Do not re-tighten Preview to block FileRead.
+        // workbench, not a multi-tenant web sandbox. Preview/Debug allow read-only
+        // FileRead, NetworkRead (PLC read / HTTP GET / passive receive), and isolated
+        // StateWrite, while continuing to block external writes and live hardware write
+        // side effects (FileWrite, NetworkWrite, DeviceWrite, DeviceRead).
         ExecutionRunMode.Preview or ExecutionRunMode.Debug =>
-            new ExecutionSideEffectPolicy(runMode, ExecutionSideEffect.FileRead | ExecutionSideEffect.StateWrite),
+            new ExecutionSideEffectPolicy(runMode, ExecutionSideEffect.FileRead | ExecutionSideEffect.NetworkRead | ExecutionSideEffect.StateWrite),
         // Shadow intentionally receives no shared state write capability.
         ExecutionRunMode.ShadowCandidate =>
             new ExecutionSideEffectPolicy(runMode, ExecutionSideEffect.None),

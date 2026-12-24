@@ -1,20 +1,27 @@
 // SerialCommunicationOperator.cs
-// 串口通信算子 - RS-232// 功能实现485 PLC 通信
+// 串口通信算子 - RS-232/485 工业设备通信
 // 作者：蘅芜君
 
-using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO.Ports;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.Services;
+using ClearVision.Product.Core.ValueObjects;
+using ClearVision.Product.Infrastructure.Services;
 using Microsoft.Extensions.Logging;
+
 namespace ClearVision.Product.Infrastructure.Operators;
 
 /// <summary>
-/// 串口通信算子 - RS-232/485 PLC 通信
+/// 串口通信算子 - RS-232/485 串口数据收发
 /// SerialCommunication = 46
 /// </summary>
 [OperatorMeta(
@@ -22,91 +29,174 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "RS-232/485 串口数据收发",
     CategoryId = OperatorCategoryId.Communication,
     IconName = "serial",
-    Version = "1.1.0"
+    Version = "2.0.0"
 )]
 [AlgorithmInfo(
-    Name = "基于共享串口池租约与定界符/字节间静默防截断拼包的 RS-232/485 通信",
-    CoreApi = "IExecutionResourceProfileResolver.ResolveSerial + SharedPortPool(System.IO.Ports.SerialPort) + ReadCompleteResponseAsync",
-    ImplementationStrategy = "通过服务端 ProfileId 解析权威物理串口参数（串口号、波特率、数据位、停止位、校验位），从引用计数与独占信号量保护的 SharedPortPool 获取长驻打开的串口租约，发送前清空残留接收缓冲，再结合首包等待（ResponseWaitMs）、帧尾定界符（FrameDelimiter）与字节间静默窗口（InterCharacterTimeoutMs）循环拼包直至完整帧收齐或总超时。",
-    TimeComplexity = "O(B)，B 为收发报文总字节数，延迟主要由串口波特率传输时间与设备响应延迟决定",
-    TypicalLatency = "通常 10~200 ms（取决于波特率、ResponseWaitMs 及字节间静默等待）",
-    SpaceComplexity = "O(B) MemoryStream 拼包缓冲，每物理端口在共享池中仅维持单一实例",
-    SuitableUseCases = new[] { "与光源控制器、扫码枪、电子秤、单片机下位机或激光测距仪进行 ASCII/UTF-8 指令或 HEX 二进制帧问答通信。", "分片到达的低速 RS-232/485 串口设备完整响应帧可靠拼包（避免首字节到达即半包截断）。" },
-    UnsuitableUseCases = new[] { "标准 Modbus RTU 寄存器字典映射访问（需手动构造并校验 CRC16 HEX 报文，或改用以太网网关走 Modbus TCP）。", "无主从问答节拍、由外部设备全双工高频异步主动推送的无界连续字节流监听。" },
-    KnownLimitations = new[] { "运行时物理串口号、波特率、数据位、停止位和校验位均以服务端授权的 ProfileId 配置为唯一权威来源，忽略节点本地同名静态字段。", "在 HEX 编码模式下，因原始字节流不可按文本编码解析，FrameDelimiter 帧尾定界符不生效，将自动依赖 InterCharacterTimeoutMs 字节间静默超时收齐报文。" },
+    Name = "基于 KeyedConnectionPool 独占租约与单调超时预算/定界符截断拼包的 RS-232/485 串口通信",
+    CoreApi = "IExecutionResourceProfileResolver.ResolveSerial + KeyedConnectionPool<SerialPort> + ReadCompleteResponseAsync",
+    ImplementationStrategy = "强制通过服务端 ProfileId 解析权威物理串口配置（禁止在节点中直填串口号、波特率、数据位、停止位、校验位），由共享 KeyedConnectionPool 按串口号维护独占串行 I/O 租约并在配置变更、读写超时或超帧长时自动安全关闭与退休重建；支持 SendAndReceive/SendOnly/ReceiveOnly 三种模式、Text(UTF8/ASCII/GBK) 与 Hex 编解码、\\r/\\n/\\t/\\\\ 转义及行尾追加，接收阶段基于单调时钟总预算、1MB 帧上限与多帧粘包首定界符截断留尾实现可靠防死锁防 OOM 收包。",
+    TimeComplexity = "O(B)，B 为单次收发报文总字节数（受 1MB MaxFrameBytes 硬上限保护）",
+    TypicalLatency = "通常 10~200 ms（取决于波特率、首字节等待及字节间静默窗口）",
+    SpaceComplexity = "O(B) 有界 MemoryStream 拼包缓冲（上限 1MB），每物理串口在共享池中最多维持单一活跃实例",
+    SuitableUseCases = new[] { "与光源控制器、扫码枪、电子秤、单片机下位机或激光测距仪进行 UTF-8/ASCII/GBK 文本或 HEX 二进制帧收发通信。", "分片到达或多帧粘包的 RS-232/485 串口设备可靠定界符截断与字节间静默拼包。" },
+    UnsuitableUseCases = new[] { "标准 Modbus RTU 寄存器字典映射访问（需手动构造并校验 CRC16 HEX 报文，或改用以太网网关走 Modbus TCP）。", "超过 1MB 单帧载荷的高吞吐无界连续流传输。" },
+    KnownLimitations = new[] { "运行时物理串口号、波特率、数据位、停止位和校验位均以服务端授权的 ProfileId 配置为唯一权威来源，传入旧裸连接参数将被参数校验直接拒绝。", "单帧接收硬上限为 1MB（1048576 字节），超限时将中止读取并强制重置串口连接以防内存溢出。" },
     Dependencies = new[] { "System.IO.Ports" }
 )]
-[InputPort("Data", "发送数据", PortDataType.Any, IsRequired = false, Description = "可选的上游动态发送内容（按 Data > JudgmentValue > Value 优先级读取，非空时覆盖静态 SendData）。")]
-[OutputPort("Response", "接收数据", PortDataType.Any, Description = "解码后的串口响应字符串（HEX 模式下输出以空格分隔的大写十六进制字节串，无回包时为空字符串）。")]
-[OperatorParam("ProfileId", "串口Profile", "string", DefaultValue = "", Description = "服务端预授权的串口资源 Profile 标识（必填，运行时以此配置的物理端口与串口通信参数为准）。")]
-[OperatorParam("PortName", "串口号", "string", DefaultValue = "COM1", Description = "串口设备名称（如 Windows 下 COM1 或 Linux 下 /dev/ttyUSB0，受服务端串口 Profile 绑定管控）。")]
-[OperatorParam("BaudRate", "波特率", "enum", DefaultValue = "9600", Options = new[] { "9600|9600波特", "19200|19200波特", "38400|38400波特", "57600|57600波特", "115200|115200波特" }, Description = "串口通信每秒传输符号速率（bps，需与下位机硬件设置一致，运行时由所选 Profile 权威决定）。")]
-[OperatorParam("DataBits", "数据位", "int", DefaultValue = 8, Min = 5, Max = 8, Description = "每个串口字符帧包含的数据位长度（范围 5~8 位，常规工业设备为 8 位）。")]
-[OperatorParam("StopBits", "停止位", "enum", DefaultValue = "One", Options = new[] { "One|1", "OnePointFive|1.5", "Two|2" }, Description = "串口帧尾停止位位数（1 位、1.5 位或 2 位，运行时由所选串口 Profile 权威决定）。")]
-[OperatorParam("Parity", "校验位", "enum", DefaultValue = "None", Options = new[] { "None|无", "Odd|奇校验", "Even|偶校验" }, Description = "串口单字节奇偶校验方式（无校验、奇校验或偶校验，运行时由所选串口 Profile 权威决定）。")]
-[OperatorParam("SendData", "发送内容", "string", DefaultValue = "", Description = "未提供上游动态输入时发送的静态报文（HEX 模式下填偶数位十六进制字节串，支持空格或连字符分隔）。")]
-[OperatorParam("Encoding", "编码", "enum", DefaultValue = "UTF8", Options = new[] { "UTF8|UTF-8编码", "ASCII|ASCII编码", "HEX|十六进制(HEX)" }, Description = "收发报文的字节编解码格式：UTF-8 文本、ASCII 文本或原始十六进制（HEX）字节流。")]
-[OperatorParam("TimeoutMs", "超时(毫秒)", "int", DefaultValue = 3000, Min = 100, Max = 30000, Description = "串口底层读写及单次完整响应帧拼包的最大总超时上限（毫秒，范围 100~30000）。")]
-[OperatorParam("ResponseWaitMs", "响应等待(毫秒)", "int", DefaultValue = 100, Min = 0, Max = 30000, Description = "发送完成后等待下位机返回首个响应字节的最长等待时间（毫秒，0~30000，运行时自动钳制不超过 TimeoutMs）。")]
-[OperatorParam("FrameDelimiter", "帧尾定界符", "string", DefaultValue = "", Description = "文本编码模式下的完整响应帧结束标记（支持 \\r、\\n、\\t 转义），命中后缀即刻结束读取返回；HEX 模式下无效。")]
-[OperatorParam("InterCharacterTimeoutMs", "字节间超时(毫秒)", "int", DefaultValue = 15, Min = 0, Max = 1000, Description = "未配置帧尾定界符（或处于 HEX 模式）时判定分片报文收齐的字节间最大静默间隔（毫秒，范围 0~1000）。")]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs")]
+[InputPort("Data", "发送数据", PortDataType.Any, IsRequired = false, Description = "可选的上游动态发送内容（按 Data > JudgmentValue > Value 优先级读取，非空时覆盖静态 SendData；非字符串复合对象自动 JSON 序列化）。")]
+[OutputPort("Response", "响应内容", PortDataType.String, Description = "接收到的串口响应内容（Text 模式按所选字符编码解码，Hex 模式输出连续大写十六进制字符串；仅发送模式为空字符串）。")]
+[OutputPort("IsSuccess", "是否成功", PortDataType.Boolean, Description = "本次串口通信是否执行成功。")]
+[OutputPort("BytesReceived", "接收字节数", PortDataType.Integer, Description = "本次操作实际接收的完整响应帧原始字节数（仅发送模式为 0）。")]
+[OperatorParam("ProfileId", "串口 Profile", "string", DefaultValue = "", Description = "服务端预授权的串口资源 Profile 标识（必填，物理串口号、波特率、数据位、停止位与校验位均由该 Profile 权威决定）。")]
+[OperatorParam("Operation", "操作类型", "enum", DefaultValue = "SendAndReceive", Options = new[] { "SendAndReceive|发送并接收", "SendOnly|仅发送", "ReceiveOnly|仅接收" }, Description = "串口通信操作模式：发送并接收、仅发送或仅接收。")]
+[OperatorParam("SendData", "发送内容", "string", DefaultValue = "", Description = "未提供上游动态输入时发送的静态内容（文本模式支持 \\r、\\n、\\t、\\\\ 转义；十六进制模式填写偶数位十六进制字节串，支持空格、换行、制表符或连字符分隔）。")]
+[OperatorParam("DataFormat", "数据格式", "enum", DefaultValue = "Text", Options = new[] { "Text|文本", "Hex|十六进制" }, Description = "收发数据格式：文本（按所选字符编码编解码）或十六进制（原始字节流，输出统一大写无空格 HEX）。")]
+[OperatorParam("Encoding", "字符编码", "enum", DefaultValue = "UTF8", Options = new[] { "UTF8|UTF-8", "ASCII|ASCII", "GBK|GBK" }, Description = "文本数据格式下使用的字符编码（UTF-8、ASCII 或 GBK）。")]
+[OperatorParam("LineEnding", "发送行尾", "enum", DefaultValue = "None", Options = new[] { "None|无", "CR|CR(\\r)", "LF|LF(\\n)", "CRLF|CRLF(\\r\\n)" }, Description = "文本发送时自动追加至发送内容末尾的行尾控制符。")]
+[OperatorParam("FrameDelimiter", "接收结束符", "string", DefaultValue = "", Description = "接收响应帧的结束定界符（文本模式支持 \\r、\\n、\\t、\\\\ 转义；十六进制模式填偶数位十六进制字节序列）；命中首次出现位置即截断返回并保留多余尾部。")]
+[OperatorParam("TimeoutMs", "总超时(ms)", "int", DefaultValue = 3000, Min = 100, Max = 60000, Description = "单次串口收发操作的单一总超时上限（毫秒，范围 100~60000）。")]
+[OperatorParam("ResponseWaitMs", "首字节等待(ms)", "int", DefaultValue = 1000, Min = 50, Max = 60000, Description = "等待设备返回首个响应字节的最长时间（毫秒，范围 50~60000，受 TimeoutMs 总预算约束）。")]
+[OperatorParam("InterCharacterTimeoutMs", "字节间静默(ms)", "int", DefaultValue = 30, Min = 0, Max = 5000, Description = "未配置接收结束符时，用于判定分片响应收齐的字节间最大静默间隔（毫秒，范围 0~5000）。")]
+[OperatorParameterRule(
+    "ProfileId",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Required,
+    ResourceKind = OperatorResourceKind.SerialProfile,
+    ReasonCode = "SERIAL_PROFILE_REQUIRED")]
+[OperatorParameterRule(
+    "SendData",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    DisabledWhenAll = new[] { "Operation==ReceiveOnly" },
+    HiddenWhenAll = new[] { "Operation==ReceiveOnly" },
+    IgnoredWhenAll = new[] { "Operation==ReceiveOnly" },
+    SatisfiedByInputPorts = new[] { "Data" },
+    ReasonCode = "SERIAL_SEND_DATA_DISABLED_IN_RECEIVE_ONLY")]
+[OperatorParameterRule(
+    "Encoding",
+    DisabledWhenAll = new[] { "DataFormat==Hex" },
+    HiddenWhenAll = new[] { "DataFormat==Hex" },
+    IgnoredWhenAll = new[] { "DataFormat==Hex" },
+    ReasonCode = "SERIAL_ENCODING_DISABLED_IN_HEX_FORMAT")]
+[OperatorParameterRule(
+    "LineEnding",
+    DisabledWhenAny = new[] { "Operation==ReceiveOnly", "DataFormat==Hex" },
+    HiddenWhenAny = new[] { "Operation==ReceiveOnly", "DataFormat==Hex" },
+    IgnoredWhenAny = new[] { "Operation==ReceiveOnly", "DataFormat==Hex" },
+    ReasonCode = "SERIAL_LINE_ENDING_ONLY_FOR_TEXT_SEND")]
+[OperatorParameterRule(
+    "FrameDelimiter",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    DisabledWhenAll = new[] { "Operation==SendOnly" },
+    HiddenWhenAll = new[] { "Operation==SendOnly" },
+    IgnoredWhenAll = new[] { "Operation==SendOnly" },
+    ReasonCode = "SERIAL_RECEIVE_PARAM_DISABLED_IN_SEND_ONLY")]
+[OperatorParameterRule(
+    "ResponseWaitMs",
+    DisabledWhenAll = new[] { "Operation==SendOnly" },
+    HiddenWhenAll = new[] { "Operation==SendOnly" },
+    IgnoredWhenAll = new[] { "Operation==SendOnly" },
+    ReasonCode = "SERIAL_RECEIVE_PARAM_DISABLED_IN_SEND_ONLY")]
+[OperatorParameterRule(
+    "InterCharacterTimeoutMs",
+    DisabledWhenAll = new[] { "Operation==SendOnly" },
+    HiddenWhenAll = new[] { "Operation==SendOnly" },
+    IgnoredWhenAll = new[] { "Operation==SendOnly" },
+    ReasonCode = "SERIAL_RECEIVE_PARAM_DISABLED_IN_SEND_ONLY")]
 public class SerialCommunicationOperator : OperatorBase
 {
+    internal const string ProfileRequiredCode = "SERIAL_PROFILE_REQUIRED";
+    internal const string ForbiddenRawConnectionParamCode = "SERIAL_RAW_CONNECTION_PARAM_FORBIDDEN";
+    internal const string InvalidOperationCode = "SERIAL_OPERATION_INVALID";
+    internal const string InvalidDataFormatCode = "SERIAL_DATA_FORMAT_INVALID";
     internal const string InvalidStopBitsCode = "SERIAL_STOP_BITS_INVALID";
     internal const string InvalidParityCode = "SERIAL_PARITY_INVALID";
     internal const string InvalidEncodingCode = "SERIAL_ENCODING_INVALID";
+    internal const string InvalidLineEndingCode = "SERIAL_LINE_ENDING_INVALID";
+    internal const string InvalidTimeoutCode = "SERIAL_TIMEOUT_INVALID";
+    internal const string InvalidResponseWaitCode = "SERIAL_RESPONSE_WAIT_INVALID";
+    internal const string InvalidInterCharTimeoutCode = "SERIAL_INTER_CHAR_TIMEOUT_INVALID";
     internal const string InvalidHexCode = "SERIAL_HEX_PAYLOAD_INVALID";
 
-    private const int DefaultResponseWaitMs = 100;
+    internal const int MaxFrameBytes = 1024 * 1024;
+    private const int MaxReadChunkBytes = 8192;
+    private const int DefaultTimeoutMs = 3000;
+    private const int MinTimeoutMs = 100;
+    private const int MaxTimeoutMs = 60000;
+    private const int DefaultResponseWaitMs = 1000;
+    private const int MinResponseWaitMs = 50;
+    private const int MaxResponseWaitMs = 60000;
+    private const int DefaultInterCharacterTimeoutMs = 30;
+    private const int MinInterCharacterTimeoutMs = 0;
+    private const int MaxInterCharacterTimeoutMs = 5000;
     private const int ResponsePollIntervalMs = 10;
-    private const int DefaultInterCharacterQuietMs = 15;
 
-    private static readonly ConcurrentDictionary<string, PooledSerialPortEntry> SharedPortPool = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> ForbiddenRawConnectionParams = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PortName",
+        "BaudRate",
+        "DataBits",
+        "StopBits",
+        "Parity"
+    };
+
+    private static readonly JsonSerializerOptions PayloadJsonOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    private static readonly KeyedConnectionPool<PooledSerialConnection> SharedPortPool = CreateConnectionPool();
+    private static readonly Timer SharedPortIdleSweepTimer = CreateIdleSweepTimer();
 
     private readonly IExecutionResourceProfileResolver _resourceProfileResolver;
     private readonly Func<SerialPortConnectionSettings, ISerialPortConnection> _connectionFactory;
-    private readonly bool _usesPooledHardwareConnections;
+    private readonly KeyedConnectionPool<PooledSerialConnection> _connectionPool;
+
+    static SerialCommunicationOperator()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    }
 
     public override OperatorType OperatorType => OperatorType.SerialCommunication;
 
     public SerialCommunicationOperator(ILogger<SerialCommunicationOperator> logger)
-        : this(
-            logger,
-            DenyAllExecutionResourceProfileResolver.Instance,
-            AcquirePooledConnection,
-            usesPooledHardwareConnections: true)
+        : this(logger, DenyAllExecutionResourceProfileResolver.Instance)
     {
     }
 
     public SerialCommunicationOperator(
         ILogger<SerialCommunicationOperator> logger,
         IExecutionResourceProfileResolver resourceProfileResolver)
-        : this(logger, resourceProfileResolver, AcquirePooledConnection, usesPooledHardwareConnections: true)
+        : base(logger)
     {
+        _resourceProfileResolver = resourceProfileResolver ??
+            throw new ArgumentNullException(nameof(resourceProfileResolver));
+        _connectionFactory = static settings => new PhysicalSerialPortConnection(settings);
+        _connectionPool = SharedPortPool;
     }
 
     internal SerialCommunicationOperator(
         ILogger<SerialCommunicationOperator> logger,
         IExecutionResourceProfileResolver resourceProfileResolver,
-        Func<SerialPortConnectionSettings, ISerialPortConnection> connectionFactory,
-        bool usesPooledHardwareConnections = false)
+        Func<SerialPortConnectionSettings, ISerialPortConnection> connectionFactory)
         : base(logger)
     {
         _resourceProfileResolver = resourceProfileResolver ??
             throw new ArgumentNullException(nameof(resourceProfileResolver));
         _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
-        _usesPooledHardwareConnections = usesPooledHardwareConnections;
+        _connectionPool = CreateConnectionPool();
     }
 
     public static void ClearSharedPortPool()
     {
-        foreach (var key in SharedPortPool.Keys.ToArray())
-        {
-            if (SharedPortPool.TryRemove(key, out var entry))
-            {
-                entry.MarkDisposedAndReleasePoolReference();
-            }
-        }
+        SharedPortPool.InvalidateAll();
+    }
+
+    public override ValidationResult ValidateParameters(Operator @operator)
+    {
+        return TryResolveExecutionPlan(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
     }
 
     protected override async Task<OperatorExecutionOutput> ExecuteCoreAsync(
@@ -114,284 +204,438 @@ public class SerialCommunicationOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var profileId = GetStringParam(@operator, "ProfileId", string.Empty);
-        var resolution = _resourceProfileResolver.ResolveSerial(profileId);
-        if (!resolution.Resolved || resolution.Resource == null)
+        if (!OperatorScalarInputHelper.TryNormalizeInputPorts(inputs, ["Data"], out var portError))
         {
-            return OperatorExecutionOutput.Failure($"{resolution.Code}: {resolution.Message}");
+            return OperatorExecutionOutput.Failure(portError);
         }
 
-        var resource = resolution.Resource;
-        var portName = resource.PortName;
-        var baudRate = resource.BaudRate;
-        var dataBits = resource.DataBits;
-        var stopBitsStr = resource.StopBits;
-        var parityStr = resource.Parity;
-        var timeoutMs = GetIntParam(@operator, "TimeoutMs", 3000);
-        var responseWaitMs = Math.Clamp(GetIntParam(@operator, "ResponseWaitMs", DefaultResponseWaitMs), 0, timeoutMs);
-        // 优先使用上游连线到 "发送数据" 端口的动态值，否则回退到参数面板中的静态内容。
-        var sendData = ResolveSendData(@operator, inputs);
-        var encoding = GetStringParam(@operator, "Encoding", "UTF8");
-
-        if (!TryParseStopBits(stopBitsStr, out var stopBits))
+        if (!TryResolveExecutionPlan(@operator, out var plan, out var validationError))
         {
-            return OperatorExecutionOutput.Failure(
-                $"{InvalidStopBitsCode}: StopBits must be One, OnePointFive, or Two.");
-        }
-
-        if (!TryParseParity(parityStr, out var parity))
-        {
-            return OperatorExecutionOutput.Failure(
-                $"{InvalidParityCode}: Parity must be None, Odd, or Even.");
-        }
-
-        if (!TryResolveEncoding(encoding, out var textEncoding))
-        {
-            return OperatorExecutionOutput.Failure(
-                $"{InvalidEncodingCode}: Encoding must be UTF8, ASCII, or HEX.");
-        }
-
-        // 验证数据位范围
-        if (dataBits < 5 || dataBits > 8)
-        {
-            return OperatorExecutionOutput.Failure("数据位必须在 5-8 之间");
+            return OperatorExecutionOutput.Failure(validationError);
         }
 
         byte[]? bytesToSend = null;
-        if (!string.IsNullOrEmpty(sendData))
+        if (plan.Operation != SerialOperation.ReceiveOnly)
         {
-            if (encoding == "HEX")
+            if (!TryBuildPayloadBytes(plan, inputs, out bytesToSend, out var payloadError))
             {
-                if (!TryParseHexPayload(sendData, out bytesToSend, out var hexError))
-                {
-                    return OperatorExecutionOutput.Failure(hexError);
-                }
-            }
-            else
-            {
-                bytesToSend = textEncoding!.GetBytes(sendData);
+                return OperatorExecutionOutput.Failure(payloadError);
             }
         }
 
-        using var port = _connectionFactory(new SerialPortConnectionSettings(
-            portName,
-            baudRate,
-            parity,
-            dataBits,
-            stopBits,
-            timeoutMs));
-
+        var stopwatch = Stopwatch.StartNew();
         try
         {
-            await port.OpenAsync(cancellationToken);
-
-            // 发送数据
-            if (bytesToSend is not null)
-            {
-                await port.WriteAsync(bytesToSend, cancellationToken);
-                Logger.LogInformation("[SerialCommunication] 已发送 {Bytes} 字节到 {Port}", bytesToSend.Length, portName);
-            }
-
-            // 接收完整响应帧（支持分片到达拼包、帧尾定界符与字节间静默超时，杜绝首字节半包截断）
-            var frameDelimiter = GetStringParam(@operator, "FrameDelimiter", string.Empty);
-            var interCharacterQuietMs = Math.Clamp(
-                GetIntParam(@operator, "InterCharacterTimeoutMs", _usesPooledHardwareConnections ? DefaultInterCharacterQuietMs : 5),
-                0,
-                1000);
-            byte[]? delimiterBytes = !string.IsNullOrEmpty(frameDelimiter) && textEncoding != null
-                ? textEncoding.GetBytes(UnescapeControlSequences(frameDelimiter))
-                : null;
-
-            var receivedPayload = await ReadCompleteResponseAsync(
-                port,
-                responseWaitMs,
-                timeoutMs,
-                interCharacterQuietMs,
-                delimiterBytes,
-                cancellationToken);
-            var bytesReceived = receivedPayload.Length;
-            string response = "";
-            if (bytesReceived > 0)
-            {
-                response = encoding == "HEX"
-                    ? BitConverter.ToString(receivedPayload).Replace("-", " ")
-                    : textEncoding!.GetString(receivedPayload);
-
-                Logger.LogDebug("[SerialCommunication] 从 {Port} 接收 {Bytes} 字节", portName, bytesReceived);
-            }
-
-            var output = new Dictionary<string, object>
-            {
-                { "Response", response },
-                { "BytesReceived", bytesReceived },
-                { "Port", portName },
-                { "BaudRate", baudRate },
-                { "Success", true }
-            };
-
-            return OperatorExecutionOutput.Success(output);
+            return await ExecuteWithPooledConnectionAsync(plan, bytesToSend, stopwatch, cancellationToken);
+        }
+        catch (SerialFrameTooLargeException ex)
+        {
+            Logger.LogError(ex, "[SerialCommunication] 串口 {Port} 接收数据超过单帧上限", plan.Settings.PortName);
+            return OperatorExecutionOutput.Failure(ex.Message);
         }
         catch (UnauthorizedAccessException ex)
         {
-            Logger.LogError(ex, "[SerialCommunication] 串口 {Port} 访问被拒绝", portName);
-            return OperatorExecutionOutput.Failure($"串口 {portName} 访问被拒绝，请检查串口是否被其他程序占用");
+            Logger.LogError(ex, "[SerialCommunication] 串口 {Port} 访问被拒绝", plan.Settings.PortName);
+            return OperatorExecutionOutput.Failure($"串口 {plan.Settings.PortName} 访问被拒绝，请检查串口是否被其他程序占用");
         }
         catch (IOException ex)
         {
-            Logger.LogError(ex, "[SerialCommunication] 串口 {Port} IO 错误", portName);
-            return OperatorExecutionOutput.Failure($"串口 {portName} IO 错误: {ex.Message}");
+            Logger.LogError(ex, "[SerialCommunication] 串口 {Port} IO 错误", plan.Settings.PortName);
+            return OperatorExecutionOutput.Failure($"串口 {plan.Settings.PortName} IO 错误: {ex.Message}");
         }
         catch (TimeoutException ex)
         {
-            Logger.LogError(ex, "[SerialCommunication] 串口 {Port} 操作超时", portName);
-            return OperatorExecutionOutput.Failure($"串口 {portName} 操作超时");
+            Logger.LogError(ex, "[SerialCommunication] 串口 {Port} 操作超时", plan.Settings.PortName);
+            return OperatorExecutionOutput.Failure(
+                string.IsNullOrWhiteSpace(ex.Message)
+                    ? $"串口 {plan.Settings.PortName} 操作超时 ({plan.TimeoutMs}ms)"
+                    : ex.Message);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
+        catch (OperationCanceledException)
+        {
+            Logger.LogError("[SerialCommunication] 串口 {Port} 等待独占租约或操作超时 ({TimeoutMs}ms)", plan.Settings.PortName, plan.TimeoutMs);
+            return OperatorExecutionOutput.Failure($"串口 {plan.Settings.PortName} 操作超时 ({plan.TimeoutMs}ms)");
+        }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "[SerialCommunication] 串口通信失败: {Port}", portName);
+            Logger.LogError(ex, "[SerialCommunication] 串口通信失败: {Port}", plan.Settings.PortName);
             return OperatorExecutionOutput.Failure($"串口通信失败: {ex.Message}");
         }
     }
 
-    /// <summary>
-    /// 解析实际要发送的数据：优先读取上游连线（"Data" 端口，以及展平合并进 inputs 的常见结果键），
-    /// 无连线时回退到参数面板中的静态 <c>SendData</c>。这样视觉结果才能真正通过画布连线发往串口设备。
-    /// </summary>
-    private string ResolveSendData(Operator @operator, Dictionary<string, object>? inputs)
+    private async Task<OperatorExecutionOutput> ExecuteWithPooledConnectionAsync(
+        SerialExecutionPlan plan,
+        byte[]? bytesToSend,
+        Stopwatch stopwatch,
+        CancellationToken cancellationToken)
     {
-        var staticValue = GetStringParam(@operator, "SendData", "");
-
-        if (inputs == null || inputs.Count == 0)
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            return staticValue;
-        }
-
-        // 优先级：显式 "Data" 端口 > 判断结果 > 通用 Value。与 PLC 算子的 ResolveWriteValue 保持一致。
-        foreach (var key in new[] { "Data", "JudgmentValue", "Value" })
-        {
-            if (inputs.TryGetValue(key, out var value) && value != null)
+            var remainingBudgetMs = GetRemainingBudgetMs(stopwatch, plan.TimeoutMs);
+            if (remainingBudgetMs <= 0)
             {
-                var stringValue = value.ToString() ?? string.Empty;
-                if (!string.IsNullOrWhiteSpace(stringValue))
-                {
-                    Logger.LogDebug("[SerialCommunication] 使用上游动态发送数据: Key={Key}", key);
-                    return stringValue;
-                }
+                throw new TimeoutException($"串口 {plan.Settings.PortName} 操作超时 ({plan.TimeoutMs}ms)");
+            }
+
+            using var acquireCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            acquireCts.CancelAfter(remainingBudgetMs);
+
+            try
+            {
+                return await _connectionPool.ExecuteExclusiveAsync(
+                    plan.Settings.PortName,
+                    async ct =>
+                    {
+                        var openRemainingMs = GetRemainingBudgetMs(stopwatch, plan.TimeoutMs);
+                        if (openRemainingMs <= 0)
+                        {
+                            throw new TimeoutException($"打开串口 {plan.Settings.PortName} 超时 ({plan.TimeoutMs}ms)");
+                        }
+
+                        var rawConnection = _connectionFactory(plan.Settings);
+                        var pooled = new PooledSerialConnection(rawConnection, plan.Settings);
+                        try
+                        {
+                            await ExecuteWithStepTimeoutAsync(
+                                openCt => rawConnection.OpenAsync(openCt),
+                                openRemainingMs,
+                                $"打开串口 {plan.Settings.PortName} 超时 ({plan.TimeoutMs}ms)",
+                                cancellationToken);
+                            return pooled;
+                        }
+                        catch
+                        {
+                            pooled.MarkFaultedAndClose();
+                            throw;
+                        }
+                    },
+                    async (pooled, _) =>
+                    {
+                        if (!pooled.MatchesSettings(plan.Settings))
+                        {
+                            // 在持有端口独占锁期间同步释放旧串口句柄，避免后台 Dispose 与紧随重建的 Open 竞争 OS 句柄。
+                            pooled.MarkFaultedAndClose();
+                            throw new SerialSettingsMismatchException();
+                        }
+
+                        pooled.Inner.UpdateTimeout(plan.TimeoutMs);
+                        try
+                        {
+                            return await ExecuteSingleTransactionAsync(
+                                pooled,
+                                plan,
+                                bytesToSend,
+                                stopwatch,
+                                cancellationToken);
+                        }
+                        catch
+                        {
+                            pooled.MarkFaultedAndClose();
+                            throw;
+                        }
+                    },
+                    shouldRetireOnException: static _ => true,
+                    cancellationToken: acquireCts.Token);
+            }
+            catch (SerialSettingsMismatchException) when (attempt == 0)
+            {
+                Logger.LogInformation(
+                    "[SerialCommunication] 串口 {Port} Profile 参数已变更，正在重置串口连接",
+                    plan.Settings.PortName);
             }
         }
 
-        return staticValue;
+        return OperatorExecutionOutput.Failure($"串口 {plan.Settings.PortName} 配置切换后重建连接失败");
     }
 
-    private static async Task<byte[]> ReadCompleteResponseAsync(
-        ISerialPortConnection port,
+    private async Task<OperatorExecutionOutput> ExecuteSingleTransactionAsync(
+        PooledSerialConnection pooled,
+        SerialExecutionPlan plan,
+        byte[]? bytesToSend,
+        Stopwatch stopwatch,
+        CancellationToken cancellationToken)
+    {
+        var port = pooled.Inner;
+
+        if (plan.Operation != SerialOperation.ReceiveOnly)
+        {
+            pooled.DiscardLeftover();
+            port.DiscardInBuffer();
+
+            if (bytesToSend is { Length: > 0 })
+            {
+                var writeRemainingMs = GetRemainingBudgetMs(stopwatch, plan.TimeoutMs);
+                if (writeRemainingMs <= 0)
+                {
+                    throw new TimeoutException($"串口 {plan.Settings.PortName} 写入超时 ({plan.TimeoutMs}ms)");
+                }
+
+                await ExecuteWithStepTimeoutAsync(
+                    writeCt => port.WriteAsync(bytesToSend, writeCt),
+                    writeRemainingMs,
+                    $"串口 {plan.Settings.PortName} 写入超时 ({plan.TimeoutMs}ms)",
+                    cancellationToken);
+
+                Logger.LogInformation(
+                    "[SerialCommunication] 已发送 {Bytes} 字节到 {Port}",
+                    bytesToSend.Length,
+                    plan.Settings.PortName);
+            }
+        }
+
+        if (plan.Operation == SerialOperation.SendOnly)
+        {
+            return BuildSuccessOutput(string.Empty, 0);
+        }
+
+        var readOutcome = await ReadCompleteResponseAsync(
+            pooled,
+            plan.ResponseWaitMs,
+            plan.TimeoutMs,
+            plan.InterCharacterTimeoutMs,
+            plan.DelimiterBytes,
+            stopwatch,
+            cancellationToken);
+
+        if (readOutcome.Status == SerialReadStatus.TimedOutNoData)
+        {
+            return OperatorExecutionOutput.Failure("串口等待响应超时，未收到数据");
+        }
+
+        if (readOutcome.Status == SerialReadStatus.TimedOutIncompleteDelimiter)
+        {
+            if (plan.Operation == SerialOperation.ReceiveOnly && readOutcome.Payload.Length > 0)
+            {
+                // Preserve the incomplete prefix so a subsequent ReceiveOnly assembles the full frame
+                // instead of misinterpreting the remaining suffix as a standalone message.
+                pooled.AppendLeftover(readOutcome.Payload);
+            }
+
+            return OperatorExecutionOutput.Failure(
+                $"串口等待接收结束符超时，未收到完整响应帧（已接收 {readOutcome.Payload.Length} 字节）");
+        }
+
+        if (readOutcome.Status == SerialReadStatus.TimedOutContinuousStream)
+        {
+            return OperatorExecutionOutput.Failure(
+                $"串口读取响应超时，连续字节流未在 {plan.TimeoutMs}ms 内结束（已接收 {readOutcome.Payload.Length} 字节）");
+        }
+
+        var receivedPayload = readOutcome.Payload;
+        var response = plan.DataFormat == SerialDataFormat.Hex
+            ? Convert.ToHexString(receivedPayload)
+            : plan.TextEncoding!.GetString(receivedPayload);
+
+        Logger.LogDebug(
+            "[SerialCommunication] 从 {Port} 接收 {Bytes} 字节",
+            plan.Settings.PortName,
+            receivedPayload.Length);
+
+        return BuildSuccessOutput(response, receivedPayload.Length);
+    }
+
+    private static Dictionary<string, object> CreateOutputDictionary(string response, int bytesReceived) =>
+        new()
+        {
+            ["Response"] = response,
+            ["IsSuccess"] = true,
+            ["BytesReceived"] = bytesReceived
+        };
+
+    private static OperatorExecutionOutput BuildSuccessOutput(string response, int bytesReceived) =>
+        OperatorExecutionOutput.Success(CreateOutputDictionary(response, bytesReceived));
+
+    private static async Task<SerialReadOutcome> ReadCompleteResponseAsync(
+        PooledSerialConnection pooled,
         int responseWaitMs,
         int totalTimeoutMs,
         int interCharacterQuietMs,
         byte[]? delimiterBytes,
+        Stopwatch stopwatch,
         CancellationToken cancellationToken)
     {
-        var available = await WaitForAvailableBytesAsync(port, responseWaitMs, cancellationToken);
-        if (available <= 0)
+        var port = pooled.Inner;
+        var hasDelimiter = delimiterBytes is { Length: > 0 };
+        using var accumulator = new MemoryStream(256);
+
+        var leftover = pooled.DrainLeftover();
+        if (leftover.Length > 0)
         {
-            return [];
+            if (leftover.Length > MaxFrameBytes)
+            {
+                throw new SerialFrameTooLargeException(MaxFrameBytes);
+            }
+
+            accumulator.Write(leftover, 0, leftover.Length);
+            if (hasDelimiter && TryExtractDelimitedFrame(accumulator, delimiterBytes!, pooled, out var cachedFrame))
+            {
+                return SerialReadOutcome.Complete(cachedFrame);
+            }
         }
 
-        using var accumulator = new MemoryStream(Math.Max(available, 64));
-        var totalDeadline = DateTimeOffset.UtcNow.AddMilliseconds(Math.Max(responseWaitMs, totalTimeoutMs));
+        int available;
+        if (accumulator.Length == 0)
+        {
+            var firstWaitBudgetMs = Math.Min(responseWaitMs, GetRemainingBudgetMs(stopwatch, totalTimeoutMs));
+            available = await WaitForAvailableBytesAsync(port, firstWaitBudgetMs, cancellationToken);
+            if (available <= 0)
+            {
+                return SerialReadOutcome.NoData();
+            }
+        }
+        else
+        {
+            available = port.BytesToRead;
+        }
 
         while (true)
         {
             while (available > 0)
             {
-                var chunk = new byte[available];
-                var read = await port.ReadAsync(chunk, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var remainingTotalMs = GetRemainingBudgetMs(stopwatch, totalTimeoutMs);
+                var timedOutBeforeRead = remainingTotalMs <= 0;
+
+                if (accumulator.Length >= MaxFrameBytes)
+                {
+                    throw new SerialFrameTooLargeException(MaxFrameBytes);
+                }
+
+                var remainingCapacity = MaxFrameBytes - (int)accumulator.Length;
+                var toRead = Math.Min(available, Math.Min(MaxReadChunkBytes, remainingCapacity + 1));
+                var chunk = new byte[toRead];
+                // 即使在线程调度抖动后预算刚耗尽，若缓冲区中已有就绪字节，仍以最小 1ms 窗口优先消费已到达帧以避免误丢完整包。
+                var read = await ExecuteWithStepTimeoutAsync(
+                    readCt => port.ReadAsync(chunk, readCt),
+                    Math.Max(1, remainingTotalMs),
+                    $"串口读取超时 ({totalTimeoutMs}ms)",
+                    cancellationToken);
                 if (read <= 0)
                 {
                     break;
                 }
 
                 accumulator.Write(chunk, 0, read);
-                if (delimiterBytes is { Length: > 0 } && EndsWithSequence(accumulator, delimiterBytes))
+
+                if (hasDelimiter && TryExtractDelimitedFrame(accumulator, delimiterBytes!, pooled, out var frame))
                 {
-                    return accumulator.ToArray();
+                    if (frame.Length > MaxFrameBytes)
+                    {
+                        throw new SerialFrameTooLargeException(MaxFrameBytes);
+                    }
+
+                    return SerialReadOutcome.Complete(frame);
+                }
+
+                if (accumulator.Length > MaxFrameBytes || (hasDelimiter && accumulator.Length >= MaxFrameBytes))
+                {
+                    throw new SerialFrameTooLargeException(MaxFrameBytes);
+                }
+
+                if (timedOutBeforeRead)
+                {
+                    return hasDelimiter
+                        ? SerialReadOutcome.IncompleteDelimiter(accumulator.ToArray())
+                        : SerialReadOutcome.ContinuousStream(accumulator.ToArray());
                 }
 
                 available = port.BytesToRead;
             }
 
-            var hasDelimiter = delimiterBytes is { Length: > 0 };
-            if ((!hasDelimiter && interCharacterQuietMs <= 0) || DateTimeOffset.UtcNow >= totalDeadline)
+            if (!hasDelimiter && interCharacterQuietMs <= 0)
             {
                 break;
             }
 
-            var remainingTotalMs = (int)Math.Max(0, (totalDeadline - DateTimeOffset.UtcNow).TotalMilliseconds);
-            var waitBudgetMs = hasDelimiter
-                ? remainingTotalMs
-                : Math.Min(interCharacterQuietMs, remainingTotalMs);
-            if (waitBudgetMs <= 0)
+            var remainingAfterReadMs = GetRemainingBudgetMs(stopwatch, totalTimeoutMs);
+            if (remainingAfterReadMs <= 0)
             {
-                break;
+                // 预算耗尽前最后检查一次是否已有就绪字节（抵御并发负载下的线程调度抖动）
+                available = port.BytesToRead;
+                if (available > 0)
+                {
+                    continue;
+                }
+
+                return hasDelimiter
+                    ? SerialReadOutcome.IncompleteDelimiter(accumulator.ToArray())
+                    : SerialReadOutcome.ContinuousStream(accumulator.ToArray());
             }
+
+            var waitBudgetMs = hasDelimiter
+                ? remainingAfterReadMs
+                : Math.Min(interCharacterQuietMs, remainingAfterReadMs);
 
             available = await WaitForAvailableBytesAsync(port, waitBudgetMs, cancellationToken);
             if (available <= 0)
             {
+                if (hasDelimiter)
+                {
+                    return SerialReadOutcome.IncompleteDelimiter(accumulator.ToArray());
+                }
+
                 break;
             }
         }
 
-        return accumulator.ToArray();
+        return accumulator.Length == 0
+            ? SerialReadOutcome.NoData()
+            : SerialReadOutcome.Complete(accumulator.ToArray());
     }
 
-    private static bool EndsWithSequence(MemoryStream stream, byte[] suffix)
+    private static bool TryExtractDelimitedFrame(
+        MemoryStream accumulator,
+        byte[] delimiterBytes,
+        PooledSerialConnection pooled,
+        out byte[] frame)
     {
-        if (stream.Length < suffix.Length)
+        frame = [];
+        var totalLength = (int)accumulator.Length;
+        if (totalLength < delimiterBytes.Length)
         {
             return false;
         }
 
-        var buffer = stream.GetBuffer();
-        var start = (int)stream.Length - suffix.Length;
-        for (var i = 0; i < suffix.Length; i++)
+        ReadOnlySpan<byte> span = accumulator.GetBuffer().AsSpan(0, totalLength);
+        var delimiterIndex = span.IndexOf(delimiterBytes.AsSpan());
+        if (delimiterIndex < 0)
         {
-            if (buffer[start + i] != suffix[i])
-            {
-                return false;
-            }
+            return false;
+        }
+
+        var frameLength = delimiterIndex + delimiterBytes.Length;
+        frame = span[..frameLength].ToArray();
+
+        var tailLength = totalLength - frameLength;
+        if (tailLength > 0)
+        {
+            pooled.AppendLeftover(span.Slice(frameLength, tailLength));
         }
 
         return true;
     }
 
-    private static string UnescapeControlSequences(string raw)
-    {
-        return raw.Replace("\\r", "\r", StringComparison.Ordinal)
-                  .Replace("\\n", "\n", StringComparison.Ordinal)
-                  .Replace("\\t", "\t", StringComparison.Ordinal);
-    }
-
     private static async Task<int> WaitForAvailableBytesAsync(
         ISerialPortConnection port,
-        int responseWaitMs,
+        int waitBudgetMs,
         CancellationToken cancellationToken)
     {
         var available = port.BytesToRead;
-        if (available > 0 || responseWaitMs <= 0)
+        if (available > 0 || waitBudgetMs <= 0)
         {
             return available;
         }
 
-        var deadline = DateTimeOffset.UtcNow.AddMilliseconds(responseWaitMs);
-        while (DateTimeOffset.UtcNow < deadline)
+        var waitSw = Stopwatch.StartNew();
+        while (true)
         {
-            var remainingMs = (int)Math.Max(0, (deadline - DateTimeOffset.UtcNow).TotalMilliseconds);
-            if (remainingMs == 0)
+            var remainingMs = (int)Math.Max(0, waitBudgetMs - waitSw.ElapsedMilliseconds);
+            if (remainingMs <= 0)
             {
                 break;
             }
@@ -407,101 +651,484 @@ public class SerialCommunicationOperator : OperatorBase
         return port.BytesToRead;
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
+    private bool TryBuildPayloadBytes(
+        SerialExecutionPlan plan,
+        Dictionary<string, object>? inputs,
+        out byte[]? bytesToSend,
+        out string error)
     {
-        var profileId = GetStringParam(@operator, "ProfileId", string.Empty);
-        var resolution = _resourceProfileResolver.ResolveSerial(profileId);
-        if (!resolution.Resolved || resolution.Resource == null)
+        bytesToSend = null;
+        error = string.Empty;
+
+        var (payloadText, isFromStaticParam) = ResolveSendData(plan.StaticSendData, inputs);
+
+        if (plan.DataFormat == SerialDataFormat.Hex)
         {
-            return ValidationResult.Invalid($"{resolution.Code}: {resolution.Message}");
+            if (string.IsNullOrEmpty(payloadText))
+            {
+                return true;
+            }
+
+            if (!TryParseHexPayload(payloadText, out var hexBytes, out error))
+            {
+                return false;
+            }
+
+            bytesToSend = hexBytes;
+            return true;
+        }
+
+        var decodedText = isFromStaticParam
+            ? UnescapeControlSequences(payloadText)
+            : payloadText;
+        var finalText = decodedText + plan.LineEndingSuffix;
+        if (finalText.Length == 0)
+        {
+            return true;
+        }
+
+        bytesToSend = plan.TextEncoding!.GetBytes(finalText);
+        return true;
+    }
+
+    /// <summary>
+    /// 解析实际要发送的文本：优先读取上游动态输入（Data > JudgmentValue > Value），
+    /// 非字符串复合对象使用 JSON 序列化，无有效动态输入时回退到静态 SendData。
+    /// </summary>
+    private (string Payload, bool IsFromStaticParam) ResolveSendData(
+        string staticSendData,
+        Dictionary<string, object>? inputs)
+    {
+        if (inputs is { Count: > 0 })
+        {
+            foreach (var key in new[] { "Data", "JudgmentValue", "Value" })
+            {
+                if (!inputs.TryGetValue(key, out var raw) || raw is null)
+                {
+                    continue;
+                }
+
+                var serialized = FormatDynamicPayload(raw);
+                if (!string.IsNullOrWhiteSpace(serialized))
+                {
+                    Logger.LogDebug("[SerialCommunication] 使用上游动态发送数据: Key={Key}", key);
+                    return (serialized, false);
+                }
+            }
+        }
+
+        return (staticSendData, true);
+    }
+
+    private static string FormatDynamicPayload(object raw)
+    {
+        var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(raw);
+        return unwrapped switch
+        {
+            null => string.Empty,
+            string text => text,
+            bool boolean => boolean.ToString(),
+            char ch => ch.ToString(),
+            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture) ?? string.Empty,
+            JsonElement element => element.GetRawText(),
+            JsonNode node => node.ToJsonString(PayloadJsonOptions),
+            _ => JsonSerializer.Serialize(unwrapped, PayloadJsonOptions)
+        };
+    }
+
+    private bool TryResolveExecutionPlan(
+        Operator? @operator,
+        out SerialExecutionPlan plan,
+        out string error)
+    {
+        plan = default;
+        error = string.Empty;
+
+        if (@operator is null)
+        {
+            error = "算子实例不能为空。";
+            return false;
+        }
+
+        var profileId = ReadStringParameter(@operator, "ProfileId", string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(profileId))
+        {
+            error = $"{ProfileRequiredCode}: 串口通信必须指定服务端预授权的 ProfileId。";
+            return false;
+        }
+
+        var forbidden = @operator.Parameters
+            .Where(p => p?.Name is not null && ForbiddenRawConnectionParams.Contains(p.Name))
+            .Select(p => p.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (forbidden.Length > 0)
+        {
+            error = $"{ForbiddenRawConnectionParamCode}: 禁止在算子参数中直接配置串口物理连接参数 ({string.Join(", ", forbidden)})，请通过 ProfileId 引用服务端串口 Profile。";
+            return false;
+        }
+
+        var operationRaw = ReadStringParameter(@operator, "Operation", "SendAndReceive");
+        if (!TryParseOperation(operationRaw, out var operation))
+        {
+            error = $"{InvalidOperationCode}: Operation 必须为 SendAndReceive、SendOnly 或 ReceiveOnly。";
+            return false;
+        }
+
+        var dataFormatRaw = ReadStringParameter(@operator, "DataFormat", "Text");
+        if (!TryParseDataFormat(dataFormatRaw, out var dataFormat))
+        {
+            error = $"{InvalidDataFormatCode}: DataFormat 必须为 Text 或 Hex。";
+            return false;
+        }
+
+        Encoding? textEncoding = null;
+        if (dataFormat == SerialDataFormat.Text)
+        {
+            var encodingRaw = ReadStringParameter(@operator, "Encoding", "UTF8");
+            if (!TryResolveEncoding(encodingRaw, out textEncoding))
+            {
+                error = $"{InvalidEncodingCode}: Encoding 必须为 UTF8、ASCII 或 GBK。";
+                return false;
+            }
+        }
+
+        var lineEndingRaw = ReadStringParameter(@operator, "LineEnding", "None");
+        if (!TryParseLineEnding(lineEndingRaw, out var lineEndingSuffix))
+        {
+            error = $"{InvalidLineEndingCode}: LineEnding 必须为 None、CR、LF 或 CRLF。";
+            return false;
+        }
+
+        if (!TryReadStrictIntParameter(@operator, "TimeoutMs", DefaultTimeoutMs, MinTimeoutMs, MaxTimeoutMs, InvalidTimeoutCode, out var timeoutMs, out error))
+        {
+            return false;
+        }
+
+        if (!TryReadStrictIntParameter(@operator, "ResponseWaitMs", DefaultResponseWaitMs, MinResponseWaitMs, MaxResponseWaitMs, InvalidResponseWaitCode, out var responseWaitMs, out error))
+        {
+            return false;
+        }
+
+        if (!TryReadStrictIntParameter(@operator, "InterCharacterTimeoutMs", DefaultInterCharacterTimeoutMs, MinInterCharacterTimeoutMs, MaxInterCharacterTimeoutMs, InvalidInterCharTimeoutCode, out var interCharTimeoutMs, out error))
+        {
+            return false;
+        }
+
+        var sendData = ReadStringParameter(@operator, "SendData", string.Empty);
+        if (operation != SerialOperation.ReceiveOnly &&
+            dataFormat == SerialDataFormat.Hex &&
+            !string.IsNullOrEmpty(sendData) &&
+            !TryParseHexPayload(sendData, out _, out error))
+        {
+            return false;
+        }
+
+        byte[]? delimiterBytes = null;
+        var frameDelimiter = ReadStringParameter(@operator, "FrameDelimiter", string.Empty);
+        if (operation != SerialOperation.SendOnly && !string.IsNullOrEmpty(frameDelimiter))
+        {
+            if (dataFormat == SerialDataFormat.Hex)
+            {
+                if (!TryParseHexPayload(frameDelimiter, out delimiterBytes, out error))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                delimiterBytes = textEncoding!.GetBytes(UnescapeControlSequences(frameDelimiter));
+            }
+        }
+
+        var resolution = _resourceProfileResolver.ResolveSerial(profileId);
+        if (!resolution.Resolved || resolution.Resource is null)
+        {
+            error = $"{resolution.Code}: {resolution.Message}";
+            return false;
         }
 
         var resource = resolution.Resource;
-        var portName = resource.PortName;
-        var baudRate = resource.BaudRate;
-        var dataBits = resource.DataBits;
-        var stopBits = resource.StopBits;
-        var parity = resource.Parity;
-        var encoding = GetStringParam(@operator, "Encoding", "UTF8");
-        var sendData = GetStringParam(@operator, "SendData", string.Empty);
-
-        if (string.IsNullOrWhiteSpace(portName))
+        if (string.IsNullOrWhiteSpace(resource.PortName))
         {
-            return ValidationResult.Invalid("串口号不能为空");
+            error = "串口号不能为空";
+            return false;
         }
 
-        if (baudRate <= 0)
+        if (resource.BaudRate <= 0)
         {
-            return ValidationResult.Invalid("波特率必须大于 0");
+            error = "波特率必须大于 0";
+            return false;
         }
 
-        if (dataBits < 5 || dataBits > 8)
+        if (resource.DataBits is < 5 or > 8)
         {
-            return ValidationResult.Invalid("数据位必须在 5-8 之间");
+            error = "数据位必须在 5-8 之间";
+            return false;
         }
 
-        if (!TryParseStopBits(stopBits, out _))
+        if (!TryParseStopBits(resource.StopBits, out var stopBits))
         {
-            return ValidationResult.Invalid(
-                $"{InvalidStopBitsCode}: StopBits must be One, OnePointFive, or Two.");
+            error = $"{InvalidStopBitsCode}: StopBits must be One, OnePointFive, or Two.";
+            return false;
         }
 
-        if (!TryParseParity(parity, out _))
+        if (!TryParseParity(resource.Parity, out var parity))
         {
-            return ValidationResult.Invalid(
-                $"{InvalidParityCode}: Parity must be None, Odd, or Even.");
+            error = $"{InvalidParityCode}: Parity must be None, Odd, or Even.";
+            return false;
         }
 
-        if (!TryResolveEncoding(encoding, out _))
-        {
-            return ValidationResult.Invalid(
-                $"{InvalidEncodingCode}: Encoding must be UTF8, ASCII, or HEX.");
-        }
+        var settings = new SerialPortConnectionSettings(
+            resource.PortName.Trim(),
+            resource.BaudRate,
+            parity,
+            resource.DataBits,
+            stopBits,
+            timeoutMs);
 
-        if (encoding == "HEX" &&
-            !string.IsNullOrEmpty(sendData) &&
-            !TryParseHexPayload(sendData, out _, out var hexError))
-        {
-            return ValidationResult.Invalid(hexError);
-        }
+        plan = new SerialExecutionPlan(
+            settings,
+            operation,
+            dataFormat,
+            textEncoding,
+            lineEndingSuffix,
+            sendData,
+            delimiterBytes,
+            timeoutMs,
+            responseWaitMs,
+            interCharTimeoutMs);
 
-        return ValidationResult.Valid();
+        return true;
     }
 
-    private static bool TryParseStopBits(string value, out StopBits stopBits)
+    private static Parameter? FindParameterIgnoreCase(Operator @operator, string name)
     {
-        stopBits = value switch
+        foreach (var parameter in @operator.Parameters)
         {
-            "One" => StopBits.One,
-            "OnePointFive" => StopBits.OnePointFive,
-            "Two" => StopBits.Two,
-            _ => default
-        };
-        return value is "One" or "OnePointFive" or "Two";
+            if (parameter?.Name is not null &&
+                string.Equals(parameter.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return parameter;
+            }
+        }
+
+        return null;
     }
 
-    private static bool TryParseParity(string value, out Parity parity)
+    private static string ReadStringParameter(Operator @operator, string name, string defaultValue)
     {
-        parity = value switch
+        var parameter = FindParameterIgnoreCase(@operator, name);
+        if (parameter is null)
         {
-            "None" => Parity.None,
-            "Odd" => Parity.Odd,
-            "Even" => Parity.Even,
-            _ => default
+            return defaultValue;
+        }
+
+        var raw = OperatorScalarInputHelper.UnwrapJsonScalar(parameter.Value);
+        if (raw is null)
+        {
+            return defaultValue;
+        }
+
+        return raw switch
+        {
+            string text => text,
+            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture) ?? defaultValue,
+            _ => raw.ToString() ?? defaultValue
         };
-        return value is "None" or "Odd" or "Even";
+    }
+
+    private static bool TryReadStrictIntParameter(
+        Operator @operator,
+        string name,
+        int defaultValue,
+        int min,
+        int max,
+        string errorCode,
+        out int value,
+        out string error)
+    {
+        value = defaultValue;
+        error = string.Empty;
+
+        var parameter = FindParameterIgnoreCase(@operator, name);
+        if (parameter is null)
+        {
+            return true;
+        }
+
+        var raw = OperatorScalarInputHelper.UnwrapJsonScalar(parameter.Value);
+        if (raw is null)
+        {
+            return true;
+        }
+
+        if (!TryConvertStrictInt(raw, out var parsed))
+        {
+            error = $"{errorCode}: 参数 {name} 必须为整数（范围 {min}~{max}）。";
+            return false;
+        }
+
+        if (parsed < min || parsed > max)
+        {
+            error = $"{errorCode}: 参数 {name} 超出允许范围 {min}~{max}，当前值为 {parsed}。";
+            return false;
+        }
+
+        value = parsed;
+        return true;
+    }
+
+    private static bool TryConvertStrictInt(object raw, out int value)
+    {
+        value = 0;
+        switch (raw)
+        {
+            case int i:
+                value = i;
+                return true;
+            case long l when l is >= int.MinValue and <= int.MaxValue:
+                value = (int)l;
+                return true;
+            case short s:
+                value = s;
+                return true;
+            case ushort us:
+                value = us;
+                return true;
+            case byte b:
+                value = b;
+                return true;
+            case sbyte sb:
+                value = sb;
+                return true;
+            case uint ui when ui <= int.MaxValue:
+                value = (int)ui;
+                return true;
+            case ulong ul when ul <= int.MaxValue:
+                value = (int)ul;
+                return true;
+            case string str:
+                return int.TryParse(str.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryParseOperation(string value, out SerialOperation operation)
+    {
+        var resolved = OperatorEnumOptionHelper.StripLabel(value).ToUpperInvariant() switch
+        {
+            "SENDANDRECEIVE" => (SerialOperation?)SerialOperation.SendAndReceive,
+            "SENDONLY" => SerialOperation.SendOnly,
+            "RECEIVEONLY" => SerialOperation.ReceiveOnly,
+            _ => null
+        };
+        operation = resolved ?? default;
+        return resolved.HasValue;
+    }
+
+    private static bool TryParseDataFormat(string value, out SerialDataFormat dataFormat)
+    {
+        var resolved = OperatorEnumOptionHelper.StripLabel(value).ToUpperInvariant() switch
+        {
+            "TEXT" => (SerialDataFormat?)SerialDataFormat.Text,
+            "HEX" => SerialDataFormat.Hex,
+            _ => null
+        };
+        dataFormat = resolved ?? default;
+        return resolved.HasValue;
     }
 
     private static bool TryResolveEncoding(string value, out Encoding? encoding)
     {
-        encoding = value switch
+        encoding = OperatorEnumOptionHelper.StripLabel(value).ToUpperInvariant() switch
         {
             "UTF8" => Encoding.UTF8,
             "ASCII" => Encoding.ASCII,
-            "HEX" => null,
+            "GBK" => Encoding.GetEncoding(936),
             _ => null
         };
-        return value is "UTF8" or "ASCII" or "HEX";
+        return encoding is not null;
+    }
+
+    private static bool TryParseLineEnding(string value, out string suffix)
+    {
+        var resolved = OperatorEnumOptionHelper.StripLabel(value).ToUpperInvariant() switch
+        {
+            "NONE" => string.Empty,
+            "CR" => "\r",
+            "LF" => "\n",
+            "CRLF" => "\r\n",
+            _ => null
+        };
+        suffix = resolved ?? string.Empty;
+        return resolved is not null;
+    }
+
+    private static bool TryParseStopBits(string? value, out StopBits stopBits)
+    {
+        var resolved = OperatorEnumOptionHelper.StripLabel(value).ToUpperInvariant() switch
+        {
+            "ONE" => (StopBits?)StopBits.One,
+            "ONEPOINTFIVE" => StopBits.OnePointFive,
+            "TWO" => StopBits.Two,
+            _ => null
+        };
+        stopBits = resolved ?? default;
+        return resolved.HasValue;
+    }
+
+    private static bool TryParseParity(string? value, out Parity parity)
+    {
+        var resolved = OperatorEnumOptionHelper.StripLabel(value).ToUpperInvariant() switch
+        {
+            "NONE" => (Parity?)Parity.None,
+            "ODD" => Parity.Odd,
+            "EVEN" => Parity.Even,
+            _ => null
+        };
+        parity = resolved ?? default;
+        return resolved.HasValue;
+    }
+
+    internal static string UnescapeControlSequences(string raw)
+    {
+        if (string.IsNullOrEmpty(raw) || raw.IndexOf('\\') < 0)
+        {
+            return raw;
+        }
+
+        var builder = new StringBuilder(raw.Length);
+        for (var i = 0; i < raw.Length; i++)
+        {
+            if (raw[i] == '\\' && i + 1 < raw.Length)
+            {
+                switch (raw[i + 1])
+                {
+                    case 'r':
+                        builder.Append('\r');
+                        i++;
+                        continue;
+                    case 'n':
+                        builder.Append('\n');
+                        i++;
+                        continue;
+                    case 't':
+                        builder.Append('\t');
+                        i++;
+                        continue;
+                    case '\\':
+                        builder.Append('\\');
+                        i++;
+                        continue;
+                }
+            }
+
+            builder.Append(raw[i]);
+        }
+
+        return builder.ToString();
     }
 
     internal static bool TryParseHexPayload(
@@ -509,33 +1136,169 @@ public class SerialCommunicationOperator : OperatorBase
         out byte[] bytes,
         out string error)
     {
-        var normalized = payload.Replace(" ", string.Empty, StringComparison.Ordinal)
-            .Replace("-", string.Empty, StringComparison.Ordinal);
         bytes = [];
+        error = string.Empty;
 
-        if (normalized.Length % 2 != 0)
+        var compact = new StringBuilder(payload.Length);
+        foreach (var ch in payload)
+        {
+            if (ch is ' ' or '\r' or '\n' or '\t' or '-')
+            {
+                continue;
+            }
+
+            if (ch is not ((>= '0' and <= '9') or (>= 'A' and <= 'F') or (>= 'a' and <= 'f')))
+            {
+                error = $"{InvalidHexCode}: HEX payload contains an invalid byte token.";
+                return false;
+            }
+
+            compact.Append(ch);
+        }
+
+        if (compact.Length % 2 != 0)
         {
             error = $"{InvalidHexCode}: HEX payload must contain an even number of hexadecimal characters.";
             return false;
         }
 
-        if (normalized.Any(character =>
-                character is not (>= '0' and <= '9') and
-                not (>= 'A' and <= 'F') and
-                not (>= 'a' and <= 'f')))
-        {
-            error = $"{InvalidHexCode}: HEX payload contains an invalid byte token.";
-            return false;
-        }
-
-        bytes = new byte[normalized.Length / 2];
-        for (var index = 0; index < normalized.Length; index += 2)
-        {
-            bytes[index / 2] = Convert.ToByte(normalized.Substring(index, 2), 16);
-        }
-
-        error = string.Empty;
+        bytes = compact.Length == 0
+            ? []
+            : Convert.FromHexString(compact.ToString());
         return true;
+    }
+
+    private static int GetRemainingBudgetMs(Stopwatch stopwatch, int totalTimeoutMs) =>
+        (int)Math.Max(0, totalTimeoutMs - stopwatch.ElapsedMilliseconds);
+
+    private static Task ExecuteWithStepTimeoutAsync(
+        Func<CancellationToken, Task> action,
+        int timeoutMs,
+        string timeoutMessage,
+        CancellationToken cancellationToken) =>
+        ExecuteWithStepTimeoutAsync<int>(
+            async ct =>
+            {
+                await action(ct);
+                return 0;
+            },
+            timeoutMs,
+            timeoutMessage,
+            cancellationToken);
+
+    private static async Task<T> ExecuteWithStepTimeoutAsync<T>(
+        Func<CancellationToken, Task<T>> action,
+        int timeoutMs,
+        string timeoutMessage,
+        CancellationToken cancellationToken)
+    {
+        using var stepCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        stepCts.CancelAfter(timeoutMs);
+        Task<T>? pendingTask = null;
+        try
+        {
+            pendingTask = action(stepCts.Token);
+            return await pendingTask.WaitAsync(stepCts.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            if (pendingTask is not null)
+            {
+                ObserveFaultedTask(pendingTask);
+            }
+
+            throw new TimeoutException(timeoutMessage);
+        }
+    }
+
+    private static void ObserveFaultedTask(Task task)
+    {
+        _ = task.ContinueWith(
+            static t => _ = t.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    private static KeyedConnectionPool<PooledSerialConnection> CreateConnectionPool() =>
+        new(
+            isAlive: static connection => connection.IsAlive,
+            disposeConnection: static connection =>
+            {
+                connection.Dispose();
+                return ValueTask.CompletedTask;
+            },
+            maxConnections: 32,
+            maxIdleAge: TimeSpan.FromMinutes(10));
+
+    private static Timer CreateIdleSweepTimer() =>
+        new(
+            static _ =>
+            {
+                try
+                {
+                    SharedPortPool.SweepIdle();
+                }
+                catch
+                {
+                    // Ignore background sweep errors.
+                }
+            },
+            null,
+            TimeSpan.FromMinutes(2),
+            TimeSpan.FromMinutes(2));
+
+    private enum SerialOperation
+    {
+        SendAndReceive,
+        SendOnly,
+        ReceiveOnly
+    }
+
+    private enum SerialDataFormat
+    {
+        Text,
+        Hex
+    }
+
+    private enum SerialReadStatus
+    {
+        Complete,
+        TimedOutNoData,
+        TimedOutIncompleteDelimiter,
+        TimedOutContinuousStream
+    }
+
+    private readonly record struct SerialReadOutcome(SerialReadStatus Status, byte[] Payload)
+    {
+        public static SerialReadOutcome Complete(byte[] payload) => new(SerialReadStatus.Complete, payload);
+        public static SerialReadOutcome NoData() => new(SerialReadStatus.TimedOutNoData, []);
+        public static SerialReadOutcome IncompleteDelimiter(byte[] payload) => new(SerialReadStatus.TimedOutIncompleteDelimiter, payload);
+        public static SerialReadOutcome ContinuousStream(byte[] payload) => new(SerialReadStatus.TimedOutContinuousStream, payload);
+    }
+
+    private readonly record struct SerialExecutionPlan(
+        SerialPortConnectionSettings Settings,
+        SerialOperation Operation,
+        SerialDataFormat DataFormat,
+        Encoding? TextEncoding,
+        string LineEndingSuffix,
+        string StaticSendData,
+        byte[]? DelimiterBytes,
+        int TimeoutMs,
+        int ResponseWaitMs,
+        int InterCharacterTimeoutMs);
+
+    private sealed class SerialSettingsMismatchException : Exception
+    {
+    }
+
+    private sealed class SerialFrameTooLargeException : Exception
+    {
+        public SerialFrameTooLargeException(int maxBytes)
+            : base($"串口接收数据超过最大单帧限制 ({maxBytes} 字节)，已中止读取并重置串口连接。")
+        {
+        }
     }
 
     internal readonly record struct SerialPortConnectionSettings(
@@ -550,212 +1313,350 @@ public class SerialCommunicationOperator : OperatorBase
     {
         int BytesToRead { get; }
 
+        bool IsOpen => true;
+
         Task OpenAsync(CancellationToken cancellationToken);
 
         Task WriteAsync(byte[] bytes, CancellationToken cancellationToken);
 
         Task<int> ReadAsync(byte[] buffer, CancellationToken cancellationToken);
+
+        void DiscardInBuffer()
+        {
+        }
+
+        void UpdateTimeout(int timeoutMs)
+        {
+        }
     }
 
-    private static ISerialPortConnection AcquirePooledConnection(SerialPortConnectionSettings settings)
+    private sealed class PooledSerialConnection : IDisposable
     {
-        while (true)
+        private readonly List<byte> _leftoverBuffer = new();
+        private int _disposed;
+
+        public PooledSerialConnection(ISerialPortConnection inner, SerialPortConnectionSettings settings)
         {
-            var entry = SharedPortPool.GetOrAdd(settings.PortName, portName => new PooledSerialPortEntry(portName));
-            if (entry.TryRetain())
+            Inner = inner;
+            Settings = settings;
+        }
+
+        public ISerialPortConnection Inner { get; }
+        public SerialPortConnectionSettings Settings { get; }
+        public bool IsFaulted { get; private set; }
+        public bool IsAlive => Volatile.Read(ref _disposed) == 0 && !IsFaulted && Inner.IsOpen;
+
+        public bool MatchesSettings(SerialPortConnectionSettings other) =>
+            string.Equals(Settings.PortName, other.PortName, StringComparison.OrdinalIgnoreCase) &&
+            Settings.BaudRate == other.BaudRate &&
+            Settings.Parity == other.Parity &&
+            Settings.DataBits == other.DataBits &&
+            Settings.StopBits == other.StopBits;
+
+        public void DiscardLeftover() => _leftoverBuffer.Clear();
+
+        public void AppendLeftover(ReadOnlySpan<byte> tail)
+        {
+            if (tail.Length == 0)
             {
-                return new PooledSerialPortLease(entry, settings);
+                return;
             }
 
-            // Entry was concurrently removed & retired by ClearSharedPortPool; drop stale mapping if still present and retry.
-            SharedPortPool.TryRemove(new KeyValuePair<string, PooledSerialPortEntry>(settings.PortName, entry));
+            _leftoverBuffer.EnsureCapacity(_leftoverBuffer.Count + tail.Length);
+            for (var i = 0; i < tail.Length; i++)
+            {
+                _leftoverBuffer.Add(tail[i]);
+            }
+        }
+
+        public byte[] DrainLeftover()
+        {
+            if (_leftoverBuffer.Count == 0)
+            {
+                return [];
+            }
+
+            var result = _leftoverBuffer.ToArray();
+            _leftoverBuffer.Clear();
+            return result;
+        }
+
+        public void MarkFaultedAndClose()
+        {
+            IsFaulted = true;
+            Dispose();
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                try
+                {
+                    Inner.Dispose();
+                }
+                catch
+                {
+                    // Ignore hardware teardown errors during fault recovery.
+                }
+            }
         }
     }
 
-    private sealed class PooledSerialPortEntry
+    private sealed class PhysicalSerialPortConnection : ISerialPortConnection
     {
-        private readonly SemaphoreSlim _exclusiveLock = new(1, 1);
+        private readonly SerialPortConnectionSettings _settings;
+        private readonly object _sync = new();
         private SerialPort? _port;
-        private SerialPortConnectionSettings _activeSettings;
-        private int _refCount = 1; // 1 owned by SharedPortPool until removed
-        private volatile bool _disposed;
+        private int _timeoutMs;
+        private int _disposed;
+        private volatile bool _faulted;
 
-        public PooledSerialPortEntry(string portName)
+        public PhysicalSerialPortConnection(SerialPortConnectionSettings settings)
         {
-            PortName = portName;
+            _settings = settings;
+            _timeoutMs = settings.TimeoutMs;
         }
 
-        public string PortName { get; }
-
-        public bool TryRetain()
+        public bool IsOpen
         {
-            while (true)
+            get
             {
-                var current = Volatile.Read(ref _refCount);
-                if (current <= 0 || _disposed)
+                if (Volatile.Read(ref _disposed) != 0 || _faulted)
                 {
                     return false;
                 }
 
-                if (Interlocked.CompareExchange(ref _refCount, current + 1, current) == current)
+                lock (_sync)
                 {
-                    return true;
+                    return _port is { IsOpen: true };
                 }
             }
         }
 
-        public void ReleaseReference()
+        public int BytesToRead
         {
-            if (Interlocked.Decrement(ref _refCount) == 0)
+            get
             {
-                CloseCurrentPortSafe();
-                _exclusiveLock.Dispose();
-            }
-        }
-
-        public void MarkDisposedAndReleasePoolReference()
-        {
-            _disposed = true;
-            ReleaseReference();
-        }
-
-        public async Task<SerialPort> AcquireOpenPortAsync(SerialPortConnectionSettings settings, CancellationToken cancellationToken)
-        {
-            await _exclusiveLock.WaitAsync(cancellationToken);
-            try
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                var needsRecreate = _port == null ||
-                                    _activeSettings.BaudRate != settings.BaudRate ||
-                                    _activeSettings.Parity != settings.Parity ||
-                                    _activeSettings.DataBits != settings.DataBits ||
-                                    _activeSettings.StopBits != settings.StopBits;
-
-                if (needsRecreate)
+                lock (_sync)
                 {
-                    CloseCurrentPortSafe();
-                    _port = new SerialPort(
-                        settings.PortName,
-                        settings.BaudRate,
-                        settings.Parity,
-                        settings.DataBits,
-                        settings.StopBits);
-                    _activeSettings = settings;
+                    return _port is { IsOpen: true } ? _port.BytesToRead : 0;
                 }
+            }
+        }
 
-                _port!.ReadTimeout = settings.TimeoutMs;
-                _port.WriteTimeout = settings.TimeoutMs;
-
-                if (!_port.IsOpen)
+        public void UpdateTimeout(int timeoutMs)
+        {
+            _timeoutMs = timeoutMs;
+            lock (_sync)
+            {
+                if (_port is not null)
                 {
-                    await Task.Run(_port.Open, cancellationToken);
+                    _port.ReadTimeout = timeoutMs;
+                    _port.WriteTimeout = timeoutMs;
                 }
-
-                return _port;
-            }
-            catch
-            {
-                CloseCurrentPortSafe();
-                _exclusiveLock.Release();
-                throw;
             }
         }
 
-        public void ReleaseLease(bool faulted)
+        public void DiscardInBuffer()
         {
-            if (faulted || _disposed)
+            lock (_sync)
             {
-                CloseCurrentPortSafe();
-            }
-
-            _exclusiveLock.Release();
-        }
-
-        private void CloseCurrentPortSafe()
-        {
-            try
-            {
-                _port?.Dispose();
-            }
-            catch
-            {
-                // Ignore hardware teardown errors during fault recovery.
-            }
-            finally
-            {
-                _port = null;
+                if (_port is { IsOpen: true })
+                {
+                    _port.DiscardInBuffer();
+                }
             }
         }
-    }
-
-    private sealed class PooledSerialPortLease : ISerialPortConnection
-    {
-        private readonly PooledSerialPortEntry _entry;
-        private readonly SerialPortConnectionSettings _settings;
-        private SerialPort? _acquiredPort;
-        private int _referenceReleased;
-        private bool _faulted;
-
-        public PooledSerialPortLease(PooledSerialPortEntry entry, SerialPortConnectionSettings settings)
-        {
-            _entry = entry;
-            _settings = settings;
-        }
-
-        public int BytesToRead => _acquiredPort?.IsOpen == true ? _acquiredPort.BytesToRead : 0;
 
         public async Task OpenAsync(CancellationToken cancellationToken)
         {
-            _acquiredPort = await _entry.AcquireOpenPortAsync(_settings, cancellationToken);
-        }
-
-        public async Task WriteAsync(byte[] bytes, CancellationToken cancellationToken)
-        {
-            if (_acquiredPort == null)
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            var port = new SerialPort(
+                _settings.PortName,
+                _settings.BaudRate,
+                _settings.Parity,
+                _settings.DataBits,
+                _settings.StopBits)
             {
-                throw new InvalidOperationException("Serial port lease is not open.");
+                ReadTimeout = _timeoutMs,
+                WriteTimeout = _timeoutMs
+            };
+
+            lock (_sync)
+            {
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    TryCloseAndDisposePort(port);
+                    throw new ObjectDisposedException(nameof(PhysicalSerialPortConnection));
+                }
+
+                _port = port;
             }
 
+            using var opCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            opCts.CancelAfter(_timeoutMs);
+
+            Task? openTask = null;
             try
             {
-                _acquiredPort.DiscardInBuffer();
-                await _acquiredPort.BaseStream.WriteAsync(bytes.AsMemory(0, bytes.Length), cancellationToken);
+                openTask = Task.Run(() =>
+                {
+                    port.Open();
+                    if (Volatile.Read(ref _disposed) != 0)
+                    {
+                        TryCloseAndDisposePort(port);
+                    }
+                }, CancellationToken.None);
+
+                await openTask.WaitAsync(opCts.Token);
             }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or TimeoutException or OperationCanceledException)
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                _faulted = true;
+                if (openTask is not null)
+                {
+                    ObserveFaultedTask(openTask);
+                }
+
+                MarkFaultedAndDispose();
+                throw new TimeoutException($"打开串口 {_settings.PortName} 超时 ({_timeoutMs}ms)");
+            }
+            catch
+            {
+                if (openTask is not null)
+                {
+                    ObserveFaultedTask(openTask);
+                }
+
+                MarkFaultedAndDispose();
                 throw;
             }
         }
 
-        public async Task<int> ReadAsync(byte[] buffer, CancellationToken cancellationToken)
-        {
-            if (_acquiredPort == null)
-            {
-                throw new InvalidOperationException("Serial port lease is not open.");
-            }
+        public Task WriteAsync(byte[] bytes, CancellationToken cancellationToken) =>
+            RunTimedIoAsync(
+                (port, ct) => port.BaseStream.WriteAsync(bytes.AsMemory(0, bytes.Length), ct).AsTask(),
+                "写入",
+                cancellationToken);
 
+        public Task<int> ReadAsync(byte[] buffer, CancellationToken cancellationToken) =>
+            RunTimedIoAsync(
+                (port, ct) => port.BaseStream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).AsTask(),
+                "读取",
+                cancellationToken);
+
+        private async Task RunTimedIoAsync(
+            Func<SerialPort, CancellationToken, Task> ioAction,
+            string actionLabel,
+            CancellationToken cancellationToken)
+        {
+            await RunTimedIoAsync<int>(
+                async (port, ct) =>
+                {
+                    await ioAction(port, ct);
+                    return 0;
+                },
+                actionLabel,
+                cancellationToken);
+        }
+
+        private async Task<T> RunTimedIoAsync<T>(
+            Func<SerialPort, CancellationToken, Task<T>> ioAction,
+            string actionLabel,
+            CancellationToken cancellationToken)
+        {
+            var port = GetOpenPortOrThrow();
+            using var opCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            opCts.CancelAfter(_timeoutMs);
+
+            Task<T>? pendingTask = null;
             try
             {
-                return await _acquiredPort.BaseStream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
+                pendingTask = ioAction(port, opCts.Token);
+                return await pendingTask.WaitAsync(opCts.Token);
             }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or TimeoutException or OperationCanceledException)
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                _faulted = true;
+                if (pendingTask is not null)
+                {
+                    ObserveFaultedTask(pendingTask);
+                }
+
+                MarkFaultedAndDispose();
+                throw new TimeoutException($"串口 {_settings.PortName} {actionLabel}超时 ({_timeoutMs}ms)");
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or TimeoutException or ObjectDisposedException or OperationCanceledException)
+            {
+                if (pendingTask is not null)
+                {
+                    ObserveFaultedTask(pendingTask);
+                }
+
+                MarkFaultedAndDispose();
                 throw;
             }
         }
 
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref _acquiredPort, null) != null)
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
             {
-                _entry.ReleaseLease(_faulted);
+                return;
             }
 
-            if (Interlocked.Exchange(ref _referenceReleased, 1) == 0)
+            SerialPort? port;
+            lock (_sync)
             {
-                _entry.ReleaseReference();
+                port = _port;
+                _port = null;
+            }
+
+            if (port is not null)
+            {
+                TryCloseAndDisposePort(port);
+            }
+        }
+
+        private SerialPort GetOpenPortOrThrow()
+        {
+            lock (_sync)
+            {
+                if (Volatile.Read(ref _disposed) != 0 || _faulted || _port is not { IsOpen: true })
+                {
+                    throw new InvalidOperationException($"Serial port {_settings.PortName} is not open.");
+                }
+
+                return _port;
+            }
+        }
+
+        private void MarkFaultedAndDispose()
+        {
+            _faulted = true;
+            Dispose();
+        }
+
+        private static void TryCloseAndDisposePort(SerialPort port)
+        {
+            try
+            {
+                if (port.IsOpen)
+                {
+                    port.Close();
+                }
+            }
+            catch
+            {
+                // Ignore driver close errors during teardown.
+            }
+
+            try
+            {
+                port.Dispose();
+            }
+            catch
+            {
+                // Ignore driver dispose errors during teardown.
             }
         }
     }

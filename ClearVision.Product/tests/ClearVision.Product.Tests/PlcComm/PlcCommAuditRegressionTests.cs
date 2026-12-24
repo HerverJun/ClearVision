@@ -2,6 +2,8 @@ using System.Text;
 using ClearVision.PlcComm.Common;
 using ClearVision.PlcComm.Core;
 using ClearVision.PlcComm.Interfaces;
+using ClearVision.PlcComm.Mitsubishi;
+using ClearVision.PlcComm.Omron;
 using ClearVision.PlcComm.Siemens;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -74,17 +76,16 @@ public sealed class PlcCommAuditRegressionTests
     }
 
     [Fact]
-    public async Task SiemensS7Client_WriteStringAsync_ShouldPreserveExactOddByteLength()
+    public async Task SiemensS7Client_WriteStringAsync_ShouldPreserveExistingS7StringMaxLenHeader()
     {
-        using var client = new RecordingS7Client();
+        using var client = new RecordingS7Client(existingHeader: [16, 2]);
         await client.ConnectAsync();
 
         var result = await client.WriteStringAsync("DB1.DBB0", "ABC");
 
-        result.IsSuccess.Should().BeTrue();
+        result.IsSuccess.Should().BeTrue(result.Message);
         client.LastWrittenBytes.Should().NotBeNull();
-        client.LastWrittenBytes!.Length.Should().Be(3);
-        Encoding.ASCII.GetString(client.LastWrittenBytes).Should().Be("ABC");
+        client.LastWrittenBytes.Should().Equal(16, 3, (byte)'A', (byte)'B', (byte)'C');
     }
 
     [Fact]
@@ -97,6 +98,23 @@ public sealed class PlcCommAuditRegressionTests
 
         result.IsSuccess.Should().BeFalse();
         client.WrittenBitAddresses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task McAndFinsClients_TypedAccess_ShouldRejectWordBoolByteWritesAndBitMultiByteAccess()
+    {
+        using var mc = new MitsubishiMcClient("127.0.0.1");
+        using var fins = new OmronFinsClient("127.0.0.1");
+
+        (await mc.WriteAsync<bool>("D100", true)).IsSuccess.Should().BeFalse();
+        (await mc.WriteAsync<byte>("D100", 1)).IsSuccess.Should().BeFalse();
+        (await mc.WriteAsync<short>("M10", 1)).IsSuccess.Should().BeFalse();
+        (await mc.ReadAsync<int>("M10")).IsSuccess.Should().BeFalse();
+
+        (await fins.WriteAsync<bool>("DM100", true)).IsSuccess.Should().BeFalse();
+        (await fins.WriteAsync<byte>("DM100", 1)).IsSuccess.Should().BeFalse();
+        (await fins.WriteAsync<short>("CIO10.0", 1)).IsSuccess.Should().BeFalse();
+        (await fins.ReadAsync<int>("CIO10.0")).IsSuccess.Should().BeFalse();
     }
 
     [Fact]
@@ -172,8 +190,12 @@ public sealed class PlcCommAuditRegressionTests
 
     private sealed class RecordingS7Client : SiemensS7Client
     {
-        public RecordingS7Client() : base("127.0.0.1", SiemensCpuType.S71200, 0, 1, NullLogger.Instance)
+        private readonly byte[] _existingHeader;
+
+        public RecordingS7Client(byte[]? existingHeader = null)
+            : base("127.0.0.1", SiemensCpuType.S71200, 0, 1, NullLogger.Instance)
         {
+            _existingHeader = existingHeader ?? [0, 0];
         }
 
         public List<string> WrittenBitAddresses { get; } = [];
@@ -184,6 +206,13 @@ public sealed class PlcCommAuditRegressionTests
         protected override Task DisconnectCoreAsync() => Task.CompletedTask;
 
         public override bool IsConnected => true;
+
+        protected override Task<OperateResult<byte[]>> ReadBytesProtocolAsync(string address, ushort byteCount, CancellationToken ct)
+        {
+            var result = new byte[byteCount];
+            Array.Copy(_existingHeader, 0, result, 0, Math.Min(_existingHeader.Length, byteCount));
+            return Task.FromResult(OperateResult<byte[]>.Success(result));
+        }
 
         protected override Task<OperateResult> WriteBoolProtocolAsync(string address, bool value, CancellationToken ct)
         {

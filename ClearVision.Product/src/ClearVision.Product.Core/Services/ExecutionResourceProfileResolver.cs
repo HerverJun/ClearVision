@@ -1,9 +1,11 @@
+using ClearVision.Product.Core.Entities;
+
 namespace ClearVision.Product.Core.Services;
 
 /// <summary>
 /// Resolves opaque execution profile ids into server-owned resource targets.
-/// Operator parameters may select a profile (and an allow-listed sub-resource),
-/// but never supply the target credentials or device endpoint used for dispatch.
+/// Operator parameters select a profile (and allow-listed sub-resource) only;
+/// raw endpoints and credentials live exclusively in server profiles.
 /// </summary>
 public interface IExecutionResourceProfileResolver
 {
@@ -13,9 +15,17 @@ public interface IExecutionResourceProfileResolver
 
     ExecutionResourceProfileResolution<ResolvedSerialExecutionResource> ResolveSerial(string profileId);
 
+    ExecutionResourceProfileResolution<ResolvedTcpExecutionResource> ResolveTcp(string profileId);
+
     ExecutionResourceProfileResolution<ResolvedPlcExecutionResource> ResolvePlc(
         string profileId,
         PlcExecutionResourceRequest request);
+
+    /// <summary>
+    /// Resolves a PLC profile's connection endpoint metadata (for status monitoring / diagnostics)
+    /// without requiring an address binding check.
+    /// </summary>
+    ExecutionResourceProfileResolution<ResolvedPlcEndpoint> ResolvePlcEndpoint(string profileId);
 }
 
 public static class ExecutionPlcProtocols
@@ -24,13 +34,6 @@ public static class ExecutionPlcProtocols
     public const string MitsubishiMc = "MC";
     public const string OmronFins = "FINS";
     public const string ModbusTcp = "MODBUS_TCP";
-}
-
-public static class ExecutionResourceCompatibilityProfileIds
-{
-    public const string CommunicationS7 = "communication:s7";
-    public const string CommunicationMc = "communication:mc";
-    public const string CommunicationFins = "communication:fins";
 }
 
 public sealed record ExecutionResourceProfileResolution<TResource>(
@@ -58,17 +61,36 @@ public sealed record ResolvedDatabaseExecutionResource(
 
 public sealed record ResolvedSerialExecutionResource(
     string ProfileId,
+    string Name,
     string PortName,
     int BaudRate,
     int DataBits,
     string StopBits,
     string Parity);
 
+public sealed record ResolvedTcpExecutionResource(
+    string ProfileId,
+    TcpCommunicationProfile Profile);
+
 public sealed record PlcExecutionResourceRequest(
     string Protocol,
     string Address,
     string Operation,
     int ElementCount = 1);
+
+public sealed record ResolvedPlcEndpoint(
+    string ProfileId,
+    string Name,
+    string Protocol,
+    string Host,
+    int Port,
+    string CpuType,
+    int Rack,
+    int Slot,
+    int UnitId,
+    string ByteOrder,
+    string HeartbeatAddress,
+    int HeartbeatIntervalMs);
 
 public sealed record ResolvedPlcExecutionResource(
     string ProfileId,
@@ -82,11 +104,13 @@ public sealed record ResolvedPlcExecutionResource(
     string Address,
     string Operation,
     string DataType,
-    int MaxElementCount);
+    int MaxElementCount,
+    string ByteOrder = "Default",
+    string HeartbeatAddress = "",
+    int HeartbeatIntervalMs = 0);
 
 /// <summary>
-/// Safe compatibility fallback for manually constructed operators. Production
-/// dependency injection replaces it with the server-backed resolver.
+/// Safe fallback for manually constructed operators without server configuration.
 /// </summary>
 public sealed class DenyAllExecutionResourceProfileResolver : IExecutionResourceProfileResolver
 {
@@ -108,10 +132,20 @@ public sealed class DenyAllExecutionResourceProfileResolver : IExecutionResource
             "RESOURCE_CONFIGURATION_UNAVAILABLE",
             "Authoritative serial resource configuration is unavailable.");
 
+    public ExecutionResourceProfileResolution<ResolvedTcpExecutionResource> ResolveTcp(string profileId) =>
+        ExecutionResourceProfileResolution<ResolvedTcpExecutionResource>.Reject(
+            "RESOURCE_CONFIGURATION_UNAVAILABLE",
+            "Authoritative TCP resource configuration is unavailable.");
+
     public ExecutionResourceProfileResolution<ResolvedPlcExecutionResource> ResolvePlc(
         string profileId,
         PlcExecutionResourceRequest request) =>
         ExecutionResourceProfileResolution<ResolvedPlcExecutionResource>.Reject(
+            "RESOURCE_CONFIGURATION_UNAVAILABLE",
+            "Authoritative PLC resource configuration is unavailable.");
+
+    public ExecutionResourceProfileResolution<ResolvedPlcEndpoint> ResolvePlcEndpoint(string profileId) =>
+        ExecutionResourceProfileResolution<ResolvedPlcEndpoint>.Reject(
             "RESOURCE_CONFIGURATION_UNAVAILABLE",
             "Authoritative PLC resource configuration is unavailable.");
 }

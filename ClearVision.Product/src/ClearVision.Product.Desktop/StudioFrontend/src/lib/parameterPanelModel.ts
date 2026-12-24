@@ -5,10 +5,24 @@ import {
 } from '@/engine/shared/parameterDependencyRules.js';
 import { isPathLikeParameter, resolveFilePickerFilter } from '@/lib/filePicker';
 import { normalizeCameraBinding, type CameraBindingConfig } from '@/types/camera';
+import type {
+  CommunicationProfileOption,
+  CommunicationProfileOptionsSnapshot,
+  ExecutionPlcProtocol,
+} from '@/types/communicationProfiles';
 import type { GlobalVariableConversionMode, GlobalVariableValueType } from '@/types/globalVariables';
 import type { FlowOperatorNode, OperatorMetadata, OperatorParameter, OperatorParameterOption } from '@/types/studio';
 
-export type ParameterEditorKind = 'int' | 'double' | 'enum' | 'bool' | 'string' | 'file' | 'cameraBinding';
+export type CommunicationProfileEditorKind = 'plcProfile' | 'tcpProfile' | 'serialProfile';
+export type ParameterEditorKind =
+  | 'int'
+  | 'double'
+  | 'enum'
+  | 'bool'
+  | 'string'
+  | 'file'
+  | 'cameraBinding'
+  | CommunicationProfileEditorKind;
 export interface ParameterDependencyInfo {
   visible: boolean; disabled: boolean; required: boolean; ignored: boolean;
   hint: string; reasonCode: string; rule: ParameterDependencyRule | null;
@@ -93,7 +107,11 @@ function pickDataType(nodeRec: Dict, metaRec: Dict): string {
 
 function resolveKind(rec: Dict, rawType: string, options: OperatorParameterOption[], value: unknown, rule: ParameterDependencyRule | null): ParameterEditorKind {
   const lower = rawType.toLowerCase();
-  if (lower === 'camerabinding' || readText(rule?.resourceKind).toLowerCase() === 'camerabinding') return 'cameraBinding';
+  const resKind = readText(rule?.resourceKind).toLowerCase().replace(/_/g, '');
+  if (lower === 'camerabinding' || resKind === 'camerabinding') return 'cameraBinding';
+  if (lower === 'plcprofile' || resKind === 'plcprofile') return 'plcProfile';
+  if (lower === 'tcpprofile' || resKind === 'tcpprofile') return 'tcpProfile';
+  if (lower === 'serialprofile' || resKind === 'serialprofile') return 'serialProfile';
   if (options.length > 0 || lower === 'enum' || lower === 'select') return 'enum';
   if (lower === 'bool' || lower === 'boolean' || typeof value === 'boolean') return 'bool';
   if (lower === 'int' || lower === 'int32' || lower === 'int64' || lower === 'integer') return 'int';
@@ -240,6 +258,85 @@ export function withSavedCameraBindingFallback(options: CameraBindingOption[], c
   const savedId = readText(currentValue);
   if (!savedId || options.some((opt) => opt.id === savedId)) return options;
   return [{ id: savedId, label: `${savedId}（已保存，未在当前绑定列表中）`, serialNumber: '', isEnabled: true, isSavedFallback: true }, ...options];
+}
+
+export function isCommunicationProfileKind(kind: ParameterEditorKind): kind is CommunicationProfileEditorKind {
+  return kind === 'plcProfile' || kind === 'tcpProfile' || kind === 'serialProfile';
+}
+
+export function resolvePlcProtocolForOperator(nodeType: string): ExecutionPlcProtocol | null {
+  switch (readText(nodeType).toLowerCase()) {
+    case 'siemenss7communication':
+      return 'S7';
+    case 'mitsubishimccommunication':
+      return 'MC';
+    case 'omronfinscommunication':
+      return 'FINS';
+    case 'modbuscommunication':
+      return 'MODBUS_TCP';
+    default:
+      return null;
+  }
+}
+
+export function parseCommunicationProfileOptions(raw: unknown): CommunicationProfileOptionsSnapshot {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Dict;
+  const parseList = (list: unknown): CommunicationProfileOption[] =>
+    Array.isArray(list)
+      ? list
+          .filter((item): item is Dict => Boolean(item && typeof item === 'object'))
+          .map((item) => ({
+            id: readText(item.id ?? item.Id),
+            name: readText(item.name ?? item.Name) || readText(item.id ?? item.Id),
+            protocolOrMode: readText(item.protocolOrMode ?? item.ProtocolOrMode),
+            endpointSummary: readText(item.endpointSummary ?? item.EndpointSummary),
+            enabled: (item.enabled ?? item.Enabled) !== false,
+          }))
+          .filter((item) => Boolean(item.id))
+      : [];
+
+  return {
+    plcProfiles: parseList(src.plcProfiles ?? src.PlcProfiles),
+    tcpProfiles: parseList(src.tcpProfiles ?? src.TcpProfiles),
+    serialProfiles: parseList(src.serialProfiles ?? src.SerialProfiles),
+  };
+}
+
+export function filterCommunicationProfileOptions(
+  kind: CommunicationProfileEditorKind,
+  nodeType: string,
+  snapshot: CommunicationProfileOptionsSnapshot
+): CommunicationProfileOption[] {
+  if (kind === 'tcpProfile') return snapshot.tcpProfiles;
+  if (kind === 'serialProfile') return snapshot.serialProfiles;
+  const requiredProtocol = resolvePlcProtocolForOperator(nodeType);
+  if (!requiredProtocol) return snapshot.plcProfiles;
+  return snapshot.plcProfiles.filter(
+    (opt) => opt.protocolOrMode.trim().toUpperCase() === requiredProtocol
+  );
+}
+
+export function buildCommunicationProfileSelectOptions(
+  kind: CommunicationProfileEditorKind,
+  nodeType: string,
+  snapshot: CommunicationProfileOptionsSnapshot,
+  currentValue?: unknown
+): OperatorParameterOption[] {
+  const filtered = filterCommunicationProfileOptions(kind, nodeType, snapshot);
+  const mapped: OperatorParameterOption[] = filtered.map((opt) => {
+    const namePart = `${opt.name || opt.id} (${opt.id})`;
+    const endpointPart = opt.endpointSummary ? ` · ${opt.endpointSummary}` : '';
+    const disabledPart = !opt.enabled ? '（已禁用）' : '';
+    return {
+      value: opt.id,
+      label: `${namePart}${endpointPart}${disabledPart}`,
+    };
+  });
+  const savedId = readText(currentValue);
+  if (savedId && !mapped.some((opt) => opt.value === savedId)) {
+    return [{ value: savedId, label: `${savedId}（已保存，未在当前 Profile 列表中）` }, ...mapped];
+  }
+  return mapped;
 }
 
 export function getOutputAvailabilityStates(node: FlowOperatorNode, metadata?: OperatorMetadata): Map<string, OutputAvailabilityState> {

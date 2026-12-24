@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-23 21:31:42 +08:00`
+> 生成时间 / Generated At: `2026-12-24 12:42:18 +08:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -75,7 +75,7 @@
 | `OperatorType.BlobAnalysis` | Blob分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 26 | `1.4.0` | 多模式连通域特征分析与分水岭粘连拆分 | [BlobAnalysis](./BlobAnalysis.md) |
 | `OperatorType.DistanceTransform` | 距离变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 7 | `1.1.0` | 二值掩膜距离变换与有符号距离场 | [DistanceTransform](./DistanceTransform.md) |
 | `OperatorType.MorphologicalOperation` | 形态学操作 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 7 | `1.0.0` | 多模式灰阶与二值图像形态学变换 | [MorphologicalOperation](./MorphologicalOperation.md) |
-| `OperatorType.Morphology` | 形态学（旧版） | `Implemented` | `Unknown` | `CompatibilityOnly` | `NotValidated` | 1 | 1 | 6 | `1.0.0` | 方形核图像形态学变换（旧版兼容） | [Morphology](./Morphology.md) |
+| `OperatorType.Morphology` | 形态学（旧版） | `Implemented` | `Unknown` | `CompatibilityOnly` | `NotValidated` | 1 | 1 | 6 | `1.0.1` | 方形核图像形态学变换（旧版兼容） | [Morphology](./Morphology.md) |
 | `OperatorType.RectangleRegion` | 矩形框定义 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 0 | 1 | 4 | `1.0.2` | 参数化轴对齐矩形框构造 | [RectangleRegion](./RectangleRegion.md) |
 | `OperatorType.RegionClosing` | 区域闭运算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 3 | `1.1.0` | 纯托管游程编码行区间区域形态学闭运算 | [RegionClosing](./RegionClosing.md) |
 | `OperatorType.RegionComplement` | 区域补集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 3 | 0 | `1.1.0` | 纯托管有界游程编码区域补集计算 | [RegionComplement](./RegionComplement.md) |
@@ -158,7 +158,7 @@
 ### 标定与坐标 / `CalibrationAndCoordinates` (12)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
-| `OperatorType.CalibrationLoader` | 标定加载 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 0 | 3 | 1 | `1.0.0` | CalibrationBundleV2 标定包加载与契约反序列化 | [CalibrationLoader](./CalibrationLoader.md) |
+| `OperatorType.CalibrationLoader` | 标定加载 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 0 | 3 | 1 | `1.0.1` | CalibrationBundleV2 标定包加载与契约反序列化 | [CalibrationLoader](./CalibrationLoader.md) |
 | `OperatorType.CameraCalibration` | 相机标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 5 | 12 | `1.3.0` | 张正友平面标定法（融合 SB 扇区检测、自适应畸变阶数与迭代 MAD 离群剔除） | [CameraCalibration](./CameraCalibration.md) |
 | `OperatorType.CoordinateTransform` | 像素到物理坐标（单点） | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 3 | 2 | `1.1.0` | 二维平面单点像素到物理坐标双精度变换与安全视口叠加 | [CoordinateTransform](./CoordinateTransform.md) |
 | `OperatorType.FisheyeCalibration` | 鱼眼标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 5 | 12 | `1.3.0` | Kannala-Brandt 鱼眼相机标定（融合 SB 检测、病态视图剥离与迭代 MAD 剔除） | [FisheyeCalibration](./FisheyeCalibration.md) |
@@ -226,19 +226,19 @@
 ### 通信 / `Communication` (7)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
-| `OperatorType.HttpRequest` | HTTP 请求 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 6 | `1.0.1` | 受出站资源策略管控的 RESTful HTTP 客户端请求与幂等重试 | [HttpRequest](./HttpRequest.md) |
-| `OperatorType.MitsubishiMcCommunication` | 三菱MC通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 10 | `1.1.0` | 基于自研 PlcComm 协议栈与连接池租约的三菱 MC 协议 PLC 受控读写 | [MitsubishiMcCommunication](./MitsubishiMcCommunication.md) |
-| `OperatorType.ModbusCommunication` | Modbus TCP通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 6 | `1.1.1` | 受服务端 Profile 管控与引用计数连接池保护的 Modbus TCP 主站通信 | [ModbusCommunication](./ModbusCommunication.md) |
-| `OperatorType.OmronFinsCommunication` | 欧姆龙FINS通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 10 | `1.1.0` | 基于自研 PlcComm 协议栈与连接池租约的欧姆龙 FINS/TCP 受控通信 | [OmronFinsCommunication](./OmronFinsCommunication.md) |
-| `OperatorType.SerialCommunication` | 串口通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 12 | `1.1.0` | 基于共享串口池租约与定界符/字节间静默防截断拼包的 RS-232/485 通信 | [SerialCommunication](./SerialCommunication.md) |
-| `OperatorType.SiemensS7Communication` | 西门子S7通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 9 | `1.1.0` | 基于自研 PlcComm 协议栈与连接池租约的西门子 S7 ISO-on-TCP 受控通信 | [SiemensS7Communication](./SiemensS7Communication.md) |
-| `OperatorType.TcpCommunication` | TCP通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 12 | 33 | `1.1.0` | 基于全局 TCP 设备管理器的模板报文渲染、多模式结构化响应解析与判定 | [TcpCommunication](./TcpCommunication.md) |
+| `OperatorType.HttpRequest` | HTTP 请求 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 6 | `2.0.0` | 受出站资源策略管控的 RESTful HTTP 客户端请求与幂等重试 | [HttpRequest](./HttpRequest.md) |
+| `OperatorType.MitsubishiMcCommunication` | 三菱MC通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 10 | `2.0.0` | 基于自研 PlcComm 协议栈与统一连接池的三菱 MC 协议 PLC 受控读写 | [MitsubishiMcCommunication](./MitsubishiMcCommunication.md) |
+| `OperatorType.ModbusCommunication` | Modbus TCP通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 6 | `2.0.0` | 基于 KeyedConnectionPool 统一连接池与 IByteTransform 字节序编解码的异步 Modbus TCP 通信 | [ModbusCommunication](./ModbusCommunication.md) |
+| `OperatorType.OmronFinsCommunication` | 欧姆龙FINS通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 10 | `2.0.0` | 基于自研 PlcComm 协议栈与统一连接池的欧姆龙 FINS/TCP 受控通信 | [OmronFinsCommunication](./OmronFinsCommunication.md) |
+| `OperatorType.SerialCommunication` | 串口通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 10 | `2.0.0` | 基于 KeyedConnectionPool 独占租约与单调超时预算/定界符截断拼包的 RS-232/485 串口通信 | [SerialCommunication](./SerialCommunication.md) |
+| `OperatorType.SiemensS7Communication` | 西门子S7通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 10 | `2.0.0` | 基于自研 PlcComm 协议栈与统一连接池的西门子 S7 ISO-on-TCP 受控通信 | [SiemensS7Communication](./SiemensS7Communication.md) |
+| `OperatorType.TcpCommunication` | TCP通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 10 | `2.0.0` | 基于全局 TCP 设备管理器的 Profile 化收发通信 | [TcpCommunication](./TcpCommunication.md) |
 
 ### 输出与辅助 / `OutputAndAuxiliary` (5)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.Comment` | 注释 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 1 | `1.0.2` | 工作流设计意图注释与零副作用载荷透传 | [Comment](./Comment.md) |
-| `OperatorType.DatabaseWrite` | 数据库写入 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 4 | `1.1.0` | 受服务端数据库 Profile 管控的多方言自动建表与幂等 Upsert 持久化 | [DatabaseWrite](./DatabaseWrite.md) |
+| `OperatorType.DatabaseWrite` | 数据库写入 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 4 | `1.2.0` | 受服务端数据库 Profile 管控的多方言自动建表与幂等 Upsert 持久化 | [DatabaseWrite](./DatabaseWrite.md) |
 | `OperatorType.ImageSave` | 图像保存 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 3 | `1.1.0` | 带路径防穿越校验、位深安全编码与重名序号防覆盖保护的原子图像落盘 | [ImageSave](./ImageSave.md) |
 | `OperatorType.ResultOutput` | 结果输出 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 6 | 3 | `1.1.0` | 工位多路结果汇聚、有界集合归一化渲染与安全防注入文本导出 | [ResultOutput](./ResultOutput.md) |
-| `OperatorType.TextSave` | 文本保存 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 5 | `1.0.2` | 基于固定分片文件锁条带与防公式注入的线程安全文本/CSV/JSON 异步落盘 | [TextSave](./TextSave.md) |
+| `OperatorType.TextSave` | 文本保存 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 5 | `1.0.3` | 基于固定分片文件锁条带与防公式注入的线程安全文本/CSV/JSON 异步落盘 | [TextSave](./TextSave.md) |

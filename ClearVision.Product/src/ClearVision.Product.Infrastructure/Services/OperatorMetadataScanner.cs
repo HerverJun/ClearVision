@@ -375,6 +375,7 @@ public class OperatorMetadataScanner
         OperatorResourceKind.TcpProfile => "tcp_profile",
         OperatorResourceKind.NetworkEndpoint => "network_endpoint",
         OperatorResourceKind.PlcProfile => "plc_profile",
+        OperatorResourceKind.SerialProfile => "serial_profile",
         _ => throw new ArgumentOutOfRangeException(nameof(resourceKind), resourceKind, null)
     };
 

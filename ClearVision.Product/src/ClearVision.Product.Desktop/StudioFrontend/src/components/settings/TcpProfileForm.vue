@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Save, Trash2 } from 'lucide-vue-next';
+import { Copy, Save, Trash2 } from 'lucide-vue-next';
+import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiSelect from '@/components/ui/UiSelect.vue';
 import {
@@ -12,7 +13,7 @@ import {
   type TcpFrameMode,
   type TcpLineEnding,
   type TcpProfileMode,
-} from '@/types/tcp';
+} from '@/types/communicationProfiles';
 
 const props = defineProps<{
   profile: TcpCommunicationProfile;
@@ -41,6 +42,16 @@ function onNumberInput(
 
 function onModeChange(mode: TcpProfileMode): void {
   emit('update', { mode });
+}
+
+async function copyProfileId(): Promise<void> {
+  if (!props.profile.id) return;
+  try {
+    await navigator.clipboard.writeText(props.profile.id);
+    pushToast(`已复制 ProfileId：${props.profile.id}`, 'success');
+  } catch {
+    pushToast(`ProfileId：${props.profile.id}`, 'info');
+  }
 }
 </script>
 
@@ -81,7 +92,31 @@ function onModeChange(mode: TcpProfileMode): void {
 
     <div class="space-y-4 p-4">
       <!-- Basic Identity & Role -->
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <label class="space-y-1">
+          <span class="block text-xs font-medium text-fg-muted">ProfileId</span>
+          <div class="flex items-center gap-1">
+            <input
+              type="text"
+              :value="profile.id"
+              :disabled="!canUpdateProfiles"
+              data-testid="input-tcp-id"
+              class="h-9 min-w-0 flex-1 rounded-md border border-border bg-toolbar px-2.5 font-mono text-xs text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
+              @input="emit('update', { id: ($event.target as HTMLInputElement).value.trim() })"
+            />
+            <button
+              type="button"
+              title="复制 ProfileId"
+              aria-label="复制 ProfileId"
+              data-testid="btn-copy-tcp-id"
+              class="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-toolbar text-fg-muted hover:bg-surface-2 hover:text-fg cursor-pointer"
+              @click="copyProfileId"
+            >
+              <Copy class="size-3.5" />
+            </button>
+          </div>
+        </label>
+
         <label class="space-y-1">
           <span class="block text-xs font-medium text-fg-muted">Profile 名称</span>
           <input
@@ -96,7 +131,7 @@ function onModeChange(mode: TcpProfileMode): void {
 
         <div class="space-y-1">
           <span class="block text-xs font-medium text-fg-muted">通讯角色</span>
-          <div class="grid h-8 grid-cols-2 rounded-md border border-border bg-toolbar p-0.5 text-xs">
+          <div class="grid h-9 grid-cols-2 rounded-md border border-border bg-toolbar p-0.5 text-xs">
             <button
               type="button"
               :disabled="!canUpdateProfiles"
@@ -236,15 +271,15 @@ function onModeChange(mode: TcpProfileMode): void {
         </div>
       </div>
 
-      <!-- Framing & Encoding -->
+      <!-- Framing & Encoding (FrameMode = Raw / Line / FixedLength; HEX belongs solely to Encoding) -->
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div class="space-y-1">
-          <span class="block text-xs font-medium text-fg-muted">字符编码</span>
+          <span class="block text-xs font-medium text-fg-muted">报文编码</span>
           <UiSelect
             :model-value="profile.encoding"
             :options="encodingOptions"
             :disabled="!canUpdateProfiles"
-            aria-label="字符编码"
+            aria-label="报文编码"
             test-id="select-tcp-encoding"
             @update:model-value="(val) => emit('update', { encoding: val as TcpEncoding })"
           />
@@ -304,28 +339,24 @@ function onModeChange(mode: TcpProfileMode): void {
       </label>
     </div>
 
-    <!-- Single Save Entry Footer -->
     <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-toolbar/50 px-4 py-2.5">
-      <div class="flex items-center gap-2">
-        <span class="font-mono text-xs text-fg-subtle">ID: {{ profile.id }}</span>
-        <UiButton
-          variant="danger"
-          size="xs"
-          :disabled="!canUpdateProfiles || saving"
-          :title="canUpdateProfiles ? '从待保存列表中删除当前 Profile' : '需要管理员权限（TCP 配置更新）'"
-          data-testid="btn-delete-tcp-profile"
-          @click="emit('remove')"
-        >
-          <Trash2 class="size-3" />
-          <span>删除 Profile</span>
-        </UiButton>
-      </div>
+      <UiButton
+        variant="danger"
+        size="xs"
+        :disabled="!canUpdateProfiles || saving"
+        :title="canUpdateProfiles ? '从待保存列表中删除当前 Profile' : '需要管理员权限'"
+        data-testid="btn-delete-tcp-profile"
+        @click="emit('remove')"
+      >
+        <Trash2 class="size-3" />
+        <span>删除 Profile</span>
+      </UiButton>
 
       <UiButton
         variant="primary"
         size="sm"
         :disabled="!canUpdateProfiles || saving"
-        :title="canUpdateProfiles ? '保存全部 TCP Profile 配置到服务端' : '需要管理员权限（TCP 配置更新）'"
+        :title="canUpdateProfiles ? '保存全部通讯 Profile 配置' : '需要管理员权限'"
         data-testid="btn-save-tcp-profiles"
         @click="emit('save')"
       >

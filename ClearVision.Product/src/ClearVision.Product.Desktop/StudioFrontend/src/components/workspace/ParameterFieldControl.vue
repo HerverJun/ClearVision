@@ -23,10 +23,19 @@ import {
   resolveFilePickerFilter, unwrapBridgePayload, type PendingFilePickRequest,
 } from '@/lib/filePicker';
 import {
-  hasSliderRange, parseCameraBindings, toBooleanValue, toNumericValue,
-  withSavedCameraBindingFallback, type CameraBindingOption, type NormalizedParameter,
+  buildCommunicationProfileSelectOptions, filterCommunicationProfileOptions, hasSliderRange,
+  isCommunicationProfileKind, parseCameraBindings, parseCommunicationProfileOptions,
+  toBooleanValue, toNumericValue, withSavedCameraBindingFallback,
+  type CameraBindingOption, type NormalizedParameter,
 } from '@/lib/parameterPanelModel';
+import type { CommunicationProfileOptionsSnapshot } from '@/types/communicationProfiles';
 import type { FlowOperatorNode } from '@/types/studio';
+
+const EMPTY_PROFILE_OPTIONS: CommunicationProfileOptionsSnapshot = {
+  plcProfiles: [],
+  tcpProfiles: [],
+  serialProfiles: [],
+};
 
 const props = withDefaults(
   defineProps<{
@@ -36,9 +45,17 @@ const props = withDefaults(
     allParams?: NormalizedParameter[];
     readOnly?: boolean;
     cameraBindings?: CameraBindingOption[];
+    communicationProfileOptions?: CommunicationProfileOptionsSnapshot;
     globalVariables?: Record<string, unknown> | null;
   }>(),
-  { projectId: '', allParams: undefined, readOnly: false, cameraBindings: undefined, globalVariables: null }
+  {
+    projectId: '',
+    allParams: undefined,
+    readOnly: false,
+    cameraBindings: undefined,
+    communicationProfileOptions: undefined,
+    globalVariables: null,
+  }
 );
 
 const emit = defineEmits<{
@@ -53,31 +70,62 @@ const pendingPick = ref<PendingFilePickRequest | null>(null);
 const localCameraBindings = ref<CameraBindingOption[]>([]);
 const cameraLoading = ref(false);
 const cameraError = ref('');
+const localProfileOptions = ref<CommunicationProfileOptionsSnapshot>(EMPTY_PROFILE_OPTIONS);
+const profileLoading = ref(false);
+const profileError = ref('');
 let pickSeq = 0;
 let cameraLoadSeq = 0;
+let profileLoadSeq = 0;
 
 const isGlobalBound = computed(() => Boolean(props.param.globalVariableBinding));
 const isControlDisabled = computed(() => props.readOnly || props.param.dependency.disabled || isGlobalBound.value);
 const stringValue = computed(() => String(props.param.value ?? ''));
 const boolValue = computed(() => toBooleanValue(props.param.value));
 const isCameraBinding = computed(() => props.param.kind === 'cameraBinding');
+const isCommunicationProfile = computed(() => isCommunicationProfileKind(props.param.kind));
 const usesExternalCamera = computed(() => props.cameraBindings !== undefined);
+const usesExternalProfileOptions = computed(() => props.communicationProfileOptions !== undefined);
 const rawCameraList = computed(() => (usesExternalCamera.value ? props.cameraBindings! : localCameraBindings.value));
-
-const selectOptions = computed(() =>
-  isCameraBinding.value
-    ? withSavedCameraBindingFallback(rawCameraList.value, props.param.value).map((b) => ({ value: b.id, label: b.label }))
-    : props.param.options
+const rawProfileSnapshot = computed(() =>
+  usesExternalProfileOptions.value ? props.communicationProfileOptions! : localProfileOptions.value
 );
+const filteredProfileList = computed(() =>
+  isCommunicationProfileKind(props.param.kind)
+    ? filterCommunicationProfileOptions(props.param.kind, props.node.type, rawProfileSnapshot.value)
+    : []
+);
+
+const selectOptions = computed(() => {
+  if (isCameraBinding.value) {
+    return withSavedCameraBindingFallback(rawCameraList.value, props.param.value).map((b) => ({
+      value: b.id,
+      label: b.label,
+    }));
+  }
+  if (isCommunicationProfileKind(props.param.kind)) {
+    return buildCommunicationProfileSelectOptions(
+      props.param.kind,
+      props.node.type,
+      rawProfileSnapshot.value,
+      props.param.value
+    );
+  }
+  return props.param.options;
+});
 const selectedOptionLabel = computed(() => {
   const matched = selectOptions.value.find((opt) => opt.value === stringValue.value);
-  return matched ? matched.label : isCameraBinding.value ? '' : stringValue.value;
+  return matched ? matched.label : isCameraBinding.value || isCommunicationProfile.value ? '' : stringValue.value;
 });
-const selectPlaceholder = computed(() =>
-  !isCameraBinding.value ? '请选择...' : cameraLoading.value ? '正在加载已绑定相机...' : '请选择已绑定相机...'
-);
+const selectPlaceholder = computed(() => {
+  if (isCameraBinding.value) return cameraLoading.value ? '正在加载已绑定相机...' : '请选择已绑定相机...';
+  if (isCommunicationProfile.value) return profileLoading.value ? '正在加载通讯 Profile...' : '请选择通讯 Profile...';
+  return '请选择...';
+});
 const showNoCameraHint = computed(
   () => isCameraBinding.value && !cameraLoading.value && !cameraError.value && rawCameraList.value.length === 0
+);
+const showNoProfileHint = computed(
+  () => isCommunicationProfile.value && !profileLoading.value && !profileError.value && filteredProfileList.value.length === 0
 );
 const isPicking = computed(() => {
   const a = pendingPick.value;
@@ -163,6 +211,23 @@ async function loadCameraBindings(): Promise<void> {
   }
 }
 
+async function loadCommunicationProfileOptions(): Promise<void> {
+  const seq = ++profileLoadSeq;
+  profileLoading.value = true;
+  profileError.value = '';
+  try {
+    const raw = await apiClient.get<Record<string, unknown>>('/communication/profiles/options');
+    if (seq !== profileLoadSeq) return;
+    localProfileOptions.value = parseCommunicationProfileOptions(raw);
+  } catch (err) {
+    if (seq !== profileLoadSeq || isStaleSessionError(err)) return;
+    localProfileOptions.value = EMPTY_PROFILE_OPTIONS;
+    profileError.value = describeApiError(err, '加载通讯 Profile 列表失败');
+  } finally {
+    if (seq === profileLoadSeq) profileLoading.value = false;
+  }
+}
+
 watch(() => [props.projectId, props.node.id, props.param.name], ([p1, n1, k1], [p0, n0, k0]) => {
   if (p1 !== p0 || n1 !== n0 || k1 !== k0) invalidatePendingPick();
 });
@@ -184,6 +249,15 @@ watch(
   ([isCam, visible, external]) => {
     if (isCam && visible && !external) void loadCameraBindings();
     else if (!isCam || !visible) { cameraLoadSeq += 1; cameraLoading.value = false; cameraError.value = ''; }
+  },
+  { immediate: true }
+);
+
+watch(
+  () => [isCommunicationProfile.value, props.param.dependency.visible, usesExternalProfileOptions.value, props.node.id] as const,
+  ([isProfile, visible, external]) => {
+    if (isProfile && visible && !external) void loadCommunicationProfileOptions();
+    else if (!isProfile || !visible) { profileLoadSeq += 1; profileLoading.value = false; profileError.value = ''; }
   },
   { immediate: true }
 );
@@ -300,8 +374,11 @@ watch(
       <span class="text-xs" :class="boolValue ? 'text-action font-medium' : 'text-fg-subtle'">{{ boolValue ? '是' : '否' }}</span>
     </div>
 
-    <!-- Enum & CameraBinding -->
-    <div v-else-if="param.kind === 'enum' || param.kind === 'cameraBinding'" class="space-y-1">
+    <!-- Enum, CameraBinding & Communication Profile -->
+    <div
+      v-else-if="param.kind === 'enum' || param.kind === 'cameraBinding' || isCommunicationProfile"
+      class="space-y-1"
+    >
       <SelectRoot :model-value="stringValue || undefined" :disabled="isControlDisabled" @update:model-value="(val) => emitSingle(val)">
         <SelectTrigger
           :disabled="isControlDisabled"
@@ -311,14 +388,27 @@ watch(
           <SelectValue :placeholder="selectPlaceholder" class="truncate">
             <template v-if="selectedOptionLabel">{{ selectedOptionLabel }}</template>
           </SelectValue>
-          <Loader2 v-if="isCameraBinding && cameraLoading" class="size-4 shrink-0 animate-spin text-fg-subtle" />
+          <Loader2
+            v-if="(isCameraBinding && cameraLoading) || (isCommunicationProfile && profileLoading)"
+            class="size-4 shrink-0 animate-spin text-fg-subtle"
+          />
           <ChevronDown v-else class="size-4 shrink-0 text-fg-subtle transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
         </SelectTrigger>
         <SelectPortal>
           <SelectContent position="popper" :side-offset="4" class="cv-popover-anim z-[180] max-h-64 min-w-[var(--reka-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-surface cv-shadow-float">
             <SelectViewport class="p-1">
               <div v-if="selectOptions.length === 0" class="px-2.5 py-2 text-xs text-fg-subtle">
-                {{ isCameraBinding ? (cameraLoading ? '正在加载相机绑定...' : '暂无可用相机绑定') : '暂无可选项' }}
+                {{
+                  isCameraBinding
+                    ? cameraLoading
+                      ? '正在加载相机绑定...'
+                      : '暂无可用相机绑定'
+                    : isCommunicationProfile
+                      ? profileLoading
+                        ? '正在加载通讯 Profile...'
+                        : '暂无可用通讯 Profile'
+                      : '暂无可选项'
+                }}
               </div>
               <SelectItem
                 v-for="opt in selectOptions"
@@ -336,6 +426,10 @@ watch(
       <p v-if="isCameraBinding && cameraError" :data-testid="`param-camera-error-${param.name}`" class="text-xs leading-snug text-ng">{{ cameraError }}</p>
       <p v-else-if="showNoCameraHint" :data-testid="`param-camera-empty-hint-${param.name}`" class="text-xs leading-snug text-warn">
         暂无已绑定相机，请前往系统设置页完成相机绑定。
+      </p>
+      <p v-if="isCommunicationProfile && profileError" :data-testid="`param-profile-error-${param.name}`" class="text-xs leading-snug text-ng">{{ profileError }}</p>
+      <p v-else-if="showNoProfileHint" :data-testid="`param-profile-empty-hint-${param.name}`" class="text-xs leading-snug text-warn">
+        暂无可用通讯 Profile，请前往「系统设置 → 设备通讯」配置。
       </p>
     </div>
 

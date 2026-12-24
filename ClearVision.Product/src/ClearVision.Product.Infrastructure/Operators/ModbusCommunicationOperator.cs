@@ -1,1303 +1,587 @@
-using System.Collections.Concurrent;
-using System.IO;
+using System.Buffers.Binary;
+using System.Collections;
+using System.Globalization;
 using System.Net.Sockets;
+using System.Text;
+using ClearVision.PlcComm.Common;
+using ClearVision.PlcComm.Interfaces;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.Services;
+using ClearVision.Product.Infrastructure.Services;
 using Microsoft.Extensions.Logging;
 using NModbus;
+using NModbus.IO;
 
 namespace ClearVision.Product.Infrastructure.Operators;
 
-public sealed record ModbusConnectionPoolSnapshot(
-    int Capacity,
-    int PooledCount,
-    int ConnectedCount,
-    int ActiveLeaseCount,
-    int RetiringCount,
-    int PendingConnectionCount,
-    int ConnectionKeyLockCount,
-    int ConnectionKeyLockReferenceCount,
-    int OperationLockCount,
-    int OperationLockReferenceCount,
-    long CreatedConnectionCount,
-    long DisposedConnectionCount,
-    long ClearRetirementCount,
-    long IdleEvictionCount,
-    long CapacityEvictionCount,
-    long DisconnectedRemovalCount);
-
-internal interface IModbusConnectionResource : IDisposable
+internal sealed class ModbusTcpConnection(TcpClient client, IModbusMaster master) : IDisposable
 {
-    IModbusMaster Master { get; }
+    private readonly TcpClient _client = client ?? throw new ArgumentNullException(nameof(client));
+    private int _disposed;
 
-    bool IsConnected { get; }
+    public IModbusMaster Master { get; } = master ?? throw new ArgumentNullException(nameof(master));
 
-    void ApplyTimeouts(int timeoutMs);
+    public bool IsConnected
+    {
+        get
+        {
+            if (Volatile.Read(ref _disposed) != 0 || !_client.Connected) return false;
+            try { var s = _client.Client; return s != null && !(s.Poll(0, SelectMode.SelectRead) && s.Available == 0); }
+            catch { return false; }
+        }
+    }
+
+    public void ApplyTimeouts(int timeoutMs)
+    {
+        _client.ReceiveTimeout = _client.SendTimeout = timeoutMs;
+        if (Master.Transport == null) return;
+        Master.Transport.ReadTimeout = Master.Transport.WriteTimeout = timeoutMs;
+        if (Master.Transport is ModbusTransport t) { t.Retries = 0; t.SlaveBusyUsesRetryCount = true; }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        try { Master.Dispose(); } catch { }
+        try { _client.Close(); _client.Dispose(); } catch { }
+    }
 }
 
 [OperatorMeta(
     DisplayName = "Modbus TCP通信",
-    Description = "通过受服务器 PLC 配置约束的 Modbus TCP 读写线圈和保持寄存器。",
+    Description = "通过受服务器 PLC Profile 管控的 Modbus TCP 异步读写线圈、离散输入与多类型寄存器。",
     CategoryId = OperatorCategoryId.Communication,
     IconName = "modbus",
     Keywords = new[] { "Modbus", "PLC", "Communication", "Register", "TCP", "Industrial", "Modbus通信", "Modbus Communication" },
-    Version = "1.1.1"
+    Version = "2.0.0"
 )]
 [AlgorithmInfo(
-    Name = "受服务端 Profile 管控与引用计数连接池保护的 Modbus TCP 主站通信",
-    CoreApi = "IExecutionResourceProfileResolver.ResolvePlc + NModbus.ModbusFactory.CreateMaster + 引用计数 TCP 连接池租约",
-    ImplementationStrategy = "拦截裸 IpAddress/Port/SlaveId 越权参数，通过服务端 ProfileId 授权解析主机、端口、从站 UnitId 与功能码配额；基于带容量上限（默认 32）、10 分钟空闲淘汰与异常自动退役的引用计数连接池及操作信号量串行执行 01/03/06/16 功能码读写。",
-    TimeComplexity = "O(N)，N 为读写线圈或 16 位保持寄存器数量（1~125）",
+    Name = "基于 KeyedConnectionPool 统一连接池与 IByteTransform 字节序编解码的异步 Modbus TCP 通信",
+    CoreApi = "IExecutionResourceProfileResolver.ResolvePlc + KeyedConnectionPool<ModbusTcpConnection> + NModbus 异步主站 API + IByteTransform",
+    ImplementationStrategy = "拦截裸 IpAddress/Port/SlaveId 与退役 RTU 参数，通过服务端 ProfileId 解析端点、UnitId、DataType 与 ByteOrder；依托大小写不敏感池键 MODBUS:{host}:{port} 的 KeyedConnectionPool 串行复用连接，单次链接超时令牌覆盖等锁/建连/异步收发并传播外部取消，从站 SlaveException 保留健康连接不退池。",
+    TimeComplexity = "O(N)，N 为读写线圈（1~2000）或寄存器（读 1~125 / 写 1~123）数量",
     TypicalLatency = "局域网连接复用后通常 1~10 ms",
-    SpaceComplexity = "O(N) 帧载荷，连接池最多驻留 32 条活跃 TCP 连接",
-    SuitableUseCases = new[] { "与支持标准 Modbus TCP 的 PLC、IO 模块、温控器或智能仪表读写线圈与 16 位保持寄存器。", "通过上游 Data/JudgmentValue 连线动态回写视觉检测状态字或多寄存器测量数据。" },
-    UnsuitableUseCases = new[] { "串口 RS-485 Modbus RTU 通信（本算子显式拒绝 RTU 协议并返回 MODBUS_RTU_UNSUPPORTED）。", "直接读写跨多寄存器拼接的 IEEE754 浮点数或高低字节序重排（写操作仅接收无符号 16 位整数 ushort 序列）。" },
-    KnownLimitations = new[] { "单次读取寄存器上限为 125 个；WriteSingle 与 WriteMultiple 仅接受 0~65535 无符号 16 位十进制整数（多寄存器用英文逗号分隔）。", "发生超时或 Socket/IO 异常时会自动退役并销毁当前池化连接，下次调用时重新建连。" },
+    SpaceComplexity = "O(N) 帧载荷，共享上限 32 条连接并按 10 分钟空闲自动回收",
+    SuitableUseCases = new[] { "与支持标准 Modbus TCP 的 PLC、IO 模块、温控器或智能仪表读写线圈、离散输入与 16/32/64 位寄存器。", "通过上游 JudgmentValue/Value/Data 动态回写检测判定、整数或 IEEE754 浮点数。" },
+    UnsuitableUseCases = new[] { "串口 RS-485 Modbus RTU 通信（显式拒绝 RTU 并返回 MODBUS_RTU_UNSUPPORTED）。" },
+    KnownLimitations = new[] { "单次读上限为 2000 线圈或 125 寄存器；WriteMultiple (FC16) 上限 123 寄存器（线圈 1968）；WriteSingle 不支持多寄存器类型。", "网络 IO/Socket/超时故障自动退役连接，从站业务异常码 (SlaveException) 复用现有连接。" },
     Dependencies = new[] { "NModbus" }
 )]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs")]
 [OperatorParameterRule("ProfileId", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ResourceKind = OperatorResourceKind.PlcProfile, ReasonCode = "MODBUS_PLC_PROFILE_REQUIRED")]
 [OperatorParameterRule("RegisterAddress", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ResourceKind = OperatorResourceKind.PlcAddress, ReasonCode = "MODBUS_REGISTER_ADDRESS_REQUIRED")]
 [OperatorParameterRule("FunctionCode", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ReasonCode = "MODBUS_FUNCTION_CODE_REQUIRED")]
-[OperatorParameterRule("RegisterCount", EnabledWhenAny = new[] { "FunctionCode==ReadCoils", "FunctionCode==ReadHolding" }, HiddenWhenAny = new[] { "FunctionCode==WriteSingle", "FunctionCode==WriteMultiple" }, IgnoredWhenAny = new[] { "FunctionCode==WriteSingle", "FunctionCode==WriteMultiple" }, ReasonCode = "MODBUS_REGISTER_COUNT_ONLY_FOR_READ")]
-[OperatorParameterRule("WriteValue", RequiredWhenAny = new[] { "FunctionCode==WriteSingle", "FunctionCode==WriteMultiple" }, EnabledWhenAny = new[] { "FunctionCode==WriteSingle", "FunctionCode==WriteMultiple" }, HiddenWhenAny = new[] { "FunctionCode==ReadCoils", "FunctionCode==ReadHolding" }, IgnoredWhenAny = new[] { "FunctionCode==ReadCoils", "FunctionCode==ReadHolding" }, ReasonCode = "MODBUS_WRITE_VALUE_ONLY_FOR_WRITE")]
-[InputPort("Data", "数据", PortDataType.Any, IsRequired = false, Description = "写功能码下可选的上游动态写入值（按 Data > JudgmentValue > Value 顺序读取，非空时覆盖静态 WriteValue）。")]
-[OutputPort("Response", "响应", PortDataType.String, Description = "读取功能码返回的逗号分隔线圈布尔值或无符号 16 位寄存器十进制序列，或写入成功摘要文本。")]
+[OperatorParameterRule("RegisterCount", EnabledWhenAny = new[] { "FunctionCode==ReadCoils", "FunctionCode==ReadDiscreteInputs", "FunctionCode==ReadHolding", "FunctionCode==ReadInputRegisters" }, HiddenWhenAny = new[] { "FunctionCode==WriteSingle", "FunctionCode==WriteMultiple" }, IgnoredWhenAny = new[] { "FunctionCode==WriteSingle", "FunctionCode==WriteMultiple" }, ReasonCode = "MODBUS_REGISTER_COUNT_ONLY_FOR_READ")]
+[OperatorParameterRule("WriteValue", RequiredWhenAny = new[] { "FunctionCode==WriteSingle", "FunctionCode==WriteMultiple" }, EnabledWhenAny = new[] { "FunctionCode==WriteSingle", "FunctionCode==WriteMultiple" }, HiddenWhenAny = new[] { "FunctionCode==ReadCoils", "FunctionCode==ReadDiscreteInputs", "FunctionCode==ReadHolding", "FunctionCode==ReadInputRegisters" }, IgnoredWhenAny = new[] { "FunctionCode==ReadCoils", "FunctionCode==ReadDiscreteInputs", "FunctionCode==ReadHolding", "FunctionCode==ReadInputRegisters" }, ReasonCode = "MODBUS_WRITE_VALUE_ONLY_FOR_WRITE")]
+[InputPort("Data", "数据", PortDataType.Any, IsRequired = false, Description = "写功能码下可选的上游动态写入值（按 JudgmentValue > Value > Data 顺序读取，非空时覆盖静态 WriteValue）。")]
+[OutputPort("Response", "响应", PortDataType.String, Description = "读取功能码按 Profile DataType 与 ByteOrder 解码后的文本结果，或写入成功摘要文本。")]
 [OutputPort("Status", "状态", PortDataType.Boolean, Description = "本次 Modbus TCP 事务执行成功时输出 true（失败时算子直接返回失败状态）。")]
-[OperatorParam("ProfileId", "PLC Profile", "string", DefaultValue = "", Description = "服务端预授权的 Modbus TCP 设备 Profile 标识（必填，绑定目标 IP、端口、从站号及寄存器权限）。")]
-[OperatorParam("RegisterAddress", "Register Address", "int", DefaultValue = 0, Description = "零基起始线圈或保持寄存器偏移地址（如 0、100），须在所选 Profile 授权范围内。")]
-[OperatorParam("RegisterCount", "Register Count", "int", DefaultValue = 1, Min = 1, Max = 125, Description = "读线圈（ReadCoils）或读保持寄存器（ReadHolding）时连续读取的元素数量（范围 1~125）。")]
-[OperatorParam("FunctionCode", "Function Code", "enum", DefaultValue = "ReadHolding", Options = new[] { "ReadCoils|读线圈(01)", "ReadHolding|读保持寄存器(03)", "WriteSingle|写单个寄存器(06)", "WriteMultiple|写多个寄存器(16)" }, Description = "Modbus 功能码操作类型：支持 01 读线圈、03 读保持寄存器、06 写单寄存器与 16 写多寄存器。")]
-[OperatorParam("WriteValue", "Write Value", "string", DefaultValue = "", Description = "写寄存器时的静态无符号 16 位整数值（0~65535）；写多个寄存器时以英文逗号分隔（如 10,20,30）。")]
-[OperatorParam("TimeoutMs", "Timeout (ms)", "int", DefaultValue = 5000, Min = 100, Max = 60000, Description = "TCP 建连与单次 Modbus 事务读写的超时时间（毫秒，范围 100~60000）。")]
+[OutputPort("Value", "解析值", PortDataType.Any, Description = "读取功能码解码后的强类型值或数组；写入功能码下为写入后的值或数组。")]
+[OperatorParam("ProfileId", "PLC Profile", "string", DefaultValue = "", Description = "服务端预授权的 Modbus TCP 设备 Profile 标识（必填，绑定目标 IP、端口、从站号、字节序及寄存器权限）。")]
+[OperatorParam("RegisterAddress", "Register Address", "int", DefaultValue = 0, Min = 0, Max = 65535, Description = "零基起始线圈或寄存器地址（0~65535），须在所选 Profile 授权范围内。")]
+[OperatorParam("RegisterCount", "Register Count", "int", DefaultValue = 1, Min = 1, Max = 2000, Description = "读功能码连续读取的元素数量（线圈/离散输入 1~2000；寄存器总字数 1~125）。")]
+[OperatorParam("FunctionCode", "Function Code", "enum", DefaultValue = "ReadHolding", Options = new[] { "ReadHolding|读取保持寄存器(03)", "ReadInputRegisters|读取输入寄存器(04)", "ReadCoils|读取线圈(01)", "ReadDiscreteInputs|读取离散输入(02)", "WriteSingle|写单个寄存器(06)", "WriteMultiple|写多个寄存器(16)" }, Description = "Modbus TCP 功能码操作类型：支持 01/02/03/04 读取及 06/16 写入。")]
+[OperatorParam("WriteValue", "Write Value", "string", DefaultValue = "", Description = "写操作静态值；多值以英文逗号分隔，按绑定 DataType 与 Profile ByteOrder 编码。")]
+[OperatorParam("TimeoutMs", "Timeout (ms)", "int", DefaultValue = 5000, Min = 100, Max = 60000, Description = "等锁、建连与单次 Modbus 事务的总超时时间（毫秒，范围 100~60000）。")]
 public class ModbusCommunicationOperator : OperatorBase
 {
-    private const int DefaultOperationTimeoutMs = 5000;
-    private const int DefaultMaxPooledConnections = 32;
-    private static readonly TimeSpan DefaultMaxIdleConnectionAge = TimeSpan.FromMinutes(10);
-
-    private static readonly object PoolSync = new();
-    private static readonly Dictionary<string, PooledModbusConnectionEntry> ConnectionPool =
-        new(StringComparer.OrdinalIgnoreCase);
-    private static readonly ConcurrentDictionary<PooledModbusConnectionEntry, byte> RetiringConnections = new();
-    private static readonly ConcurrentDictionary<string, RefCountedSemaphore> ConnectionLocks = new();
-    private static readonly ConcurrentDictionary<string, RefCountedSemaphore> OperationLocks = new();
+    private const int DefaultTimeoutMs = 5000, MinTimeoutMs = 100, MaxTimeoutMs = 60000;
+    private const int MaxReadRegisters = 125, MaxReadCoils = 2000, MaxWriteRegisters = 123, MaxWriteCoils = 1968;
     private static readonly IModbusFactory ModbusFactory = new ModbusFactory();
-    private static TimeProvider PoolTimeProvider = TimeProvider.System;
-    private static TimeSpan MaxIdleConnectionAge = DefaultMaxIdleConnectionAge;
-    private static int MaxPooledConnections = DefaultMaxPooledConnections;
-    private static int PendingConnectionCount;
-    private static long PoolGeneration;
-    private static long CreatedConnectionCount;
-    private static long DisposedConnectionCount;
-    private static long ClearRetirementCount;
-    private static long IdleEvictionCount;
-    private static long CapacityEvictionCount;
-    private static long DisconnectedRemovalCount;
 
-    private readonly IExecutionResourceProfileResolver _executionResourceProfileResolver;
-    private readonly Func<ModbusDispatchRequest, CancellationToken, Task<(string response, bool status)>>? _dispatchOverride;
+    private static readonly KeyedConnectionPool<ModbusTcpConnection> SharedConnectionPool = new(
+        static conn => conn.IsConnected,
+        static conn => { conn.Dispose(); return ValueTask.CompletedTask; },
+        maxConnections: 32,
+        maxIdleAge: TimeSpan.FromMinutes(10));
+
+    private static readonly Timer IdleSweepTimer = CreateIdleSweepTimer();
+
+    private readonly IExecutionResourceProfileResolver _resolver;
+    private readonly Func<ModbusDispatchRequest, CancellationToken, Task<ModbusExecutionResult>>? _dispatchOverride;
+    private readonly KeyedConnectionPool<ModbusTcpConnection> _connectionPool;
 
     public ModbusCommunicationOperator(ILogger<ModbusCommunicationOperator> logger)
-        : this(logger, DenyAllExecutionResourceProfileResolver.Instance, dispatchOverride: null)
-    {
-    }
+        : this(logger, DenyAllExecutionResourceProfileResolver.Instance) { }
 
-    public ModbusCommunicationOperator(
-        ILogger<ModbusCommunicationOperator> logger,
-        IExecutionResourceProfileResolver executionResourceProfileResolver)
-        : this(logger, executionResourceProfileResolver, dispatchOverride: null)
-    {
-    }
+    public ModbusCommunicationOperator(ILogger<ModbusCommunicationOperator> logger, IExecutionResourceProfileResolver executionResourceProfileResolver)
+        : this(logger, executionResourceProfileResolver, null, null) { }
 
     internal ModbusCommunicationOperator(
         ILogger<ModbusCommunicationOperator> logger,
         IExecutionResourceProfileResolver executionResourceProfileResolver,
-        Func<ModbusDispatchRequest, CancellationToken, Task<(string response, bool status)>>? dispatchOverride)
+        Func<ModbusDispatchRequest, CancellationToken, Task<ModbusExecutionResult>>? dispatchOverride = null,
+        KeyedConnectionPool<ModbusTcpConnection>? connectionPoolOverride = null)
         : base(logger)
     {
-        _executionResourceProfileResolver = executionResourceProfileResolver ??
-            throw new ArgumentNullException(nameof(executionResourceProfileResolver));
+        _resolver = executionResourceProfileResolver ?? throw new ArgumentNullException(nameof(executionResourceProfileResolver));
         _dispatchOverride = dispatchOverride;
+        _connectionPool = connectionPoolOverride ?? SharedConnectionPool;
     }
 
     public override OperatorType OperatorType => OperatorType.ModbusCommunication;
+    public static void ClearConnectionPool() => SharedConnectionPool.InvalidateAll();
+    public static IReadOnlyDictionary<string, bool> GetConnectionStateSnapshot() => SharedConnectionPool.GetConnectionStateSnapshot();
+    internal static string BuildConnectionKey(string host, int port) => $"MODBUS:{host.Trim().ToLowerInvariant()}:{port}";
 
     protected override async Task<OperatorExecutionOutput> ExecuteCoreAsync(
-        Operator @operator,
-        Dictionary<string, object>? inputs,
-        CancellationToken cancellationToken)
+        Operator @operator, Dictionary<string, object>? inputs, CancellationToken cancellationToken)
     {
-        var profileId = GetStringParam(@operator, "ProfileId", string.Empty);
-        var protocol = GetStringParam(@operator, "Protocol", "TCP");
-        if (!protocol.Equals("TCP", StringComparison.OrdinalIgnoreCase))
+        if (!OperatorScalarInputHelper.TryNormalizeInputPorts(inputs, ["Data"], out var portError))
+            return OperatorExecutionOutput.Failure(portError);
+        if (!TryResolvePlan(@operator, inputs, requireWriteValue: true, out var plan, out var error))
+            return OperatorExecutionOutput.Failure(error);
+
+        if (_dispatchOverride != null)
         {
-            return OperatorExecutionOutput.Failure(
-                protocol.Equals("RTU", StringComparison.OrdinalIgnoreCase)
-                    ? "MODBUS_RTU_UNSUPPORTED: Modbus RTU is not supported by this package operator."
-                    : "MODBUS_PROTOCOL_UNSUPPORTED: ModbusCommunication only supports TCP.");
-        }
-
-        var forbiddenRawTarget = FindForbiddenRawTargetParameter(@operator);
-        if (forbiddenRawTarget != null)
-        {
-            return OperatorExecutionOutput.Failure(
-                $"PLC_RAW_TARGET_FORBIDDEN: {forbiddenRawTarget} cannot grant execution authority; use ProfileId and an allow-listed RegisterAddress/FunctionCode binding.");
-        }
-
-        var registerAddress = GetIntParam(@operator, "RegisterAddress", 0);
-        var registerCount = GetIntParam(@operator, "RegisterCount", 1, 1, 125);
-        var functionCode = GetStringParam(@operator, "FunctionCode", "ReadHolding");
-        // 写操作优先使用上游连线到 "Data" 端口的动态值，否则回退参数面板中的静态 WriteValue。
-        var writeValue = ResolveWriteValue(@operator, inputs);
-        var timeoutMs = GetIntParam(@operator, "TimeoutMs", DefaultOperationTimeoutMs, 100, 60000);
-
-        var effectiveElementCount = functionCode switch
-        {
-            "WriteSingle" => 1,
-            "WriteMultiple" when TryParseRegisterValues(writeValue, out var values) => values.Length,
-            "WriteMultiple" => 0,
-            _ => registerCount
-        };
-        if (effectiveElementCount == 0)
-        {
-            return OperatorExecutionOutput.Failure("WriteValue must be a comma-separated list of unsigned 16-bit integers.");
-        }
-
-        var resolution = _executionResourceProfileResolver.ResolvePlc(
-            profileId,
-            new PlcExecutionResourceRequest(
-                ExecutionPlcProtocols.ModbusTcp,
-                registerAddress.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                functionCode,
-                effectiveElementCount));
-        if (!resolution.Resolved || resolution.Resource == null)
-        {
-            return OperatorExecutionOutput.Failure($"{resolution.Code}: {resolution.Message}");
-        }
-
-        var resource = resolution.Resource;
-        var ipAddress = resource.Host;
-        var port = resource.Port;
-        var slaveId = resource.UnitId;
-        registerAddress = int.Parse(resource.Address, System.Globalization.CultureInfo.InvariantCulture);
-        functionCode = resource.Operation;
-
-        var dispatchRequest = new ModbusDispatchRequest(
-            ipAddress,
-            port,
-            slaveId,
-            functionCode,
-            registerAddress,
-            registerCount,
-            writeValue,
-            timeoutMs);
-        var (response, status) = _dispatchOverride != null
-            ? await _dispatchOverride(dispatchRequest, cancellationToken)
-            : await ExecuteTcpModbusAsync(
-                dispatchRequest.Host,
-                dispatchRequest.Port,
-                dispatchRequest.UnitId,
-                dispatchRequest.FunctionCode,
-                dispatchRequest.RegisterAddress,
-                dispatchRequest.RegisterCount,
-                dispatchRequest.WriteValue,
-                dispatchRequest.TimeoutMs,
+            var overridden = await _dispatchOverride(
+                new ModbusDispatchRequest(plan!.Host, plan.Port, plan.UnitId, plan.FunctionCode, plan.StartAddress,
+                    plan.RequestedCount, plan.DataType, plan.ByteOrder, plan.WriteInput, plan.TimeoutMs),
                 cancellationToken);
-
-        if (!status)
-        {
-            return OperatorExecutionOutput.Failure(response);
+            return CreateSuccessOutput(overridden);
         }
 
-        return OperatorExecutionOutput.Success(new Dictionary<string, object>
-        {
-            ["Response"] = response,
-            ["Status"] = status,
-            ["Protocol"] = protocol,
-            ["FunctionCode"] = functionCode,
-            ["SlaveId"] = slaveId
-        });
-    }
-
-    /// <summary>
-    /// 解析写入寄存器的值：优先读取上游连线（"Data" 端口，以及展平合并进 inputs 的常见结果键），
-    /// 无连线时回退到参数面板中的静态 <c>WriteValue</c>。仅影响写功能码，读功能码不使用该值。
-    /// </summary>
-    private string ResolveWriteValue(Operator @operator, Dictionary<string, object>? inputs)
-    {
-        var staticValue = GetStringParam(@operator, "WriteValue", string.Empty);
-
-        if (inputs == null || inputs.Count == 0)
-        {
-            return staticValue;
-        }
-
-        foreach (var key in new[] { "Data", "JudgmentValue", "Value" })
-        {
-            if (inputs.TryGetValue(key, out var value) && value != null)
-            {
-                var stringValue = value.ToString() ?? string.Empty;
-                if (!string.IsNullOrWhiteSpace(stringValue))
-                {
-                    Logger.LogDebug("Modbus using upstream dynamic write value: Key={Key}", key);
-                    return stringValue;
-                }
-            }
-        }
-
-        return staticValue;
-    }
-
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var profileId = GetStringParam(@operator, "ProfileId", string.Empty);
-        var registerAddress = GetIntParam(@operator, "RegisterAddress", 0);
-        var registerCount = GetIntParam(@operator, "RegisterCount", 1);
-        var functionCode = GetStringParam(@operator, "FunctionCode", "ReadHolding");
-        var protocol = GetStringParam(@operator, "Protocol", "TCP");
-        var timeoutMs = GetIntParam(@operator, "TimeoutMs", DefaultOperationTimeoutMs);
-
-        if (registerCount < 1 || registerCount > 125)
-        {
-            return ValidationResult.Invalid("RegisterCount must be between 1 and 125.");
-        }
-
-        if (!protocol.Equals("TCP", StringComparison.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid(
-                protocol.Equals("RTU", StringComparison.OrdinalIgnoreCase)
-                    ? "MODBUS_RTU_UNSUPPORTED: Modbus RTU is not supported by this package operator."
-                    : "MODBUS_PROTOCOL_UNSUPPORTED: ModbusCommunication only supports TCP.");
-        }
-
-        var forbiddenRawTarget = FindForbiddenRawTargetParameter(@operator);
-        if (forbiddenRawTarget != null)
-        {
-            return ValidationResult.Invalid(
-                $"PLC_RAW_TARGET_FORBIDDEN: {forbiddenRawTarget} cannot grant execution authority; use ProfileId and an allow-listed RegisterAddress/FunctionCode binding.");
-        }
-
-        if (timeoutMs < 100 || timeoutMs > 60000)
-        {
-            return ValidationResult.Invalid("TimeoutMs must be between 100 and 60000.");
-        }
-
-        var resolution = _executionResourceProfileResolver.ResolvePlc(
-            profileId,
-            new PlcExecutionResourceRequest(
-                ExecutionPlcProtocols.ModbusTcp,
-                registerAddress.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                functionCode,
-                functionCode is "WriteSingle" ? 1 : registerCount));
-        if (!resolution.Resolved || resolution.Resource == null)
-        {
-            return ValidationResult.Invalid($"{resolution.Code}: {resolution.Message}");
-        }
-
-        return ValidationResult.Valid();
-    }
-
-    private static string? FindForbiddenRawTargetParameter(Operator @operator) =>
-        @operator.Parameters.FirstOrDefault(parameter =>
-            parameter.Name.Equals("IpAddress", StringComparison.OrdinalIgnoreCase) ||
-            parameter.Name.Equals("Port", StringComparison.OrdinalIgnoreCase) ||
-            parameter.Name.Equals("SlaveId", StringComparison.OrdinalIgnoreCase))?.Name;
-
-    internal sealed record ModbusDispatchRequest(
-        string Host,
-        int Port,
-        int UnitId,
-        string FunctionCode,
-        int RegisterAddress,
-        int RegisterCount,
-        string WriteValue,
-        int TimeoutMs);
-
-    private async Task<PooledModbusConnectionLease> GetOrCreateConnectionLeaseAsync(
-        string ipAddress,
-        int port,
-        int timeoutMs,
-        CancellationToken cancellationToken)
-    {
-        var key = BuildConnectionKey(ipAddress, port);
-        var lease = await AcquireConnectionLeaseCoreAsync(
-            key,
-            timeoutMs,
-            token => CreateTcpConnectionResourceAsync(ipAddress, port, timeoutMs, token),
-            cancellationToken);
-        if (lease.IsNewConnection)
-        {
-            Logger.LogInformation("Modbus connection established: {Key}", key);
-        }
-        else
-        {
-            Logger.LogDebug("Reusing Modbus connection: {Key}", key);
-        }
-
-        return lease;
-    }
-
-    internal static Task<PooledModbusConnectionLease> AcquireConnectionLeaseForTestingAsync(
-        string connectionKey,
-        Func<CancellationToken, Task<IModbusConnectionResource>> factory,
-        CancellationToken cancellationToken = default) =>
-        AcquireConnectionLeaseCoreAsync(
-            connectionKey,
-            DefaultOperationTimeoutMs,
-            factory,
-            cancellationToken);
-
-    private static async Task<PooledModbusConnectionLease> AcquireConnectionLeaseCoreAsync(
-        string connectionKey,
-        int timeoutMs,
-        Func<CancellationToken, Task<IModbusConnectionResource>> factory,
-        CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(connectionKey);
-        ArgumentNullException.ThrowIfNull(factory);
-
-        var connectionLock = AcquireRefCountedSemaphore(ConnectionLocks, connectionKey);
-        var lockAcquired = false;
-        var reservationHeld = false;
-        var reservationGeneration = 0L;
-        IModbusConnectionResource? newResource = null;
+        var key = BuildConnectionKey(plan!.Host, plan.Port);
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(plan.TimeoutMs);
 
         try
         {
-            await connectionLock.Semaphore.WaitAsync(cancellationToken);
-            lockAcquired = true;
-
-            var immediateDisposals = new List<Task>();
-            PooledModbusConnectionLease? existingLease = null;
-            lock (PoolSync)
-            {
-                var nowUtc = PoolTimeProvider.GetUtcNow();
-                MaintainPoolUnderLock(nowUtc, immediateDisposals);
-
-                if (ConnectionPool.TryGetValue(connectionKey, out var existingEntry) &&
-                    IsResourceConnected(existingEntry.Resource))
-                {
-                    existingEntry.Resource.ApplyTimeouts(timeoutMs);
-                    existingEntry.TryAcquireLease(
-                        nowUtc,
-                        isNewConnection: false,
-                        out existingLease);
-                }
-
-                if (existingLease == null)
-                {
-                    EnsureCapacityForReservationUnderLock(immediateDisposals);
-                    if (GetLiveConnectionCountUnderLock() + PendingConnectionCount >= MaxPooledConnections)
-                    {
-                        throw new InvalidOperationException(
-                            $"MODBUS_CONNECTION_POOL_CAPACITY_REACHED: capacity={MaxPooledConnections}.");
-                    }
-
-                    PendingConnectionCount++;
-                    reservationHeld = true;
-                    reservationGeneration = PoolGeneration;
-                }
-            }
-
-            if (immediateDisposals.Count > 0)
-            {
-                await Task.WhenAll(immediateDisposals);
-            }
-
-            if (existingLease != null)
-            {
-                return existingLease;
-            }
-
-            newResource = await factory(cancellationToken);
-            newResource.ApplyTimeouts(timeoutMs);
-            if (!IsResourceConnected(newResource))
-            {
-                throw new InvalidOperationException($"Modbus connection '{connectionKey}' is not connected.");
-            }
-
-            PooledModbusConnectionLease? createdLease = null;
-            var generationChanged = false;
-            lock (PoolSync)
-            {
-                PendingConnectionCount--;
-                reservationHeld = false;
-                generationChanged = reservationGeneration != PoolGeneration;
-                if (!generationChanged)
-                {
-                    var entry = new PooledModbusConnectionEntry(
-                        connectionKey,
-                        newResource,
-                        PoolTimeProvider.GetUtcNow());
-                    if (!ConnectionPool.TryAdd(connectionKey, entry) ||
-                        !entry.TryAcquireLease(
-                            PoolTimeProvider.GetUtcNow(),
-                            isNewConnection: true,
-                            out createdLease))
-                    {
-                        throw new InvalidOperationException(
-                            $"Modbus connection '{connectionKey}' was created through an uncoordinated path.");
-                    }
-
-                    Interlocked.Increment(ref CreatedConnectionCount);
-                    newResource = null;
-                }
-            }
-
-            if (generationChanged)
-            {
-                DisposeUnpooledResource(newResource!);
-                newResource = null;
-                throw new InvalidOperationException("MODBUS_CONNECTION_POOL_RESET_DURING_CONNECT.");
-            }
-
-            return createdLease!;
+            var result = await _connectionPool.ExecuteExclusiveAsync(
+                key,
+                ct => CreateTcpConnectionAsync(plan.Host, plan.Port, plan.TimeoutMs, ct),
+                (conn, ct) => ExecuteModbusAsync(conn, plan, ct),
+                ShouldRetireOnException,
+                timeoutCts.Token);
+            return CreateSuccessOutput(result);
         }
-        finally
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) { return OperatorExecutionOutput.Failure($"MODBUS_TIMEOUT: Modbus TCP operation timed out after {plan.TimeoutMs}ms."); }
+        catch (SlaveException ex)
         {
-            if (newResource != null)
-            {
-                DisposeUnpooledResource(newResource);
-            }
-
-            if (reservationHeld)
-            {
-                lock (PoolSync)
-                {
-                    PendingConnectionCount--;
-                }
-            }
-
-            if (lockAcquired)
-            {
-                connectionLock.Semaphore.Release();
-            }
-
-            ReleaseRefCountedSemaphore(ConnectionLocks, connectionKey, connectionLock);
-        }
-    }
-
-    private static async Task<IModbusConnectionResource> CreateTcpConnectionResourceAsync(
-        string ipAddress,
-        int port,
-        int timeoutMs,
-        CancellationToken cancellationToken)
-    {
-        var client = new TcpClient
-        {
-            NoDelay = true,
-            ReceiveTimeout = timeoutMs,
-            SendTimeout = timeoutMs
-        };
-        using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        connectTimeout.CancelAfter(timeoutMs);
-
-        try
-        {
-            await client.ConnectAsync(ipAddress, port, connectTimeout.Token);
-            var master = ModbusFactory.CreateMaster(client);
-            return new TcpModbusConnectionResource(client, master);
-        }
-        catch
-        {
-            client.Dispose();
-            throw;
-        }
-    }
-
-    private static bool IsResourceConnected(IModbusConnectionResource resource)
-    {
-        try
-        {
-            return resource.IsConnected;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    public static IReadOnlyDictionary<string, bool> GetConnectionStateSnapshot()
-    {
-        lock (PoolSync)
-        {
-            return ConnectionPool.ToDictionary(
-                pair => pair.Key,
-                pair => IsResourceConnected(pair.Value.Resource),
-                StringComparer.OrdinalIgnoreCase);
-        }
-    }
-
-    public static ModbusConnectionPoolSnapshot GetConnectionPoolSnapshot()
-    {
-        lock (PoolSync)
-        {
-            var retiring = RetiringConnections.Keys.ToArray();
-            return new ModbusConnectionPoolSnapshot(
-                Capacity: MaxPooledConnections,
-                PooledCount: ConnectionPool.Count,
-                ConnectedCount: ConnectionPool.Values.Count(entry => IsResourceConnected(entry.Resource)),
-                ActiveLeaseCount: ConnectionPool.Values.Sum(entry => entry.LeaseCount)
-                    + retiring.Sum(entry => entry.LeaseCount),
-                RetiringCount: retiring.Length,
-                PendingConnectionCount: PendingConnectionCount,
-                ConnectionKeyLockCount: ConnectionLocks.Count,
-                ConnectionKeyLockReferenceCount: ConnectionLocks.Values.Sum(entry => entry.ReferenceCount),
-                OperationLockCount: OperationLocks.Count,
-                OperationLockReferenceCount: OperationLocks.Values.Sum(entry => entry.ReferenceCount),
-                CreatedConnectionCount: Interlocked.Read(ref CreatedConnectionCount),
-                DisposedConnectionCount: Interlocked.Read(ref DisposedConnectionCount),
-                ClearRetirementCount: Interlocked.Read(ref ClearRetirementCount),
-                IdleEvictionCount: Interlocked.Read(ref IdleEvictionCount),
-                CapacityEvictionCount: Interlocked.Read(ref CapacityEvictionCount),
-                DisconnectedRemovalCount: Interlocked.Read(ref DisconnectedRemovalCount));
-        }
-    }
-
-    public static void ClearConnectionPool()
-    {
-        RetireAllConnections();
-    }
-
-    public static async Task ClearConnectionPoolAsync()
-    {
-        var snapshot = RetireAllConnections();
-        await Task.WhenAll(snapshot.Select(entry => entry.DisposalCompleted));
-    }
-
-    internal static async Task ConfigureConnectionPoolForTestingAsync(
-        int capacity,
-        TimeSpan maxIdleConnectionAge,
-        TimeProvider timeProvider)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
-        if (maxIdleConnectionAge <= TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(maxIdleConnectionAge));
-        }
-
-        ArgumentNullException.ThrowIfNull(timeProvider);
-        await ClearConnectionPoolAsync();
-        lock (PoolSync)
-        {
-            if (PendingConnectionCount != 0 || !RetiringConnections.IsEmpty)
-            {
-                throw new InvalidOperationException("Modbus pool cannot be reconfigured while resources are active.");
-            }
-
-            MaxPooledConnections = capacity;
-            MaxIdleConnectionAge = maxIdleConnectionAge;
-            PoolTimeProvider = timeProvider;
-            ResetPoolCountersUnderLock();
-        }
-    }
-
-    internal static async Task ResetConnectionPoolPolicyForTestingAsync()
-    {
-        await ClearConnectionPoolAsync();
-        lock (PoolSync)
-        {
-            MaxPooledConnections = DefaultMaxPooledConnections;
-            MaxIdleConnectionAge = DefaultMaxIdleConnectionAge;
-            PoolTimeProvider = TimeProvider.System;
-            ResetPoolCountersUnderLock();
-        }
-    }
-
-    internal static Task RunConnectionPoolMaintenanceForTestingAsync()
-    {
-        List<Task> immediateDisposals = [];
-        lock (PoolSync)
-        {
-            MaintainPoolUnderLock(PoolTimeProvider.GetUtcNow(), immediateDisposals);
-        }
-
-        return immediateDisposals.Count == 0
-            ? Task.CompletedTask
-            : Task.WhenAll(immediateDisposals);
-    }
-
-    private async Task<(string response, bool status)> ExecuteTcpModbusAsync(
-        string ipAddress,
-        int port,
-        int slaveId,
-        string functionCode,
-        int registerAddress,
-        int registerCount,
-        string writeValue,
-        int timeoutMs,
-        CancellationToken cancellationToken)
-    {
-        var key = BuildConnectionKey(ipAddress, port);
-        var operationLock = AcquireRefCountedSemaphore(OperationLocks, key);
-        using var operationTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        operationTimeout.CancelAfter(timeoutMs);
-        var lockAcquired = false;
-        PooledModbusConnectionLease? connectionLease = null;
-
-        try
-        {
-            await operationLock.Semaphore.WaitAsync(operationTimeout.Token);
-            lockAcquired = true;
-            connectionLease = await GetOrCreateConnectionLeaseAsync(
-                ipAddress,
-                port,
-                timeoutMs,
-                operationTimeout.Token);
-            return ExecuteModbusFunction(
-                connectionLease.Master,
-                slaveId,
-                functionCode,
-                registerAddress,
-                registerCount,
-                writeValue);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return ("Communication was cancelled.", false);
-        }
-        catch (OperationCanceledException)
-        {
-            if (lockAcquired)
-            {
-                RetireConnection(key, ConnectionRetirementReason.Disconnected);
-            }
-
-            return ("Communication timed out.", false);
-        }
-        catch (IOException ex)
-        {
-            RetireConnection(key, ConnectionRetirementReason.Disconnected);
-            Logger.LogError(ex, "Modbus IO communication failed: {Key}", key);
-            return ($"Communication failed: {ex.Message}", false);
-        }
-        catch (SocketException ex)
-        {
-            RetireConnection(key, ConnectionRetirementReason.Disconnected);
-            Logger.LogError(ex, "Modbus socket communication failed: {Key}", key);
-            return ($"Communication failed: {ex.Message}", false);
-        }
-        catch (TimeoutException ex)
-        {
-            RetireConnection(key, ConnectionRetirementReason.Disconnected);
-            Logger.LogError(ex, "Modbus communication timed out: {Key}", key);
-            return ($"Communication timed out: {ex.Message}", false);
+            Logger.LogWarning(ex, "Modbus slave exception on {Key} (UnitId={UnitId}, Code=0x{Code:X2})", key, plan.UnitId, ex.SlaveExceptionCode);
+            return OperatorExecutionOutput.Failure($"MODBUS_SLAVE_EXCEPTION: Slave {plan.UnitId} returned exception 0x{ex.SlaveExceptionCode:X2} for function 0x{ex.FunctionCode:X2}: {ex.Message}");
         }
         catch (Exception ex)
         {
-            RetireConnection(key, ConnectionRetirementReason.Disconnected);
-            Logger.LogError(ex, "Modbus communication failed: {Key}", key);
-            return ($"Communication failed: {ex.Message}", false);
-        }
-        finally
-        {
-            if (connectionLease != null)
-            {
-                await connectionLease.DisposeAsync();
-            }
-
-            if (lockAcquired)
-            {
-                operationLock.Semaphore.Release();
-            }
-
-            ReleaseRefCountedSemaphore(OperationLocks, key, operationLock);
+            Logger.LogWarning(ex, "Modbus TCP communication failed on {Key}", key);
+            return OperatorExecutionOutput.Failure($"MODBUS_COMMUNICATION_FAILED: {ex.Message}");
         }
     }
 
-    private static (string response, bool status) ExecuteModbusFunction(
-        IModbusMaster master,
-        int slaveId,
-        string functionCode,
-        int registerAddress,
-        int registerCount,
-        string writeValue)
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        TryResolvePlan(@operator, null, false, out _, out var error) ? ValidationResult.Valid() : ValidationResult.Invalid(error);
+
+    private static OperatorExecutionOutput CreateSuccessOutput(ModbusExecutionResult result) =>
+        OperatorExecutionOutput.Success(new Dictionary<string, object> { ["Response"] = result.Response, ["Status"] = true, ["Value"] = result.Value });
+
+    private static async Task<ModbusExecutionResult> ExecuteModbusAsync(ModbusTcpConnection conn, ExecutionPlan plan, CancellationToken ct)
     {
-        switch (functionCode)
+        conn.ApplyTimeouts(plan.TimeoutMs);
+        var (m, uid) = (conn.Master, (byte)plan.UnitId);
+        return plan.FunctionCode switch
         {
-            case "ReadCoils":
-                var coils = master.ReadCoils((byte)slaveId, (ushort)registerAddress, (ushort)registerCount);
-                return (string.Join(", ", coils), true);
-
-            case "ReadHolding":
-                var registers = master.ReadHoldingRegisters((byte)slaveId, (ushort)registerAddress, (ushort)registerCount);
-                return (string.Join(", ", registers), true);
-
-            case "WriteSingle":
-                if (!ushort.TryParse(writeValue, out var singleValue))
-                {
-                    return ("WriteValue must be a valid unsigned 16-bit integer.", false);
-                }
-
-                master.WriteSingleRegister((byte)slaveId, (ushort)registerAddress, singleValue);
-                return ($"Write succeeded: {singleValue}", true);
-
-            case "WriteMultiple":
-                if (!TryParseRegisterValues(writeValue, out var values))
-                {
-                    return ("WriteValue must be a comma-separated list of unsigned 16-bit integers.", false);
-                }
-
-                master.WriteMultipleRegisters((byte)slaveId, (ushort)registerAddress, values);
-                return ($"Write succeeded: {values.Length} registers", true);
-
-            default:
-                return ($"Unknown function code: {functionCode}", false);
-        }
+            "ReadCoils" => FormatCoils(await m.ReadCoilsAsync(uid, plan.StartAddress, plan.ReadPointCount).WaitAsync(ct)),
+            "ReadDiscreteInputs" => FormatCoils(await m.ReadInputsAsync(uid, plan.StartAddress, plan.ReadPointCount).WaitAsync(ct)),
+            "ReadHolding" => DecodeRegisters(await m.ReadHoldingRegistersAsync(uid, plan.StartAddress, plan.ReadPointCount).WaitAsync(ct), plan.DataType, plan.ByteOrder),
+            "ReadInputRegisters" => DecodeRegisters(await m.ReadInputRegistersAsync(uid, plan.StartAddress, plan.ReadPointCount).WaitAsync(ct), plan.DataType, plan.ByteOrder),
+            "WriteSingle" => await WriteAsync(m, uid, plan.StartAddress, plan.WritePayload!, true, ct),
+            "WriteMultiple" => await WriteAsync(m, uid, plan.StartAddress, plan.WritePayload!, false, ct),
+            _ => throw new InvalidOperationException($"Unsupported Modbus function code: {plan.FunctionCode}")
+        };
     }
 
-    private static bool TryParseRegisterValues(string writeValue, out ushort[] values)
+    private static ModbusExecutionResult FormatCoils(bool[] bits) => new(string.Join(", ", bits), bits.Length == 1 ? bits[0] : bits);
+
+    private static async Task<ModbusExecutionResult> WriteAsync(IModbusMaster m, byte uid, ushort addr, WritePayload p, bool isSingle, CancellationToken ct)
     {
-        var parsed = new List<ushort>();
-        foreach (var part in writeValue.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (!ushort.TryParse(part, out var value))
-            {
-                values = [];
-                return false;
-            }
-
-            parsed.Add(value);
-        }
-
-        values = parsed.ToArray();
-        return values.Length > 0;
+        if (isSingle && p.Coils != null) await m.WriteSingleCoilAsync(uid, addr, p.Coils[0]).WaitAsync(ct);
+        else if (isSingle) await m.WriteSingleRegisterAsync(uid, addr, p.Registers![0]).WaitAsync(ct);
+        else if (p.Coils != null) await m.WriteMultipleCoilsAsync(uid, addr, p.Coils).WaitAsync(ct);
+        else await m.WriteMultipleRegistersAsync(uid, addr, p.Registers!).WaitAsync(ct);
+        return new(p.Summary, p.Value);
     }
 
-    private static string BuildConnectionKey(string ipAddress, int port)
+    private static async Task<ModbusTcpConnection> CreateTcpConnectionAsync(string host, int port, int timeoutMs, CancellationToken ct)
     {
-        return $"{ipAddress}:{port}";
+        var client = new TcpClient { NoDelay = true, ReceiveTimeout = timeoutMs, SendTimeout = timeoutMs };
+        try
+        {
+            await client.ConnectAsync(host, port, ct);
+            var conn = new ModbusTcpConnection(client, ModbusFactory.CreateMaster(client));
+            conn.ApplyTimeouts(timeoutMs);
+            return conn;
+        }
+        catch { client.Dispose(); throw; }
     }
 
-    private static PooledModbusConnectionEntry[] RetireAllConnections()
+    private static bool ShouldRetireOnException(Exception ex) => ex switch
     {
-        lock (PoolSync)
-        {
-            PoolGeneration++;
-            var snapshot = ConnectionPool.Values.ToArray();
-            ConnectionPool.Clear();
-            foreach (var entry in snapshot)
-            {
-                RetiringConnections.TryAdd(entry, 0);
-                Interlocked.Increment(ref ClearRetirementCount);
-                entry.Retire();
-            }
+        SlaveException => false,
+        IOException or SocketException or ObjectDisposedException or TimeoutException or OperationCanceledException => true,
+        _ when ex.InnerException is IOException or SocketException or ObjectDisposedException or TimeoutException or OperationCanceledException => true,
+        _ => false
+    };
 
-            return snapshot;
+    private bool TryResolvePlan(Operator @operator, Dictionary<string, object>? inputs, bool requireWriteValue, out ExecutionPlan? plan, out string error)
+    {
+        plan = null;
+        error = string.Empty;
+
+        var protocol = OperatorEnumOptionHelper.StripLabel(GetStringParam(@operator, "Protocol", "TCP"));
+        if (!protocol.Equals("TCP", StringComparison.OrdinalIgnoreCase))
+            return Fail(out error, protocol.Equals("RTU", StringComparison.OrdinalIgnoreCase)
+                ? "MODBUS_RTU_UNSUPPORTED: Modbus RTU is not supported by this package operator."
+                : "MODBUS_PROTOCOL_UNSUPPORTED: ModbusCommunication only supports TCP.");
+
+        var forbidden = @operator.Parameters.FirstOrDefault(p =>
+            p.Name.Equals("IpAddress", StringComparison.OrdinalIgnoreCase) || p.Name.Equals("Port", StringComparison.OrdinalIgnoreCase) || p.Name.Equals("SlaveId", StringComparison.OrdinalIgnoreCase))?.Name;
+        if (forbidden != null) return Fail(out error, $"PLC_RAW_TARGET_FORBIDDEN: {forbidden} cannot grant execution authority; use ProfileId and an allow-listed RegisterAddress/FunctionCode binding.");
+
+        var rawFc = GetStringParam(@operator, "FunctionCode", "ReadHolding");
+        var fc = OperatorEnumOptionHelper.StripLabel(rawFc).ToUpperInvariant() switch
+        {
+            "READCOILS" => "ReadCoils", "READDISCRETEINPUTS" => "ReadDiscreteInputs", "READHOLDING" => "ReadHolding",
+            "READINPUTREGISTERS" => "ReadInputRegisters", "WRITESINGLE" => "WriteSingle", "WRITEMULTIPLE" => "WriteMultiple",
+            _ => string.Empty
+        };
+        if (fc.Length == 0) return Fail(out error, $"MODBUS_FUNCTION_CODE_INVALID: Unsupported FunctionCode '{rawFc}'.");
+        if (!TryReadStrictIntParameter(@operator, "RegisterAddress", 0, out var address, out error)) return false;
+        if (address is < 0 or > ushort.MaxValue) return Fail(out error, $"MODBUS_REGISTER_ADDRESS_OUT_OF_RANGE: RegisterAddress must be between 0 and 65535 (actual: {address}).");
+        if (!TryReadStrictIntParameter(@operator, "TimeoutMs", DefaultTimeoutMs, out var timeoutMs, out error)) return false;
+        if (timeoutMs is < MinTimeoutMs or > MaxTimeoutMs) return Fail(out error, $"MODBUS_TIMEOUT_OUT_OF_RANGE: TimeoutMs must be between {MinTimeoutMs} and {MaxTimeoutMs} (actual: {timeoutMs}).");
+
+        var isWrite = fc is "WriteSingle" or "WriteMultiple";
+        var isBitRead = fc is "ReadCoils" or "ReadDiscreteInputs";
+        var requestedCount = 1;
+        object? writeInput = isWrite ? ResolveWriteInput(@operator, inputs) : null;
+        int authCount;
+        if (isWrite)
+        {
+            if (writeInput == null && requireWriteValue) return Fail(out error, "MODBUS_WRITE_VALUE_REQUIRED: WriteValue or upstream JudgmentValue/Value/Data is required.");
+            authCount = writeInput == null || fc == "WriteSingle" ? 1 : EstimateWriteElementCount(writeInput);
+            if (authCount < 1) return Fail(out error, "MODBUS_WRITE_VALUE_REQUIRED: WriteMultiple requires at least one value.");
         }
-    }
-
-    private static void ResetPoolCountersUnderLock()
-    {
-        CreatedConnectionCount = 0;
-        DisposedConnectionCount = 0;
-        ClearRetirementCount = 0;
-        IdleEvictionCount = 0;
-        CapacityEvictionCount = 0;
-        DisconnectedRemovalCount = 0;
-    }
-
-    private static int GetLiveConnectionCountUnderLock() =>
-        ConnectionPool.Count + RetiringConnections.Count;
-
-    private static void MaintainPoolUnderLock(
-        DateTimeOffset nowUtc,
-        List<Task> immediateDisposals)
-    {
-        foreach (var (key, entry) in ConnectionPool.ToArray())
+        else
         {
-            if (!IsResourceConnected(entry.Resource))
-            {
-                RemoveEntryUnderLock(
-                    key,
-                    entry,
-                    ConnectionRetirementReason.Disconnected,
-                    immediateDisposals);
-            }
-            else if (entry.IsIdle(nowUtc, MaxIdleConnectionAge))
-            {
-                RemoveEntryUnderLock(
-                    key,
-                    entry,
-                    ConnectionRetirementReason.Idle,
-                    immediateDisposals);
-            }
-        }
-    }
-
-    private static void EnsureCapacityForReservationUnderLock(List<Task> immediateDisposals)
-    {
-        while (GetLiveConnectionCountUnderLock() + PendingConnectionCount >= MaxPooledConnections)
-        {
-            var candidate = ConnectionPool
-                .Where(pair => pair.Value.CanEvictForCapacity())
-                .OrderBy(pair => pair.Value.LastUsedUtc)
-                .FirstOrDefault();
-            if (candidate.Value == null)
-            {
-                return;
-            }
-
-            RemoveEntryUnderLock(
-                candidate.Key,
-                candidate.Value,
-                ConnectionRetirementReason.Capacity,
-                immediateDisposals);
-        }
-    }
-
-    private static bool RemoveEntryUnderLock(
-        string connectionKey,
-        PooledModbusConnectionEntry entry,
-        ConnectionRetirementReason reason,
-        List<Task> immediateDisposals)
-    {
-        if (!ConnectionPool.TryGetValue(connectionKey, out var current) ||
-            !ReferenceEquals(current, entry) ||
-            !ConnectionPool.Remove(connectionKey))
-        {
-            return false;
+            if (!TryReadStrictIntParameter(@operator, "RegisterCount", 1, out requestedCount, out error)) return false;
+            var maxCount = isBitRead ? MaxReadCoils : MaxReadRegisters;
+            if (requestedCount < 1 || requestedCount > maxCount) return Fail(out error, $"MODBUS_REGISTER_COUNT_OUT_OF_RANGE: RegisterCount for {fc} must be between 1 and {maxCount} (actual: {requestedCount}).");
+            authCount = requestedCount;
         }
 
-        RetiringConnections.TryAdd(entry, 0);
-        if (entry.Retire())
+        var resolution = _resolver.ResolvePlc(GetStringParam(@operator, "ProfileId", string.Empty),
+            new PlcExecutionResourceRequest(ExecutionPlcProtocols.ModbusTcp, address.ToString(CultureInfo.InvariantCulture), fc, authCount));
+        if (!resolution.Resolved || resolution.Resource == null) return Fail(out error, $"{resolution.Code}: {resolution.Message}");
+
+        var res = resolution.Resource;
+        var startAddress = ushort.Parse(res.Address, CultureInfo.InvariantCulture);
+        ushort readPoints = 0;
+        WritePayload? writePayload = null;
+        if (isWrite)
         {
-            immediateDisposals.Add(entry.DisposalCompleted);
+            if (writeInput != null && !TryBuildWritePayload(res.Operation, startAddress, res.DataType, res.ByteOrder, res.MaxElementCount, writeInput, out writePayload, out error)) return false;
+        }
+        else
+        {
+            var totalPoints = isBitRead ? (long)requestedCount : (long)requestedCount * GetRegistersPerElement(res.DataType);
+            var maxLimit = isBitRead ? MaxReadCoils : MaxReadRegisters;
+            if (totalPoints < 1 || totalPoints > maxLimit) return Fail(out error, $"MODBUS_REGISTER_COUNT_OUT_OF_RANGE: Reading {requestedCount} element(s) of {res.DataType} requires {totalPoints} point(s), exceeding limit {maxLimit}.");
+            if (startAddress + totalPoints > 65536) return Fail(out error, $"MODBUS_REGISTER_ADDRESS_OUT_OF_RANGE: Address {startAddress} + {totalPoints} exceeds 65535.");
+            readPoints = (ushort)totalPoints;
         }
 
-        IncrementRetirementCounter(reason);
+        plan = new(res.Host, res.Port, res.UnitId, res.Operation, startAddress, requestedCount, readPoints, res.DataType, res.ByteOrder, timeoutMs, writeInput, writePayload);
         return true;
     }
 
-    private static void RetireConnection(string connectionKey, ConnectionRetirementReason reason)
+    private object? ResolveWriteInput(Operator @operator, Dictionary<string, object>? inputs)
     {
-        List<Task> immediateDisposals = [];
-        lock (PoolSync)
+        if (inputs is { Count: > 0 })
         {
-            if (ConnectionPool.TryGetValue(connectionKey, out var entry))
+            foreach (var key in new[] { "JudgmentValue", "Value", "Data" })
             {
-                RemoveEntryUnderLock(connectionKey, entry, reason, immediateDisposals);
+                if (!inputs.TryGetValue(key, out var raw) || raw == null) continue;
+                var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(raw);
+                if (unwrapped == null || (unwrapped is string s && string.IsNullOrWhiteSpace(s))) continue;
+                Logger.LogDebug("Modbus using upstream dynamic write value: Key={Key}", key);
+                return unwrapped;
             }
         }
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals("WriteValue", StringComparison.OrdinalIgnoreCase));
+        var staticVal = param?.Value != null ? OperatorScalarInputHelper.UnwrapJsonScalar(param.Value) : null;
+        return staticVal is string text && string.IsNullOrWhiteSpace(text) ? null : staticVal;
     }
 
-    private static async ValueTask ReleaseConnectionLeaseAsync(PooledModbusConnectionEntry entry)
+    private static int EstimateWriteElementCount(object writeInput) => writeInput switch
     {
-        var disposeStarted = entry.ReleaseLease(PoolTimeProvider.GetUtcNow());
-        if (disposeStarted)
+        string s => string.IsNullOrWhiteSpace(s) ? 0 : s.Split(',', StringSplitOptions.TrimEntries).Length,
+        IEnumerable list => list.Cast<object?>().Count(),
+        _ => 1
+    };
+
+    private static IByteTransform ResolveByteTransform(string byteOrder) => (byteOrder ?? string.Empty).Trim().ToUpperInvariant() switch
+    {
+        "BADC" => WordSwappedLittleEndianTransform.Instance,
+        "CDAB" => WordSwappedBigEndianTransform.Instance,
+        "DCBA" or "LITTLEENDIAN" => LittleEndianTransform.Instance,
+        _ => BigEndianTransform.Instance
+    };
+
+    private static int GetRegistersPerElement(string dataType) => dataType switch
+    {
+        "DWord" or "Int32" or "Float" => 2,
+        "LWord" or "Int64" or "Double" => 4,
+        _ => 1
+    };
+
+    private static ModbusExecutionResult DecodeRegisters(ushort[] registers, string dataType, string byteOrder)
+    {
+        var raw = new byte[registers.Length * 2];
+        for (var i = 0; i < registers.Length; i++) BinaryPrimitives.WriteUInt16BigEndian(raw.AsSpan(i * 2, 2), registers[i]);
+
+        var t = ResolveByteTransform(byteOrder);
+        return dataType switch
         {
-            await entry.DisposalCompleted;
-            return;
+            "Bool" or "Bit" => FormatRead(registers.Select(r => r != 0).ToArray(), static v => v.ToString()),
+            "Byte" => FormatRead(registers.Select(r => (byte)(r & 0xFF)).ToArray(), static v => v.ToString(CultureInfo.InvariantCulture)),
+            "Int16" => FormatRead(DecodeSlice(raw, 2, t.ToInt16), static v => v.ToString(CultureInfo.InvariantCulture)),
+            "DWord" => FormatRead(DecodeSlice(raw, 4, t.ToUInt32), static v => v.ToString(CultureInfo.InvariantCulture)),
+            "Int32" => FormatRead(DecodeSlice(raw, 4, t.ToInt32), static v => v.ToString(CultureInfo.InvariantCulture)),
+            "Float" => FormatRead(DecodeSlice(raw, 4, t.ToFloat), static v => v.ToString(CultureInfo.InvariantCulture)),
+            "LWord" => FormatRead(DecodeSlice(raw, 8, t.ToUInt64), static v => v.ToString(CultureInfo.InvariantCulture)),
+            "Int64" => FormatRead(DecodeSlice(raw, 8, t.ToInt64), static v => v.ToString(CultureInfo.InvariantCulture)),
+            "Double" => FormatRead(DecodeSlice(raw, 8, t.ToDouble), static v => v.ToString(CultureInfo.InvariantCulture)),
+            "String" => DecodeText(t.ToString(raw, 0, raw.Length, Encoding.ASCII)),
+            _ => FormatRead(DecodeSlice(raw, 2, t.ToUInt16), static v => v.ToString(CultureInfo.InvariantCulture))
+        };
+    }
+
+    private static ModbusExecutionResult DecodeText(string s) => new(s, s);
+    private static ModbusExecutionResult FormatRead<T>(T[] values, Func<T, string> fmt) => new(string.Join(", ", values.Select(fmt)), values.Length == 1 ? values[0]! : values);
+    private static T[] DecodeSlice<T>(byte[] raw, int stride, Func<byte[], int, T> reader)
+    {
+        var arr = new T[raw.Length / stride];
+        for (var i = 0; i < arr.Length; i++) arr[i] = reader(raw, i * stride);
+        return arr;
+    }
+
+    private static bool TryBuildWritePayload(
+        string fc, ushort startAddress, string dataType, string byteOrder,
+        int maxElementCount, object writeInput, out WritePayload? payload, out string error)
+    {
+        payload = null;
+        error = string.Empty;
+        var isSingle = fc == "WriteSingle";
+        var t = ResolveByteTransform(byteOrder);
+
+        if (isSingle && dataType is not ("Bool" or "Bit" or "Byte" or "Word" or "Int16"))
+            return Fail(out error, $"MODBUS_INVALID_WRITE_DATA: FunctionCode 'WriteSingle' cannot write multi-register DataType '{dataType}'; use 'WriteMultiple'.");
+
+        if (dataType == "String")
+        {
+            if (writeInput is not string text || string.IsNullOrEmpty(text)) return Fail(out error, "MODBUS_INVALID_WRITE_DATA: String DataType requires non-empty text.");
+            var ascii = Encoding.ASCII.GetBytes(text);
+            var padded = new byte[(ascii.Length + 1) / 2 * 2];
+            Buffer.BlockCopy(ascii, 0, padded, 0, ascii.Length);
+            var regs = BytesToRegisters(padded);
+            if (!ValidateWriteBounds(startAddress, regs.Length, regs.Length, MaxWriteRegisters, maxElementCount, "registers", out error)) return false;
+            payload = new(null, regs, $"Write succeeded: {regs.Length} registers", text);
+            return true;
         }
 
-        if (!entry.IsRetired && !IsResourceConnected(entry.Resource))
+        List<object> items;
+        if (isSingle) items = [writeInput];
+        else if (!TrySplitWriteElements(writeInput, out items, out error)) return false;
+
+        if (dataType is "Bool" or "Bit")
         {
-            List<Task> immediateDisposals = [];
-            lock (PoolSync)
+            if (!isSingle && !ValidateWriteBounds(startAddress, items.Count, items.Count, MaxWriteCoils, maxElementCount, "coils", out error)) return false;
+            var coils = new bool[items.Count];
+            for (var i = 0; i < items.Count; i++)
+                if (!TryParseStrictBool(items[i], out coils[i])) return Fail(out error, "MODBUS_INVALID_WRITE_DATA: WriteValue must be a valid boolean (true/false/1/0).");
+            payload = new(coils, null, isSingle ? $"Write succeeded: {coils[0]}" : $"Write succeeded: {coils.Length} coils", coils.Length == 1 ? coils[0] : coils);
+            return true;
+        }
+
+        var allRegs = new List<ushort>(items.Count * GetRegistersPerElement(dataType));
+        var typed = new object[items.Count];
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (!TryEncodeElement(items[i], dataType, t, out var regs, out var val, out error)) return false;
+            allRegs.AddRange(regs);
+            typed[i] = val;
+        }
+        if (!isSingle && !ValidateWriteBounds(startAddress, items.Count, allRegs.Count, MaxWriteRegisters, maxElementCount, "registers", out error)) return false;
+        var regArray = allRegs.ToArray();
+        payload = new(null, regArray, isSingle ? $"Write succeeded: {Convert.ToString(typed[0], CultureInfo.InvariantCulture)}" : $"Write succeeded: {regArray.Length} registers", typed.Length == 1 ? typed[0] : typed);
+        return true;
+    }
+
+    private static bool ValidateWriteBounds(ushort start, int elemCount, int wireCount, int protocolMax, int profileMax, string unit, out string error)
+    {
+        if (elemCount > profileMax) return Fail(out error, $"RESOURCE_PLC_COUNT_NOT_AUTHORIZED: Requested {elemCount} element(s), exceeding MaxElementCount {profileMax}.");
+        if (wireCount > protocolMax) return Fail(out error, $"MODBUS_WRITE_LIMIT_EXCEEDED: WriteMultiple supports at most {protocolMax} {unit} per request (requested {wireCount}).");
+        if (start + wireCount > 65536) return Fail(out error, $"MODBUS_REGISTER_ADDRESS_OUT_OF_RANGE: Address {start} + {wireCount} exceeds 65535.");
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool TrySplitWriteElements(object writeInput, out List<object> items, out string error)
+    {
+        items = new List<object>();
+        error = string.Empty;
+        if (writeInput is string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return Fail(out error, "MODBUS_WRITE_VALUE_REQUIRED: WriteValue cannot be empty.");
+            foreach (var part in text.Split(',', StringSplitOptions.TrimEntries))
             {
-                RemoveEntryUnderLock(
-                    entry.ConnectionKey,
-                    entry,
-                    ConnectionRetirementReason.Disconnected,
-                    immediateDisposals);
+                if (string.IsNullOrEmpty(part)) return Fail(out error, "MODBUS_INVALID_WRITE_DATA: WriteValue contains an empty comma-separated element.");
+                items.Add(part);
             }
-
-            if (immediateDisposals.Count > 0)
+            return items.Count > 0;
+        }
+        if (writeInput is IEnumerable enumerable)
+        {
+            foreach (var rawItem in enumerable)
             {
-                await Task.WhenAll(immediateDisposals);
+                var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(rawItem);
+                if (unwrapped == null) return Fail(out error, "MODBUS_INVALID_WRITE_DATA: Write array contains a null element.");
+                items.Add(unwrapped);
             }
+            return items.Count > 0 || Fail(out error, "MODBUS_WRITE_VALUE_REQUIRED: Write array cannot be empty.");
         }
+        items.Add(writeInput);
+        return true;
     }
 
-    private static void IncrementRetirementCounter(ConnectionRetirementReason reason)
+    private static bool TryEncodeElement(object raw, string dataType, IByteTransform t, out ushort[] registers, out object typedValue, out string error)
     {
-        switch (reason)
+        registers = [];
+        typedValue = 0;
+        if (dataType is "Float" or "Double")
         {
-            case ConnectionRetirementReason.Clear:
-                Interlocked.Increment(ref ClearRetirementCount);
-                break;
-            case ConnectionRetirementReason.Idle:
-                Interlocked.Increment(ref IdleEvictionCount);
-                break;
-            case ConnectionRetirementReason.Capacity:
-                Interlocked.Increment(ref CapacityEvictionCount);
-                break;
-            case ConnectionRetirementReason.Disconnected:
-                Interlocked.Increment(ref DisconnectedRemovalCount);
-                break;
-        }
-    }
-
-    private static void DisposeUnpooledResource(IModbusConnectionResource resource)
-    {
-        try
-        {
-            resource.Dispose();
-        }
-        catch
-        {
-            // A failed or invalidated reservation is unreachable from the pool.
-        }
-    }
-
-    private static void OnPooledEntryDisposed(PooledModbusConnectionEntry entry)
-    {
-        RetiringConnections.TryRemove(entry, out _);
-        Interlocked.Increment(ref DisposedConnectionCount);
-    }
-
-    private enum ConnectionRetirementReason
-    {
-        Clear,
-        Idle,
-        Capacity,
-        Disconnected
-    }
-
-    internal sealed class PooledModbusConnectionEntry
-    {
-        private readonly object _sync = new();
-        private readonly TaskCompletionSource _disposalCompleted =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private DateTimeOffset _lastUsedUtc;
-        private int _leaseCount;
-        private bool _retired;
-        private bool _disposeStarted;
-
-        public PooledModbusConnectionEntry(
-            string connectionKey,
-            IModbusConnectionResource resource,
-            DateTimeOffset nowUtc)
-        {
-            ConnectionKey = connectionKey;
-            Resource = resource;
-            _lastUsedUtc = nowUtc;
-        }
-
-        public string ConnectionKey { get; }
-
-        public IModbusConnectionResource Resource { get; }
-
-        public Task DisposalCompleted => _disposalCompleted.Task;
-
-        public int LeaseCount
-        {
-            get
+            if (!TryParseStrictDouble(raw, out var d, out error)) return false;
+            if (dataType == "Float")
             {
-                lock (_sync)
-                {
-                    return _leaseCount;
-                }
-            }
-        }
-
-        public DateTimeOffset LastUsedUtc
-        {
-            get
-            {
-                lock (_sync)
-                {
-                    return _lastUsedUtc;
-                }
-            }
-        }
-
-        public bool IsRetired
-        {
-            get
-            {
-                lock (_sync)
-                {
-                    return _retired;
-                }
-            }
-        }
-
-        public bool TryAcquireLease(
-            DateTimeOffset nowUtc,
-            bool isNewConnection,
-            out PooledModbusConnectionLease? lease)
-        {
-            lock (_sync)
-            {
-                if (_retired)
-                {
-                    lease = null;
-                    return false;
-                }
-
-                _leaseCount++;
-                _lastUsedUtc = nowUtc;
-                lease = new PooledModbusConnectionLease(this, isNewConnection);
+                var f = (float)d;
+                if (!float.IsFinite(f)) return Fail(out error, "MODBUS_INVALID_WRITE_DATA: Floating-point value overflows 32-bit float.");
+                (registers, typedValue) = (BytesToRegisters(t.GetBytes(f)), f);
                 return true;
             }
+            (registers, typedValue) = (BytesToRegisters(t.GetBytes(d)), d);
+            return true;
         }
 
-        public bool IsIdle(DateTimeOffset nowUtc, TimeSpan maxIdleAge)
+        if (!TryParseStrictInteger(raw, out var n, out error))
+            return Fail(out error, string.IsNullOrEmpty(error) ? $"MODBUS_INVALID_WRITE_DATA: Value '{raw}' is not a valid {dataType} integer." : error);
+
+        (ushort[] Regs, object Typed) encoded = dataType switch
         {
-            lock (_sync)
-            {
-                return !_retired && _leaseCount == 0 && nowUtc - _lastUsedUtc >= maxIdleAge;
-            }
-        }
-
-        public bool CanEvictForCapacity()
-        {
-            lock (_sync)
-            {
-                return !_retired && _leaseCount == 0;
-            }
-        }
-
-        public bool Retire()
-        {
-            var disposeNow = false;
-            lock (_sync)
-            {
-                _retired = true;
-                if (_leaseCount == 0 && !_disposeStarted)
-                {
-                    _disposeStarted = true;
-                    disposeNow = true;
-                }
-            }
-
-            if (disposeNow)
-            {
-                DisposeResource();
-            }
-
-            return disposeNow;
-        }
-
-        public bool ReleaseLease(DateTimeOffset nowUtc)
-        {
-            var disposeNow = false;
-            lock (_sync)
-            {
-                if (_leaseCount <= 0)
-                {
-                    throw new InvalidOperationException("Modbus connection lease count underflow.");
-                }
-
-                _leaseCount--;
-                _lastUsedUtc = nowUtc;
-                if (_retired && _leaseCount == 0 && !_disposeStarted)
-                {
-                    _disposeStarted = true;
-                    disposeNow = true;
-                }
-            }
-
-            if (disposeNow)
-            {
-                DisposeResource();
-            }
-
-            return disposeNow;
-        }
-
-        private void DisposeResource()
-        {
-            try
-            {
-                Resource.Dispose();
-            }
-            catch
-            {
-                // Retirement is complete once the resource is unreachable, even if close fails.
-            }
-            finally
-            {
-                OnPooledEntryDisposed(this);
-                _disposalCompleted.TrySetResult();
-            }
-        }
+            "Byte" when n is >= byte.MinValue and <= byte.MaxValue => (new ushort[] { (byte)n }, (object)(byte)n),
+            "Word" when n is >= ushort.MinValue and <= ushort.MaxValue => (BytesToRegisters(t.GetBytes((ushort)n)), (object)(ushort)n),
+            "Int16" when n is >= short.MinValue and <= short.MaxValue => (BytesToRegisters(t.GetBytes((short)n)), (object)(short)n),
+            "DWord" when n is >= uint.MinValue and <= uint.MaxValue => (BytesToRegisters(t.GetBytes((uint)n)), (object)(uint)n),
+            "Int32" when n is >= int.MinValue and <= int.MaxValue => (BytesToRegisters(t.GetBytes((int)n)), (object)(int)n),
+            "LWord" when n is >= ulong.MinValue and <= ulong.MaxValue => (BytesToRegisters(t.GetBytes((ulong)n)), (object)(ulong)n),
+            "Int64" when n is >= long.MinValue and <= long.MaxValue => (BytesToRegisters(t.GetBytes((long)n)), (object)(long)n),
+            _ => (Array.Empty<ushort>(), (object)0)
+        };
+        if (encoded.Regs.Length == 0) return Fail(out error, $"MODBUS_INVALID_WRITE_DATA: Value '{n}' is out of range for DataType '{dataType}'.");
+        (registers, typedValue) = encoded;
+        return true;
     }
 
-    internal sealed class PooledModbusConnectionLease : IDisposable, IAsyncDisposable
+    private static ushort[] BytesToRegisters(byte[] bytes)
     {
-        private PooledModbusConnectionEntry? _entry;
-
-        internal PooledModbusConnectionLease(PooledModbusConnectionEntry entry, bool isNewConnection)
-        {
-            _entry = entry;
-            Master = entry.Resource.Master;
-            ConnectionKey = entry.ConnectionKey;
-            IsNewConnection = isNewConnection;
-        }
-
-        public IModbusMaster Master { get; }
-
-        public string ConnectionKey { get; }
-
-        public bool IsNewConnection { get; }
-
-        public void Dispose()
-        {
-            DisposeAsync().AsTask().GetAwaiter().GetResult();
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            var entry = Interlocked.Exchange(ref _entry, null);
-            if (entry != null)
-            {
-                await ReleaseConnectionLeaseAsync(entry);
-            }
-        }
+        var regs = new ushort[bytes.Length / 2];
+        for (var i = 0; i < regs.Length; i++) regs[i] = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(i * 2, 2));
+        return regs;
     }
 
-    private sealed class TcpModbusConnectionResource : IModbusConnectionResource
+    private static bool TryReadStrictIntParameter(Operator @operator, string name, int fallback, out int value, out string error)
     {
-        private readonly TcpClient _client;
-        private int _disposed;
-
-        public TcpModbusConnectionResource(TcpClient client, IModbusMaster master)
-        {
-            _client = client;
-            Master = master;
-        }
-
-        public IModbusMaster Master { get; }
-
-        public bool IsConnected =>
-            Volatile.Read(ref _disposed) == 0 &&
-            _client.Connected &&
-            !(_client.Client.Poll(1, SelectMode.SelectRead) && _client.Client.Available == 0);
-
-        public void ApplyTimeouts(int timeoutMs)
-        {
-            _client.ReceiveTimeout = timeoutMs;
-            _client.SendTimeout = timeoutMs;
-        }
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            {
-                return;
-            }
-
-            try
-            {
-                Master.Dispose();
-            }
-            catch
-            {
-            }
-
-            try
-            {
-                _client.Close();
-                _client.Dispose();
-            }
-            catch
-            {
-            }
-        }
+        error = string.Empty;
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var unwrapped = param?.Value != null ? OperatorScalarInputHelper.UnwrapJsonScalar(param.Value) : null;
+        if (unwrapped == null) { value = fallback; return true; }
+        if (TryParseStrictInteger(unwrapped, out var dec, out _) && dec is >= int.MinValue and <= int.MaxValue) { value = (int)dec; return true; }
+        value = default;
+        return Fail(out error, $"MODBUS_INVALID_PARAMETER: Parameter '{name}' must be a valid integer.");
     }
 
-    private sealed class RefCountedSemaphore : IDisposable
+    private static bool TryParseStrictInteger(object raw, out decimal value, out string error)
     {
-        private readonly object _sync = new();
-        private int _refCount;
-        private bool _removed;
-
-        public SemaphoreSlim Semaphore { get; } = new(1, 1);
-
-        public int ReferenceCount
+        value = 0m;
+        error = string.Empty;
+        if (raw is bool) return Fail(out error, "MODBUS_INVALID_WRITE_DATA: Boolean value cannot be written to numeric register.");
+        if (raw is byte or sbyte or short or ushort or int or uint or long or ulong) { value = Convert.ToDecimal(raw, CultureInfo.InvariantCulture); return true; }
+        if (raw is decimal m) { if (decimal.Truncate(m) != m) return false; value = m; return true; }
+        if (raw is float or double)
         {
-            get
-            {
-                lock (_sync)
-                {
-                    return _refCount;
-                }
-            }
+            var d = Convert.ToDouble(raw, CultureInfo.InvariantCulture);
+            if (!double.IsFinite(d)) return Fail(out error, "MODBUS_INVALID_WRITE_DATA: Non-finite floating-point value (NaN/Infinity) is not allowed.");
+            if (Math.Truncate(d) == d && d >= (double)long.MinValue && d <= (double)ulong.MaxValue) { value = (decimal)d; return decimal.Truncate(value) == value; }
+            return false;
         }
-
-        public bool TryAddRef()
+        if (raw is string s)
         {
-            lock (_sync)
-            {
-                if (_removed)
-                {
-                    return false;
-                }
-
-                _refCount++;
-                return true;
-            }
+            var t = s.Trim();
+            if (long.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i64)) { value = i64; return true; }
+            if (ulong.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out var u64)) { value = u64; return true; }
         }
-
-        public bool ReleaseRefAndMarkRemovedIfUnused()
-        {
-            lock (_sync)
-            {
-                if (_refCount <= 0)
-                {
-                    throw new InvalidOperationException("Modbus keyed lock reference count underflow.");
-                }
-
-                _refCount--;
-                if (_refCount != 0)
-                {
-                    return false;
-                }
-
-                _removed = true;
-                return true;
-            }
-        }
-
-        public void Dispose()
-        {
-            Semaphore.Dispose();
-        }
+        return false;
     }
 
-    private static RefCountedSemaphore AcquireRefCountedSemaphore(
-        ConcurrentDictionary<string, RefCountedSemaphore> dictionary,
-        string key)
+    private static bool TryParseStrictDouble(object raw, out double value, out string error)
     {
-        while (true)
-        {
-            var entry = dictionary.GetOrAdd(key, static _ => new RefCountedSemaphore());
-            if (!entry.TryAddRef())
-            {
-                dictionary.TryRemove(new KeyValuePair<string, RefCountedSemaphore>(key, entry));
-                continue;
-            }
-
-            if (dictionary.TryGetValue(key, out var current) && ReferenceEquals(current, entry))
-            {
-                return entry;
-            }
-
-            if (entry.ReleaseRefAndMarkRemovedIfUnused())
-            {
-                entry.Dispose();
-            }
-        }
+        value = 0d;
+        error = string.Empty;
+        if (raw is bool) return Fail(out error, "MODBUS_INVALID_WRITE_DATA: Boolean value cannot be written to floating-point register.");
+        double parsed;
+        if (raw is float or double or decimal or byte or sbyte or short or ushort or int or uint or long or ulong)
+            parsed = Convert.ToDouble(raw, CultureInfo.InvariantCulture);
+        else if (raw is string s && double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out parsed)) { }
+        else return Fail(out error, $"MODBUS_INVALID_WRITE_DATA: Value '{raw}' is not a valid finite number.");
+        if (!double.IsFinite(parsed)) return Fail(out error, "MODBUS_INVALID_WRITE_DATA: Non-finite floating-point value (NaN/Infinity) is not allowed.");
+        value = parsed;
+        return true;
     }
 
-    private static void ReleaseRefCountedSemaphore(
-        ConcurrentDictionary<string, RefCountedSemaphore> dictionary,
-        string key,
-        RefCountedSemaphore entry)
+    private static bool TryParseStrictBool(object raw, out bool value)
     {
-        if (!entry.ReleaseRefAndMarkRemovedIfUnused())
+        value = false;
+        if (raw is bool b) { value = b; return true; }
+        if (raw is string s)
         {
-            return;
+            var t = s.Trim();
+            if (t.Equals("true", StringComparison.OrdinalIgnoreCase) || t == "1") { value = true; return true; }
+            if (t.Equals("false", StringComparison.OrdinalIgnoreCase) || t == "0") { value = false; return true; }
+            return false;
         }
-
-        if (dictionary.TryRemove(new KeyValuePair<string, RefCountedSemaphore>(key, entry)))
+        if (raw is byte or sbyte or short or ushort or int or uint or long or ulong)
         {
-            entry.Dispose();
+            var num = Convert.ToDecimal(raw, CultureInfo.InvariantCulture);
+            if (num is 0m or 1m) { value = num == 1m; return true; }
         }
+        return false;
     }
+
+    private static bool Fail(out string error, string message) { error = message; return false; }
+
+    private static Timer CreateIdleSweepTimer()
+    {
+        var timer = new Timer(static _ => SharedConnectionPool.SweepIdle(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { timer.Dispose(); } catch { } SharedConnectionPool.InvalidateAll(); };
+        return timer;
+    }
+
+    private sealed record WritePayload(bool[]? Coils, ushort[]? Registers, string Summary, object Value);
+    private sealed record ExecutionPlan(string Host, int Port, int UnitId, string FunctionCode, ushort StartAddress, int RequestedCount, ushort ReadPointCount, string DataType, string ByteOrder, int TimeoutMs, object? WriteInput, WritePayload? WritePayload);
+    internal sealed record ModbusDispatchRequest(string Host, int Port, int UnitId, string FunctionCode, int RegisterAddress, int RegisterCount, string DataType, string ByteOrder, object? WriteInput, int TimeoutMs);
+    internal sealed record ModbusExecutionResult(string Response, object Value);
 }

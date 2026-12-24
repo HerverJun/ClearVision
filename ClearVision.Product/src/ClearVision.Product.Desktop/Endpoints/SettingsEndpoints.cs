@@ -152,6 +152,14 @@ public static class SettingsEndpoints
             }
 
             var defaultConfig = reset.Mutation!.Config!;
+            var communicationLifecycle = context.RequestServices.GetService(typeof(ICommunicationLifecycleCoordinator)) as ICommunicationLifecycleCoordinator;
+            if (communicationLifecycle != null)
+            {
+                await communicationLifecycle.OnProfilesUpdatedAsync(
+                    defaultConfig.ExecutionResources,
+                    CancellationToken.None);
+            }
+
             List<AiModelConfig> defaultModels;
             try
             {
@@ -1171,18 +1179,6 @@ public static class SettingsEndpoints
             MergeSecurityConfig(currentConfig.Security, incoming.Security, securityElement);
         }
 
-        if (ShouldMergeSection(request, scope, "communication", "plc") &&
-            TryGetJsonProperty(request, "communication", out _))
-        {
-            currentConfig.Communication = incoming.Communication;
-        }
-
-        if (ShouldMergeSection(request, scope, "tcpCommunication", "tcp") &&
-            TryGetJsonProperty(request, "tcpCommunication", out _))
-        {
-            currentConfig.TcpCommunication = incoming.TcpCommunication;
-        }
-
         if (ShouldMergeSection(request, scope, "features") &&
             TryGetJsonProperty(request, "features", out _))
         {
@@ -1389,22 +1385,6 @@ public static class SettingsEndpoints
             {
                 errors.Add(new AppConfigValidationError("security.loginFailureLockoutCount", "Login failure lockout count must be between 1 and 100."));
             }
-        }
-
-        if (TryGetJsonProperty(request, "communication", out _))
-        {
-            errors.AddRange(PlcSettingsValidator.Validate(candidate.Communication).Errors.Select(issue =>
-                new AppConfigValidationError(
-                    $"communication.{issue.Protocol}.{issue.Section}.{issue.Field}",
-                    issue.Message)));
-        }
-
-        if (TryGetJsonProperty(request, "tcpCommunication", out _))
-        {
-            errors.AddRange(TcpCommunicationConfigValidator.Validate(candidate.TcpCommunication).Errors.Select(issue =>
-                new AppConfigValidationError(
-                    $"tcpCommunication.{issue.ProfileId}.{issue.Section}.{issue.Field}",
-                    issue.Message)));
         }
 
         return errors;

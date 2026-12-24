@@ -169,6 +169,72 @@ public class TextSaveOperatorTests
         Assert.Equal(1, maxActive);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ShouldNormalizeInputPorts_RejectDuplicates_AndEnforceFormatAndEncodingValidation()
+    {
+        var sut = CreateSut();
+        var path = Path.Combine(Path.GetTempPath(), $"cv_textsave_norm_{Guid.NewGuid():N}.txt");
+        try
+        {
+            // 1. 小写 text 归一化并保留框架注入键
+            var validOp = CreateOperator(new Dictionary<string, object>
+            {
+                { "FilePath", path },
+                { "Format", "Text" },
+                { "AppendMode", false },
+                { "AddTimestamp", false },
+                { "Encoding", "UTF8" }
+            });
+            var inputs = new Dictionary<string, object>
+            {
+                ["text"] = "normalized-content",
+                ["__FrameworkKey"] = 99
+            };
+            var okRes = await sut.ExecuteAsync(validOp, inputs);
+            Assert.True(okRes.IsSuccess, okRes.ErrorMessage);
+            Assert.True(inputs.ContainsKey("__FrameworkKey"));
+            Assert.Contains("normalized-content", File.ReadAllText(path));
+
+            // 2. 大小写重复键冲突拦截
+            var dupRes = await sut.ExecuteAsync(validOp, new Dictionary<string, object>
+            {
+                ["Text"] = "a",
+                ["text"] = "b"
+            });
+            Assert.False(dupRes.IsSuccess);
+
+            // 3. 运行期同步拦截非法 Format 与 Encoding，不得落盘
+            var badFormatPath = Path.Combine(Path.GetTempPath(), $"cv_textsave_badfmt_{Guid.NewGuid():N}.txt");
+            var badFormatOp = CreateOperator(new Dictionary<string, object>
+            {
+                { "FilePath", badFormatPath },
+                { "Format", "XML" },
+                { "Encoding", "UTF8" }
+            });
+            var badFormatRes = await sut.ExecuteAsync(badFormatOp, new Dictionary<string, object> { ["Text"] = "nope" });
+            Assert.False(badFormatRes.IsSuccess);
+            Assert.False(File.Exists(badFormatPath));
+
+            var badEncPath = Path.Combine(Path.GetTempPath(), $"cv_textsave_badenc_{Guid.NewGuid():N}.txt");
+            var badEncOp = CreateOperator(new Dictionary<string, object>
+            {
+                { "FilePath", badEncPath },
+                { "Format", "Text" },
+                { "Encoding", "UTF32" }
+            });
+            var badEncRes = await sut.ExecuteAsync(badEncOp, new Dictionary<string, object> { ["Text"] = "nope" });
+            Assert.False(badEncRes.IsSuccess);
+            Assert.False(File.Exists(badEncPath));
+        }
+        finally
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
     private static TextSaveOperator CreateSut()
     {
         return new TextSaveOperator(Substitute.For<ILogger<TextSaveOperator>>());

@@ -12,11 +12,12 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "从 CalibrationBundleV2 JSON 文件加载标定数据并输出强类型结果。",
     CategoryId = OperatorCategoryId.CalibrationAndCoordinates,
     IconName = "file-open",
-    Keywords = new[] { "calibration", "bundle", "json", "v2" }
+    Keywords = new[] { "calibration", "bundle", "json", "v2" },
+    Version = "1.0.1"
 )]
 [AlgorithmInfo(
     Name = "CalibrationBundleV2 标定包加载与契约反序列化",
-    CoreApi = "File.ReadAllText -> CalibrationBundleV2Json.TryDeserialize",
+    CoreApi = "File.ReadAllTextAsync -> CalibrationBundleV2Json.TryDeserialize",
     ImplementationStrategy = "从本地磁盘读取 UTF-8 JSON 标定包文件，校验并反序列化为强类型 CalibrationBundleV2 对象，同时输出原始 JSON 文本、强类型标定包与质量门禁通过标记（Quality.Accepted）。",
     TimeComplexity = "O(L)（L 为标定 JSON 文件字节长度）",
     TypicalLatency = "< 1 ms（本地小文件同步读取与 JSON 解析）",
@@ -38,28 +39,30 @@ public class CalibrationLoaderOperator : OperatorBase
     {
     }
 
-    protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
+    protected override async Task<OperatorExecutionOutput> ExecuteCoreAsync(
         Operator @operator,
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var filePath = GetStringParam(@operator, "FilePath", string.Empty);
         if (string.IsNullOrWhiteSpace(filePath))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("FilePath is required."));
+            return OperatorExecutionOutput.Failure("FilePath is required.");
         }
 
         if (!File.Exists(filePath))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure($"Calibration file not found: {filePath}"));
+            return OperatorExecutionOutput.Failure($"Calibration file not found: {filePath}");
         }
 
         try
         {
-            var json = File.ReadAllText(filePath);
+            var json = await File.ReadAllTextAsync(filePath, cancellationToken);
             if (!CalibrationBundleV2Json.TryDeserialize(json, out var bundle, out var error))
             {
-                return Task.FromResult(OperatorExecutionOutput.Failure($"Invalid CalibrationBundleV2: {error}"));
+                return OperatorExecutionOutput.Failure($"Invalid CalibrationBundleV2: {error}");
             }
 
             var output = new Dictionary<string, object>
@@ -69,12 +72,16 @@ public class CalibrationLoaderOperator : OperatorBase
                 ["Accepted"] = bundle.Quality.Accepted
             };
 
-            return Task.FromResult(OperatorExecutionOutput.Success(output));
+            return OperatorExecutionOutput.Success(output);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Failed to load calibration bundle from {FilePath}", filePath);
-            return Task.FromResult(OperatorExecutionOutput.Failure($"Failed to load calibration bundle: {ex.Message}"));
+            return OperatorExecutionOutput.Failure($"Failed to load calibration bundle: {ex.Message}");
         }
     }
 

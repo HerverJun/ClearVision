@@ -1,12 +1,15 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Outcomes;
+using ClearVision.Product.Core.Services;
 using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Runtime;
 using ClearVision.Product.Runtime.Abstractions;
@@ -20,6 +23,12 @@ public sealed class StationSyncHostedService : BackgroundService
 {
     private const string ResultBackpressureDiagnosticCode = "StationResultBackpressure";
     private const string ResultSpoolPersistFailedDiagnosticCode = "StationResultSpoolPersistFailed";
+    private const int MaxSubGraphDepth = 16;
+    private static readonly JsonSerializerOptions SubGraphJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: true) }
+    };
     private static readonly HashSet<OperatorType> PlcOperatorTypes =
     [
         OperatorType.ModbusCommunication,
@@ -40,6 +49,8 @@ public sealed class StationSyncHostedService : BackgroundService
     private readonly StationSiteProfileStore _siteProfileStore;
     private readonly StationSyncSettingsStore _syncSettingsStore;
     private readonly ICameraManager _cameraManager;
+    private readonly IExecutionResourceProfileResolver? _profileResolver;
+    private readonly ICommunicationLifecycleCoordinator? _lifecycleCoordinator;
     private readonly StationSyncOptions _options;
     private readonly ILogger<StationSyncHostedService> _logger;
     private readonly Channel<StationResultSummaryDto> _resultIngressChannel;
@@ -83,7 +94,9 @@ public sealed class StationSyncHostedService : BackgroundService
         StationSyncSettingsStore syncSettingsStore,
         ICameraManager cameraManager,
         IOptions<StationSyncOptions> options,
-        ILogger<StationSyncHostedService> logger)
+        ILogger<StationSyncHostedService> logger,
+        IExecutionResourceProfileResolver? profileResolver = null,
+        ICommunicationLifecycleCoordinator? lifecycleCoordinator = null)
     {
         _runtimeHost = runtimeHost;
         _identityResolver = identityResolver;
@@ -97,6 +110,8 @@ public sealed class StationSyncHostedService : BackgroundService
         _siteProfileStore = siteProfileStore;
         _syncSettingsStore = syncSettingsStore;
         _cameraManager = cameraManager;
+        _profileResolver = profileResolver;
+        _lifecycleCoordinator = lifecycleCoordinator;
         _options = options.Value;
         _logger = logger;
         _resultIngressChannel = Channel.CreateBounded<StationResultSummaryDto>(
@@ -1438,20 +1453,55 @@ public sealed class StationSyncHostedService : BackgroundService
             $"commandResultDegraded={commandResultSpool.Degraded}; diskFreeMb={diskFreeMb}; {trimmingText}failedResultSpoolWrites={dropped}";
     }
 
-    private static string BuildPlcStatusSummary(RuntimePackage? package, RuntimeHostSnapshot snapshot)
+    private string BuildPlcStatusSummary(RuntimePackage? package, RuntimeHostSnapshot snapshot)
     {
-        return BuildPlcStatusSummaryCore(
-            package,
-            snapshot,
-            PlcCommunicationOperatorBase.GetConnectionStateSnapshot(),
-            ModbusCommunicationOperator.GetConnectionStateSnapshot());
+        var states = _lifecycleCoordinator != null
+            ? NormalizeConnectionStateSnapshot(_lifecycleCoordinator.GetPlcConnectionStateSnapshot())
+            : MergeFallbackPlcConnectionStates(
+                PlcCommunicationOperatorBase.GetConnectionStateSnapshot(),
+                ModbusCommunicationOperator.GetConnectionStateSnapshot());
+
+        return BuildPlcStatusSummaryCore(package, snapshot, states, _profileResolver);
+    }
+
+    private static IReadOnlyDictionary<string, bool> NormalizeConnectionStateSnapshot(
+        IReadOnlyDictionary<string, bool> snapshot)
+    {
+        var normalized = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in snapshot)
+        {
+            normalized[pair.Key] = pair.Value;
+        }
+
+        return normalized;
+    }
+
+    private static IReadOnlyDictionary<string, bool> MergeFallbackPlcConnectionStates(
+        IReadOnlyDictionary<string, bool> industrialConnectionStates,
+        IReadOnlyDictionary<string, bool> modbusConnectionStates)
+    {
+        var combined = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in industrialConnectionStates)
+        {
+            combined[pair.Key] = pair.Value;
+        }
+
+        foreach (var pair in modbusConnectionStates)
+        {
+            var key = pair.Key.StartsWith("MODBUS:", StringComparison.OrdinalIgnoreCase)
+                ? pair.Key
+                : $"MODBUS:{pair.Key}";
+            combined[key] = pair.Value;
+        }
+
+        return combined;
     }
 
     private static string BuildPlcStatusSummaryCore(
         RuntimePackage? package,
         RuntimeHostSnapshot snapshot,
-        IReadOnlyDictionary<string, bool> industrialConnectionStates,
-        IReadOnlyDictionary<string, bool> modbusConnectionStates)
+        IReadOnlyDictionary<string, bool> connectionStates,
+        IExecutionResourceProfileResolver? profileResolver)
     {
         if (package?.Flow == null || snapshot.PackageId == null)
         {
@@ -1468,16 +1518,15 @@ public sealed class StationSyncHostedService : BackgroundService
             return $"Disconnected: runtime host state is {snapshot.State}.";
         }
 
-        var plcOperators = package.Flow.Operators
-            .Where(op => op.IsEnabled && PlcOperatorTypes.Contains(OperatorTypeAliasResolver.Resolve(op.Type)))
-            .ToList();
+        var plcOperators = EnumerateEnabledPlcOperators(package.Flow);
         if (plcOperators.Count == 0)
         {
             return "NotConfigured: current flow does not contain an enabled PLC communication operator.";
         }
 
+        var lookup = NormalizeConnectionStateSnapshot(connectionStates);
         var probes = plcOperators
-            .Select(op => BuildPlcStatusProbe(op, industrialConnectionStates, modbusConnectionStates))
+            .Select(op => BuildPlcStatusProbe(op, lookup, profileResolver))
             .ToList();
         var connectedCount = probes.Count(probe => probe.HasRuntimeState && probe.IsConnected);
         var disconnected = probes.Where(probe => probe.HasRuntimeState && !probe.IsConnected).ToList();
@@ -1503,28 +1552,113 @@ public sealed class StationSyncHostedService : BackgroundService
         return $"Connected: PLC online {connectedCount} / total {probes.Count}.";
     }
 
+    private static List<OperatorDto> EnumerateEnabledPlcOperators(OperatorFlowDto flow, int depth = 0)
+    {
+        var result = new List<OperatorDto>();
+        if (depth > MaxSubGraphDepth || flow.Operators == null)
+        {
+            return result;
+        }
+
+        foreach (var op in flow.Operators)
+        {
+            if (op == null || !op.IsEnabled)
+            {
+                continue;
+            }
+
+            var resolvedType = OperatorTypeAliasResolver.Resolve(op.Type);
+            if (PlcOperatorTypes.Contains(resolvedType))
+            {
+                result.Add(op);
+            }
+            else if (resolvedType == OperatorType.ForEach && TryExtractForEachSubGraph(op, out var subGraph) && subGraph != null)
+            {
+                result.AddRange(EnumerateEnabledPlcOperators(subGraph, depth + 1));
+            }
+        }
+
+        return result;
+    }
+
+    private static bool TryExtractForEachSubGraph(OperatorDto forEachOperator, out OperatorFlowDto? subGraph)
+    {
+        subGraph = null;
+        var parameter = forEachOperator.Parameters.FirstOrDefault(item =>
+            string.Equals(item.Name, "SubGraph", StringComparison.OrdinalIgnoreCase));
+        var raw = parameter?.Value ?? parameter?.DefaultValue;
+        if (raw == null)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (raw is OperatorFlowDto directFlow)
+            {
+                subGraph = directFlow;
+                return true;
+            }
+
+            if (raw is string text)
+            {
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    return false;
+                }
+
+                subGraph = JsonSerializer.Deserialize<OperatorFlowDto>(text, SubGraphJsonOptions);
+                return subGraph != null;
+            }
+
+            if (raw is JsonElement element)
+            {
+                if (element.ValueKind == JsonValueKind.String)
+                {
+                    var nestedJson = element.GetString();
+                    if (string.IsNullOrWhiteSpace(nestedJson))
+                    {
+                        return false;
+                    }
+
+                    subGraph = JsonSerializer.Deserialize<OperatorFlowDto>(nestedJson, SubGraphJsonOptions);
+                    return subGraph != null;
+                }
+
+                if (element.ValueKind == JsonValueKind.Object)
+                {
+                    subGraph = element.Deserialize<OperatorFlowDto>(SubGraphJsonOptions);
+                    return subGraph != null;
+                }
+            }
+        }
+        catch
+        {
+            return false;
+        }
+
+        return false;
+    }
+
     private static PlcStatusProbe BuildPlcStatusProbe(
         OperatorDto plcOperator,
-        IReadOnlyDictionary<string, bool> industrialConnectionStates,
-        IReadOnlyDictionary<string, bool> modbusConnectionStates)
+        IReadOnlyDictionary<string, bool> connectionStates,
+        IExecutionResourceProfileResolver? profileResolver)
     {
         var type = OperatorTypeAliasResolver.Resolve(plcOperator.Type);
         var operatorName = string.IsNullOrWhiteSpace(plcOperator.Name)
             ? type.ToString()
             : plcOperator.Name.Trim();
-        var connectionKey = BuildPlcConnectionKey(plcOperator, type);
+        var connectionKey = BuildPlcConnectionKey(plcOperator, type, profileResolver, out var unresolvedReason);
         if (string.IsNullOrWhiteSpace(connectionKey))
         {
             return new PlcStatusProbe(
                 false,
                 false,
-                $"{operatorName}: PLC connection parameters are incomplete.");
+                $"{operatorName}: {unresolvedReason ?? "PLC profile is incomplete."}");
         }
 
-        var states = type == OperatorType.ModbusCommunication
-            ? modbusConnectionStates
-            : industrialConnectionStates;
-        if (!states.TryGetValue(connectionKey, out var isConnected))
+        if (!connectionStates.TryGetValue(connectionKey, out var isConnected))
         {
             return new PlcStatusProbe(
                 false,
@@ -1538,36 +1672,77 @@ public sealed class StationSyncHostedService : BackgroundService
             $"{operatorName}: {GetPlcProtocolLabel(type)} {connectionKey}");
     }
 
-    private static string? BuildPlcConnectionKey(OperatorDto plcOperator, OperatorType type)
+    private static string? BuildPlcConnectionKey(
+        OperatorDto plcOperator,
+        OperatorType type,
+        IExecutionResourceProfileResolver? profileResolver,
+        out string? unresolvedReason)
     {
-        var ipAddress = GetParameterString(plcOperator, "IpAddress", string.Empty);
-        var port = GetParameterInt(plcOperator, "Port", GetDefaultPlcPort(type));
-        if (string.IsNullOrWhiteSpace(ipAddress) || port <= 0)
+        unresolvedReason = null;
+        var profileId = GetParameterString(plcOperator, "ProfileId", string.Empty);
+        if (string.IsNullOrWhiteSpace(profileId))
         {
+            unresolvedReason = "ProfileId is not configured.";
             return null;
         }
 
-        return type switch
+        if (profileResolver == null)
         {
-            OperatorType.SiemensS7Communication => BuildS7ConnectionKey(plcOperator, ipAddress, port),
-            OperatorType.MitsubishiMcCommunication => $"MC:{ipAddress}:{port}",
-            OperatorType.OmronFinsCommunication => $"FINS:{ipAddress}:{port}",
-            OperatorType.ModbusCommunication => $"{ipAddress}:{port}",
+            unresolvedReason = $"PLC profile resolver is unavailable for '{profileId}'.";
+            return null;
+        }
+
+        var resolution = profileResolver.ResolvePlcEndpoint(profileId);
+        if (!resolution.Resolved || resolution.Resource == null)
+        {
+            unresolvedReason = $"PLC profile '{profileId}' unavailable ({resolution.Code}).";
+            return null;
+        }
+
+        var endpoint = resolution.Resource;
+        if (string.IsNullOrWhiteSpace(endpoint.Host) || endpoint.Port is < 1 or > 65535)
+        {
+            unresolvedReason = $"PLC profile '{profileId}' endpoint is incomplete.";
+            return null;
+        }
+
+        var expectedProtocol = GetExpectedPlcProtocol(type);
+        if (expectedProtocol == null ||
+            !string.Equals(endpoint.Protocol, expectedProtocol, StringComparison.OrdinalIgnoreCase))
+        {
+            unresolvedReason = $"PLC profile '{profileId}' protocol '{endpoint.Protocol}' does not match {type}.";
+            return null;
+        }
+
+        return expectedProtocol switch
+        {
+            ExecutionPlcProtocols.SiemensS7 =>
+                $"S7:{endpoint.Host}:{endpoint.Port}:{NormalizeS7CpuType(endpoint.CpuType)}:{endpoint.Rack}:{endpoint.Slot}",
+            ExecutionPlcProtocols.MitsubishiMc => $"MC:{endpoint.Host}:{endpoint.Port}",
+            ExecutionPlcProtocols.OmronFins => $"FINS:{endpoint.Host}:{endpoint.Port}",
+            ExecutionPlcProtocols.ModbusTcp => $"MODBUS:{endpoint.Host}:{endpoint.Port}",
             _ => null
         };
     }
 
-    private static string BuildS7ConnectionKey(OperatorDto plcOperator, string ipAddress, int port)
+    private static string? GetExpectedPlcProtocol(OperatorType type)
     {
-        var cpuType = NormalizeS7CpuType(GetParameterString(plcOperator, "CpuType", "S71200"));
-        var rack = GetParameterInt(plcOperator, "Rack", 0);
-        var slot = GetParameterInt(plcOperator, "Slot", 1);
-        return $"S7:{ipAddress}:{port}:{cpuType}:{rack}:{slot}";
+        return type switch
+        {
+            OperatorType.SiemensS7Communication => ExecutionPlcProtocols.SiemensS7,
+            OperatorType.MitsubishiMcCommunication => ExecutionPlcProtocols.MitsubishiMc,
+            OperatorType.OmronFinsCommunication => ExecutionPlcProtocols.OmronFins,
+            OperatorType.ModbusCommunication => ExecutionPlcProtocols.ModbusTcp,
+            _ => null
+        };
     }
 
     private static string NormalizeS7CpuType(string? value)
     {
-        var normalized = NormalizeOptionValue(value, "S71200").ToUpperInvariant();
+        var normalized = NormalizeOptionValue(value, "S71200")
+            .Replace("-", string.Empty, StringComparison.Ordinal)
+            .Replace(" ", string.Empty, StringComparison.Ordinal)
+            .ToUpperInvariant();
         return normalized switch
         {
             "S7200" => "S7200",
@@ -1576,18 +1751,6 @@ public sealed class StationSyncHostedService : BackgroundService
             "S7400" => "S7400",
             "S71500" => "S71500",
             _ => "S71200"
-        };
-    }
-
-    private static int GetDefaultPlcPort(OperatorType type)
-    {
-        return type switch
-        {
-            OperatorType.SiemensS7Communication => 102,
-            OperatorType.MitsubishiMcCommunication => 5002,
-            OperatorType.OmronFinsCommunication => 9600,
-            OperatorType.ModbusCommunication => 502,
-            _ => 0
         };
     }
 
@@ -1601,34 +1764,6 @@ public sealed class StationSyncHostedService : BackgroundService
             OperatorType.ModbusCommunication => "Modbus",
             _ => type.ToString()
         };
-    }
-
-    private static int GetParameterInt(OperatorDto op, string parameterName, int fallback)
-    {
-        var parameter = op.Parameters.FirstOrDefault(item => string.Equals(item.Name, parameterName, StringComparison.OrdinalIgnoreCase));
-        var value = parameter?.Value ?? parameter?.DefaultValue;
-        if (value == null)
-        {
-            return fallback;
-        }
-
-        if (value is JsonElement element)
-        {
-            if (element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out var jsonNumber))
-            {
-                return jsonNumber;
-            }
-
-            if (element.ValueKind == JsonValueKind.String &&
-                int.TryParse(element.GetString(), out var jsonTextNumber))
-            {
-                return jsonTextNumber;
-            }
-        }
-
-        return int.TryParse(value.ToString(), out var parsed)
-            ? parsed
-            : fallback;
     }
 
     private sealed record PlcStatusProbe(bool HasRuntimeState, bool IsConnected, string Detail);
