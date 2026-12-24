@@ -492,6 +492,34 @@
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
 }
 
+/* Subtle indeterminate top progress sheen for Results analytics refresh */
+@keyframes cv-results-bar-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+.cv-results-loading-bar {
+  position: relative;
+  overflow: hidden;
+}
+.cv-results-loading-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 34%;
+  background: linear-gradient(90deg, transparent, var(--cv-info), transparent);
+  animation: cv-results-bar-sweep 1.25s ease-in-out infinite;
+}
+
+.cv-chip-enter-active,
+.cv-chip-leave-active {
+  transition: opacity var(--cv-dur-fast) ease, transform var(--cv-dur-fast) var(--cv-ease-out);
+}
+.cv-chip-enter-from,
+.cv-chip-leave-to {
+  opacity: 0;
+  transform: translateY(-3px) scale(0.96);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cv-overlay-anim,
   .cv-dialog-anim,
@@ -509,8 +537,13 @@
   .cv-ai-shimmer-text,
   .cv-ai-step-enter,
   .cv-optical-aura,
-  .cv-ai-hero-aura {
+  .cv-ai-hero-aura,
+  .cv-results-loading-bar::after {
     animation: none !important;
+  }
+  .cv-chip-enter-active,
+  .cv-chip-leave-active {
+    transition: none !important;
   }
   .cv-ai-shimmer-text {
     background: none;

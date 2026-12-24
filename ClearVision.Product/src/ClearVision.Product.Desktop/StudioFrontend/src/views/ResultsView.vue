@@ -11,6 +11,7 @@ import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 import ResultsFilterBar from '@/components/results/ResultsFilterBar.vue';
+import ResultsKpiStrip from '@/components/results/ResultsKpiStrip.vue';
 import ResultsTrendCharts from '@/components/results/ResultsTrendCharts.vue';
 import ResultsTable from '@/components/results/ResultsTable.vue';
 import ResultDetailDrawer from '@/components/results/ResultDetailDrawer.vue';
@@ -34,11 +35,6 @@ const canReadResults = computed(
 );
 
 const isLoading = computed(() => resultsStore.loadingList || resultsStore.loadingAnalytics);
-
-const yieldRateDisplay = computed(() => {
-  if (resultsStore.statistics.validDecisions <= 0) return '--';
-  return `${(resultsStore.statistics.yieldRate * 100).toFixed(1)}%`;
-});
 
 async function initializeData(): Promise<void> {
   if (!canReadResults.value) return;
@@ -139,6 +135,14 @@ async function handleApplyPreset(preset: ResultsTimePreset): Promise<void> {
 }
 
 async function handleRestore7dWindow(): Promise<void> {
+  resultsStore.applyTimePreset('7d');
+  await resultsStore.query(0);
+}
+
+async function handleResetAdvancedFilters(): Promise<void> {
+  resultsStore.filters.status = 'all';
+  resultsStore.filters.defectType = 'all';
+  resultsStore.filters.diagnosticCode = '';
   resultsStore.applyTimePreset('7d');
   await resultsStore.query(0);
 }
@@ -254,6 +258,7 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
           @update:diagnostic-code="resultsStore.filters.diagnosticCode = $event"
           @update:time-range="handleTimeRangeUpdate"
           @apply-preset="handleApplyPreset"
+          @reset-advanced="handleResetAdvancedFilters"
           @search="resultsStore.query(0)"
           @export-current-page="handleExportCurrentPage"
         />
@@ -285,46 +290,8 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
           <span>{{ resultsStore.listError || resultsStore.analyticsError }}</span>
         </div>
 
-        <!-- KPI 概览条 -->
-        <section class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" data-testid="results-kpi-strip">
-          <div class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
-            <div class="text-[13px] text-fg-subtle">总检测次数</div>
-            <div class="mt-1 text-2xl font-bold text-fg tabular-nums">
-              {{ resultsStore.statistics.total.toLocaleString() }}
-            </div>
-          </div>
-
-          <div class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
-            <div class="text-[13px] text-fg-subtle">有效判定良率</div>
-            <div class="mt-1 text-2xl font-bold text-ok-soft-fg tabular-nums">{{ yieldRateDisplay }}</div>
-          </div>
-
-          <div class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
-            <div class="text-[13px] text-fg-subtle">OK / NG</div>
-            <div class="mt-1 text-2xl font-bold tabular-nums">
-              <span class="text-ok-soft-fg">{{ resultsStore.statistics.ok.toLocaleString() }}</span>
-              <span class="mx-1 text-fg-subtle font-normal">/</span>
-              <span class="text-ng-soft-fg">{{ resultsStore.statistics.ng.toLocaleString() }}</span>
-            </div>
-          </div>
-
-          <div class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
-            <div class="text-[13px] text-fg-subtle">执行失败 / 无效</div>
-            <div class="mt-1 text-2xl font-bold text-warn-soft-fg tabular-nums">
-              {{ resultsStore.statistics.executionFailures.toLocaleString() }}
-              <span class="text-sm font-normal text-fg-subtle">
-                / {{ resultsStore.statistics.invalid + resultsStore.statistics.undetermined }}
-              </span>
-            </div>
-          </div>
-
-          <div class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
-            <div class="text-[13px] text-fg-subtle">平均耗时</div>
-            <div class="mt-1 text-2xl font-bold text-fg tabular-nums">
-              {{ resultsStore.statistics.avgTime }} <span class="text-sm font-normal text-fg-subtle">ms</span>
-            </div>
-          </div>
-        </section>
+        <!-- 无缝一体 KPI 指标横带（动态滚动数字 + 分段占比条） -->
+        <ResultsKpiStrip :statistics="resultsStore.statistics" :loading="isLoading" />
 
         <!-- 纯 SVG 趋势与分布图 -->
         <ResultsTrendCharts

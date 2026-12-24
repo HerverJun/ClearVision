@@ -161,7 +161,10 @@ export function buildTrendChartOption(
 
   return {
     animation: !reducedMotion,
-    animationDuration: 240,
+    animationDuration: 520,
+    animationEasing: 'cubicOut',
+    animationDurationUpdate: 380,
+    animationEasingUpdate: 'cubicOut',
     backgroundColor: 'transparent',
     grid: {
       top: 32,
@@ -359,7 +362,10 @@ export function buildDefectChartOption(
 
   return {
     animation: !reducedMotion,
-    animationDuration: 220,
+    animationDuration: 480,
+    animationEasing: 'cubicOut',
+    animationDurationUpdate: 360,
+    animationEasingUpdate: 'cubicOut',
     backgroundColor: 'transparent',
     grid: {
       top: 8,
