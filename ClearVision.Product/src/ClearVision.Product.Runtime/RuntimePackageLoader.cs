@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ProjectVariables;
@@ -343,20 +344,10 @@ public sealed class RuntimePackageLoader
                     parameter.Name.Equals("SubGraph", StringComparison.OrdinalIgnoreCase))
                 {
                     var subGraphJson = NormalizeScalar(parameter.Value);
-                    if (!string.IsNullOrWhiteSpace(subGraphJson))
+                    if (!string.IsNullOrWhiteSpace(subGraphJson) &&
+                        TryRebaseSubGraphJson(subGraphJson, packageRoot, depth + 1, out var updatedSubGraphJson))
                     {
-                        try
-                        {
-                            var subFlow = JsonSerializer.Deserialize<OperatorFlowDto>(subGraphJson, RuntimeJson.SerializerOptions);
-                            if (subFlow != null)
-                            {
-                                RebasePackageRelativeFileParameters(subFlow, packageRoot, depth + 1);
-                                parameter.Value = JsonSerializer.Serialize(subFlow, RuntimeJson.SerializerOptions);
-                            }
-                        }
-                        catch (JsonException)
-                        {
-                        }
+                        parameter.Value = updatedSubGraphJson;
                     }
 
                     continue;
@@ -382,15 +373,231 @@ public sealed class RuntimePackageLoader
         }
     }
 
-    private static bool IsOutputFileParameter(OperatorDto op, ParameterDto parameter)
+    private static bool TryRebaseSubGraphJson(
+        string subGraphJson,
+        string packageRoot,
+        int depth,
+        out string updatedJson)
     {
-        return (op.Type == OperatorType.ImageSave &&
-                (parameter.Name.Equals("Directory", StringComparison.OrdinalIgnoreCase) ||
-                 parameter.Name.Equals("FolderPath", StringComparison.OrdinalIgnoreCase))) ||
-               (op.Type == OperatorType.TextSave &&
-                parameter.Name.Equals("FilePath", StringComparison.OrdinalIgnoreCase)) ||
-               (op.Type == OperatorType.ResultOutput &&
-                parameter.Name.Equals("SaveToFile", StringComparison.OrdinalIgnoreCase));
+        updatedJson = subGraphJson;
+        if (depth > MaxSubGraphDepth)
+        {
+            return false;
+        }
+
+        JsonNode? rootNode;
+        try
+        {
+            rootNode = JsonNode.Parse(subGraphJson);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        if (rootNode is not JsonObject rootObj)
+        {
+            return false;
+        }
+
+        var operatorsArray = GetJsonArrayIgnoreCase(rootObj, "Operators", "Nodes");
+        if (operatorsArray == null)
+        {
+            return false;
+        }
+
+        var modified = false;
+        foreach (var item in operatorsArray)
+        {
+            if (item is not JsonObject opObj)
+            {
+                continue;
+            }
+
+            var opType = TryReadOperatorType(opObj);
+            var parametersArray = GetJsonArrayIgnoreCase(opObj, "Parameters");
+            if (parametersArray == null)
+            {
+                continue;
+            }
+
+            foreach (var paramItem in parametersArray)
+            {
+                if (paramItem is not JsonObject paramObj)
+                {
+                    continue;
+                }
+
+                var paramName = GetJsonStringIgnoreCase(paramObj, "Name") ?? string.Empty;
+                var dataType = GetJsonStringIgnoreCase(paramObj, "DataType") ?? string.Empty;
+
+                if (opType == OperatorType.ForEach &&
+                    paramName.Equals("SubGraph", StringComparison.OrdinalIgnoreCase))
+                {
+                    var nestedJson = GetJsonScalarStringIgnoreCase(paramObj, "Value");
+                    if (!string.IsNullOrWhiteSpace(nestedJson) &&
+                        TryRebaseSubGraphJson(nestedJson, packageRoot, depth + 1, out var updatedNestedJson))
+                    {
+                        SetJsonPropertyIgnoreCase(paramObj, "Value", JsonValue.Create(updatedNestedJson));
+                        modified = true;
+                    }
+
+                    continue;
+                }
+
+                if (IsOutputFileParameterName(opType, paramName) ||
+                    !LooksLikeFileParameterMetadata(paramName, dataType))
+                {
+                    continue;
+                }
+
+                var originalValueText = GetJsonScalarStringIgnoreCase(paramObj, "Value");
+                if (!string.IsNullOrWhiteSpace(originalValueText) &&
+                    !Path.IsPathFullyQualified(originalValueText))
+                {
+                    var rebased = RuntimePathGuard.ResolveChildPath(packageRoot, originalValueText);
+                    SetJsonPropertyIgnoreCase(paramObj, "Value", JsonValue.Create(rebased));
+                    modified = true;
+                }
+
+                var defaultText = GetJsonScalarStringIgnoreCase(paramObj, "DefaultValue");
+                if (!string.IsNullOrWhiteSpace(defaultText) &&
+                    !Path.IsPathFullyQualified(defaultText) &&
+                    ((!string.IsNullOrWhiteSpace(originalValueText) &&
+                      string.Equals(defaultText, originalValueText, StringComparison.OrdinalIgnoreCase)) ||
+                     IsPackagedResourceRelativePath(defaultText)))
+                {
+                    var rebasedDefault = RuntimePathGuard.ResolveChildPath(packageRoot, defaultText);
+                    SetJsonPropertyIgnoreCase(paramObj, "DefaultValue", JsonValue.Create(rebasedDefault));
+                    modified = true;
+                }
+            }
+        }
+
+        if (!modified)
+        {
+            return false;
+        }
+
+        updatedJson = rootObj.ToJsonString(RuntimeJson.SerializerOptions);
+        return true;
+    }
+
+    private static bool IsOutputFileParameter(OperatorDto op, ParameterDto parameter) =>
+        IsOutputFileParameterName(op.Type, parameter.Name);
+
+    private static bool IsOutputFileParameterName(OperatorType? opType, string parameterName)
+    {
+        return (opType == OperatorType.ImageSave &&
+                (parameterName.Equals("Directory", StringComparison.OrdinalIgnoreCase) ||
+                 parameterName.Equals("FolderPath", StringComparison.OrdinalIgnoreCase))) ||
+               (opType == OperatorType.TextSave &&
+                parameterName.Equals("FilePath", StringComparison.OrdinalIgnoreCase)) ||
+               (opType == OperatorType.ResultOutput &&
+                parameterName.Equals("SaveToFile", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool LooksLikeFileParameterMetadata(string name, string dataType)
+    {
+        return dataType.Equals("file", StringComparison.OrdinalIgnoreCase) ||
+               dataType.Equals("filepath", StringComparison.OrdinalIgnoreCase) ||
+               dataType.Equals("folder", StringComparison.OrdinalIgnoreCase) ||
+               dataType.Equals("directory", StringComparison.OrdinalIgnoreCase) ||
+               dataType.Equals("model", StringComparison.OrdinalIgnoreCase) ||
+               dataType.Equals("weights", StringComparison.OrdinalIgnoreCase) ||
+               dataType.Equals("onnx", StringComparison.OrdinalIgnoreCase) ||
+               dataType.Equals("calibration", StringComparison.OrdinalIgnoreCase) ||
+               name.EndsWith("Path", StringComparison.OrdinalIgnoreCase) ||
+               name.EndsWith("Directory", StringComparison.OrdinalIgnoreCase) ||
+               name.EndsWith("Folder", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static JsonArray? GetJsonArrayIgnoreCase(JsonObject obj, params string[] names)
+    {
+        foreach (var pair in obj)
+        {
+            if (names.Any(name => pair.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) &&
+                pair.Value is JsonArray array)
+            {
+                return array;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? GetJsonStringIgnoreCase(JsonObject obj, string propertyName)
+    {
+        foreach (var pair in obj)
+        {
+            if (pair.Key.Equals(propertyName, StringComparison.OrdinalIgnoreCase) &&
+                pair.Value is JsonValue value &&
+                value.TryGetValue<string>(out var text))
+            {
+                return text;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? GetJsonScalarStringIgnoreCase(JsonObject obj, string propertyName)
+    {
+        foreach (var pair in obj)
+        {
+            if (!pair.Key.Equals(propertyName, StringComparison.OrdinalIgnoreCase) || pair.Value == null)
+            {
+                continue;
+            }
+
+            if (pair.Value is JsonValue value && value.TryGetValue<string>(out var text))
+            {
+                return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+            }
+
+            return null;
+        }
+
+        return null;
+    }
+
+    private static void SetJsonPropertyIgnoreCase(JsonObject obj, string preferredName, JsonNode? value)
+    {
+        foreach (var pair in obj.ToList())
+        {
+            if (pair.Key.Equals(preferredName, StringComparison.OrdinalIgnoreCase))
+            {
+                obj[pair.Key] = value;
+                return;
+            }
+        }
+
+        obj[preferredName] = value;
+    }
+
+    private static OperatorType? TryReadOperatorType(JsonObject opObj)
+    {
+        foreach (var pair in opObj)
+        {
+            if (!pair.Key.Equals("Type", StringComparison.OrdinalIgnoreCase) || pair.Value is not JsonValue value)
+            {
+                continue;
+            }
+
+            if (value.TryGetValue<string>(out var text) &&
+                Enum.TryParse<OperatorType>(text, ignoreCase: true, out var parsedFromName))
+            {
+                return parsedFromName;
+            }
+
+            if (value.TryGetValue<int>(out var numeric) &&
+                Enum.IsDefined(typeof(OperatorType), numeric))
+            {
+                return (OperatorType)numeric;
+            }
+        }
+
+        return null;
     }
 
     private static bool IsPackagedResourceRelativePath(string path)

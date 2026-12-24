@@ -297,8 +297,8 @@ public sealed class RuntimeAuditFixesTests
         {
             var nestedModelPath = Path.Combine(root, "nested-model.bin");
             await File.WriteAllBytesAsync(nestedModelPath, [7, 8, 9, 10]);
-            var nonExistentOutputDir = Path.Combine(root, "never-created-ng-output");
-            var nonExistentOutputFile = Path.Combine(root, "never-created-dir", "result.txt");
+            var nonExistentOutputDir = @"C:\ClearVision\NG_Images\never-created-output";
+            var nonExistentOutputFile = @"C:\ClearVision\NG_Images\never-created-dir\result.txt";
 
             var subFlow = new OperatorFlowDto
             {
@@ -403,6 +403,92 @@ public sealed class RuntimeAuditFixesTests
             var rebasedModelPath = rebasedSubFlow.Operators.Single().Parameters.Single(p => p.Name == "ModelPath").Value!.ToString()!;
             rebasedModelPath.Should().StartWith(package.RootPath);
             File.Exists(rebasedModelPath).Should().BeTrue();
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task PackageExporterAndLoader_ShouldPreserveNodesEdgesSubGraphShapeWithoutLoss()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var nestedModelPath = Path.Combine(root, "nodes-edge-model.bin");
+            await File.WriteAllBytesAsync(nestedModelPath, [1, 2, 3, 4]);
+
+            var nodeId = Guid.NewGuid();
+            var nodesEdgesSubGraphJson = JsonSerializer.Serialize(new
+            {
+                id = Guid.NewGuid(),
+                name = "nodes-edges-loop",
+                nodes = new[]
+                {
+                    new
+                    {
+                        id = nodeId,
+                        name = "NestedNode",
+                        type = OperatorType.ResultOutput.ToString(),
+                        isEnabled = true,
+                        parameters = new[]
+                        {
+                            new
+                            {
+                                id = Guid.NewGuid(),
+                                name = "ModelPath",
+                                displayName = "ModelPath",
+                                dataType = "file",
+                                value = nestedModelPath
+                            }
+                        }
+                    }
+                },
+                edges = Array.Empty<object>()
+            });
+
+            var project = CreateProjectWithDecision("nodes-edges-subgraph");
+            project.Flow!.Operators.Add(new OperatorDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "LoopNodesEdges",
+                Type = OperatorType.ForEach,
+                Parameters =
+                [
+                    new ParameterDto
+                    {
+                        Id = Guid.NewGuid(),
+                        Name = "SubGraph",
+                        DisplayName = "SubGraph",
+                        DataType = "string",
+                        Value = nodesEdgesSubGraphJson
+                    }
+                ]
+            });
+
+            var exporter = new RuntimePackageExporter(new OperatorFactory(), NullLogger<RuntimePackageExporter>.Instance);
+            var export = await exporter.ExportAsync(new RuntimePackageExportRequest
+            {
+                Project = project,
+                TargetRootDirectory = root
+            });
+
+            var loader = new RuntimePackageLoader(new RuntimePackageValidator(), NullLogger<RuntimePackageLoader>.Instance);
+            var package = await loader.LoadAsync(export.PackageRootPath);
+
+            var loadedSubGraphJson = package.Flow.Operators.Single(op => op.Type == OperatorType.ForEach)
+                .Parameters.Single(p => p.Name == "SubGraph").Value!.ToString()!;
+            using var doc = JsonDocument.Parse(loadedSubGraphJson);
+            doc.RootElement.TryGetProperty("nodes", out var nodesEl).Should().BeTrue();
+            nodesEl.GetArrayLength().Should().Be(1);
+            var rebasedValue = nodesEl[0].GetProperty("parameters")[0].GetProperty("value").GetString()!;
+            rebasedValue.Should().StartWith(package.RootPath);
+            File.Exists(rebasedValue).Should().BeTrue();
+
+            var entityForEach = package.ExecutionSnapshot!.CreateExecutionFlow().Operators.Single(op => op.Type == OperatorType.ForEach);
+            NestedExecutionFlowCatalog.TryResolveForEachSubGraph(entityForEach, out var resolvedSubGraph, out _, out _).Should().BeTrue();
+            resolvedSubGraph!.Operators.Should().ContainSingle(op => op.Id == nodeId);
         }
         finally
         {

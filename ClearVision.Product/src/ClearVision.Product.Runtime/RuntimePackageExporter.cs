@@ -862,18 +862,17 @@ public sealed class RuntimePackageExporter
                     parameter.Name.Equals("SubGraph", StringComparison.OrdinalIgnoreCase))
                 {
                     var originalSubGraphJson = NormalizeScalar(parameter.Value);
-                    if (TryDeserializeSubGraph(originalSubGraphJson, out var subFlow))
+                    var (subGraphChanged, updatedSubGraphJson) = await BundleSubGraphResourcesAsync(
+                        originalSubGraphJson,
+                        packageRoot,
+                        requiredModelIdsByCatalog,
+                        fullCatalogPaths,
+                        bundledBySource,
+                        assets,
+                        depth + 1,
+                        cancellationToken);
+                    if (subGraphChanged && updatedSubGraphJson != null)
                     {
-                        await BundleFlowOperatorsAsync(
-                            subFlow!,
-                            packageRoot,
-                            requiredModelIdsByCatalog,
-                            fullCatalogPaths,
-                            bundledBySource,
-                            assets,
-                            depth + 1,
-                            cancellationToken);
-                        var updatedSubGraphJson = JsonSerializer.Serialize(subFlow, RuntimeJson.SerializerOptions);
                         parameter.Value = updatedSubGraphJson;
                         var defaultSubGraphJson = NormalizeScalar(parameter.DefaultValue);
                         if (!string.IsNullOrWhiteSpace(defaultSubGraphJson) &&
@@ -1628,6 +1627,180 @@ public sealed class RuntimePackageExporter
         }
     }
 
+    private async Task<(bool Modified, string? UpdatedJson)> BundleSubGraphResourcesAsync(
+        string? subGraphJson,
+        string packageRoot,
+        Dictionary<string, HashSet<string>> requiredModelIdsByCatalog,
+        HashSet<string> fullCatalogPaths,
+        Dictionary<string, RuntimeBundledAsset> bundledBySource,
+        List<RuntimeBundledAsset> assets,
+        int depth,
+        CancellationToken cancellationToken)
+    {
+        if (depth > MaxSubGraphDepth || string.IsNullOrWhiteSpace(subGraphJson))
+        {
+            return (false, null);
+        }
+
+        JsonNode? rootNode;
+        try
+        {
+            rootNode = JsonNode.Parse(subGraphJson);
+        }
+        catch (JsonException)
+        {
+            return (false, null);
+        }
+
+        if (rootNode is not JsonObject rootObj)
+        {
+            return (false, null);
+        }
+
+        var operatorsArray = GetJsonArrayIgnoreCase(rootObj, "Operators", "Nodes");
+        if (operatorsArray == null)
+        {
+            return (false, null);
+        }
+
+        var modified = false;
+        foreach (var opNode in operatorsArray)
+        {
+            if (opNode is not JsonObject opObj)
+            {
+                continue;
+            }
+
+            var syntheticOp = ToSyntheticOperatorDto(opObj);
+            if (syntheticOp == null)
+            {
+                continue;
+            }
+
+            var inactiveParameters = ResolveInactiveRuntimeParameters(syntheticOp);
+            var originalDeepLearningModelPath = syntheticOp.Type == OperatorType.DeepLearning
+                ? NormalizeScalar(FindParameter(syntheticOp, "ModelPath")?.Value)
+                : null;
+            var parametersArray = GetJsonArrayIgnoreCase(opObj, "Parameters");
+            if (parametersArray == null)
+            {
+                continue;
+            }
+
+            foreach (var paramNode in parametersArray)
+            {
+                if (paramNode is not JsonObject paramObj)
+                {
+                    continue;
+                }
+
+                var syntheticParam = ToSyntheticParameterDto(paramObj);
+                if (syntheticParam == null)
+                {
+                    continue;
+                }
+
+                if (syntheticOp.Type == OperatorType.ForEach &&
+                    syntheticParam.Name.Equals("SubGraph", StringComparison.OrdinalIgnoreCase))
+                {
+                    var nestedJson = NormalizeScalar(syntheticParam.Value);
+                    var (nestedChanged, updatedNestedJson) = await BundleSubGraphResourcesAsync(
+                        nestedJson,
+                        packageRoot,
+                        requiredModelIdsByCatalog,
+                        fullCatalogPaths,
+                        bundledBySource,
+                        assets,
+                        depth + 1,
+                        cancellationToken);
+                    if (nestedChanged && updatedNestedJson != null)
+                    {
+                        SetJsonPropertyIgnoreCase(paramObj, "Value", JsonValue.Create(updatedNestedJson));
+                        var defaultNested = NormalizeScalar(syntheticParam.DefaultValue);
+                        if (!string.IsNullOrWhiteSpace(defaultNested) &&
+                            string.Equals(defaultNested, nestedJson, StringComparison.Ordinal))
+                        {
+                            SetJsonPropertyIgnoreCase(paramObj, "DefaultValue", JsonValue.Create(updatedNestedJson));
+                        }
+
+                        modified = true;
+                    }
+
+                    continue;
+                }
+
+                if (inactiveParameters.Contains(syntheticParam.Name) ||
+                    IsOutputFileParameter(syntheticOp, syntheticParam) ||
+                    !LooksLikeFileParameter(syntheticParam))
+                {
+                    continue;
+                }
+
+                var sourcePath = NormalizeScalar(syntheticParam.Value);
+                if (string.IsNullOrWhiteSpace(sourcePath))
+                {
+                    continue;
+                }
+
+                RuntimeBundledAsset asset;
+                if (syntheticParam.Name.Equals("ModelCatalogPath", StringComparison.OrdinalIgnoreCase))
+                {
+                    var resolvedCatalogPath = Path.GetFullPath(sourcePath);
+                    IReadOnlySet<string>? requiredModelIds = null;
+                    if (!fullCatalogPaths.Contains(resolvedCatalogPath) &&
+                        requiredModelIdsByCatalog.TryGetValue(resolvedCatalogPath, out var scopedIds) &&
+                        scopedIds.Count > 0)
+                    {
+                        requiredModelIds = scopedIds;
+                    }
+
+                    asset = await BundleModelCatalogAsync(
+                        packageRoot,
+                        syntheticOp,
+                        syntheticParam.Name,
+                        sourcePath,
+                        requiredModelIds,
+                        bundledBySource,
+                        assets,
+                        cancellationToken);
+                }
+                else
+                {
+                    asset = await BundleResourceAsync(
+                        packageRoot,
+                        syntheticOp,
+                        syntheticParam.Name,
+                        sourcePath,
+                        bundledBySource,
+                        assets,
+                        cancellationToken);
+                }
+
+                SetJsonPropertyIgnoreCase(paramObj, "Value", JsonValue.Create(asset.RelativePath));
+                var defaultText = NormalizeScalar(syntheticParam.DefaultValue);
+                if (!string.IsNullOrWhiteSpace(defaultText) &&
+                    string.Equals(defaultText, sourcePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    SetJsonPropertyIgnoreCase(paramObj, "DefaultValue", JsonValue.Create(asset.RelativePath));
+                }
+
+                modified = true;
+            }
+
+            await BundleDeepLearningAutoLabelsAsync(
+                packageRoot,
+                syntheticOp,
+                originalDeepLearningModelPath,
+                bundledBySource,
+                assets,
+                cancellationToken);
+        }
+
+        return modified
+            ? (true, rootObj.ToJsonString(RuntimeJson.SerializerOptions))
+            : (false, null);
+    }
+
     private static bool TryDeserializeSubGraph(string? json, out OperatorFlowDto? subFlow)
     {
         subFlow = null;
@@ -1638,13 +1811,181 @@ public sealed class RuntimePackageExporter
 
         try
         {
-            subFlow = JsonSerializer.Deserialize<OperatorFlowDto>(json, RuntimeJson.SerializerOptions);
-            return subFlow != null;
+            if (JsonNode.Parse(json) is not JsonObject rootObj)
+            {
+                return false;
+            }
+
+            var operatorsArray = GetJsonArrayIgnoreCase(rootObj, "Operators", "Nodes");
+            if (operatorsArray == null)
+            {
+                return false;
+            }
+
+            var operators = new List<OperatorDto>();
+            foreach (var item in operatorsArray)
+            {
+                if (item is JsonObject opObj)
+                {
+                    var op = ToSyntheticOperatorDto(opObj);
+                    if (op != null)
+                    {
+                        operators.Add(op);
+                    }
+                }
+            }
+
+            subFlow = new OperatorFlowDto { Operators = operators };
+            return true;
         }
         catch (JsonException)
         {
             return false;
         }
+    }
+
+    private static OperatorDto? ToSyntheticOperatorDto(JsonObject opObj)
+    {
+        var type = TryReadOperatorType(opObj);
+        if (!type.HasValue)
+        {
+            return null;
+        }
+
+        var id = Guid.TryParse(GetJsonStringIgnoreCase(opObj, "Id"), out var parsedId)
+            ? parsedId
+            : Guid.Empty;
+        var name = GetJsonStringIgnoreCase(opObj, "Name") ?? type.Value.ToString();
+        var parameters = new List<ParameterDto>();
+        var parametersArray = GetJsonArrayIgnoreCase(opObj, "Parameters");
+        if (parametersArray != null)
+        {
+            foreach (var item in parametersArray)
+            {
+                if (item is JsonObject paramObj)
+                {
+                    var parameter = ToSyntheticParameterDto(paramObj);
+                    if (parameter != null)
+                    {
+                        parameters.Add(parameter);
+                    }
+                }
+            }
+        }
+
+        return new OperatorDto
+        {
+            Id = id,
+            Name = name,
+            Type = type.Value,
+            Parameters = parameters
+        };
+    }
+
+    private static ParameterDto? ToSyntheticParameterDto(JsonObject paramObj)
+    {
+        var name = GetJsonStringIgnoreCase(paramObj, "Name");
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        return new ParameterDto
+        {
+            Name = name,
+            DisplayName = GetJsonStringIgnoreCase(paramObj, "DisplayName") ?? name,
+            DataType = GetJsonStringIgnoreCase(paramObj, "DataType") ?? "string",
+            Value = GetJsonScalarStringIgnoreCase(paramObj, "Value"),
+            DefaultValue = GetJsonScalarStringIgnoreCase(paramObj, "DefaultValue")
+        };
+    }
+
+    private static JsonArray? GetJsonArrayIgnoreCase(JsonObject obj, params string[] names)
+    {
+        foreach (var pair in obj)
+        {
+            if (names.Any(name => pair.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) &&
+                pair.Value is JsonArray array)
+            {
+                return array;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? GetJsonStringIgnoreCase(JsonObject obj, string propertyName)
+    {
+        foreach (var pair in obj)
+        {
+            if (pair.Key.Equals(propertyName, StringComparison.OrdinalIgnoreCase) &&
+                pair.Value is JsonValue value &&
+                value.TryGetValue<string>(out var text))
+            {
+                return text;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? GetJsonScalarStringIgnoreCase(JsonObject obj, string propertyName)
+    {
+        foreach (var pair in obj)
+        {
+            if (!pair.Key.Equals(propertyName, StringComparison.OrdinalIgnoreCase) || pair.Value == null)
+            {
+                continue;
+            }
+
+            if (pair.Value is JsonValue value && value.TryGetValue<string>(out var text))
+            {
+                return text;
+            }
+
+            return null;
+        }
+
+        return null;
+    }
+
+    private static void SetJsonPropertyIgnoreCase(JsonObject obj, string preferredName, JsonNode? value)
+    {
+        foreach (var pair in obj.ToList())
+        {
+            if (pair.Key.Equals(preferredName, StringComparison.OrdinalIgnoreCase))
+            {
+                obj[pair.Key] = value;
+                return;
+            }
+        }
+
+        obj[preferredName] = value;
+    }
+
+    private static OperatorType? TryReadOperatorType(JsonObject opObj)
+    {
+        foreach (var pair in opObj)
+        {
+            if (!pair.Key.Equals("Type", StringComparison.OrdinalIgnoreCase) || pair.Value is not JsonValue value)
+            {
+                continue;
+            }
+
+            if (value.TryGetValue<string>(out var text) &&
+                Enum.TryParse<OperatorType>(text, ignoreCase: true, out var parsedFromName))
+            {
+                return parsedFromName;
+            }
+
+            if (value.TryGetValue<int>(out var numeric) &&
+                Enum.IsDefined(typeof(OperatorType), numeric))
+            {
+                return (OperatorType)numeric;
+            }
+        }
+
+        return null;
     }
 
     private static bool LooksLikeFileParameter(ParameterDto parameter)

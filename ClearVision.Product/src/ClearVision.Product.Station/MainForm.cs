@@ -1135,7 +1135,8 @@ public sealed class MainForm : Form
             _runtimeHost.SetActiveSiteProfile(_activeSiteProfile);
             _runtimeParameterPanel.LoadPackage(_loadedPackage, _activeSiteProfile);
             RefreshProjectVariableMonitor();
-            _settingsStore.UpdateLastGoodPackage(resolvedPackagePath, _loadedPackage.Manifest.RuntimeApiVersion);
+            var resolvedVersion = TryReadDeployedPackageVersion(resolvedPackagePath);
+            _settingsStore.UpdateLastGoodPackage(resolvedPackagePath, resolvedVersion);
             _selectedPathLabel.Text = $"当前选择：{resolvedPackagePath}";
             AppendLog($"运行包加载成功：{_loadedPackage.Manifest.PackageName}");
             AppendLog($"现场参数 Profile：Revision {_activeSiteProfile.Revision}，{_activeSiteProfile.Overrides.Count} 项覆盖。");
@@ -2151,6 +2152,38 @@ public sealed class MainForm : Form
         {
             // 非关键最近运行记录刷盘失败不影响主检测流程
         }
+    }
+
+    private static string? TryReadDeployedPackageVersion(string resolvedPackagePath)
+    {
+        try
+        {
+            var candidates = new[]
+            {
+                Path.Combine(resolvedPackagePath, "manifest.json"),
+                Path.Combine(Path.GetDirectoryName(resolvedPackagePath) ?? string.Empty, "manifest.json")
+            };
+            foreach (var manifestPath in candidates)
+            {
+                if (string.IsNullOrWhiteSpace(manifestPath) || !File.Exists(manifestPath))
+                {
+                    continue;
+                }
+
+                var manifest = JsonSerializer.Deserialize<StationPackageManifestDto>(
+                    File.ReadAllText(manifestPath),
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (!string.IsNullOrWhiteSpace(manifest?.PackageVersion))
+                {
+                    return manifest.PackageVersion.Trim();
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return null;
     }
 
     private void PersistStationIdentity()
