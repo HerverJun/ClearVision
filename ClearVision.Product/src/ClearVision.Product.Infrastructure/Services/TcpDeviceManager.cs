@@ -1898,8 +1898,9 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
     {
         private const int MaxDisconnectedUnreadBuffers = MaxServerClients * 2;
         private readonly ConcurrentDictionary<string, ServerClientSession> _clients = new(StringComparer.OrdinalIgnoreCase);
-        private readonly ConcurrentDictionary<string, ServerClientRxBuffer> _disconnectedUnread = new(StringComparer.OrdinalIgnoreCase);
-        private readonly ConcurrentQueue<string> _disconnectedOrder = new();
+        private readonly object _disconnectedSync = new();
+        private readonly Dictionary<string, LinkedListNode<(string ClientId, ServerClientRxBuffer Buffer)>> _disconnectedUnread = new(StringComparer.OrdinalIgnoreCase);
+        private readonly LinkedList<(string ClientId, ServerClientRxBuffer Buffer)> _disconnectedOrder = new();
         private readonly ConcurrentDictionary<string, Task> _clientReadTasks = new(StringComparer.OrdinalIgnoreCase);
         private readonly Channel<string> _readyClientIds;
         private int _disposed;
@@ -1936,11 +1937,22 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         public void ArchiveUnreadBuffer(string clientId, ServerClientRxBuffer rxBuffer)
         {
             if (!IsListening || !rxBuffer.HasBufferedBytes) return;
-            _disconnectedUnread[clientId] = rxBuffer;
-            _disconnectedOrder.Enqueue(clientId);
-            while (_disconnectedUnread.Count > MaxDisconnectedUnreadBuffers && _disconnectedOrder.TryDequeue(out var oldestId))
+            lock (_disconnectedSync)
             {
-                _disconnectedUnread.TryRemove(oldestId, out _);
+                if (!IsListening) return;
+                if (_disconnectedUnread.TryGetValue(clientId, out var existing))
+                {
+                    _disconnectedOrder.Remove(existing);
+                }
+
+                var node = _disconnectedOrder.AddLast((clientId, rxBuffer));
+                _disconnectedUnread[clientId] = node;
+
+                while (_disconnectedOrder.Count > MaxDisconnectedUnreadBuffers && _disconnectedOrder.First is { } oldest)
+                {
+                    _disconnectedOrder.RemoveFirst();
+                    _disconnectedUnread.Remove(oldest.Value.ClientId);
+                }
             }
 
             _readyClientIds.Writer.TryWrite(clientId);
@@ -1948,9 +1960,14 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
 
         public void CleanupArchivedBufferIfEmpty(string clientId, ServerClientRxBuffer rxBuffer)
         {
-            if (rxBuffer.IsCompleted && !rxBuffer.HasBufferedBytes)
+            if (!rxBuffer.IsCompleted || rxBuffer.HasBufferedBytes) return;
+            lock (_disconnectedSync)
             {
-                _disconnectedUnread.TryRemove(new KeyValuePair<string, ServerClientRxBuffer>(clientId, rxBuffer));
+                if (_disconnectedUnread.TryGetValue(clientId, out var node) && ReferenceEquals(node.Value.Buffer, rxBuffer))
+                {
+                    _disconnectedOrder.Remove(node);
+                    _disconnectedUnread.Remove(clientId);
+                }
             }
         }
 
@@ -1972,15 +1989,10 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                     }
                 }
 
-                // 兜底检查已断连但尚未消费完的缓冲，再检查当前在线客户端
-                foreach (var archived in _disconnectedUnread)
+                // 兜底检查已断连但尚未消费完的缓冲（按 FIFO 顺序），再检查当前在线客户端
+                if (TryGetFirstArchivedReadableBuffer(out var archivedReady))
                 {
-                    if (archived.Value.HasBufferedBytes)
-                    {
-                        return (archived.Key, archived.Value);
-                    }
-
-                    CleanupArchivedBufferIfEmpty(archived.Key, archived.Value);
+                    return archivedReady;
                 }
 
                 foreach (var candidate in _clients.Values)
@@ -1998,6 +2010,34 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             }
         }
 
+        private bool TryGetFirstArchivedReadableBuffer(out (string ClientId, ServerClientRxBuffer Buffer) entry)
+        {
+            lock (_disconnectedSync)
+            {
+                var node = _disconnectedOrder.First;
+                while (node != null)
+                {
+                    var next = node.Next;
+                    if (node.Value.Buffer.HasBufferedBytes)
+                    {
+                        entry = node.Value;
+                        return true;
+                    }
+
+                    if (node.Value.Buffer.IsCompleted)
+                    {
+                        _disconnectedOrder.Remove(node);
+                        _disconnectedUnread.Remove(node.Value.ClientId);
+                    }
+
+                    node = next;
+                }
+            }
+
+            entry = default;
+            return false;
+        }
+
         private bool TryGetReadableBuffer(string clientId, out ServerClientRxBuffer? buffer)
         {
             if (_clients.TryGetValue(clientId, out var liveClient) && liveClient.RxBuffer.HasBufferedBytes)
@@ -2006,15 +2046,22 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 return true;
             }
 
-            if (_disconnectedUnread.TryGetValue(clientId, out var archived))
+            lock (_disconnectedSync)
             {
-                if (archived.HasBufferedBytes)
+                if (_disconnectedUnread.TryGetValue(clientId, out var node))
                 {
-                    buffer = archived;
-                    return true;
-                }
+                    if (node.Value.Buffer.HasBufferedBytes)
+                    {
+                        buffer = node.Value.Buffer;
+                        return true;
+                    }
 
-                CleanupArchivedBufferIfEmpty(clientId, archived);
+                    if (node.Value.Buffer.IsCompleted)
+                    {
+                        _disconnectedOrder.Remove(node);
+                        _disconnectedUnread.Remove(clientId);
+                    }
+                }
             }
 
             buffer = null;
@@ -2032,8 +2079,14 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             DisposeListenerSafe(Listener);
             _readyClientIds.Writer.TryComplete();
 
-            var archivedBuffers = _disconnectedUnread.Values.ToArray();
-            _disconnectedUnread.Clear();
+            ServerClientRxBuffer[] archivedBuffers;
+            lock (_disconnectedSync)
+            {
+                archivedBuffers = _disconnectedOrder.Select(x => x.Buffer).ToArray();
+                _disconnectedOrder.Clear();
+                _disconnectedUnread.Clear();
+            }
+
             foreach (var rx in archivedBuffers)
             {
                 rx.MarkCompleted();
