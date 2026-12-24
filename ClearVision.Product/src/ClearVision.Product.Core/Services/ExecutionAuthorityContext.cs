@@ -211,6 +211,7 @@ public static class ExecutionAuthorityMatrix
         ExecutionSideEffect.DeviceRead |
         ExecutionSideEffect.FileRead |
         ExecutionSideEffect.FileWrite |
+        ExecutionSideEffect.NetworkRead |
         ExecutionSideEffect.NetworkWrite |
         ExecutionSideEffect.DeviceWrite;
 

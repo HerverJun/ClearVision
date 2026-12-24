@@ -56,7 +56,7 @@ public class SettingsResetEndpointTests
 
         var responseJson = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(HttpStatusCode.OK, responseJson);
-        responseJson.Should().Contain("communication");
+        responseJson.Should().Contain("executionResources");
         responseJson.Should().Contain("cameras");
         responseJson.Should().Contain("storage");
         responseJson.Should().Contain("security");
@@ -88,6 +88,9 @@ public class SettingsResetEndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var committed = host.ConfigurationService.GetCurrent();
         committed.General.Theme.Should().Be(GeneralConfig.ThemeDark);
+        committed.ExecutionResources.PlcProfiles.Should().BeEmpty();
+        committed.ExecutionResources.TcpProfiles.Should().BeEmpty();
+        committed.ExecutionResources.SerialProfiles.Should().BeEmpty();
         committed.Runtime.Should().NotBeNull();
         committed.Security.Should().NotBeNull();
         committed.Cameras.Should().BeEmpty();
@@ -281,15 +284,20 @@ public class SettingsResetEndpointTests
         return new AppConfig
         {
             General = new GeneralConfig { Theme = GeneralConfig.ThemeLight, SoftwareTitle = "ClearVision" },
-            Communication = new CommunicationConfig
+            ExecutionResources = new ExecutionResourceProfilesConfig
             {
-                ActiveProtocol = CommunicationConfig.ProtocolS7,
-                S7 = new S7CommunicationProfile
-                {
-                    IpAddress = "192.168.10.8",
-                    Port = 102,
-                    Mappings = [new PlcAddressMapping { Name = "Start", Address = "DB1.DBX0.0" }]
-                }
+                PlcProfiles =
+                [
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "s7-main",
+                        Name = "S7 Main",
+                        Protocol = "S7",
+                        Host = "192.168.10.8",
+                        Port = 102,
+                        Bindings = [new PlcExecutionResourceBinding { Address = "DB1.DBX0.0", DataType = "Bool", CanRead = true }]
+                    }
+                ]
             },
             Cameras =
             [

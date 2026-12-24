@@ -240,6 +240,23 @@ public sealed class StationSyncHostedServiceTests
             var export = await ExportPlcRuntimePackageAsync(root);
             await fixture.RuntimeHost.LoadPackageAsync(export.PackageRootPath);
 
+            var profileResolver = Substitute.For<ClearVision.Product.Core.Services.IExecutionResourceProfileResolver>();
+            profileResolver.ResolvePlcEndpoint("s7-line-1").Returns(
+                ClearVision.Product.Core.Services.ExecutionResourceProfileResolution<ClearVision.Product.Core.Services.ResolvedPlcEndpoint>.Allow(
+                    new ClearVision.Product.Core.Services.ResolvedPlcEndpoint(
+                        "s7-line-1",
+                        "S7 Line 1",
+                        ClearVision.Product.Core.Services.ExecutionPlcProtocols.SiemensS7,
+                        "192.168.10.25",
+                        102,
+                        "S71200",
+                        0,
+                        1,
+                        0,
+                        "Default",
+                        string.Empty,
+                        0)));
+
             var summary = InvokeBuildPlcStatusSummaryCore(
                 fixture.RuntimeHost.LoadedPackage!,
                 fixture.RuntimeHost.GetSnapshot(),
@@ -247,7 +264,7 @@ public sealed class StationSyncHostedServiceTests
                 {
                     ["S7:192.168.10.25:102:S71200:0:1"] = false
                 },
-                new Dictionary<string, bool>());
+                profileResolver);
 
             summary.Should().StartWith("Disconnected:");
             summary.Should().Contain("S7:192.168.10.25:102:S71200:0:1");
@@ -525,14 +542,14 @@ public sealed class StationSyncHostedServiceTests
     private static string InvokeBuildPlcStatusSummaryCore(
         RuntimePackage package,
         RuntimeHostSnapshot snapshot,
-        IReadOnlyDictionary<string, bool> industrialConnectionStates,
-        IReadOnlyDictionary<string, bool> modbusConnectionStates)
+        IReadOnlyDictionary<string, bool> connectionStates,
+        ClearVision.Product.Core.Services.IExecutionResourceProfileResolver? profileResolver)
     {
         var method = typeof(StationSyncHostedService).GetMethod(
             "BuildPlcStatusSummaryCore",
             BindingFlags.Static | BindingFlags.NonPublic);
         method.Should().NotBeNull();
-        return (string)method!.Invoke(null, [package, snapshot, industrialConnectionStates, modbusConnectionStates])!;
+        return (string)method!.Invoke(null, [package, snapshot, connectionStates, profileResolver])!;
     }
 
     private static async Task<bool> InvokeTryReplayCompletedCommandAsync(
@@ -655,12 +672,7 @@ public sealed class StationSyncHostedServiceTests
                 Type = OperatorType.SiemensS7Communication,
                 Parameters =
                 [
-                    CreateParameter("ProfileId", "string", "S7"),
-                    CreateParameter("IpAddress", "string", "192.168.10.25"),
-                    CreateParameter("Port", "int", 102),
-                    CreateParameter("CpuType", "enum", "S71200"),
-                    CreateParameter("Rack", "int", 0),
-                    CreateParameter("Slot", "int", 1),
+                    CreateParameter("ProfileId", "string", "s7-line-1"),
                     CreateParameter("Address", "string", "DB1.DBD0")
                 ],
                 ExecutionStatus = OperatorExecutionStatus.NotExecuted

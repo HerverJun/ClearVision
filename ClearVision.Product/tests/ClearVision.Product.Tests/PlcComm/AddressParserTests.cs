@@ -259,4 +259,49 @@ public class AddressParserTests
 
         parser.Parse(address).IsSuccess.Should().BeFalse();
     }
+
+    [Fact]
+    public void S7AddressParser_ShouldUseStandardTimerAndCounterAreaCodes()
+    {
+        var parser = new S7AddressParser();
+
+        var timer = parser.Parse("T10");
+        timer.IsSuccess.Should().BeTrue(timer.Message);
+        timer.Content!.AreaType.Should().Be("T");
+        timer.Content.DeviceCode.Should().Be(0x1D);
+
+        var counter = parser.Parse("C20");
+        counter.IsSuccess.Should().BeTrue(counter.Message);
+        counter.Content!.AreaType.Should().Be("C");
+        counter.Content.DeviceCode.Should().Be(0x1C);
+    }
+
+    [Theory]
+    [InlineData("MB10", "MB10", PlcDataType.Byte)]
+    [InlineData("MW10", "MW10", PlcDataType.Word)]
+    [InlineData("MD10", "MD10", PlcDataType.DWord)]
+    [InlineData("IB4", "IB4", PlcDataType.Byte)]
+    [InlineData("QW8", "QW8", PlcDataType.Word)]
+    [InlineData("DB1.DBB0", "DB1.DBB0", PlcDataType.Byte)]
+    [InlineData("DB1.DBR4", "DB1.DBR4", PlcDataType.Float)]
+    [InlineData("DB1.DBX10.3", "DB1.DBX10.3", PlcDataType.Bit)]
+    public void S7AddressParser_ToAddressString_ShouldPreserveTypedPrefixOnRoundTrip(
+        string input,
+        string expectedFormatted,
+        PlcDataType expectedDataType)
+    {
+        var parser = new S7AddressParser();
+
+        var first = parser.Parse(input);
+        first.IsSuccess.Should().BeTrue(first.Message);
+
+        var formatted = parser.ToAddressString(first.Content!);
+        formatted.Should().Be(expectedFormatted);
+
+        var second = parser.Parse(formatted);
+        second.IsSuccess.Should().BeTrue(second.Message);
+        second.Content!.DataType.Should().Be(expectedDataType);
+        second.Content!.StartAddress.Should().Be(first.Content!.StartAddress);
+        second.Content!.BitOffset.Should().Be(first.Content!.BitOffset);
+    }
 }

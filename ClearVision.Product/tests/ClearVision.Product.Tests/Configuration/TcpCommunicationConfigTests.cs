@@ -7,21 +7,21 @@ namespace ClearVision.Product.Tests.Configuration;
 public class TcpCommunicationConfigTests
 {
     [Fact]
-    public void AppConfigNormalize_ShouldCreateLegacySafeTcpDefaults()
+    public void AppConfigNormalize_ShouldInitializeExecutionResourcesTcpProfiles()
     {
         var config = new AppConfig
         {
-            TcpCommunication = null!
+            ExecutionResources = null!
         };
 
         config.Normalize();
 
-        config.TcpCommunication.Should().NotBeNull();
-        config.TcpCommunication.Profiles.Should().BeEmpty();
+        config.ExecutionResources.Should().NotBeNull();
+        config.ExecutionResources.TcpProfiles.Should().NotBeNull().And.BeEmpty();
     }
 
     [Fact]
-    public void TcpProfileNormalize_ShouldUseLoopbackAndSafeModes()
+    public void TcpProfileNormalize_ShouldTrimAndNormalizeEnumsWithoutFabricatingInvalidHostOrPort()
     {
         var profile = new TcpCommunicationProfile
         {
@@ -43,56 +43,91 @@ public class TcpCommunicationConfigTests
         profile.Id.Should().Be("robot");
         profile.Name.Should().Be("Main Robot");
         profile.Mode.Should().Be(TcpCommunicationProfile.ModeServer);
-        profile.RemoteHost.Should().Be("127.0.0.1");
-        profile.LocalHost.Should().Be("127.0.0.1");
-        profile.RemotePort.Should().Be(0);
-        profile.LocalPort.Should().Be(0);
+        profile.RemoteHost.Should().BeEmpty("规范化不应静默伪造默认主机地址");
+        profile.LocalHost.Should().BeEmpty("规范化不应静默伪造默认监听地址");
+        profile.RemotePort.Should().Be(70000, "越界端口应保留以便校验器显式拒绝");
+        profile.LocalPort.Should().Be(-1, "非法端口应保留以便校验器显式拒绝");
         profile.Encoding.Should().Be(TcpCommunicationProfile.EncodingUtf8);
         profile.FrameMode.Should().Be(TcpCommunicationProfile.FrameModeFixedLength);
         profile.LineEnding.Should().Be(TcpCommunicationProfile.LineEndingCrlf);
-        profile.TimeoutMs.Should().Be(TcpCommunicationProfile.MinTimeoutMs);
+        profile.TimeoutMs.Should().Be(10, "越界超时应保留以便校验器显式拒绝");
     }
 
     [Fact]
-    public void TcpConfigValidator_ShouldRejectInvalidClientProfile()
+    public void TcpConfigValidator_ShouldRejectEmptyRemoteHostRatherThanDefaultingToLoopback()
     {
-        var config = new TcpCommunicationConfig
+        var profile = new TcpCommunicationProfile
         {
-            Profiles =
-            [
-                new TcpCommunicationProfile
-                {
-                    Id = "client",
-                    Name = "Client",
-                    Enabled = true,
-                    Mode = "Client",
-                    RemoteHost = "999.1.1.1",
-                    RemotePort = 0,
-                    TimeoutMs = 5000
-                }
-            ]
+            Id = "client-empty-host",
+            Name = "Client",
+            Enabled = true,
+            Mode = TcpCommunicationProfile.ModeClient,
+            RemoteHost = "   ",
+            RemotePort = 9000,
+            TimeoutMs = 5000
         };
 
-        var result = TcpCommunicationConfigValidator.Validate(config);
+        var result = TcpCommunicationConfigValidator.Validate([profile]);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(error => error.Field == "remoteHost");
+    }
+
+    [Fact]
+    public void TcpConfigValidator_ShouldRejectInvalidClientProfileAndOversizeFixedLength()
+    {
+        var profile = new TcpCommunicationProfile
+        {
+            Id = "client",
+            Name = "Client",
+            Enabled = true,
+            Mode = TcpCommunicationProfile.ModeClient,
+            RemoteHost = "bad host!",
+            RemotePort = 0,
+            FrameMode = TcpCommunicationProfile.FrameModeFixedLength,
+            FixedLength = TcpCommunicationProfile.MaxFrameBytes + 1,
+            TimeoutMs = 50
+        };
+
+        var result = TcpCommunicationConfigValidator.Validate([profile]);
 
         result.IsValid.Should().BeFalse();
         result.Errors.Should().Contain(error => error.Field == "remoteHost");
         result.Errors.Should().Contain(error => error.Field == "remotePort");
+        result.Errors.Should().Contain(error => error.Field == "fixedLength");
+        result.Errors.Should().Contain(error => error.Field == "timeoutMs");
+    }
+
+    [Fact]
+    public void TcpConfigValidator_ShouldRejectEmptyLocalHostForServerProfile()
+    {
+        var profile = new TcpCommunicationProfile
+        {
+            Id = "server",
+            Name = "Server",
+            Enabled = true,
+            Mode = TcpCommunicationProfile.ModeServer,
+            LocalHost = "",
+            LocalPort = 9001,
+            TimeoutMs = 5000
+        };
+
+        var result = TcpCommunicationConfigValidator.Validate([profile]);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(error => error.Field == "localHost");
     }
 
     [Fact]
     public void TcpConfigValidator_ShouldRejectDuplicateProfileIds()
     {
-        var config = new TcpCommunicationConfig
+        var profiles = new[]
         {
-            Profiles =
-            [
-                CreateValidClientProfile("robot"),
-                CreateValidClientProfile("ROBOT")
-            ]
+            CreateValidClientProfile("robot"),
+            CreateValidClientProfile("ROBOT")
         };
 
-        var result = TcpCommunicationConfigValidator.Validate(config);
+        var result = TcpCommunicationConfigValidator.Validate(profiles);
 
         result.IsValid.Should().BeFalse();
         result.Errors.Should().Contain(error => error.Field == "id");
@@ -108,6 +143,21 @@ public class TcpCommunicationConfigTests
 
         result.IsValid.Should().BeFalse();
         result.Errors.Should().Contain(error => error.Field == "enabled");
+    }
+
+    [Fact]
+    public void EndpointEquals_ShouldDetectEndpointAndRuntimeSettingChanges()
+    {
+        var original = CreateValidClientProfile("robot");
+        var same = original.CloneNormalized();
+        var changedPort = original.CloneNormalized();
+        changedPort.RemotePort = 9001;
+        var changedEncoding = original.CloneNormalized();
+        changedEncoding.Encoding = TcpCommunicationProfile.EncodingGbk;
+
+        original.EndpointEquals(same).Should().BeTrue();
+        original.EndpointEquals(changedPort).Should().BeFalse();
+        original.EndpointEquals(changedEncoding).Should().BeFalse();
     }
 
     private static TcpCommunicationProfile CreateValidClientProfile(string id)

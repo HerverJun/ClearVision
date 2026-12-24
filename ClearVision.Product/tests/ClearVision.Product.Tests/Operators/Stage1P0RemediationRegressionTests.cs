@@ -449,7 +449,7 @@ public sealed class Stage1P0RemediationRegressionTests
         var resolver = Substitute.For<CoreServices.IExecutionResourceProfileResolver>();
         resolver.ResolveSerial("serial-chunked").Returns(
             CoreServices.ExecutionResourceProfileResolution<CoreServices.ResolvedSerialExecutionResource>.Allow(
-                new CoreServices.ResolvedSerialExecutionResource("serial-chunked", "COM9", 9600, 8, "One", "None")));
+                new CoreServices.ResolvedSerialExecutionResource("serial-chunked", "serial-chunked", "COM9", 9600, 8, "One", "None")));
 
         // Simulates slow UART delivering "OK:123.45\r\n" in 4 staggered fragments separated by real silent gaps
         var fragments = new byte[][]

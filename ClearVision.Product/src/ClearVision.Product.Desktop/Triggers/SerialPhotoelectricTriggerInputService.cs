@@ -402,6 +402,8 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
     {
         private static readonly TimeSpan IdleDelay = TimeSpan.FromMilliseconds(10);
         private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan GracefulStopWaitTimeout = TimeSpan.FromMilliseconds(500);
+        private static readonly TimeSpan ForcedCloseWaitTimeout = TimeSpan.FromMilliseconds(200);
         private const int ReadTimeoutMs = 100;
         private const int WriteTimeoutMs = 1000;
 
@@ -413,6 +415,7 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
         private CancellationTokenSource? _cts;
         private Task? _readTask;
         private SerialPort? _serialPort;
+        private int _readLoopThreadId;
         private bool _isRunning;
         private bool _disposed;
         private bool _isBlocked;
@@ -463,15 +466,17 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
                     return;
                 }
 
-                _cts = new CancellationTokenSource();
-                _readTask = Task.Run(() => ReadLoopAsync(_cts.Token));
+                var cts = new CancellationTokenSource();
+                var token = cts.Token;
+                _cts = cts;
+                _readTask = Task.Run(() => ReadLoopAsync(token));
             }
         }
 
         public void Dispose()
         {
             CancellationTokenSource? cts;
-            SerialPort? serialPort;
+            Task? readTask;
             lock (_sync)
             {
                 if (_disposed)
@@ -482,13 +487,42 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
                 _disposed = true;
                 cts = _cts;
                 _cts = null;
-                serialPort = _serialPort;
+                readTask = _readTask;
+                _readTask = null;
             }
 
             try
             {
                 cts?.Cancel();
-                serialPort?.Close();
+
+                // 先等待读循环自行响应取消并退出 using var serialPort，避免跨线程直接 Close() 引发句柄释放竞态。
+                var exitedGracefully = WaitForReadTaskExit(readTask, GracefulStopWaitTimeout);
+                if (!exitedGracefully)
+                {
+                    SerialPort? stuckPort;
+                    lock (_sync)
+                    {
+                        stuckPort = _serialPort;
+                        _serialPort = null;
+                    }
+
+                    if (stuckPort != null)
+                    {
+                        try
+                        {
+                            if (stuckPort.IsOpen)
+                            {
+                                stuckPort.Close();
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogDebug(ex, "Force-closing serial photoelectric listener port failed. Port={Port}", _options.PortName);
+                        }
+                    }
+
+                    WaitForReadTaskExit(readTask, ForcedCloseWaitTimeout);
+                }
             }
             catch (Exception ex)
             {
@@ -496,7 +530,48 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
             }
             finally
             {
-                cts?.Dispose();
+                if (cts != null)
+                {
+                    if (readTask == null || readTask.IsCompleted)
+                    {
+                        cts.Dispose();
+                    }
+                    else
+                    {
+                        _ = readTask.ContinueWith(
+                            static (_, state) => ((CancellationTokenSource)state!).Dispose(),
+                            cts,
+                            CancellationToken.None,
+                            TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default);
+                    }
+                }
+            }
+        }
+
+        private bool WaitForReadTaskExit(Task? readTask, TimeSpan timeout)
+        {
+            if (readTask == null || readTask.IsCompleted)
+            {
+                return true;
+            }
+
+            if (Volatile.Read(ref _readLoopThreadId) == Environment.CurrentManagedThreadId)
+            {
+                return false;
+            }
+
+            try
+            {
+                return readTask.Wait(timeout);
+            }
+            catch (AggregateException)
+            {
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                return true;
             }
         }
 
@@ -509,6 +584,11 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
                     using var serialPort = CreateSerialPort();
                     lock (_sync)
                     {
+                        if (_disposed || cancellationToken.IsCancellationRequested)
+                        {
+                            break;
+                        }
+
                         _serialPort = serialPort;
                     }
 
@@ -569,7 +649,7 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
         private async Task ReadFramesAsync(SerialPort serialPort, CancellationToken cancellationToken)
         {
             var readBuffer = new byte[64];
-            while (!cancellationToken.IsCancellationRequested)
+            while (!cancellationToken.IsCancellationRequested && serialPort.IsOpen)
             {
                 var bytesToRead = Math.Max(serialPort.BytesToRead, 1);
                 bytesToRead = Math.Min(bytesToRead, readBuffer.Length);
@@ -664,9 +744,20 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
                 }
             }
 
-            for (var index = 0; index < blockSignalCount; index++)
+            if (blockSignalCount > 0)
             {
-                _publishBlockSignal(_options.PortName);
+                Volatile.Write(ref _readLoopThreadId, Environment.CurrentManagedThreadId);
+                try
+                {
+                    for (var index = 0; index < blockSignalCount; index++)
+                    {
+                        _publishBlockSignal(_options.PortName);
+                    }
+                }
+                finally
+                {
+                    Volatile.Write(ref _readLoopThreadId, 0);
+                }
             }
         }
 

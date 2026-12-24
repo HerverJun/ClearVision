@@ -159,6 +159,16 @@ public class FinsAddressParser : IAddressParser
             : baseAddress;
     }
 
+    /// <summary>
+    /// 获取指定 FINS 存储区允许的最大字地址上限。
+    /// </summary>
+    public static int GetMaxAddress(string areaType)
+    {
+        return MaxAddresses.TryGetValue(areaType, out var maxAddress)
+            ? maxAddress
+            : ushort.MaxValue;
+    }
+
     private static bool TryParseEmBank(string bankText, out int bank)
     {
         bank = 0;

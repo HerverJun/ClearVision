@@ -1,3 +1,4 @@
+using System.Globalization;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
@@ -27,13 +28,9 @@ public class ModbusCommunicationOperatorVirtualPlcTests
     [Fact]
     public async Task ReadHolding_HR10_ShouldReturnCurrentValue()
     {
-        if (!ShouldRunVirtualPlcTests())
-        {
-            return;
-        }
+        if (!ShouldRunVirtualPlcTests()) return;
 
         await ExecuteAsync("WriteSingle", 10, writeValue: "1234");
-
         var response = await ExecuteAsync("ReadHolding", 10);
 
         ParseRegisters(response).Should().Equal(1234);
@@ -42,10 +39,7 @@ public class ModbusCommunicationOperatorVirtualPlcTests
     [Fact]
     public async Task WriteSingle_HR10_ShouldPersistValue()
     {
-        if (!ShouldRunVirtualPlcTests())
-        {
-            return;
-        }
+        if (!ShouldRunVirtualPlcTests()) return;
 
         var writeResponse = await ExecuteAsync("WriteSingle", 10, writeValue: "5678");
         writeResponse.Should().Be("Write succeeded: 5678");
@@ -57,10 +51,7 @@ public class ModbusCommunicationOperatorVirtualPlcTests
     [Fact]
     public async Task WriteMultiple_HR20ToHR22_ShouldPersistValues()
     {
-        if (!ShouldRunVirtualPlcTests())
-        {
-            return;
-        }
+        if (!ShouldRunVirtualPlcTests()) return;
 
         var writeResponse = await ExecuteAsync("WriteMultiple", 20, registerCount: 3, writeValue: "101,202,303");
         writeResponse.Should().Be("Write succeeded: 3 registers");
@@ -72,10 +63,7 @@ public class ModbusCommunicationOperatorVirtualPlcTests
     [Fact]
     public async Task Handshake_ShouldAckEchoSequenceAndReset()
     {
-        if (!ShouldRunVirtualPlcTests())
-        {
-            return;
-        }
+        if (!ShouldRunVirtualPlcTests()) return;
 
         await ExecuteAsync("WriteSingle", 0, writeValue: "9");
         await WaitForRegisterAsync(1, 0);
@@ -92,23 +80,25 @@ public class ModbusCommunicationOperatorVirtualPlcTests
     }
 
     [Fact]
-    public async Task WriteSingle_WithWiredDataInput_ShouldPersistUpstreamValue()
+    public async Task WriteSingle_WithWiredDataAndJudgmentPriority_ShouldPersistUpstreamValue()
     {
-        if (!ShouldRunVirtualPlcTests())
-        {
-            return;
-        }
+        if (!ShouldRunVirtualPlcTests()) return;
 
-        // Data 输入端口连线的动态值应覆盖参数面板中的静态 WriteValue，实现"视觉结果驱动写入"。
         var writeResponse = await ExecuteAsync(
             "WriteSingle",
             10,
             writeValue: "1",
             inputs: new Dictionary<string, object> { ["Data"] = "4321" });
         writeResponse.Should().Be("Write succeeded: 4321");
+        ParseRegisters(await ExecuteAsync("ReadHolding", 10)).Should().Equal(4321);
 
-        var readResponse = await ExecuteAsync("ReadHolding", 10);
-        ParseRegisters(readResponse).Should().Equal(4321);
+        var prioritizedResponse = await ExecuteAsync(
+            "WriteSingle",
+            10,
+            writeValue: "1",
+            inputs: new Dictionary<string, object> { ["Data"] = "1111", ["JudgmentValue"] = "2222" });
+        prioritizedResponse.Should().Be("Write succeeded: 2222");
+        ParseRegisters(await ExecuteAsync("ReadHolding", 10)).Should().Equal(2222);
     }
 
     private async Task<string> ExecuteAsync(
@@ -130,9 +120,10 @@ public class ModbusCommunicationOperatorVirtualPlcTests
 
         result.IsSuccess.Should().BeTrue(result.ErrorMessage);
         var outputData = result.OutputData ?? throw new InvalidOperationException("Modbus operator returned no output data.");
-        outputData.Should().ContainKey("Response");
+        outputData.Should().ContainKeys("Response", "Status", "Value");
+        outputData["Status"].Should().Be(true);
 
-        return Convert.ToString(outputData["Response"]) ?? string.Empty;
+        return Convert.ToString(outputData["Response"], CultureInfo.InvariantCulture) ?? string.Empty;
     }
 
     private static IExecutionResourceProfileResolver CreateResolver()
@@ -152,10 +143,11 @@ public class ModbusCommunicationOperatorVirtualPlcTests
                         Host = GetHost(),
                         Port = GetPort(),
                         UnitId = GetUnitId(),
+                        ByteOrder = "Default",
                         Bindings = new[] { 0, 1, 2, 3, 4, 10, 20 }
                             .Select(address => new PlcExecutionResourceBinding
                             {
-                                Address = address.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                                Address = address.ToString(CultureInfo.InvariantCulture),
                                 DataType = "Word",
                                 CanRead = true,
                                 CanWrite = true,
@@ -163,7 +155,9 @@ public class ModbusCommunicationOperatorVirtualPlcTests
                                 AllowedFunctionCodes =
                                 [
                                     "ReadCoils",
+                                    "ReadDiscreteInputs",
                                     "ReadHolding",
+                                    "ReadInputRegisters",
                                     "WriteSingle",
                                     "WriteMultiple"
                                 ]
@@ -179,21 +173,15 @@ public class ModbusCommunicationOperatorVirtualPlcTests
     private async Task WaitForRegisterAsync(int address, int expected)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-
         while (!timeout.IsCancellationRequested)
         {
             var response = await ExecuteAsync("ReadHolding", address);
             var value = ParseRegisters(response).Single();
-
-            if (value == expected)
-            {
-                return;
-            }
+            if (value == expected) return;
 
             if (address == 1 && value == 500)
             {
-                var errorCodeResponse = await ExecuteAsync("ReadHolding", 4);
-                var errorCode = ParseRegisters(errorCodeResponse).Single();
+                var errorCode = ParseRegisters(await ExecuteAsync("ReadHolding", 4)).Single();
                 throw new InvalidOperationException($"Virtual PLC returned error status 500, error code {errorCode}.");
             }
 
@@ -203,40 +191,21 @@ public class ModbusCommunicationOperatorVirtualPlcTests
         throw new TimeoutException($"Timed out waiting for HR{address}={expected}.");
     }
 
-    private static ushort[] ParseRegisters(string response)
-    {
-        return response
+    private static ushort[] ParseRegisters(string response) =>
+        response
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(ushort.Parse)
+            .Select(s => ushort.Parse(s, NumberStyles.Integer, CultureInfo.InvariantCulture))
             .ToArray();
-    }
 
-    private static bool ShouldRunVirtualPlcTests()
-    {
-        return string.Equals(
-            Environment.GetEnvironmentVariable("CLEARVISION_RUN_VIRTUAL_PLC_TESTS"),
-            "1",
-            StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool ShouldRunVirtualPlcTests() =>
+        string.Equals(Environment.GetEnvironmentVariable("CLEARVISION_RUN_VIRTUAL_PLC_TESTS"), "1", StringComparison.OrdinalIgnoreCase);
 
-    private static string GetHost()
-    {
-        return Environment.GetEnvironmentVariable("CLEARVISION_VIRTUAL_MODBUS_HOST") ?? "127.0.0.1";
-    }
+    private static string GetHost() =>
+        Environment.GetEnvironmentVariable("CLEARVISION_VIRTUAL_MODBUS_HOST") ?? "127.0.0.1";
 
-    private static int GetPort()
-    {
-        return TryGetIntEnvironmentVariable("CLEARVISION_VIRTUAL_MODBUS_PORT", 1502);
-    }
+    private static int GetPort() => TryGetIntEnvironmentVariable("CLEARVISION_VIRTUAL_MODBUS_PORT", 1502);
+    private static int GetUnitId() => TryGetIntEnvironmentVariable("CLEARVISION_VIRTUAL_MODBUS_UNIT_ID", 1);
 
-    private static int GetUnitId()
-    {
-        return TryGetIntEnvironmentVariable("CLEARVISION_VIRTUAL_MODBUS_UNIT_ID", 1);
-    }
-
-    private static int TryGetIntEnvironmentVariable(string name, int fallback)
-    {
-        var raw = Environment.GetEnvironmentVariable(name);
-        return int.TryParse(raw, out var value) ? value : fallback;
-    }
+    private static int TryGetIntEnvironmentVariable(string name, int fallback) =>
+        int.TryParse(Environment.GetEnvironmentVariable(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : fallback;
 }

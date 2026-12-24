@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using ClearVision.Product.Application.Analysis;
 using ClearVision.Product.Application.Services;
 using ClearVision.Product.Core.Cameras;
@@ -36,6 +37,9 @@ public static class VisionRuntimeServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddVisionRuntimeCoreServices(this IServiceCollection services)
     {
+        // Register GBK/GB2312/GB18030 and legacy industrial code pages once at startup.
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
         services.AddScoped<FlowExecutionService>();
         services.AddScoped<IFlowExecutionEngine>(provider => provider.GetRequiredService<FlowExecutionService>());
         services.AddScoped<GovernedFlowExecutionService>();
@@ -46,8 +50,6 @@ public static class VisionRuntimeServiceCollectionExtensions
         services.TryAddSingleton<IExecutionResourceProfileResolver>(provider =>
             new ServerExecutionResourceProfileResolver(provider.GetService<IConfigurationService>()));
         services.AddScoped<IExecutionAdmissionService, ExecutionAdmissionService>();
-        services.TryAddSingleton<IOperatorDispatchJournal>(_ =>
-            new FileOperatorDispatchJournal(FileOperatorDispatchJournal.GetDefaultPath()));
         services.AddOptions<HttpResourceBrokerOptions>();
         services.TryAddSingleton<IHttpResourceDnsResolver, SystemHttpResourceDnsResolver>();
         services.TryAddSingleton<IHttpResourceTransport, SecureHttpResourceTransport>();
@@ -61,6 +63,9 @@ public static class VisionRuntimeServiceCollectionExtensions
         services.AddSingleton<ITcpDeviceManager>(sp => new TcpDeviceManager(
             sp.GetService<IConfigurationService>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<TcpDeviceManager>>()));
+        services.AddSingleton<ICommunicationLifecycleCoordinator, CommunicationLifecycleCoordinator>();
+        services.TryAddSingleton<ICommunicationProfileService, CommunicationProfileService>();
+        services.AddHostedService<TcpStartupHostedService>();
         services.AddScoped<OperatorPreviewService>();
 
         services.AddSingleton<IResultOutputStorage, ResultOutputStorage>();

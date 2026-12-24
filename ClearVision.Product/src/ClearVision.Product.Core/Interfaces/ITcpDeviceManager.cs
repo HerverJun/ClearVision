@@ -4,13 +4,6 @@ namespace ClearVision.Product.Core.Interfaces;
 
 public interface ITcpDeviceManager : IAsyncDisposable
 {
-    Task<TcpCommunicationConfig> GetConfigAsync(CancellationToken cancellationToken = default);
-
-    Task<AppConfigMutationResult> SaveConfigAsync(
-        TcpCommunicationConfig config,
-        long expectedRevision,
-        CancellationToken cancellationToken = default);
-
     Task<TcpDeviceOperationResult> ConnectAsync(
         string profileId,
         CancellationToken cancellationToken = default);
@@ -21,11 +14,6 @@ public interface ITcpDeviceManager : IAsyncDisposable
 
     Task<TcpDeviceSendResult> SendAsync(
         string profileId,
-        TcpDeviceSendRequest request,
-        CancellationToken cancellationToken = default);
-
-    Task<TcpDeviceSendResult> SendTransientAsync(
-        TcpCommunicationProfile profile,
         TcpDeviceSendRequest request,
         CancellationToken cancellationToken = default);
 
@@ -48,6 +36,19 @@ public interface ITcpDeviceManager : IAsyncDisposable
     Task ClearFramesAsync(
         string profileId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Synchronizes active client/server sessions after TCP profile updates:
+    /// closes sessions for removed, disabled, or endpoint-changed profiles.
+    /// </summary>
+    Task ReconcileProfilesAsync(
+        IReadOnlyList<TcpCommunicationProfile> currentProfiles,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Starts all enabled profiles configured with <see cref="TcpCommunicationProfile.ConnectOnStartup"/>.
+    /// </summary>
+    Task StartAutoConnectProfilesAsync(CancellationToken cancellationToken = default);
 }
 
 public sealed record TcpDeviceOperationResult(
@@ -71,21 +72,32 @@ public sealed record TcpDeviceOperationResult(
 }
 
 public sealed record TcpDeviceSendRequest(
-    string Payload,
+    string Payload = "",
     bool IsHex = false,
     bool WaitResponse = true,
-    int? ResponseTimeoutMs = null);
+    int? ResponseTimeoutMs = null,
+    string Operation = "SendAndReceive",
+    string? EncodingOverride = null,
+    string? ReceiveEndModeOverride = null,
+    string? DelimiterOverride = null,
+    int? FixedLengthOverride = null,
+    bool StripDelimiter = false);
 
 public sealed record TcpDeviceSendResult(
     bool Success,
     string Message,
     string Response = "",
+    int BytesReceived = 0,
     TcpProfileStatus? Status = null,
     IReadOnlyList<TcpCommunicationValidationIssue>? Errors = null)
 {
-    public static TcpDeviceSendResult Ok(string message, string response, TcpProfileStatus? status = null)
+    public static TcpDeviceSendResult Ok(
+        string message,
+        string response,
+        int bytesReceived = 0,
+        TcpProfileStatus? status = null)
     {
-        return new TcpDeviceSendResult(true, message, response, status);
+        return new TcpDeviceSendResult(true, message, response, bytesReceived, status);
     }
 
     public static TcpDeviceSendResult Fail(
@@ -93,7 +105,7 @@ public sealed record TcpDeviceSendResult(
         TcpProfileStatus? status = null,
         IReadOnlyList<TcpCommunicationValidationIssue>? errors = null)
     {
-        return new TcpDeviceSendResult(false, message, string.Empty, status, errors);
+        return new TcpDeviceSendResult(false, message, string.Empty, 0, status, errors);
     }
 }
 

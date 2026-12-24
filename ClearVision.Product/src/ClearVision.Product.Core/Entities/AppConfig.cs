@@ -11,10 +11,6 @@ public class AppConfig
 
     public GeneralConfig General { get; set; } = new();
 
-    public CommunicationConfig Communication { get; set; } = new();
-
-    public TcpCommunicationConfig TcpCommunication { get; set; } = new();
-
     public ExecutionResourceProfilesConfig ExecutionResources { get; set; } = new();
 
     public StorageConfig Storage { get; set; } = new();
@@ -33,10 +29,6 @@ public class AppConfig
     {
         General ??= new GeneralConfig();
         General.Normalize();
-        Communication ??= new CommunicationConfig();
-        Communication.Normalize();
-        TcpCommunication ??= new TcpCommunicationConfig();
-        TcpCommunication.Normalize();
         ExecutionResources ??= new ExecutionResourceProfilesConfig();
         ExecutionResources.Normalize();
         Storage ??= new StorageConfig();
@@ -120,310 +112,6 @@ public class ContinuousInspectionFeatureConfig
     }
 }
 
-public class CommunicationConfig
-{
-    public const string ProtocolS7 = "S7";
-    public const string ProtocolMc = "MC";
-    public const string ProtocolFins = "FINS";
-
-    private const int DefaultHeartbeatIntervalMs = 1000;
-    private const int DefaultS7Port = 102;
-    private const int DefaultMcPort = 5002;
-    private const int DefaultFinsPort = 9600;
-
-    public string ActiveProtocol { get; set; } = ProtocolS7;
-
-    public int HeartbeatIntervalMs { get; set; } = DefaultHeartbeatIntervalMs;
-
-    public S7CommunicationProfile S7 { get; set; } = S7CommunicationProfile.CreateDefault();
-
-    public PlcCommunicationProfile Mc { get; set; } = PlcCommunicationProfile.CreateDefault(DefaultMcPort);
-
-    public PlcCommunicationProfile Fins { get; set; } = PlcCommunicationProfile.CreateDefault(DefaultFinsPort);
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public string? PlcIpAddress { get; set; }
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public int PlcPort { get; set; }
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public string? Protocol { get; set; }
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public string? IpAddress { get; set; }
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public int Port { get; set; }
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public List<PlcAddressMapping>? Mappings { get; set; }
-
-    public void Normalize()
-    {
-        ActiveProtocol = NormalizeProtocolKey(ActiveProtocol, Protocol);
-        HeartbeatIntervalMs = HeartbeatIntervalMs > 0 ? HeartbeatIntervalMs : DefaultHeartbeatIntervalMs;
-
-        S7 ??= S7CommunicationProfile.CreateDefault();
-        S7.Normalize(DefaultS7Port);
-
-        Mc ??= PlcCommunicationProfile.CreateDefault(DefaultMcPort);
-        Mc.Normalize(DefaultMcPort);
-
-        Fins ??= PlcCommunicationProfile.CreateDefault(DefaultFinsPort);
-        Fins.Normalize(DefaultFinsPort);
-
-        ApplyLegacyMigration();
-    }
-
-    public PlcCommunicationProfile GetProfile(string? protocol = null)
-    {
-        return NormalizeProtocolKey(protocol, ActiveProtocol) switch
-        {
-            ProtocolMc => Mc,
-            ProtocolFins => Fins,
-            _ => S7
-        };
-    }
-
-    public List<PlcAddressMapping> GetMappings(string? protocol = null)
-    {
-        return GetProfile(protocol).Mappings;
-    }
-
-    public void SetMappings(string? protocol, IEnumerable<PlcAddressMapping>? mappings)
-    {
-        GetProfile(protocol).Mappings = NormalizeMappings(mappings);
-    }
-
-    public static string NormalizeProtocolKey(string? protocol, string? fallback = null)
-    {
-        var candidate = (protocol ?? fallback ?? ProtocolS7).Trim();
-        if (string.IsNullOrWhiteSpace(candidate))
-        {
-            return ProtocolS7;
-        }
-
-        return candidate.ToUpperInvariant() switch
-        {
-            "S7" or "SIEMENSS7" => ProtocolS7,
-            "MC" or "MITSUBISHIMC" => ProtocolMc,
-            "FINS" or "OMRONFINS" => ProtocolFins,
-            _ => ProtocolS7
-        };
-    }
-
-    public static int GetDefaultPort(string protocol)
-    {
-        return NormalizeProtocolKey(protocol) switch
-        {
-            ProtocolMc => DefaultMcPort,
-            ProtocolFins => DefaultFinsPort,
-            _ => DefaultS7Port
-        };
-    }
-
-    public static List<PlcAddressMapping> NormalizeMappings(IEnumerable<PlcAddressMapping>? mappings)
-    {
-        if (mappings == null)
-        {
-            return new List<PlcAddressMapping>();
-        }
-
-        var normalized = new List<PlcAddressMapping>();
-        foreach (var item in mappings)
-        {
-            if (item == null)
-            {
-                continue;
-            }
-
-            var mapping = item.Normalize();
-            if (mapping.IsEmpty())
-            {
-                continue;
-            }
-
-            normalized.Add(mapping);
-        }
-
-        return normalized;
-    }
-
-    private void ApplyLegacyMigration()
-    {
-        var legacyIpAddress = FirstNonEmpty(PlcIpAddress, IpAddress);
-        var legacyPort = PlcPort > 0 ? PlcPort : Port;
-        var hasLegacyMappings = Mappings is { Count: > 0 };
-        var hasLegacyConnection = !string.IsNullOrWhiteSpace(legacyIpAddress)
-            || legacyPort > 0
-            || !string.IsNullOrWhiteSpace(Protocol);
-
-        if (!hasLegacyConnection && !hasLegacyMappings)
-        {
-            ClearLegacyFields();
-            return;
-        }
-
-        var targetProtocol = NormalizeProtocolKey(Protocol, ActiveProtocol);
-        var targetProfile = GetProfile(targetProtocol);
-
-        if (!string.IsNullOrWhiteSpace(legacyIpAddress))
-        {
-            targetProfile.IpAddress = legacyIpAddress.Trim();
-        }
-
-        if (legacyPort > 0 && legacyPort <= 65535)
-        {
-            targetProfile.Port = legacyPort;
-        }
-
-        if (hasLegacyMappings)
-        {
-            targetProfile.Mappings = NormalizeMappings(Mappings);
-        }
-
-        targetProfile.Normalize(GetDefaultPort(targetProtocol));
-        ActiveProtocol = targetProtocol;
-        ClearLegacyFields();
-    }
-
-    private void ClearLegacyFields()
-    {
-        PlcIpAddress = null;
-        PlcPort = 0;
-        Protocol = null;
-        IpAddress = null;
-        Port = 0;
-        Mappings = null;
-    }
-
-    private static string? FirstNonEmpty(params string?[] values)
-    {
-        foreach (var value in values)
-        {
-            if (!string.IsNullOrWhiteSpace(value))
-            {
-                return value.Trim();
-            }
-        }
-
-        return null;
-    }
-}
-
-public class PlcAddressMapping
-{
-    public string Name { get; set; } = string.Empty;
-    public string Address { get; set; } = string.Empty;
-    public string DataType { get; set; } = "Bool";
-    public string Description { get; set; } = string.Empty;
-    public bool CanWrite { get; set; }
-
-    public PlcAddressMapping Normalize()
-    {
-        return new PlcAddressMapping
-        {
-            Name = (Name ?? string.Empty).Trim(),
-            Address = (Address ?? string.Empty).Trim(),
-            DataType = string.IsNullOrWhiteSpace(DataType) ? "Bool" : DataType.Trim(),
-            Description = (Description ?? string.Empty).Trim(),
-            CanWrite = CanWrite
-        };
-    }
-
-    public bool IsEmpty()
-    {
-        return string.IsNullOrWhiteSpace(Name)
-            && string.IsNullOrWhiteSpace(Address)
-            && string.IsNullOrWhiteSpace(Description);
-    }
-}
-
-public class PlcCommunicationProfile
-{
-    public string IpAddress { get; set; } = string.Empty;
-    public int Port { get; set; }
-    public List<PlcAddressMapping> Mappings { get; set; } = new();
-
-    public virtual void Normalize(int defaultPort)
-    {
-        IpAddress = (IpAddress ?? string.Empty).Trim();
-        Port = Port == 0 ? defaultPort : Port;
-        Mappings = CommunicationConfig.NormalizeMappings(Mappings);
-    }
-
-    public static PlcCommunicationProfile CreateDefault(int defaultPort)
-    {
-        return new PlcCommunicationProfile
-        {
-            Port = defaultPort,
-            Mappings = new List<PlcAddressMapping>()
-        };
-    }
-}
-
-public sealed class S7CommunicationProfile : PlcCommunicationProfile
-{
-    public string CpuType { get; set; } = "S7-1200";
-    public int Rack { get; set; }
-    public int Slot { get; set; } = 1;
-
-    public override void Normalize(int defaultPort)
-    {
-        base.Normalize(defaultPort);
-        CpuType = string.IsNullOrWhiteSpace(CpuType) ? "S7-1200" : CpuType.Trim();
-    }
-
-    public static S7CommunicationProfile CreateDefault()
-    {
-        return new S7CommunicationProfile
-        {
-            Port = 102,
-            CpuType = "S7-1200",
-            Rack = 0,
-            Slot = 1,
-            Mappings = new List<PlcAddressMapping>()
-        };
-    }
-}
-
-public class TcpCommunicationConfig
-{
-    public List<TcpCommunicationProfile> Profiles { get; set; } = new();
-
-    public void Normalize()
-    {
-        Profiles ??= new List<TcpCommunicationProfile>();
-
-        var normalizedProfiles = new List<TcpCommunicationProfile>();
-        foreach (var profile in Profiles)
-        {
-            if (profile == null)
-            {
-                continue;
-            }
-
-            profile.Normalize();
-            normalizedProfiles.Add(profile);
-        }
-
-        Profiles = normalizedProfiles;
-    }
-
-    public TcpCommunicationProfile? FindProfile(string? id)
-    {
-        Normalize();
-        if (string.IsNullOrWhiteSpace(id))
-        {
-            return null;
-        }
-
-        return Profiles.FirstOrDefault(profile =>
-            string.Equals(profile.Id, id.Trim(), StringComparison.OrdinalIgnoreCase));
-    }
-}
-
 public class TcpCommunicationProfile
 {
     public const string ModeClient = "Client";
@@ -435,7 +123,6 @@ public class TcpCommunicationProfile
     public const string FrameModeRaw = "Raw";
     public const string FrameModeLine = "Line";
     public const string FrameModeFixedLength = "FixedLength";
-    public const string FrameModeHex = "Hex";
     public const string LineEndingNone = "None";
     public const string LineEndingCr = "CR";
     public const string LineEndingLf = "LF";
@@ -443,16 +130,17 @@ public class TcpCommunicationProfile
     public const int DefaultTimeoutMs = 5000;
     public const int MinTimeoutMs = 100;
     public const int MaxTimeoutMs = 600000;
+    public const int MaxFrameBytes = 1024 * 1024;
 
     public string Id { get; set; } = string.Empty;
 
     public string Name { get; set; } = "TCP Profile";
 
-    public bool Enabled { get; set; }
+    public bool Enabled { get; set; } = true;
 
     public string Mode { get; set; } = ModeClient;
 
-    public string RemoteHost { get; set; } = "127.0.0.1";
+    public string RemoteHost { get; set; } = string.Empty;
 
     public int RemotePort { get; set; }
 
@@ -470,7 +158,7 @@ public class TcpCommunicationProfile
 
     public int TimeoutMs { get; set; } = DefaultTimeoutMs;
 
-    public bool KeepAlive { get; set; }
+    public bool KeepAlive { get; set; } = true;
 
     public bool Reconnect { get; set; } = true;
 
@@ -480,18 +168,14 @@ public class TcpCommunicationProfile
 
     public void Normalize()
     {
-        Id = NormalizeId(Id);
-        Name = string.IsNullOrWhiteSpace(Name) ? "TCP Profile" : Name.Trim();
+        Id = (Id ?? string.Empty).Trim();
+        Name = (Name ?? string.Empty).Trim();
         Mode = NormalizeMode(Mode);
-        RemoteHost = string.IsNullOrWhiteSpace(RemoteHost) ? IPAddress.Loopback.ToString() : RemoteHost.Trim();
-        LocalHost = string.IsNullOrWhiteSpace(LocalHost) ? IPAddress.Loopback.ToString() : LocalHost.Trim();
-        RemotePort = NormalizePort(RemotePort);
-        LocalPort = NormalizePort(LocalPort);
+        RemoteHost = (RemoteHost ?? string.Empty).Trim();
+        LocalHost = (LocalHost ?? string.Empty).Trim();
         Encoding = NormalizeEncoding(Encoding);
         FrameMode = NormalizeFrameMode(FrameMode);
-        FixedLength = FixedLength < 0 ? 0 : FixedLength;
         LineEnding = NormalizeLineEnding(LineEnding);
-        TimeoutMs = NormalizeTimeout(TimeoutMs);
         Description = Description?.Trim() ?? string.Empty;
     }
 
@@ -521,12 +205,35 @@ public class TcpCommunicationProfile
         return clone;
     }
 
-    public static string NormalizeId(string? value)
+    public bool EndpointEquals(TcpCommunicationProfile? other)
     {
-        var candidate = (value ?? string.Empty).Trim();
-        return string.IsNullOrWhiteSpace(candidate)
-            ? $"tcp_{Guid.NewGuid():N}"[..12]
-            : candidate;
+        if (other == null)
+        {
+            return false;
+        }
+
+        var normalizedMode = NormalizeMode(Mode);
+        if (!string.Equals(normalizedMode, NormalizeMode(other.Mode), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var endpointMatches = normalizedMode == ModeServer
+            ? string.Equals(LocalHost, other.LocalHost, StringComparison.OrdinalIgnoreCase) &&
+              LocalPort == other.LocalPort
+            : string.Equals(RemoteHost, other.RemoteHost, StringComparison.OrdinalIgnoreCase) &&
+              RemotePort == other.RemotePort &&
+              Reconnect == other.Reconnect;
+
+        return endpointMatches &&
+               string.Equals(Encoding, other.Encoding, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(FrameMode, other.FrameMode, StringComparison.OrdinalIgnoreCase) &&
+               FixedLength == other.FixedLength &&
+               string.Equals(LineEnding, other.LineEnding, StringComparison.OrdinalIgnoreCase) &&
+               TimeoutMs == other.TimeoutMs &&
+               KeepAlive == other.KeepAlive &&
+               ConnectOnStartup == other.ConnectOnStartup &&
+               Enabled == other.Enabled;
     }
 
     public static string NormalizeMode(string? mode)
@@ -555,7 +262,6 @@ public class TcpCommunicationProfile
         {
             "LINE" => FrameModeLine,
             "FIXEDLENGTH" => FrameModeFixedLength,
-            "HEX" => FrameModeHex,
             _ => FrameModeRaw
         };
     }
@@ -570,44 +276,35 @@ public class TcpCommunicationProfile
             _ => LineEndingNone
         };
     }
-
-    public static int NormalizeTimeout(int timeoutMs)
-    {
-        if (timeoutMs <= 0)
-        {
-            return DefaultTimeoutMs;
-        }
-
-        return Math.Clamp(timeoutMs, MinTimeoutMs, MaxTimeoutMs);
-    }
-
-    public static int NormalizePort(int port)
-    {
-        return port is >= 0 and <= 65535 ? port : 0;
-    }
 }
 
 public static class TcpCommunicationConfigValidator
 {
-    public static TcpCommunicationValidationResult Validate(TcpCommunicationConfig? config)
+    public static TcpCommunicationValidationResult Validate(IEnumerable<TcpCommunicationProfile>? profiles)
     {
-        config ??= new TcpCommunicationConfig();
-        config.Normalize();
-
+        var list = (profiles ?? Array.Empty<TcpCommunicationProfile>()).ToList();
         var issues = new List<TcpCommunicationValidationIssue>();
         var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (var index = 0; index < config.Profiles.Count; index++)
+
+        for (var index = 0; index < list.Count; index++)
         {
-            var profile = config.Profiles[index];
+            var profile = list[index];
+            if (profile == null)
+            {
+                issues.Add(new TcpCommunicationValidationIssue(string.Empty, "profile", "id", index, "TCP Profile 不能为空。"));
+                continue;
+            }
+
             ValidateProfile(profile, index, issues);
-            if (!seenIds.Add(profile.Id))
+            var trimmedId = (profile.Id ?? string.Empty).Trim();
+            if (!string.IsNullOrWhiteSpace(trimmedId) && !seenIds.Add(trimmedId))
             {
                 issues.Add(new TcpCommunicationValidationIssue(
-                    profile.Id,
+                    trimmedId,
                     "profile",
                     "id",
                     index,
-                    "Profile Id 不能重复。"));
+                    $"Profile Id '{trimmedId}' 不能重复。"));
             }
         }
 
@@ -623,7 +320,6 @@ public static class TcpCommunicationConfigValidator
                 [new TcpCommunicationValidationIssue(string.Empty, "profile", "id", null, "TCP Profile 不存在。")]);
         }
 
-        profile.Normalize();
         var issues = new List<TcpCommunicationValidationIssue>();
         ValidateProfile(profile, null, issues);
         if (!profile.Enabled)
@@ -644,41 +340,47 @@ public static class TcpCommunicationConfigValidator
         int? index,
         ICollection<TcpCommunicationValidationIssue> issues)
     {
-        if (string.IsNullOrWhiteSpace(profile.Id))
+        var id = (profile.Id ?? string.Empty).Trim();
+        var name = (profile.Name ?? string.Empty).Trim();
+        var mode = TcpCommunicationProfile.NormalizeMode(profile.Mode);
+        var frameMode = TcpCommunicationProfile.NormalizeFrameMode(profile.FrameMode);
+
+        if (string.IsNullOrWhiteSpace(id))
         {
-            issues.Add(new TcpCommunicationValidationIssue(profile.Id, "profile", "id", index, "Profile Id 不能为空。"));
+            issues.Add(new TcpCommunicationValidationIssue(id, "profile", "id", index, "Profile Id 不能为空。"));
         }
 
-        if (string.IsNullOrWhiteSpace(profile.Name))
+        if (string.IsNullOrWhiteSpace(name))
         {
-            issues.Add(new TcpCommunicationValidationIssue(profile.Id, "profile", "name", index, "Profile 名称不能为空。"));
+            issues.Add(new TcpCommunicationValidationIssue(id, "profile", "name", index, "Profile 名称不能为空。"));
         }
 
-        if (profile.Mode == TcpCommunicationProfile.ModeClient)
+        if (mode == TcpCommunicationProfile.ModeClient)
         {
-            ValidateIp(profile.Id, "connection", "remoteHost", index, profile.RemoteHost, "远端 IP", issues);
-            ValidatePort(profile.Id, "connection", "remotePort", index, profile.RemotePort, "远端端口", issues);
+            ValidateHost(id, "connection", "remoteHost", index, profile.RemoteHost, "远端主机", issues);
+            ValidatePort(id, "connection", "remotePort", index, profile.RemotePort, "远端端口", issues);
         }
         else
         {
-            ValidateIp(profile.Id, "connection", "localHost", index, profile.LocalHost, "本地监听 IP", issues);
-            ValidatePort(profile.Id, "connection", "localPort", index, profile.LocalPort, "本地监听端口", issues);
+            ValidateHost(id, "connection", "localHost", index, profile.LocalHost, "本地监听 IP", issues);
+            ValidatePort(id, "connection", "localPort", index, profile.LocalPort, "本地监听端口", issues);
         }
 
-        if (profile.FrameMode == TcpCommunicationProfile.FrameModeFixedLength && profile.FixedLength <= 0)
+        if (frameMode == TcpCommunicationProfile.FrameModeFixedLength &&
+            profile.FixedLength is < 1 or > TcpCommunicationProfile.MaxFrameBytes)
         {
             issues.Add(new TcpCommunicationValidationIssue(
-                profile.Id,
+                id,
                 "frame",
                 "fixedLength",
                 index,
-                "FixedLength 报文模式需要配置正整数长度。"));
+                $"FixedLength 长度必须在 1-{TcpCommunicationProfile.MaxFrameBytes} 字节之间。"));
         }
 
         if (profile.TimeoutMs is < TcpCommunicationProfile.MinTimeoutMs or > TcpCommunicationProfile.MaxTimeoutMs)
         {
             issues.Add(new TcpCommunicationValidationIssue(
-                profile.Id,
+                id,
                 "connection",
                 "timeoutMs",
                 index,
@@ -686,7 +388,7 @@ public static class TcpCommunicationConfigValidator
         }
     }
 
-    private static void ValidateIp(
+    private static void ValidateHost(
         string profileId,
         string section,
         string field,
@@ -695,17 +397,30 @@ public static class TcpCommunicationConfigValidator
         string label,
         ICollection<TcpCommunicationValidationIssue> issues)
     {
-        if (string.IsNullOrWhiteSpace(value) ||
-            (!IPAddress.TryParse(value.Trim(), out _) &&
-             !string.Equals(value.Trim(), "localhost", StringComparison.OrdinalIgnoreCase)))
+        var trimmed = (value ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
         {
-            issues.Add(new TcpCommunicationValidationIssue(
-                profileId,
-                section,
-                field,
-                index,
-                $"{label} 必须是有效 IP 地址。"));
+            issues.Add(new TcpCommunicationValidationIssue(profileId, section, field, index, $"{label}不能为空。"));
+            return;
         }
+
+        if (IPAddress.TryParse(trimmed, out _) ||
+            string.Equals(trimmed, "localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (Uri.CheckHostName(trimmed) == UriHostNameType.Dns)
+        {
+            return;
+        }
+
+        issues.Add(new TcpCommunicationValidationIssue(
+            profileId,
+            section,
+            field,
+            index,
+            $"{label} 必须是有效 IP 地址或主机名。"));
     }
 
     private static void ValidatePort(
@@ -741,9 +456,7 @@ public sealed record TcpCommunicationValidationIssue(
     string Message);
 
 /// <summary>
-/// Server-owned profiles for execution resources whose raw targets must never
-/// be accepted as client authority. Existing configuration files omit this
-/// section and therefore normalize to deny-by-default empty profile lists.
+/// Single authoritative container for all server-owned device and communication profiles.
 /// </summary>
 public sealed class ExecutionResourceProfilesConfig
 {
@@ -752,6 +465,8 @@ public sealed class ExecutionResourceProfilesConfig
     public List<SerialExecutionResourceProfile> SerialProfiles { get; set; } = new();
 
     public List<PlcExecutionResourceProfile> PlcProfiles { get; set; } = new();
+
+    public List<TcpCommunicationProfile> TcpProfiles { get; set; } = new();
 
     public void Normalize()
     {
@@ -778,6 +493,26 @@ public sealed class ExecutionResourceProfilesConfig
         {
             profile.Normalize();
         }
+
+        TcpProfiles = (TcpProfiles ?? new List<TcpCommunicationProfile>())
+            .OfType<TcpCommunicationProfile>()
+            .ToList();
+        foreach (var profile in TcpProfiles)
+        {
+            profile.Normalize();
+        }
+    }
+
+    public TcpCommunicationProfile? FindTcpProfile(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return null;
+        }
+
+        var trimmed = id.Trim();
+        return TcpProfiles.FirstOrDefault(profile =>
+            string.Equals(profile.Id, trimmed, StringComparison.OrdinalIgnoreCase));
     }
 }
 
@@ -810,11 +545,13 @@ public sealed class SerialExecutionResourceProfile
 {
     public string Id { get; set; } = string.Empty;
 
-    public bool Enabled { get; set; }
+    public string Name { get; set; } = string.Empty;
+
+    public bool Enabled { get; set; } = true;
 
     public string PortName { get; set; } = string.Empty;
 
-    public int BaudRate { get; set; }
+    public int BaudRate { get; set; } = 9600;
 
     public int DataBits { get; set; } = 8;
 
@@ -825,9 +562,34 @@ public sealed class SerialExecutionResourceProfile
     public void Normalize()
     {
         Id = (Id ?? string.Empty).Trim();
+        Name = string.IsNullOrWhiteSpace(Name) ? Id : Name.Trim();
         PortName = (PortName ?? string.Empty).Trim();
-        StopBits = (StopBits ?? string.Empty).Trim();
-        Parity = (Parity ?? string.Empty).Trim();
+        StopBits = NormalizeStopBits(StopBits);
+        Parity = NormalizeParity(Parity);
+    }
+
+    private static string NormalizeStopBits(string? value)
+    {
+        var trimmed = (value ?? string.Empty).Trim();
+        return trimmed.ToUpperInvariant() switch
+        {
+            "ONE" or "1" => "One",
+            "ONEPOINTFIVE" or "1.5" => "OnePointFive",
+            "TWO" or "2" => "Two",
+            _ => trimmed
+        };
+    }
+
+    private static string NormalizeParity(string? value)
+    {
+        var trimmed = (value ?? string.Empty).Trim();
+        return trimmed.ToUpperInvariant() switch
+        {
+            "NONE" => "None",
+            "ODD" => "Odd",
+            "EVEN" => "Even",
+            _ => trimmed
+        };
     }
 }
 
@@ -835,7 +597,9 @@ public sealed class PlcExecutionResourceProfile
 {
     public string Id { get; set; } = string.Empty;
 
-    public bool Enabled { get; set; }
+    public string Name { get; set; } = string.Empty;
+
+    public bool Enabled { get; set; } = true;
 
     public string Protocol { get; set; } = string.Empty;
 
@@ -851,14 +615,28 @@ public sealed class PlcExecutionResourceProfile
 
     public int UnitId { get; set; } = 1;
 
+    public string ByteOrder { get; set; } = "Default";
+
+    public string HeartbeatAddress { get; set; } = string.Empty;
+
+    public int HeartbeatIntervalMs { get; set; }
+
     public List<PlcExecutionResourceBinding> Bindings { get; set; } = new();
 
     public void Normalize()
     {
         Id = (Id ?? string.Empty).Trim();
+        Name = string.IsNullOrWhiteSpace(Name) ? Id : Name.Trim();
         Protocol = (Protocol ?? string.Empty).Trim();
         Host = (Host ?? string.Empty).Trim();
         CpuType = (CpuType ?? string.Empty).Trim();
+        ByteOrder = NormalizeByteOrder(ByteOrder);
+        HeartbeatAddress = (HeartbeatAddress ?? string.Empty).Trim();
+        if (HeartbeatIntervalMs < 0)
+        {
+            HeartbeatIntervalMs = 0;
+        }
+
         Bindings = (Bindings ?? new List<PlcExecutionResourceBinding>())
             .OfType<PlcExecutionResourceBinding>()
             .ToList();
@@ -866,6 +644,20 @@ public sealed class PlcExecutionResourceProfile
         {
             binding.Normalize();
         }
+    }
+
+    public static string NormalizeByteOrder(string? value)
+    {
+        var trimmed = (value ?? string.Empty).Trim().ToUpperInvariant();
+        return trimmed switch
+        {
+            "" or "DEFAULT" => "Default",
+            "ABCD" or "BIGENDIAN" => "ABCD",
+            "BADC" => "BADC",
+            "CDAB" => "CDAB",
+            "DCBA" or "LITTLEENDIAN" => "DCBA",
+            _ => trimmed
+        };
     }
 }
 
@@ -886,12 +678,38 @@ public sealed class PlcExecutionResourceBinding
     public void Normalize()
     {
         Address = (Address ?? string.Empty).Trim();
-        DataType = string.IsNullOrWhiteSpace(DataType) ? "Word" : DataType.Trim();
+        DataType = NormalizeDataType(DataType);
         AllowedFunctionCodes = (AllowedFunctionCodes ?? new List<string>())
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .Select(value => value.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    public static string NormalizeDataType(string? value)
+    {
+        var trimmed = (value ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return "Word";
+        }
+
+        return trimmed.ToUpperInvariant() switch
+        {
+            "BOOLEAN" or "BOOL" => "Bool",
+            "BIT" => "Bit",
+            "BYTE" => "Byte",
+            "WORD" or "USHORT" or "UINT16" => "Word",
+            "INT16" or "SHORT" => "Int16",
+            "DWORD" or "UINT" or "UINT32" => "DWord",
+            "INT32" or "INT" => "Int32",
+            "FLOAT" or "REAL" or "SINGLE" => "Float",
+            "LWORD" or "ULONG" or "UINT64" => "LWord",
+            "INT64" or "LONG" => "Int64",
+            "DOUBLE" or "LREAL" => "Double",
+            "STRING" => "String",
+            _ => trimmed
+        };
     }
 }
 

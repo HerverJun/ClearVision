@@ -125,10 +125,10 @@ public sealed class JsonConfigurationServiceTests
         await WithTempServiceAsync(async (service, _, _) =>
         {
             var initial = await service.ReadAsync();
-            initial.Config!.Communication.S7.IpAddress = "not-authoritative";
+            initial.Config!.General.SoftwareTitle = "not-authoritative";
             var seed = await service.MutateAsync(0, candidate =>
             {
-                candidate.Communication.S7.IpAddress = "10.0.0.8";
+                candidate.General.SoftwareTitle = "ClearVision Test";
                 candidate.Storage.RetentionDays = 91;
             });
 
@@ -137,7 +137,7 @@ public sealed class JsonConfigurationServiceTests
 
             result.Status.Should().Be(AppConfigMutationStatus.Applied);
             result.ActualRevision.Should().Be(seed.ActualRevision + 1);
-            result.Config!.Communication.S7.IpAddress.Should().Be("10.0.0.8");
+            result.Config!.General.SoftwareTitle.Should().Be("ClearVision Test");
             result.Config.Storage.RetentionDays.Should().Be(91);
             result.Config.General.Theme.Should().Be(GeneralConfig.ThemeLight);
         });

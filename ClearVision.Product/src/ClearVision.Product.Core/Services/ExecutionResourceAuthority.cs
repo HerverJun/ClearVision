@@ -179,15 +179,17 @@ public static class ExecutionResourceBindingManifest
                 names.UnionWith(["SourceType", "FilePath", "CameraId"]);
                 break;
             case OperatorType.HttpRequest:
-                names.Add("Url");
+                names.UnionWith(["Url", "Method"]);
                 break;
             case OperatorType.DatabaseWrite:
                 names.UnionWith(["ProfileId", "TableName"]);
                 break;
             case OperatorType.TcpCommunication:
-                names.Add("ProfileId");
+                names.UnionWith(["ProfileId", "Operation"]);
                 break;
             case OperatorType.SerialCommunication:
+                names.UnionWith(["ProfileId", "Operation"]);
+                break;
             case OperatorType.ModbusRtuCommunication:
                 names.UnionWith(["ProfileId", "Protocol"]);
                 break;

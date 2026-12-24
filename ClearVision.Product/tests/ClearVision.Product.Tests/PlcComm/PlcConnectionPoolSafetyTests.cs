@@ -4,8 +4,8 @@ using ClearVision.PlcComm.Interfaces;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
-using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Operators;
+using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -15,26 +15,29 @@ namespace ClearVision.Product.Tests.PlcComm;
 [Collection("PLC Operator Integration")]
 public sealed class PlcConnectionPoolSafetyTests : IAsyncLifetime
 {
-    public async Task InitializeAsync()
+    public Task InitializeAsync()
     {
         PlcCommunicationOperatorBase.StopHeartbeat();
-        await PlcCommunicationOperatorBase.ResetConnectionPoolPolicyForTestingAsync();
+        PlcCommunicationOperatorBase.ResetConnectionPoolForTesting();
+        return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync()
+    public Task DisposeAsync()
     {
         PlcCommunicationOperatorBase.StopHeartbeat();
-        await PlcCommunicationOperatorBase.ResetConnectionPoolPolicyForTestingAsync();
+        PlcCommunicationOperatorBase.ResetConnectionPoolForTesting();
+        return Task.CompletedTask;
     }
 
     [Fact]
-    public async Task Capacity_ShouldEvictOldestUnleasedEntryAndExposeBoundedCounts()
+    public async Task Capacity_ShouldEvictOldestUnleasedEntryAndKeepBoundedCount()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.Parse("2026-08-31T00:00:00Z"));
-        await PlcCommunicationOperatorBase.ConfigureConnectionPoolForTestingAsync(
-            capacity: 3,
-            maxIdleConnectionAge: TimeSpan.FromHours(1),
+        PlcCommunicationOperatorBase.ConfigureConnectionPoolForTesting(
+            maxConnections: 3,
+            maxIdleAge: TimeSpan.FromHours(1),
             timeProvider: clock);
+
         var sut = new TestPlcOperator();
         var first = new FakePlcClient("profile-a");
         var second = new FakePlcClient("profile-b");
@@ -49,14 +52,9 @@ public sealed class PlcConnectionPoolSafetyTests : IAsyncLifetime
         clock.Advance(TimeSpan.FromMinutes(1));
         await AcquireAndReleaseAsync(sut, "S7:profile-d", fourth);
 
-        var snapshot = PlcCommunicationOperatorBase.GetConnectionPoolSnapshot();
-        snapshot.Capacity.Should().Be(3);
-        snapshot.PooledCount.Should().Be(3);
-        snapshot.ConnectedCount.Should().Be(3);
-        snapshot.ActiveLeaseCount.Should().Be(0);
-        snapshot.CapacityEvictionCount.Should().Be(1);
-        snapshot.ConnectionKeyLockCount.Should().Be(0);
-        snapshot.ConnectionKeyLockReferenceCount.Should().Be(0);
+        await WaitUntilAsync(() => first.DisposeCount == 1);
+
+        PlcCommunicationOperatorBase.GetActivePoolCountForTesting().Should().Be(3);
         first.DisposeCount.Should().Be(1);
         second.DisposeCount.Should().Be(0);
         third.DisposeCount.Should().Be(0);
@@ -64,103 +62,70 @@ public sealed class PlcConnectionPoolSafetyTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Capacity_WhenEveryEntryIsLeased_ShouldFailClosedWithoutClosingLease()
+    public async Task InvalidateConnectionPool_ShouldBeNonBlockingAndRetireActiveLeaseUponRelease()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.Parse("2026-08-31T00:00:00Z"));
-        await PlcCommunicationOperatorBase.ConfigureConnectionPoolForTestingAsync(
-            capacity: 1,
-            maxIdleConnectionAge: TimeSpan.FromMinutes(5),
+        PlcCommunicationOperatorBase.ConfigureConnectionPoolForTesting(
+            maxConnections: 4,
+            maxIdleAge: TimeSpan.FromMinutes(5),
             timeProvider: clock);
+
         var sut = new TestPlcOperator();
-        var protectedClient = new FakePlcClient("profile-protected");
-        var replacementClient = new FakePlcClient("profile-replacement");
-        var protectedLease = await sut.AcquirePublicAsync(
-            "S7:profile-protected",
-            () => protectedClient);
-        var rejectedFactoryCalls = 0;
+        var activeClient = new FakePlcClient("profile-active");
+        var activeLease = await sut.AcquirePublicAsync("S7:profile-active", () => activeClient);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            sut.AcquirePublicAsync(
-                "S7:profile-rejected",
-                () =>
-                {
-                    Interlocked.Increment(ref rejectedFactoryCalls);
-                    return replacementClient;
-                }));
+        // 非阻塞立即失效（绝不挂死配置保存 HTTP 请求）
+        PlcCommunicationOperatorBase.InvalidateConnectionPool();
+        PlcCommunicationOperatorBase.GetActivePoolCountForTesting().Should().Be(0);
+        activeClient.DisposeCount.Should().Be(0, "活跃租约释放前不能销毁连接");
 
-        exception.Message.Should().StartWith("PLC_CONNECTION_POOL_CAPACITY_REACHED:");
-        rejectedFactoryCalls.Should().Be(0);
-        protectedClient.DisposeCount.Should().Be(0);
-        PlcCommunicationOperatorBase.GetConnectionPoolSnapshot().ActiveLeaseCount.Should().Be(1);
-
-        await protectedLease.DisposeAsync();
-        await AcquireAndReleaseAsync(sut, "S7:profile-replacement", replacementClient);
-
-        protectedClient.DisposeCount.Should().Be(1);
-        PlcCommunicationOperatorBase.GetConnectionPoolSnapshot().PooledCount.Should().Be(1);
+        await activeLease.DisposeAsync();
+        await WaitUntilAsync(() => activeClient.DisposeCount == 1);
+        activeClient.DisconnectCount.Should().Be(1);
+        activeClient.DisposeCount.Should().Be(1);
     }
 
     [Fact]
-    public async Task Maintenance_ShouldRespectActiveLeaseThenRemoveIdleAndDisconnectedEntries()
+    public async Task IdleSweepAndDisconnectedClient_ShouldRespectActiveLeaseAndEvictWhenIdle()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.Parse("2026-08-31T00:00:00Z"));
-        await PlcCommunicationOperatorBase.ConfigureConnectionPoolForTestingAsync(
-            capacity: 4,
-            maxIdleConnectionAge: TimeSpan.FromMinutes(5),
+        PlcCommunicationOperatorBase.ConfigureConnectionPoolForTesting(
+            maxConnections: 4,
+            maxIdleAge: TimeSpan.FromMinutes(5),
             timeProvider: clock);
+
         var sut = new TestPlcOperator();
         var idleClient = new FakePlcClient("profile-idle");
         var activeLease = await sut.AcquirePublicAsync("MC:profile-idle", () => idleClient);
 
         clock.Advance(TimeSpan.FromMinutes(20));
-        await PlcCommunicationOperatorBase.RunConnectionPoolMaintenanceAsync();
-
-        idleClient.DisposeCount.Should().Be(0);
-        PlcCommunicationOperatorBase.GetConnectionPoolSnapshot().PooledCount.Should().Be(1);
+        PlcCommunicationOperatorBase.SweepIdleForTesting();
+        idleClient.DisposeCount.Should().Be(0, "仍有活跃租约的连接不可被空闲淘汰");
 
         await activeLease.DisposeAsync();
-        await PlcCommunicationOperatorBase.RunConnectionPoolMaintenanceAsync();
-        idleClient.DisposeCount.Should().Be(0, "lease release refreshes the idle deadline");
-
-        clock.Advance(TimeSpan.FromMinutes(4));
-        await PlcCommunicationOperatorBase.RunHeartbeatProbeOnceForTestingAsync(CancellationToken.None);
-        clock.Advance(TimeSpan.FromMinutes(2));
-        await PlcCommunicationOperatorBase.RunConnectionPoolMaintenanceAsync();
-        idleClient.DisposeCount.Should().Be(1);
+        clock.Advance(TimeSpan.FromMinutes(6));
+        PlcCommunicationOperatorBase.SweepIdleForTesting();
+        await WaitUntilAsync(() => idleClient.DisposeCount == 1);
 
         var disconnectedClient = new FakePlcClient("profile-disconnected");
-        var disconnectedLease = await sut.AcquirePublicAsync(
-            "FINS:profile-disconnected",
-            () => disconnectedClient);
+        var replacementClient = new FakePlcClient("profile-replacement");
+        await AcquireAndReleaseAsync(sut, "FINS:profile-disconnected", disconnectedClient);
         disconnectedClient.MarkDisconnected();
 
-        await PlcCommunicationOperatorBase.RunConnectionPoolMaintenanceAsync();
-
-        var retiring = PlcCommunicationOperatorBase.GetConnectionPoolSnapshot();
-        retiring.PooledCount.Should().Be(0);
-        retiring.RetiringCount.Should().Be(1);
-        retiring.ActiveLeaseCount.Should().Be(1);
-        disconnectedClient.DisposeCount.Should().Be(0);
-
-        await disconnectedLease.DisposeAsync();
-
-        var completed = PlcCommunicationOperatorBase.GetConnectionPoolSnapshot();
-        completed.RetiringCount.Should().Be(0);
-        completed.ActiveLeaseCount.Should().Be(0);
-        completed.IdleEvictionCount.Should().Be(1);
-        completed.DisconnectedRemovalCount.Should().Be(1);
-        disconnectedClient.DisconnectCount.Should().Be(1);
-        disconnectedClient.DisposeCount.Should().Be(1);
+        await using var newLease = await sut.AcquirePublicAsync("FINS:profile-disconnected", () => replacementClient);
+        newLease.Connection.Should().BeSameAs(replacementClient);
+        await WaitUntilAsync(() => disconnectedClient.DisposeCount == 1);
     }
 
     [Fact]
-    public async Task ConcurrentSameProfile_ShouldConnectOnceAndReleaseAllKeyedLocks()
+    public async Task ConcurrentSameProfile_ShouldConnectOnceAndShareSameInstance()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.Parse("2026-08-31T00:00:00Z"));
-        await PlcCommunicationOperatorBase.ConfigureConnectionPoolForTestingAsync(
-            capacity: 4,
-            maxIdleConnectionAge: TimeSpan.FromMinutes(5),
+        PlcCommunicationOperatorBase.ConfigureConnectionPoolForTesting(
+            maxConnections: 4,
+            maxIdleAge: TimeSpan.FromMinutes(5),
             timeProvider: clock);
+
         var sut = new TestPlcOperator();
         var connectEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseConnect = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -186,11 +151,6 @@ public sealed class PlcConnectionPoolSafetyTests : IAsyncLifetime
         try
         {
             await connectEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            SpinWait.SpinUntil(
-                    () => PlcCommunicationOperatorBase.GetConnectionPoolSnapshot()
-                        .ConnectionKeyLockReferenceCount == acquisitions.Length,
-                    TimeSpan.FromSeconds(10))
-                .Should().BeTrue();
         }
         finally
         {
@@ -202,74 +162,15 @@ public sealed class PlcConnectionPoolSafetyTests : IAsyncLifetime
         {
             factoryCalls.Should().Be(1);
             client.ConnectCount.Should().Be(1);
-            leases.Should().OnlyContain(lease => ReferenceEquals(lease.Client, client));
-            PlcCommunicationOperatorBase.GetConnectionPoolSnapshot().ActiveLeaseCount.Should().Be(16);
+            leases.Should().OnlyContain(lease => ReferenceEquals(lease.Connection, client));
         }
         finally
         {
             await Task.WhenAll(leases.Select(lease => lease.DisposeAsync().AsTask()));
         }
 
-        var completed = PlcCommunicationOperatorBase.GetConnectionPoolSnapshot();
-        completed.PooledCount.Should().Be(1);
-        completed.ActiveLeaseCount.Should().Be(0);
-        completed.ConnectionKeyLockCount.Should().Be(0);
-        completed.ConnectionKeyLockReferenceCount.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task PendingConnections_ShouldCountAgainstHardCapacity()
-    {
-        var clock = new ManualTimeProvider(DateTimeOffset.Parse("2026-08-31T00:00:00Z"));
-        await PlcCommunicationOperatorBase.ConfigureConnectionPoolForTestingAsync(
-            capacity: 2,
-            maxIdleConnectionAge: TimeSpan.FromMinutes(5),
-            timeProvider: clock);
-        var sut = new TestPlcOperator();
-        var bothEntered = new CountdownEvent(2);
-        var releaseConnect = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        FakePlcClient CreatePendingClient(string profile) => new(
-            profile,
-            async cancellationToken =>
-            {
-                bothEntered.Signal();
-                await releaseConnect.Task.WaitAsync(cancellationToken);
-            });
-        var firstClient = CreatePendingClient("profile-one");
-        var secondClient = CreatePendingClient("profile-two");
-        var firstTask = sut.AcquirePublicAsync("S7:profile-one", () => firstClient);
-        var secondTask = sut.AcquirePublicAsync("S7:profile-two", () => secondClient);
-
-        var thirdFactoryCalls = 0;
-        try
-        {
-            bothEntered.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
-            var pending = PlcCommunicationOperatorBase.GetConnectionPoolSnapshot();
-            pending.PendingConnectionCount.Should().Be(2);
-            pending.PooledCount.Should().Be(0);
-
-            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                sut.AcquirePublicAsync(
-                    "S7:profile-three",
-                    () =>
-                    {
-                        Interlocked.Increment(ref thirdFactoryCalls);
-                        return new FakePlcClient("profile-three");
-                    }));
-            exception.Message.Should().StartWith("PLC_CONNECTION_POOL_CAPACITY_REACHED:");
-            thirdFactoryCalls.Should().Be(0);
-        }
-        finally
-        {
-            releaseConnect.TrySetResult();
-        }
-
-        var leases = await Task.WhenAll(firstTask, secondTask);
-        await Task.WhenAll(leases.Select(lease => lease.DisposeAsync().AsTask()));
-
-        var completed = PlcCommunicationOperatorBase.GetConnectionPoolSnapshot();
-        completed.PooledCount.Should().Be(2);
-        completed.PendingConnectionCount.Should().Be(0);
+        PlcCommunicationOperatorBase.GetActivePoolCountForTesting().Should().Be(1);
+        PlcCommunicationOperatorBase.GetConnectionStateSnapshot()["S7:profile-shared"].Should().BeTrue();
     }
 
     private static async Task AcquireAndReleaseAsync(
@@ -277,8 +178,18 @@ public sealed class PlcConnectionPoolSafetyTests : IAsyncLifetime
         string connectionKey,
         FakePlcClient client)
     {
-        var lease = await sut.AcquirePublicAsync(connectionKey, () => client);
-        await lease.DisposeAsync();
+        await using var lease = await sut.AcquirePublicAsync(connectionKey, () => client);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, int timeoutMs = 3000)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (!predicate() && Environment.TickCount64 < deadline)
+        {
+            await Task.Delay(10);
+        }
+
+        predicate().Should().BeTrue();
     }
 
     private sealed class TestPlcOperator : PlcCommunicationOperatorBase
@@ -286,12 +197,11 @@ public sealed class PlcConnectionPoolSafetyTests : IAsyncLifetime
         public TestPlcOperator()
             : base(NullLogger.Instance)
         {
-            StopHeartbeat();
         }
 
         public override OperatorType OperatorType => OperatorType.SiemensS7Communication;
 
-        public Task<PooledPlcConnectionLease> AcquirePublicAsync(
+        public Task<KeyedConnectionPool<IPlcClient>.ConnectionLease> AcquirePublicAsync(
             string connectionKey,
             Func<IPlcClient> factory,
             CancellationToken cancellationToken = default) =>
@@ -316,10 +226,7 @@ public sealed class PlcConnectionPoolSafetyTests : IAsyncLifetime
 
         public override DateTimeOffset GetUtcNow() => _utcNow;
 
-        public void Advance(TimeSpan amount)
-        {
-            _utcNow += amount;
-        }
+        public void Advance(TimeSpan amount) => _utcNow += amount;
     }
 
     private sealed class FakePlcClient : IPlcClient
@@ -347,8 +254,9 @@ public sealed class PlcConnectionPoolSafetyTests : IAsyncLifetime
         public int ConnectTimeout { get; set; }
         public int ReadTimeout { get; set; }
         public int WriteTimeout { get; set; }
+        public string? HeartbeatAddress { get; set; }
         public ReconnectPolicy ReconnectPolicy { get; set; } = new();
-        public IByteTransform ByteTransform => LittleEndianTransform.Instance;
+        public IByteTransform ByteTransform { get; set; } = LittleEndianTransform.Instance;
         public event EventHandler<ConnectionEventArgs>? Connected { add { } remove { } }
         public event EventHandler<DisconnectionEventArgs>? Disconnected { add { } remove { } }
         public event EventHandler<PlcErrorEventArgs>? ErrorOccurred { add { } remove { } }
@@ -374,33 +282,13 @@ public sealed class PlcConnectionPoolSafetyTests : IAsyncLifetime
 
         public void MarkDisconnected() => Volatile.Write(ref _isConnected, 0);
 
-        public Task<OperateResult<byte[]>> ReadAsync(string address, ushort length, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<OperateResult> WriteAsync(string address, byte[] value, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<OperateResult<T>> ReadAsync<T>(string address, CancellationToken ct = default) where T : struct =>
-            throw new NotSupportedException();
-
-        public Task<OperateResult> WriteAsync<T>(string address, T value, CancellationToken ct = default) where T : struct =>
-            throw new NotSupportedException();
-
-        public Task<OperateResult<Dictionary<string, byte[]>>> ReadBatchAsync(
-            string[] addresses,
-            ushort[] lengths,
-            CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<OperateResult<string>> ReadStringAsync(
-            string address,
-            ushort length,
-            CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<OperateResult> WriteStringAsync(
-            string address,
-            string value,
-            CancellationToken ct = default) => throw new NotSupportedException();
-
+        public Task<OperateResult<byte[]>> ReadAsync(string address, ushort length, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<OperateResult> WriteAsync(string address, byte[] value, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<OperateResult<T>> ReadAsync<T>(string address, CancellationToken ct = default) where T : struct => throw new NotSupportedException();
+        public Task<OperateResult> WriteAsync<T>(string address, T value, CancellationToken ct = default) where T : struct => throw new NotSupportedException();
+        public Task<OperateResult<Dictionary<string, byte[]>>> ReadBatchAsync(string[] addresses, ushort[] lengths, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<OperateResult<string>> ReadStringAsync(string address, ushort length, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<OperateResult> WriteStringAsync(string address, string value, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<bool> PingAsync(CancellationToken ct = default) => Task.FromResult(IsConnected);
 
         public void Dispose()

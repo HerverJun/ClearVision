@@ -606,6 +606,7 @@ public sealed class OperatorParameterConstraintProviderTests
     {
         var metadata = _factory.GetMetadata(OperatorType.TcpCommunication)!;
 
+        // 1. ProfileId 必填并绑定 tcp_profile 资源下拉
         OperatorParameterConstraintEvaluator.Validate(
                 metadata,
                 new Dictionary<string, object?>
@@ -616,85 +617,93 @@ public sealed class OperatorParameterConstraintProviderTests
                 item.ParameterNames.SequenceEqual(new[] { "ProfileId" }) &&
                 item.ResourceKind == "tcp_profile");
 
+        // 2. 确认已瘦身移除旧版裸连接与内嵌解析/断言参数
         var profileStates = States(
             metadata,
             new Dictionary<string, object?> { ["ProfileId"] = "robot-profile" });
         profileStates["ProfileId"].EffectiveRequired.Should().BeTrue();
         profileStates["ProfileId"].EffectiveDisabled.Should().BeFalse();
-        foreach (var legacyTargetParameter in new[] { "UseGlobalProfile", "Mode", "IpAddress", "Port", "Timeout", "Encoding" })
+        foreach (var legacyParameter in new[]
+                 {
+                     "UseGlobalProfile", "Mode", "IpAddress", "Port", "Timeout",
+                     "WaitResponse", "ResponseParseMode", "ResponseRegexPattern",
+                     "ExpectedResponse", "ResponseMatchMode", "FailOnParseError"
+                 })
         {
             metadata.Parameters.Should().NotContain(parameter =>
-                parameter.Name == legacyTargetParameter);
+                parameter.Name == legacyParameter);
         }
 
-        var noResponseStates = States(
+        // 3. SendOnly 时禁用全部接收参数且不触发 Delimiter/FixedLength 必填报错
+        var sendOnlyStates = States(
             metadata,
             new Dictionary<string, object?>
             {
                 ["ProfileId"] = "robot-profile",
-                ["WaitResponse"] = false,
-                ["ResponseParseMode"] = "Regex",
-                ["ResponseRegexPattern"] = "<pending-regex>"
+                ["Operation"] = "SendOnly",
+                ["ReceiveEndMode"] = "Delimiter",
+                ["Delimiter"] = ""
             });
-        noResponseStates["ResponseTimeoutMs"].EffectiveDisabled.Should().BeTrue();
-        noResponseStates["ResponseParseMode"].EffectiveDisabled.Should().BeTrue();
-        noResponseStates["ResponseRegexPattern"].EffectiveDisabled.Should().BeTrue();
-        noResponseStates["FailOnParseError"].EffectiveDisabled.Should().BeTrue();
-        noResponseStates["FailOnUnexpectedResponse"].EffectiveDisabled.Should().BeTrue();
-        noResponseStates["RequiredResponseFields"].EffectiveDisabled.Should().BeTrue();
-        noResponseStates["ResponseStartMarker"].EffectiveDisabled.Should().BeTrue();
-        noResponseStates["ExpectedResponse"].EffectiveDisabled.Should().BeTrue();
-        noResponseStates["ResponseMatchMode"].EffectiveDisabled.Should().BeTrue();
+        sendOnlyStates["ReceiveEndMode"].EffectiveDisabled.Should().BeTrue();
+        sendOnlyStates["Delimiter"].EffectiveDisabled.Should().BeTrue();
+        sendOnlyStates["FixedLength"].EffectiveDisabled.Should().BeTrue();
+        sendOnlyStates["StripDelimiter"].EffectiveDisabled.Should().BeTrue();
+        sendOnlyStates["SendData"].EffectiveDisabled.Should().BeFalse();
         OperatorParameterConstraintEvaluator.Validate(
                 metadata,
                 new Dictionary<string, object?>
                 {
                     ["ProfileId"] = "robot-profile",
-                    ["WaitResponse"] = false,
-                    ["ResponseParseMode"] = "Regex",
-                    ["ResponseRegexPattern"] = "<pending-regex>"
+                    ["Operation"] = "SendOnly",
+                    ["ReceiveEndMode"] = "Delimiter",
+                    ["Delimiter"] = ""
                 })
             .Should().BeEmpty();
 
-        OperatorParameterConstraintEvaluator.Validate(
-                metadata,
-                new Dictionary<string, object?>
-                {
-                    ["ProfileId"] = "robot-profile",
-                    ["WaitResponse"] = true,
-                    ["ResponseParseMode"] = "Regex",
-                    ["ResponseRegexPattern"] = ""
-                })
-            .Should().ContainSingle(item => item.ParameterNames.SequenceEqual(new[] { "ResponseRegexPattern" }));
+        // 4. ReceiveOnly 时禁用 SendData，Hex 格式时禁用 Encoding
+        var receiveHexStates = States(
+            metadata,
+            new Dictionary<string, object?>
+            {
+                ["ProfileId"] = "robot-profile",
+                ["Operation"] = "ReceiveOnly",
+                ["DataFormat"] = "Hex"
+            });
+        receiveHexStates["SendData"].EffectiveDisabled.Should().BeTrue();
+        receiveHexStates["Encoding"].EffectiveDisabled.Should().BeTrue();
 
+        // 5. Delimiter 模式要求 Delimiter 非空；FixedLength 模式启用并要求 FixedLength
         OperatorParameterConstraintEvaluator.Validate(
                 metadata,
                 new Dictionary<string, object?>
                 {
                     ["ProfileId"] = "robot-profile",
-                    ["WaitResponse"] = true,
-                    ["ResponseParseMode"] = "KeyValue",
-                    ["ResponseKeyValuePairDelimiter"] = "",
-                    ["ResponseKeyValuePairDelimiters"] = "",
-                    ["ResponseKeyValueSeparator"] = "",
-                    ["ResponseKeyValueSeparators"] = ""
+                    ["Operation"] = "SendAndReceive",
+                    ["ReceiveEndMode"] = "Delimiter",
+                    ["Delimiter"] = ""
                 })
-            .Should().Contain(items =>
-                items.Code == "at-least-one" &&
-                items.ParameterNames.Contains("ResponseKeyValuePairDelimiter") &&
-                items.ParameterNames.Contains("ResponseKeyValuePairDelimiters"));
+            .Should().ContainSingle(item => item.ParameterNames.SequenceEqual(new[] { "Delimiter" }));
 
+        var fixedLengthStates = States(
+            metadata,
+            new Dictionary<string, object?>
+            {
+                ["ProfileId"] = "robot-profile",
+                ["Operation"] = "SendAndReceive",
+                ["ReceiveEndMode"] = "FixedLength",
+                ["FixedLength"] = 16
+            });
+        fixedLengthStates["FixedLength"].EffectiveDisabled.Should().BeFalse();
+        fixedLengthStates["FixedLength"].EffectiveRequired.Should().BeTrue();
+        fixedLengthStates["Delimiter"].EffectiveDisabled.Should().BeTrue();
         OperatorParameterConstraintEvaluator.Validate(
                 metadata,
                 new Dictionary<string, object?>
                 {
                     ["ProfileId"] = "robot-profile",
-                    ["WaitResponse"] = true,
-                    ["ResponseParseMode"] = "KeyValue",
-                    ["ResponseKeyValuePairDelimiter"] = "",
-                    ["ResponseKeyValuePairDelimiters"] = ",",
-                    ["ResponseKeyValueSeparator"] = "",
-                    ["ResponseKeyValueSeparators"] = ":"
+                    ["Operation"] = "SendAndReceive",
+                    ["ReceiveEndMode"] = "FixedLength",
+                    ["FixedLength"] = 16
                 })
             .Should().BeEmpty();
     }

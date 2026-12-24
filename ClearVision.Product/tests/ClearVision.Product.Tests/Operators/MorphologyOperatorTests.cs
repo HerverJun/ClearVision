@@ -65,4 +65,35 @@ public class MorphologyOperatorTests
         var op = new Operator("测试", OperatorType.Morphology, 0, 0);
         _operator.ValidateParameters(op).IsValid.Should().BeTrue();
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithOutOfRangeKernelSizeOrAnchor_ShouldRejectWithoutClamping()
+    {
+        var op = new Operator("测试", OperatorType.Morphology, 0, 0);
+        op.AddParameter(new ClearVision.Product.Core.ValueObjects.Parameter(Guid.NewGuid(), "KernelSize", "Kernel Size", "", "int", 99));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>());
+        result.IsSuccess.Should().BeFalse();
+
+        var badAnchorOp = new Operator("测试", OperatorType.Morphology, 0, 0);
+        badAnchorOp.AddParameter(new ClearVision.Product.Core.ValueObjects.Parameter(Guid.NewGuid(), "KernelSize", "Kernel Size", "", "int", 3));
+        badAnchorOp.AddParameter(new ClearVision.Product.Core.ValueObjects.Parameter(Guid.NewGuid(), "AnchorX", "Anchor X", "", "int", 3));
+
+        _operator.ValidateParameters(badAnchorOp).IsValid.Should().BeFalse();
+        (await _operator.ExecuteAsync(badAnchorOp, new Dictionary<string, object>())).IsSuccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDuplicateCaseInsensitiveImageKeys_ShouldReject()
+    {
+        var op = new Operator("测试", OperatorType.Morphology, 0, 0);
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = "a",
+            ["image"] = "b"
+        });
+
+        result.IsSuccess.Should().BeFalse();
+    }
 }

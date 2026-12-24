@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
@@ -20,7 +22,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.OutputAndAuxiliary,
     IconName = "database",
     Keywords = new[] { "数据库", "写入", "存储", "SQL", "SQLite", "SQLServer", "MySQL", "Upsert" },
-    Version = "1.1.0")]
+    Version = "1.2.0")]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [AlgorithmInfo(
     Name = "受服务端数据库 Profile 管控的多方言自动建表与幂等 Upsert 持久化",
     CoreApi = "IExecutionResourceProfileResolver.ResolveDatabase + IDatabaseWriteProvider(SQLite/SQLServer/MySQL) + JsonSerializer",
@@ -98,6 +101,11 @@ public sealed class DatabaseWriteOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        if (!OperatorScalarInputHelper.TryNormalizeInputPorts(inputs, ["Data", "RecordId"], out var portError))
+        {
+            return OperatorExecutionOutput.Failure(portError);
+        }
+
         if (inputs == null || !inputs.TryGetValue("Data", out var data) || data == null)
         {
             return OperatorExecutionOutput.Failure("Input 'Data' is required.");
@@ -263,7 +271,32 @@ public sealed class DatabaseWriteOperator : OperatorBase
             return (true, Guid.NewGuid().ToString("N"), null);
         }
 
-        var candidate = Convert.ToString(recordIdValue)?.Trim();
+        var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(recordIdValue);
+        if (unwrapped == null)
+        {
+            return (true, Guid.NewGuid().ToString("N"), null);
+        }
+
+        string? candidate;
+        switch (unwrapped)
+        {
+            case string text:
+                candidate = text.Trim();
+                break;
+            case double d when !double.IsFinite(d):
+            case float f when !float.IsFinite(f):
+                return (false, string.Empty, "Input 'RecordId' must be a finite scalar value.");
+            case JsonNode:
+            case JsonElement:
+                return (false, string.Empty, "Input 'RecordId' must be a scalar value.");
+            case IFormattable formattable:
+                candidate = formattable.ToString(null, CultureInfo.InvariantCulture)?.Trim();
+                break;
+            default:
+                candidate = Convert.ToString(unwrapped, CultureInfo.InvariantCulture)?.Trim();
+                break;
+        }
+
         if (string.IsNullOrWhiteSpace(candidate))
         {
             return (false, string.Empty, "Input 'RecordId' cannot be empty when provided.");

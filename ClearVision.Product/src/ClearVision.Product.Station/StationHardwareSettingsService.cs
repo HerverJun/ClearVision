@@ -1,11 +1,8 @@
-using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using ClearVision.PlcComm;
 using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Interfaces;
-using ClearVision.Product.Infrastructure.Operators;
 using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Station;
@@ -22,57 +19,60 @@ public sealed class StationHardwareSettingsService
 
     private readonly IConfigurationService _configurationService;
     private readonly ICameraManager _cameraManager;
+    private readonly ICommunicationProfileService _communicationProfileService;
     private readonly ILogger<StationHardwareSettingsService> _logger;
-    private readonly Func<string, ILogger, CancellationToken, Task<bool>> _plcConnectionProbe;
     private readonly SemaphoreSlim _cameraOperationGate = new(1, 1);
 
     public StationHardwareSettingsService(
         IConfigurationService configurationService,
         ICameraManager cameraManager,
+        ICommunicationProfileService communicationProfileService,
         ILogger<StationHardwareSettingsService> logger)
-        : this(configurationService, cameraManager, logger, ProbePlcConnectionAsync)
     {
+        _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
+        _cameraManager = cameraManager ?? throw new ArgumentNullException(nameof(cameraManager));
+        _communicationProfileService = communicationProfileService ?? throw new ArgumentNullException(nameof(communicationProfileService));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    internal StationHardwareSettingsService(
-        IConfigurationService configurationService,
-        ICameraManager cameraManager,
-        ILogger<StationHardwareSettingsService> logger,
-        Func<string, ILogger, CancellationToken, Task<bool>> plcConnectionProbe)
-    {
-        _configurationService = configurationService;
-        _cameraManager = cameraManager;
-        _logger = logger;
-        _plcConnectionProbe = plcConnectionProbe ?? throw new ArgumentNullException(nameof(plcConnectionProbe));
-    }
-
-    public async Task<StationHardwareSettingsSnapshot> LoadAsync()
+    public async Task<StationHardwareSettingsSnapshot> LoadAsync(CancellationToken cancellationToken = default)
     {
         var config = await _configurationService.LoadAsync();
         config.Normalize();
+        var profiles = await _communicationProfileService.GetProfilesAsync(cancellationToken);
+        if (!profiles.IsHealthy)
+        {
+            throw new InvalidOperationException(
+                $"{profiles.ErrorCode ?? "APP_CONFIG_UNAVAILABLE"}: {profiles.ErrorMessage ?? "无法读取通讯 Profile 配置。"}");
+        }
+
         return new StationHardwareSettingsSnapshot(
             CloneCameraBindings(config.Cameras),
             config.ActiveCameraId,
-            CloneCommunication(config.Communication),
-            config.Revision);
+            profiles.PlcProfiles.ToList(),
+            profiles.TcpProfiles.ToList(),
+            profiles.SerialProfiles.ToList(),
+            profiles.Revision);
     }
 
-    public async Task ApplyCurrentAsync()
+    public async Task ApplyCurrentAsync(CancellationToken cancellationToken = default)
     {
-        var snapshot = await LoadAsync();
+        var snapshot = await LoadAsync(cancellationToken);
         _cameraManager.LoadBindings(snapshot.Cameras, snapshot.ActiveCameraId);
-        PlcCommunicationOperatorBase.InvalidateGlobalConfigurationCache();
         _logger.LogInformation(
-            "Station hardware settings applied. Cameras={CameraCount}, ActiveCameraId={ActiveCameraId}, PlcProtocol={PlcProtocol}",
+            "Station hardware settings applied. Cameras={CameraCount}, ActiveCameraId={ActiveCameraId}, PlcProfiles={PlcCount}, TcpProfiles={TcpCount}, SerialProfiles={SerialCount}",
             snapshot.Cameras.Count,
             snapshot.ActiveCameraId,
-            snapshot.Communication.ActiveProtocol);
+            snapshot.PlcProfiles.Count,
+            snapshot.TcpProfiles.Count,
+            snapshot.SerialProfiles.Count);
     }
 
     public async Task<StationHardwareSettingsSnapshot> SaveCameraBindingsAsync(
         IEnumerable<CameraBindingConfig> cameraBindings,
         string? activeCameraId,
-        long expectedRevision)
+        long expectedRevision,
+        CancellationToken cancellationToken = default)
     {
         var normalizedBindings = NormalizeCameraBindings(cameraBindings).ToList();
         ValidateCameraBindings(normalizedBindings);
@@ -83,7 +83,7 @@ public sealed class StationHardwareSettingsService
 
         var normalizedActiveCameraId = NormalizeActiveCameraId(normalizedBindings, activeCameraId);
 
-        await _cameraOperationGate.WaitAsync();
+        await _cameraOperationGate.WaitAsync(cancellationToken);
         AppConfigMutationResult mutation;
         try
         {
@@ -94,11 +94,12 @@ public sealed class StationHardwareSettingsService
                     candidate.Cameras = CloneCameraBindings(normalizedBindings);
                     candidate.ActiveCameraId = normalizedActiveCameraId;
                 },
-                validate: null,
+                candidate => ValidateCameraBindingsToErrors(candidate.Cameras),
                 async (candidate, _) =>
                     await _cameraManager.ApplyBindingsAsync(CloneCameraBindings(candidate.Cameras), candidate.ActiveCameraId),
                 async (previous, _) =>
-                    await _cameraManager.ApplyBindingsAsync(CloneCameraBindings(previous.Cameras), previous.ActiveCameraId));
+                    await _cameraManager.ApplyBindingsAsync(CloneCameraBindings(previous.Cameras), previous.ActiveCameraId),
+                cancellationToken);
         }
         finally
         {
@@ -107,42 +108,50 @@ public sealed class StationHardwareSettingsService
 
         EnsureMutationSucceeded(mutation);
         var config = mutation.Config!;
+        var profiles = await _communicationProfileService.GetProfilesAsync(cancellationToken);
         return new StationHardwareSettingsSnapshot(
             CloneCameraBindings(config.Cameras),
             config.ActiveCameraId,
-            CloneCommunication(config.Communication),
+            profiles.IsHealthy ? profiles.PlcProfiles.ToList() : config.ExecutionResources.PlcProfiles.ToList(),
+            profiles.IsHealthy ? profiles.TcpProfiles.ToList() : config.ExecutionResources.TcpProfiles.ToList(),
+            profiles.IsHealthy ? profiles.SerialProfiles.ToList() : config.ExecutionResources.SerialProfiles.ToList(),
             config.Revision);
     }
 
-    public async Task<StationHardwareSettingsSnapshot> SavePlcSettingsAsync(
-        CommunicationConfig communication,
-        long expectedRevision)
+    public async Task<StationHardwareSettingsSnapshot> SaveCommunicationProfilesAsync(
+        IReadOnlyList<PlcExecutionResourceProfile> plcProfiles,
+        IReadOnlyList<TcpCommunicationProfile> tcpProfiles,
+        IReadOnlyList<SerialExecutionResourceProfile> serialProfiles,
+        long expectedRevision,
+        CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(communication);
-        communication.Normalize();
+        ArgumentNullException.ThrowIfNull(plcProfiles);
+        ArgumentNullException.ThrowIfNull(tcpProfiles);
+        ArgumentNullException.ThrowIfNull(serialProfiles);
 
-        var mutation = await _configurationService.MutateAndApplyAsync(
+        var result = await _communicationProfileService.SaveProfilesAsync(
             expectedRevision,
-            candidate => candidate.Communication = CloneCommunication(communication),
-            validate: null,
-            async (_, _) =>
-            {
-                await PlcCommunicationOperatorBase.ResetRuntimeConfigurationAsync();
-                ModbusCommunicationOperator.ClearConnectionPool();
-            },
-            async (_, _) =>
-            {
-                await PlcCommunicationOperatorBase.ResetRuntimeConfigurationAsync();
-                ModbusCommunicationOperator.ClearConnectionPool();
-            });
-        EnsureMutationSucceeded(mutation);
-        var config = mutation.Config!;
+            plcProfiles,
+            tcpProfiles,
+            serialProfiles,
+            cancellationToken);
+        if (!result.IsSuccess)
+        {
+            var detail = result.Errors.Count > 0
+                ? string.Join("；", result.Errors.Take(4).Select(error => error.Message))
+                : result.Message;
+            throw new InvalidOperationException($"{result.ErrorCode ?? "APP_CONFIG_SAVE_FAILED"}: {detail}");
+        }
 
+        var config = await _configurationService.LoadAsync();
+        config.Normalize();
         return new StationHardwareSettingsSnapshot(
             CloneCameraBindings(config.Cameras),
             config.ActiveCameraId,
-            CloneCommunication(config.Communication),
-            config.Revision);
+            result.PlcProfiles.ToList(),
+            result.TcpProfiles.ToList(),
+            result.SerialProfiles.ToList(),
+            result.ActualRevision);
     }
 
     public Task<IEnumerable<CameraInfo>> DiscoverCamerasAsync()
@@ -187,125 +196,12 @@ public sealed class StationHardwareSettingsService
 
     public async Task<StationHardwareTestResult> TestPlcConnectionAsync(
         string profileId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken = default)
     {
-        var requestedProfileId = (profileId ?? string.Empty).Trim();
-        var protocol = CommunicationConfig.NormalizeProtocolKey(requestedProfileId);
-        if (string.IsNullOrWhiteSpace(requestedProfileId) ||
-            !requestedProfileId.Equals(protocol, StringComparison.OrdinalIgnoreCase))
-        {
-            return StationHardwareTestResult.Fail("PLC ProfileId 不存在或不受支持。");
-        }
-
-        var read = await _configurationService.ReadAsync(cancellationToken);
-        if (!read.IsHealthy || read.Config == null)
-        {
-            return StationHardwareTestResult.Fail("无法读取已保存的 PLC Profile。");
-        }
-
-        var config = read.Config;
-        config.Normalize();
-        var profile = config.Communication.GetProfile(protocol);
-        if (string.IsNullOrWhiteSpace(profile.IpAddress))
-        {
-            return StationHardwareTestResult.Fail("PLC IP 地址不能为空。");
-        }
-
-        if (profile.Port is < 1 or > 65535)
-        {
-            return StationHardwareTestResult.Fail("PLC 端口必须在 1-65535 之间。");
-        }
-
-        if (!TryBuildConnectionString(protocol, profile, out var connectionString, out var errorMessage))
-        {
-            return StationHardwareTestResult.Fail(errorMessage);
-        }
-
-        try
-        {
-            var pingOk = await _plcConnectionProbe(connectionString, _logger, cancellationToken);
-
-            return pingOk
-                ? StationHardwareTestResult.Ok("PLC 连接成功。")
-                : StationHardwareTestResult.Fail("PLC 连接失败。");
-        }
-        catch (SocketException ex)
-        {
-            return StationHardwareTestResult.Fail($"PLC 连接失败：{ex.Message}");
-        }
-        catch (Exception ex)
-        {
-            return StationHardwareTestResult.Fail($"PLC 测试失败：{ex.Message}");
-        }
-    }
-
-    private static async Task<bool> ProbePlcConnectionAsync(
-        string connectionString,
-        ILogger logger,
-        CancellationToken cancellationToken)
-    {
-        using var client = PlcClientFactory.CreateFromConnectionString(connectionString, logger);
-        var connected = await client.ConnectAsync(cancellationToken);
-        var pingOk = connected && await client.PingAsync(cancellationToken);
-        if (connected)
-        {
-            try
-            {
-                await client.DisconnectAsync();
-            }
-            catch
-            {
-                // Test already finished; ignore disconnect cleanup failures.
-            }
-        }
-
-        return pingOk;
-    }
-
-    private static bool TryBuildConnectionString(
-        string protocol,
-        PlcCommunicationProfile profile,
-        out string connectionString,
-        out string errorMessage)
-    {
-        connectionString = string.Empty;
-        errorMessage = string.Empty;
-        var ipAddress = (profile.IpAddress ?? string.Empty).Trim();
-        var port = profile.Port;
-
-        switch (CommunicationConfig.NormalizeProtocolKey(protocol))
-        {
-            case CommunicationConfig.ProtocolS7:
-            {
-                var s7 = profile as S7CommunicationProfile ?? new S7CommunicationProfile();
-                var rack = s7.Rack;
-                var slot = s7.Slot;
-                if (rack is < 0 or > 15)
-                {
-                    errorMessage = "Rack 必须在 0-15 之间。";
-                    return false;
-                }
-
-                if (slot is < 0 or > 15)
-                {
-                    errorMessage = "Slot 必须在 0-15 之间。";
-                    return false;
-                }
-
-                var cpuType = string.IsNullOrWhiteSpace(s7.CpuType) ? "S7-1200" : s7.CpuType.Trim();
-                connectionString = $"S7://{ipAddress}:{port}?cpu={Uri.EscapeDataString(cpuType)}&rack={rack}&slot={slot}";
-                return true;
-            }
-            case CommunicationConfig.ProtocolMc:
-                connectionString = $"MC://{ipAddress}:{port}";
-                return true;
-            case CommunicationConfig.ProtocolFins:
-                connectionString = $"FINS://{ipAddress}:{port}";
-                return true;
-            default:
-                errorMessage = "仅支持 S7、MC、FINS 协议。";
-                return false;
-        }
+        var result = await _communicationProfileService.TestPlcConnectionAsync(profileId, cancellationToken);
+        return result.Success
+            ? StationHardwareTestResult.Ok(result.Message)
+            : StationHardwareTestResult.Fail(result.Message);
     }
 
     private static IEnumerable<CameraBindingConfig> NormalizeCameraBindings(IEnumerable<CameraBindingConfig>? cameraBindings)
@@ -344,22 +240,41 @@ public sealed class StationHardwareSettingsService
 
     private static void ValidateCameraBindings(IReadOnlyCollection<CameraBindingConfig> bindings)
     {
-        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var binding in bindings)
+        var errors = ValidateCameraBindingsToErrors(bindings);
+        if (errors.Count > 0)
         {
+            throw new InvalidOperationException(errors[0].Message);
+        }
+    }
+
+    private static IReadOnlyList<AppConfigValidationError> ValidateCameraBindingsToErrors(
+        IReadOnlyCollection<CameraBindingConfig>? bindings)
+    {
+        var errors = new List<AppConfigValidationError>();
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var index = 0;
+        foreach (var binding in bindings ?? Array.Empty<CameraBindingConfig>())
+        {
+            var path = $"cameras[{index}]";
+            index += 1;
+
             if (!ids.Add(binding.Id))
             {
-                throw new InvalidOperationException($"相机绑定 ID 重复：{binding.Id}");
+                errors.Add(new AppConfigValidationError($"{path}.id", $"相机绑定 ID 重复：{binding.Id}"));
             }
 
             if (binding.ExposureTimeUs is < 10 or > 1_000_000)
             {
-                throw new InvalidOperationException($"相机“{binding.DisplayName}”曝光时间必须在 10 - 1000000 us 范围内。");
+                errors.Add(new AppConfigValidationError(
+                    $"{path}.exposureTimeUs",
+                    $"相机“{binding.DisplayName}”曝光时间必须在 10 - 1000000 us 范围内。"));
             }
 
             if (binding.GainDb is < 0 or > 24)
             {
-                throw new InvalidOperationException($"相机“{binding.DisplayName}”增益必须在 0 - 24 dB 范围内。");
+                errors.Add(new AppConfigValidationError(
+                    $"{path}.gainDb",
+                    $"相机“{binding.DisplayName}”增益必须在 0 - 24 dB 范围内。"));
             }
 
             var triggerMode = CameraTriggerModeExtensions.Normalize(binding.TriggerMode);
@@ -368,7 +283,9 @@ public sealed class StationHardwareSettingsService
                 if (binding.TargetFrameRateFps is < CameraTriggerModeExtensions.MinTargetFrameRateFps
                     or > CameraTriggerModeExtensions.MaxTargetFrameRateFps)
                 {
-                    throw new InvalidOperationException($"相机“{binding.DisplayName}”采集帧率必须在 1 - 120 fps 范围内。");
+                    errors.Add(new AppConfigValidationError(
+                        $"{path}.targetFrameRateFps",
+                        $"相机“{binding.DisplayName}”采集帧率必须在 1 - 120 fps 范围内。"));
                 }
             }
 
@@ -377,9 +294,13 @@ public sealed class StationHardwareSettingsService
                 softwareSource == CameraSoftwareTriggerSource.SerialPhotoelectric &&
                 !SerialPortNameRegex.IsMatch((binding.SerialPhotoelectricPortName ?? string.Empty).Trim()))
             {
-                throw new InvalidOperationException($"相机“{binding.DisplayName}”使用串口光电触发时，串口号必须类似 COM3。");
+                errors.Add(new AppConfigValidationError(
+                    $"{path}.serialPhotoelectricPortName",
+                    $"相机“{binding.DisplayName}”使用串口光电触发时，串口号必须类似 COM3。"));
             }
         }
+
+        return errors;
     }
 
     private static List<CameraBindingConfig> CloneCameraBindings(IEnumerable<CameraBindingConfig>? bindings)
@@ -395,14 +316,6 @@ public sealed class StationHardwareSettingsService
         return JsonSerializer.Deserialize<CameraBindingConfig>(json, CloneJsonOptions) ?? new CameraBindingConfig();
     }
 
-    private static CommunicationConfig CloneCommunication(CommunicationConfig communication)
-    {
-        var json = JsonSerializer.Serialize(communication, CloneJsonOptions);
-        var clone = JsonSerializer.Deserialize<CommunicationConfig>(json, CloneJsonOptions) ?? new CommunicationConfig();
-        clone.Normalize();
-        return clone;
-    }
-
     private static void EnsureMutationSucceeded(AppConfigMutationResult mutation)
     {
         if (!mutation.IsSuccess)
@@ -415,7 +328,9 @@ public sealed class StationHardwareSettingsService
 public sealed record StationHardwareSettingsSnapshot(
     List<CameraBindingConfig> Cameras,
     string ActiveCameraId,
-    CommunicationConfig Communication,
+    List<PlcExecutionResourceProfile> PlcProfiles,
+    List<TcpCommunicationProfile> TcpProfiles,
+    List<SerialExecutionResourceProfile> SerialProfiles,
     long Revision);
 
 public sealed record StationHardwareTestResult(bool Success, string Message)

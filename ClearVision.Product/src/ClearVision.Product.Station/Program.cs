@@ -1,3 +1,4 @@
+using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Infrastructure.DependencyInjection;
 using ClearVision.Product.Infrastructure.Services;
@@ -19,7 +20,7 @@ internal static class Program
         System.Windows.Forms.Application.EnableVisualStyles();
         System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
 
-        using var host = Host.CreateDefaultBuilder()
+        var host = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration((context, configuration) =>
             {
                 configuration.AddJsonFile(
@@ -83,9 +84,27 @@ internal static class Program
         }
         finally
         {
-            host.StopAsync().GetAwaiter().GetResult();
-            host.Services.GetRequiredService<RuntimeHost>().DisposeAsync().AsTask().GetAwaiter().GetResult();
-            ClearVision.Product.Infrastructure.Operators.PlcCommunicationOperatorBase.StopHeartbeat();
+            try
+            {
+                host.StopAsync().GetAwaiter().GetResult();
+            }
+            finally
+            {
+                var communicationLifecycle = host.Services.GetService<ICommunicationLifecycleCoordinator>();
+                if (communicationLifecycle != null)
+                {
+                    communicationLifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                }
+
+                if (host is IAsyncDisposable asyncHost)
+                {
+                    asyncHost.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                }
+                else
+                {
+                    host.Dispose();
+                }
+            }
         }
     }
 

@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `SegmentationAndRegion` |
 | 分类 (Category) | 分割与区域 |
 | 分类顺序 (CategoryOrder) | 3 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.0.1` |
 | 生命周期 (Lifecycle) | 旧版 `Legacy` |
 | 生命周期说明 (Lifecycle Note) | 旧版图像形态学兼容节点；新流程使用“形态学操作”或 Region* 系列算子。 |
 | 默认隐藏 (Default Hidden) | Yes |
@@ -37,12 +37,9 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `MorphologyExecutionHelper.Execute -> Cv2.GetStructuringElement -> Cv2.MorphologyEx`
-- `OperatorBase.Get*Param(...)`
 - `Cv2.GetStructuringElement`
 - `Cv2.MorphologyEx`
 - `MorphologyExecutionHelper.Execute`
-- `MorphologyExecutionHelper.IsValidOperation`
-- `MorphologyExecutionHelper.IsValidShape`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -90,8 +87,10 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`9574A26046666F58F5C146AB900B9BF134BF40A1EA0A47A9A6BCF6F0B5A048D6`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`51A10F2B5E90EEA17976F3F4236C4D5A2F9026D3D61251F4C778766D60EFF952`
+- `type:ClearVision.Product.Infrastructure.Operators.MorphologyCore`
+- `type:ClearVision.Product.Infrastructure.Operators.MorphologyExecutionHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -111,7 +110,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：存量历史视觉流程中旧版形态学节点的无缝向后兼容执行。
@@ -128,4 +127,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -7,6 +7,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Infrastructure.Operators;
+using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -14,12 +15,21 @@ namespace ClearVision.Product.Tests.Operators;
 
 [TestClassification(TestDomain.Core, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Fast, TestFlakyPolicy.Blocking, "product")]
 [Collection("PLC Operator Integration")]
-public class PlcCommunicationOperatorBaseConcurrencyTests
+public class PlcCommunicationOperatorBaseConcurrencyTests : IDisposable
 {
-    [Fact]
-    public async Task GetOrCreateConnectionAsync_DifferentKeys_ShouldNotBeBlockedBySlowConnectUnderGlobalPoolLock()
+    public PlcCommunicationOperatorBaseConcurrencyTests()
     {
         ResetStaticConnectionState();
+    }
+
+    public void Dispose()
+    {
+        ResetStaticConnectionState();
+    }
+
+    [Fact]
+    public async Task AcquireConnectionLeaseAsync_DifferentKeys_ShouldNotBlockEachOther()
+    {
         var sut = new TestPlcOperator();
 
         var slowConnectStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -28,24 +38,24 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
             onConnectStart: () => slowConnectStarted.TrySetResult());
         var fastClient = new DelayedConnectPlcClient(connectDelay: TimeSpan.FromMilliseconds(80));
 
-        var slowTask = sut.GetOrCreateConnectionPublicAsync("S7:192.168.0.1:102", () => slowClient);
+        var slowTask = sut.AcquirePublicAsync("S7:192.168.0.1:102:S71200:0:1", () => slowClient);
         await slowConnectStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
         var sw = Stopwatch.StartNew();
-        await using var fastResult = await sut.GetOrCreateConnectionPublicAsync("S7:192.168.0.2:102", () => fastClient)
+        await using var fastLease = await sut.AcquirePublicAsync("S7:192.168.0.2:102:S71200:0:1", () => fastClient)
             .WaitAsync(TimeSpan.FromSeconds(2));
         sw.Stop();
 
-        fastResult.IsNewConnection.Should().BeTrue();
+        fastLease.Connection.Should().BeSameAs(fastClient);
         sw.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(350));
 
-        await using var slowResult = await slowTask.WaitAsync(TimeSpan.FromSeconds(3));
+        await using var slowLease = await slowTask.WaitAsync(TimeSpan.FromSeconds(3));
+        slowLease.Connection.Should().BeSameAs(slowClient);
     }
 
     [Fact]
-    public async Task GetOrCreateConnectionAsync_SameKeyConcurrentCalls_ShouldCreateOnceAndReuse()
+    public async Task AcquireConnectionLeaseAsync_SameKeyConcurrentCalls_ShouldCreateOnceAndReuse()
     {
-        ResetStaticConnectionState();
         var sut = new TestPlcOperator();
 
         var factoryCalls = 0;
@@ -63,7 +73,7 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
             .Select(_ => Task.Run(async () =>
             {
                 await startGate.Task;
-                return await sut.GetOrCreateConnectionPublicAsync("MC:192.168.1.10:5002", factory);
+                return await sut.AcquirePublicAsync("MC:192.168.1.10:5002", factory);
             }))
             .ToArray();
 
@@ -73,10 +83,9 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
         {
             factoryCalls.Should().Be(1);
             connectCalls.Should().Be(1);
-            results.Count(static r => r.IsNewConnection).Should().Be(1);
 
-            var firstClient = results[0].Client;
-            results.Should().OnlyContain(r => ReferenceEquals(r.Client, firstClient));
+            var firstClient = results[0].Connection;
+            results.Should().OnlyContain(r => ReferenceEquals(r.Connection, firstClient));
         }
         finally
         {
@@ -85,35 +94,10 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
     }
 
     [Fact]
-    public async Task GetOrCreateConnectionAsync_ManyDistinctKeys_ShouldNotRetainKeyLocks()
+    public async Task ExecuteExclusivePooledAsync_SameKey_ShouldSerializeOperations()
     {
-        ResetStaticConnectionState();
         var sut = new TestPlcOperator();
-
-        try
-        {
-            for (var i = 0; i < 64; i++)
-            {
-                var key = $"S7:192.168.10.{i}:102";
-                var lease = await sut.GetOrCreateConnectionPublicAsync(
-                    key,
-                    () => new DelayedConnectPlcClient(TimeSpan.FromMilliseconds(1)));
-                await lease.DisposeAsync();
-            }
-
-            GetConnectionKeyLockCount().Should().Be(0);
-        }
-        finally
-        {
-            ResetStaticConnectionState();
-        }
-    }
-
-    [Fact]
-    public async Task ExecuteWithConnectionOperationLockAsync_SameKey_ShouldSerializeOperations()
-    {
-        ResetStaticConnectionState();
-        var sut = new TestPlcOperator();
+        var sharedClient = new DelayedConnectPlcClient(TimeSpan.FromMilliseconds(5));
         var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var activeOperations = 0;
         var maxConcurrentOperations = 0;
@@ -122,9 +106,10 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
             .Select(_ => Task.Run(async () =>
             {
                 await startGate.Task;
-                await sut.ExecuteWithConnectionOperationLockPublicAsync(
-                    "S7:192.168.2.10:102",
-                    async () =>
+                await sut.ExecuteExclusivePublicAsync(
+                    "S7:192.168.2.10:102:S71200:0:1",
+                    () => sharedClient,
+                    async (_, _) =>
                     {
                         var current = Interlocked.Increment(ref activeOperations);
                         UpdateMax(ref maxConcurrentOperations, current);
@@ -138,64 +123,27 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
         await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(5));
 
         maxConcurrentOperations.Should().Be(1);
-        GetOperationLockCount().Should().Be(0);
     }
 
     [Fact]
-    public async Task PingSnapshotAsync_ManySlowConnections_ShouldUseBoundedConcurrency()
+    public async Task HeartbeatProbe_ManySlowConnections_ShouldUseBoundedConcurrency()
     {
-        ResetStaticConnectionState();
         var probe = new PingConcurrencyProbe();
         var sut = new TestPlcOperator();
         const int connectionCount = 8;
 
-        try
+        for (var index = 0; index < connectionCount; index++)
         {
-            for (var index = 0; index < connectionCount; index++)
-            {
-                var lease = await sut.GetOrCreateConnectionPublicAsync(
-                    $"S7:192.168.3.{index}:102",
-                    () => new SlowPingPlcClient(TimeSpan.FromMilliseconds(200), probe));
-                await lease.DisposeAsync();
-            }
-
-            await PlcCommunicationOperatorBase.RunHeartbeatProbeOnceForTestingAsync(CancellationToken.None);
-
-            probe.MaxActive.Should().BeGreaterThan(1);
-            probe.MaxActive.Should().BeLessThanOrEqualTo(GetPrivateStaticInt("MaxHeartbeatConcurrency"));
-            probe.PingCount.Should().Be(connectionCount);
-            GetOperationLockCount().Should().Be(0);
+            await using var lease = await sut.AcquirePublicAsync(
+                $"S7:192.168.3.{index}:102:S71200:0:1",
+                () => new SlowPingPlcClient(TimeSpan.FromMilliseconds(150), probe));
         }
-        finally
-        {
-            ResetStaticConnectionState();
-        }
-    }
 
-    [Fact]
-    public async Task GetConnectionStateSnapshot_WhenPoolLockIsBusy_ShouldReturnLastKnownStateWithoutBlocking()
-    {
-        ResetStaticConnectionState();
-        const string key = "S7:192.168.4.10:102";
-        SetLastKnownState(key, true);
-        var poolLock = GetPoolLock();
+        await PlcCommunicationOperatorBase.RunHeartbeatProbeOnceForTestingAsync(CancellationToken.None);
 
-        await poolLock.WaitAsync();
-        try
-        {
-            var sw = Stopwatch.StartNew();
-            var snapshot = PlcCommunicationOperatorBase.GetConnectionStateSnapshot();
-            sw.Stop();
-
-            sw.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(40));
-            snapshot.Should().ContainKey(key);
-            snapshot[key].Should().BeTrue();
-        }
-        finally
-        {
-            poolLock.Release();
-            ResetStaticConnectionState();
-        }
+        probe.MaxActive.Should().BeGreaterThan(1);
+        probe.MaxActive.Should().BeLessThanOrEqualTo(4);
+        probe.PingCount.Should().Be(connectionCount);
     }
 
     [Fact]
@@ -230,7 +178,7 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
     private static void ResetStaticConnectionState()
     {
         PlcCommunicationOperatorBase.StopHeartbeat();
-        PlcCommunicationOperatorBase.ResetConnectionPoolPolicyForTestingAsync().GetAwaiter().GetResult();
+        PlcCommunicationOperatorBase.ResetConnectionPoolForTesting();
     }
 
     private static Task? GetHeartbeatTask()
@@ -240,57 +188,16 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
         return heartbeatTaskField!.GetValue(null) as Task;
     }
 
-    private static SemaphoreSlim GetPoolLock()
-    {
-        var poolLockField = typeof(PlcCommunicationOperatorBase).GetField("_poolLock", BindingFlags.Static | BindingFlags.NonPublic);
-        poolLockField.Should().NotBeNull();
-        return (SemaphoreSlim)poolLockField!.GetValue(null)!;
-    }
-
-    private static void SetLastKnownState(string key, bool value)
-    {
-        var stateField = typeof(PlcCommunicationOperatorBase).GetField("_lastKnownState", BindingFlags.Static | BindingFlags.NonPublic);
-        stateField.Should().NotBeNull();
-
-        var state = stateField!.GetValue(null)!;
-        var indexer = state.GetType().GetProperty("Item");
-        indexer.Should().NotBeNull();
-        indexer!.SetValue(state, value, new object[] { key });
-    }
-
-    private static int GetPrivateStaticInt(string name)
-    {
-        var field = typeof(PlcCommunicationOperatorBase).GetField(name, BindingFlags.Static | BindingFlags.NonPublic);
-        field.Should().NotBeNull();
-        return field!.IsLiteral
-            ? (int)field.GetRawConstantValue()!
-            : (int)field.GetValue(null)!;
-    }
-
-    private static int GetConnectionKeyLockCount()
-    {
-        return PlcCommunicationOperatorBase.GetConnectionPoolSnapshot().ConnectionKeyLockCount;
-    }
-
-    private static int GetOperationLockCount()
-    {
-        return PlcCommunicationOperatorBase.GetConnectionPoolSnapshot().OperationLockCount;
-    }
-
     private static void UpdateMax(ref int target, int candidate)
     {
         while (true)
         {
             var current = Volatile.Read(ref target);
             if (candidate <= current)
-            {
                 return;
-            }
 
             if (Interlocked.CompareExchange(ref target, candidate, current) == current)
-            {
                 return;
-            }
         }
     }
 
@@ -298,44 +205,35 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
     {
         public TestPlcOperator() : base(NullLogger.Instance)
         {
-            StopHeartbeat();
         }
 
         public override OperatorType OperatorType => OperatorType.SiemensS7Communication;
 
-        public Task<PooledPlcConnectionLease> GetOrCreateConnectionPublicAsync(
+        public Task<KeyedConnectionPool<IPlcClient>.ConnectionLease> AcquirePublicAsync(
             string connectionKey,
-            Func<IPlcClient> factory)
-        {
-            return AcquireConnectionLeaseAsync(connectionKey, factory);
-        }
+            Func<IPlcClient> factory) =>
+            AcquireConnectionLeaseAsync(connectionKey, factory);
 
-        public Task ExecuteWithConnectionOperationLockPublicAsync(
+        public Task ExecuteExclusivePublicAsync(
             string connectionKey,
-            Func<Task> operation)
-        {
-            return ExecuteWithConnectionOperationLockAsync(
+            Func<IPlcClient> factory,
+            Func<IPlcClient, CancellationToken, Task> operation) =>
+            ExecuteExclusivePooledAsync(
                 connectionKey,
-                async () =>
+                factory,
+                async (client, ct) =>
                 {
-                    await operation();
+                    await operation(client, ct);
                     return true;
                 },
                 CancellationToken.None);
-        }
 
         protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
             Operator @operator,
             Dictionary<string, object>? inputs,
-            CancellationToken cancellationToken)
-        {
-            throw new NotSupportedException();
-        }
+            CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public override ValidationResult ValidateParameters(Operator @operator)
-        {
-            return ValidationResult.Valid();
-        }
+        public override ValidationResult ValidateParameters(Operator @operator) => ValidationResult.Valid();
     }
 
     private sealed class DelayedConnectPlcClient : IPlcClient
@@ -355,8 +253,9 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
         public int ConnectTimeout { get; set; }
         public int ReadTimeout { get; set; }
         public int WriteTimeout { get; set; }
+        public string? HeartbeatAddress { get; set; }
         public ReconnectPolicy ReconnectPolicy { get; set; } = new();
-        public IByteTransform ByteTransform { get; } = BigEndianTransform.Instance;
+        public IByteTransform ByteTransform { get; set; } = BigEndianTransform.Instance;
 
         public event EventHandler<ConnectionEventArgs>? Connected { add { } remove { } }
         public event EventHandler<DisconnectionEventArgs>? Disconnected { add { } remove { } }
@@ -384,10 +283,7 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
         public Task<OperateResult<string>> ReadStringAsync(string address, ushort length, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<OperateResult> WriteStringAsync(string address, string value, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<bool> PingAsync(CancellationToken ct = default) => Task.FromResult(IsConnected);
-
-        public void Dispose()
-        {
-        }
+        public void Dispose() { }
     }
 
     private sealed class PingConcurrencyProbe
@@ -397,7 +293,6 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
         private int _pingCount;
 
         public int MaxActive => Volatile.Read(ref _maxActive);
-
         public int PingCount => Volatile.Read(ref _pingCount);
 
         public int Enter()
@@ -408,10 +303,7 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
             return active;
         }
 
-        public void Exit()
-        {
-            Interlocked.Decrement(ref _active);
-        }
+        public void Exit() => Interlocked.Decrement(ref _active);
     }
 
     private sealed class SlowPingPlcClient : IPlcClient
@@ -431,8 +323,9 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
         public int ConnectTimeout { get; set; }
         public int ReadTimeout { get; set; }
         public int WriteTimeout { get; set; }
+        public string? HeartbeatAddress { get; set; }
         public ReconnectPolicy ReconnectPolicy { get; set; } = new();
-        public IByteTransform ByteTransform { get; } = BigEndianTransform.Instance;
+        public IByteTransform ByteTransform { get; set; } = BigEndianTransform.Instance;
 
         public event EventHandler<ConnectionEventArgs>? Connected { add { } remove { } }
         public event EventHandler<DisconnectionEventArgs>? Disconnected { add { } remove { } }
@@ -462,8 +355,6 @@ public class PlcCommunicationOperatorBaseConcurrencyTests
             }
         }
 
-        public void Dispose()
-        {
-        }
+        public void Dispose() { }
     }
 }

@@ -1,13 +1,11 @@
-using System.Reflection;
-using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.PlcComm.Common;
 using ClearVision.PlcComm.Core;
 using ClearVision.PlcComm.Interfaces;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
-using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -30,19 +28,21 @@ public class PlcCommunicationOperatorBaseBehaviorTests
     }
 
     [Fact]
-    public void ConvertBytesToValue_BigEndianClient_ShouldDecodeBoolWordDwordAndFloat()
+    public void ConvertBytesToValue_BigEndianClient_ShouldDecodeBoolBooleanWordDwordAndFloat()
     {
         var sut = new TestPlcOperator();
         var client = new TestPlcClient(BigEndianTransform.Instance);
 
         sut.ConvertBytesToValuePublic(client, new byte[] { 0x01 }, "BOOL").Should().Be(true);
+        sut.ConvertBytesToValuePublic(client, new byte[] { 0x01 }, "Boolean").Should().Be(true);
+        sut.ConvertBytesToValuePublic(client, new byte[] { 0x00 }, "Boolean").Should().Be(false);
         sut.ConvertBytesToValuePublic(client, new byte[] { 0x12, 0x34 }, "WORD").Should().Be((ushort)0x1234);
         sut.ConvertBytesToValuePublic(client, new byte[] { 0x12, 0x34, 0x56, 0x78 }, "DWORD").Should().Be(0x12345678u);
         ((float)sut.ConvertBytesToValuePublic(client, BigEndianTransform.Instance.GetBytes(12.5f), "FLOAT")).Should().BeApproximately(12.5f, 0.001f);
     }
 
     [Fact]
-    public void ConvertBytesToValue_LittleEndianClient_ShouldDecodeBoolWordDwordAndFloat()
+    public void ConvertBytesToValue_LittleEndianClient_ShouldDecodeBoolWordDwordFloatAndMultiElementArrays()
     {
         var sut = new TestPlcOperator();
         var client = new TestPlcClient(LittleEndianTransform.Instance);
@@ -51,107 +51,84 @@ public class PlcCommunicationOperatorBaseBehaviorTests
         sut.ConvertBytesToValuePublic(client, new byte[] { 0x34, 0x12 }, "WORD").Should().Be((ushort)0x1234);
         sut.ConvertBytesToValuePublic(client, new byte[] { 0x78, 0x56, 0x34, 0x12 }, "DWORD").Should().Be(0x12345678u);
         ((float)sut.ConvertBytesToValuePublic(client, LittleEndianTransform.Instance.GetBytes(12.5f), "FLOAT")).Should().BeApproximately(12.5f, 0.001f);
+
+        // 多元素数组解码（P0-16）
+        var words = sut.ConvertBytesToValuePublic(client, [0x01, 0x00, 0x02, 0x00, 0x03, 0x00], "Word", elementCount: 3);
+        words.Should().BeOfType<ushort[]>().Which.Should().Equal((ushort)1, (ushort)2, (ushort)3);
+
+        var bools = sut.ConvertBytesToValuePublic(client, [0x01, 0x00, 0x01], "Boolean", elementCount: 3, boolByteStride: 1);
+        bools.Should().BeOfType<bool[]>().Which.Should().Equal(true, false, true);
     }
 
     [Fact]
-    public void ConvertValueToBytes_BigEndianClient_ShouldEncodeWordDwordAndFloatUsingProtocolTransform()
+    public void ConvertValueToBytes_ShouldEncodeProtocolTypesAndUnwrapJsonScalars()
+    {
+        var sut = new TestPlcOperator();
+        var bigEndianClient = new TestPlcClient(BigEndianTransform.Instance);
+        var littleEndianClient = new TestPlcClient(LittleEndianTransform.Instance);
+
+        sut.ConvertValueToBytesPublic(bigEndianClient, true, "Boolean").Should().Equal(0x01);
+        sut.ConvertValueToBytesPublic(bigEndianClient, JsonValue.Create(true)!, "Boolean").Should().Equal(0x01);
+        sut.ConvertValueToBytesPublic(bigEndianClient, (ushort)0x1234, "WORD").Should().Equal(0x12, 0x34);
+        sut.ConvertValueToBytesPublic(bigEndianClient, 0x12345678u, "DWORD").Should().Equal(0x12, 0x34, 0x56, 0x78);
+        sut.ConvertValueToBytesPublic(bigEndianClient, 12.5f, "FLOAT").Should().Equal(BigEndianTransform.Instance.GetBytes(12.5f));
+
+        sut.ConvertValueToBytesPublic(littleEndianClient, JsonValue.Create(0x1234)!, "WORD").Should().Equal(0x34, 0x12);
+        using var jsonDoc = JsonDocument.Parse("12.5");
+        sut.ConvertValueToBytesPublic(littleEndianClient, jsonDoc.RootElement, "FLOAT")
+            .Should().Equal(LittleEndianTransform.Instance.GetBytes(12.5f));
+    }
+
+    [Theory]
+    [InlineData("Float", "NaN")]
+    [InlineData("Float", "Infinity")]
+    [InlineData("Float", "-Infinity")]
+    [InlineData("Double", "NaN")]
+    [InlineData("Double", "Infinity")]
+    [InlineData("Double", "-Infinity")]
+    public void ConvertValueToBytes_WithNonFiniteFloatOrDouble_ShouldReject(string dataType, string textValue)
     {
         var sut = new TestPlcOperator();
         var client = new TestPlcClient(BigEndianTransform.Instance);
 
-        sut.ConvertValueToBytesPublic(client, true, "BOOL").Should().Equal(0x01);
-        sut.ConvertValueToBytesPublic(client, (ushort)0x1234, "WORD").Should().Equal(0x12, 0x34);
-        sut.ConvertValueToBytesPublic(client, 0x12345678u, "DWORD").Should().Equal(0x12, 0x34, 0x56, 0x78);
-        sut.ConvertValueToBytesPublic(client, 12.5f, "FLOAT").Should().Equal(BigEndianTransform.Instance.GetBytes(12.5f));
+        var actText = () => sut.ConvertValueToBytesPublic(client, textValue, dataType);
+        actText.Should().Throw<ArgumentOutOfRangeException>();
+
+        var nanNode = JsonValue.Create(double.NaN)!;
+        var actJson = () => sut.ConvertValueToBytesPublic(client, nanNode, dataType);
+        actJson.Should().Throw<ArgumentOutOfRangeException>();
     }
 
-    [Fact]
-    public void ConvertValueToBytes_LittleEndianClient_ShouldEncodeWordDwordAndFloatUsingProtocolTransform()
+    [Theory]
+    [InlineData("Byte")]
+    [InlineData("Word")]
+    [InlineData("Int16")]
+    [InlineData("DWord")]
+    [InlineData("Int32")]
+    [InlineData("Float")]
+    [InlineData("LWord")]
+    [InlineData("Int64")]
+    [InlineData("Double")]
+    public void ConvertValueToBytes_WithBooleanForNumericRegister_ShouldReject(string numericDataType)
     {
         var sut = new TestPlcOperator();
-        var client = new TestPlcClient(LittleEndianTransform.Instance);
+        var client = new TestPlcClient(BigEndianTransform.Instance);
 
-        sut.ConvertValueToBytesPublic(client, true, "BOOL").Should().Equal(0x01);
-        sut.ConvertValueToBytesPublic(client, (ushort)0x1234, "WORD").Should().Equal(0x34, 0x12);
-        sut.ConvertValueToBytesPublic(client, 0x12345678u, "DWORD").Should().Equal(0x78, 0x56, 0x34, 0x12);
-        sut.ConvertValueToBytesPublic(client, 12.5f, "FLOAT").Should().Equal(LittleEndianTransform.Instance.GetBytes(12.5f));
+        var actBool = () => sut.ConvertValueToBytesPublic(client, true, numericDataType);
+        actBool.Should().Throw<ArgumentException>();
+
+        var actJsonBool = () => sut.ConvertValueToBytesPublic(client, JsonValue.Create(false)!, numericDataType);
+        actJsonBool.Should().Throw<ArgumentException>();
     }
 
     [Fact]
-    public void ResolveConnectionSettings_ShouldReadLegacyGlobalConfigAfterNormalization()
-    {
-        var configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.json");
-        var originalConfig = File.Exists(configPath) ? File.ReadAllText(configPath, Encoding.UTF8) : null;
-
-        try
-        {
-            const string legacyConfigJson = """
-            {
-              "communication": {
-                "protocol": "MC",
-                "plcIpAddress": "192.168.3.5",
-                "plcPort": 5002
-              }
-            }
-            """;
-
-            File.WriteAllText(configPath, legacyConfigJson, Encoding.UTF8);
-            ResetCachedCommunicationConfig();
-
-            var sut = new TestPlcOperator();
-
-            var (ipAddress, port, protocol, connectionSource) = sut.ResolveConnectionSettingsPublic(
-                null,
-                null,
-                "MC",
-                useGlobalFallback: true);
-
-            ipAddress.Should().Be("192.168.3.5");
-            port.Should().Be(5002);
-            protocol.Should().Be("MC");
-            connectionSource.Should().Be("GlobalFallback");
-        }
-        finally
-        {
-            if (originalConfig == null)
-            {
-                if (File.Exists(configPath))
-                {
-                    File.Delete(configPath);
-                }
-            }
-            else
-            {
-                File.WriteAllText(configPath, originalConfig, Encoding.UTF8);
-            }
-
-            ResetCachedCommunicationConfig();
-        }
-    }
-
-    [Fact]
-    public void ResolveConnectionSettings_WhenFallbackDisabledAndOperatorConfigMissing_ShouldFailClosed()
+    public void ConvertValueToBytes_WithThousandsSeparatorString_ShouldReject()
     {
         var sut = new TestPlcOperator();
+        var client = new TestPlcClient(BigEndianTransform.Instance);
 
-        var exception = Assert.Throws<InvalidOperationException>(() =>
-            sut.ResolveConnectionSettingsPublic(
-                null,
-                null,
-                "MC",
-                useGlobalFallback: false));
-
-        using var doc = JsonDocument.Parse(exception.Message);
-        doc.RootElement.GetProperty("Code").GetString().Should().Be("PLC_CONNECTION_CONFIG_OPERATOR_REQUIRED");
-    }
-
-    private static void ResetCachedCommunicationConfig()
-    {
-        var cachedConfigField = typeof(PlcCommunicationOperatorBase).GetField("_cachedCommunicationConfig", BindingFlags.Static | BindingFlags.NonPublic);
-        var cachedAtField = typeof(PlcCommunicationOperatorBase).GetField("_cachedCommunicationConfigAtUtc", BindingFlags.Static | BindingFlags.NonPublic);
-
-        cachedConfigField?.SetValue(null, new CommunicationConfig());
-        cachedAtField?.SetValue(null, DateTime.MinValue);
+        var act = () => sut.ConvertValueToBytesPublic(client, "1,000", "Int32");
+        act.Should().Throw<FormatException>();
     }
 
     private sealed class TestPlcOperator : PlcCommunicationOperatorBase
@@ -159,44 +136,27 @@ public class PlcCommunicationOperatorBaseBehaviorTests
         public TestPlcOperator()
             : base(NullLogger.Instance)
         {
-            StopHeartbeat();
         }
 
         public override OperatorType OperatorType => OperatorType.SiemensS7Communication;
 
-        public ushort GetReadElementCountPublic(string dataType)
-        {
-            return GetReadElementCount(dataType);
-        }
+        public ushort GetReadElementCountPublic(string dataType) => GetReadElementCount(dataType);
 
-        public object ConvertBytesToValuePublic(IPlcClient client, byte[] data, string dataType)
-        {
-            return ConvertBytesToValue(client, data, dataType);
-        }
+        public object ConvertBytesToValuePublic(
+            IPlcClient client,
+            byte[] data,
+            string dataType,
+            int elementCount = 1,
+            int boolByteStride = 1) =>
+            ConvertBytesToValue(client, data, dataType, elementCount, boolByteStride);
 
-        public byte[] ConvertValueToBytesPublic(IPlcClient client, object value, string dataType)
-        {
-            return ConvertValueToBytes(client, value, dataType);
-        }
+        public byte[] ConvertValueToBytesPublic(IPlcClient client, object value, string dataType) =>
+            ConvertValueToBytes(client, value, dataType);
 
-        public (string ipAddress, int port, string protocol, string connectionSource) ResolveConnectionSettingsPublic(
-            string? ipAddress,
-            int? port,
-            string fallbackProtocol,
-            bool useGlobalFallback = false)
-        {
-            return ResolveConnectionSettings(ipAddress, port, fallbackProtocol, useGlobalFallback);
-        }
-
-        protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(Operator @operator, Dictionary<string, object>? inputs, CancellationToken cancellationToken)
-        {
+        protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(Operator @operator, Dictionary<string, object>? inputs, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
-        }
 
-        public override ValidationResult ValidateParameters(Operator @operator)
-        {
-            return ValidationResult.Valid();
-        }
+        public override ValidationResult ValidateParameters(Operator @operator) => ValidationResult.Valid();
     }
 
     private sealed class TestPlcClient : IPlcClient
@@ -212,8 +172,9 @@ public class PlcCommunicationOperatorBaseBehaviorTests
         public int ConnectTimeout { get; set; }
         public int ReadTimeout { get; set; }
         public int WriteTimeout { get; set; }
+        public string? HeartbeatAddress { get; set; }
         public ReconnectPolicy ReconnectPolicy { get; set; } = new();
-        public IByteTransform ByteTransform { get; }
+        public IByteTransform ByteTransform { get; set; }
         public event EventHandler<ConnectionEventArgs>? Connected { add { } remove { } }
         public event EventHandler<DisconnectionEventArgs>? Disconnected { add { } remove { } }
         public event EventHandler<PlcErrorEventArgs>? ErrorOccurred { add { } remove { } }

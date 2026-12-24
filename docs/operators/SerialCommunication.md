@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `Communication` |
 | 分类 (Category) | 通信 |
 | 分类顺序 (CategoryOrder) | 13 |
-| 版本 (Version) | `1.1.0` |
+| 版本 (Version) | `2.0.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -25,56 +25,65 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于RS-232/485 串口数据收发。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `基于共享串口池租约与定界符/字节间静默防截断拼包的 RS-232/485 通信` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `基于 KeyedConnectionPool 独占租约与单调超时预算/定界符截断拼包的 RS-232/485 串口通信` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含外部资源访问逻辑，执行结果会受文件系统、网络、PLC、串口或外部服务状态影响。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：通过服务端 ProfileId 解析权威物理串口参数（串口号、波特率、数据位、停止位、校验位），从引用计数与独占信号量保护的 SharedPortPool 获取长驻打开的串口租约，发送前清空残留接收缓冲，再结合首包等待（ResponseWaitMs）、帧尾定界符（FrameDelimiter）与字节间静默窗口（InterCharacterTimeoutMs）循环拼包直至完整帧收齐或总超时。
+- 核心实现策略：强制通过服务端 ProfileId 解析权威物理串口配置（禁止在节点中直填串口号、波特率、数据位、停止位、校验位），由共享 KeyedConnectionPool 按串口号维护独占串行 I/O 租约并在配置变更、读写超时或超帧长时自动安全关闭与退休重建；支持 SendAndReceive/SendOnly/ReceiveOnly 三种模式、Text(UTF8/ASCII/GBK) 与 Hex 编解码、\r/\n/\t/\\ 转义及行尾追加，接收阶段基于单调时钟总预算、1MB 帧上限与多帧粘包首定界符截断留尾实现可靠防死锁防 OOM 收包。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Data`。
-- 参数解析覆盖 12 个当前元数据字段，默认值、范围和枚举项以参数表为准。
+- 参数解析覆盖 10 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `IExecutionResourceProfileResolver.ResolveSerial + SharedPortPool(System.IO.Ports.SerialPort) + ReadCompleteResponseAsync`
-- `OperatorBase.Get*Param(...)`
+- `IExecutionResourceProfileResolver.ResolveSerial + KeyedConnectionPool<SerialPort> + ReadCompleteResponseAsync`
+- `JsonSerializer.Serialize`
+- `OperatorScalarInputHelper.TryNormalizeInputPorts`
+- `OperatorScalarInputHelper.UnwrapJsonScalar`
+- `OperatorEnumOptionHelper.StripLabel`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `ProfileId` | 串口Profile | `string` | "" | - | Yes | 服务端预授权的串口资源 Profile 标识（必填，运行时以此配置的物理端口与串口通信参数为准）。 |
-| `PortName` | 串口号 | `string` | COM1 | - | Yes | 串口设备名称（如 Windows 下 COM1 或 Linux 下 /dev/ttyUSB0，受服务端串口 Profile 绑定管控）。 |
-| `BaudRate` | 波特率 | `enum` | 9600 | 9600/9600波特；19200/19200波特；38400/38400波特；57600/57600波特；115200/115200波特 | Yes | 串口通信每秒传输符号速率（bps，需与下位机硬件设置一致，运行时由所选 Profile 权威决定）。 |
-| `DataBits` | 数据位 | `int` | 8 | [5, 8] | Yes | 每个串口字符帧包含的数据位长度（范围 5~8 位，常规工业设备为 8 位）。 |
-| `StopBits` | 停止位 | `enum` | One | One/1；OnePointFive/1.5；Two/2 | Yes | 串口帧尾停止位位数（1 位、1.5 位或 2 位，运行时由所选串口 Profile 权威决定）。 |
-| `Parity` | 校验位 | `enum` | None | None/无；Odd/奇校验；Even/偶校验 | Yes | 串口单字节奇偶校验方式（无校验、奇校验或偶校验，运行时由所选串口 Profile 权威决定）。 |
-| `SendData` | 发送内容 | `string` | "" | - | Yes | 未提供上游动态输入时发送的静态报文（HEX 模式下填偶数位十六进制字节串，支持空格或连字符分隔）。 |
-| `Encoding` | 编码 | `enum` | UTF8 | UTF8/UTF-8编码；ASCII/ASCII编码；HEX/十六进制(HEX) | Yes | 收发报文的字节编解码格式：UTF-8 文本、ASCII 文本或原始十六进制（HEX）字节流。 |
-| `TimeoutMs` | 超时(毫秒) | `int` | 3000 | [100, 30000] | Yes | 串口底层读写及单次完整响应帧拼包的最大总超时上限（毫秒，范围 100~30000）。 |
-| `ResponseWaitMs` | 响应等待(毫秒) | `int` | 100 | [0, 30000] | Yes | 发送完成后等待下位机返回首个响应字节的最长等待时间（毫秒，0~30000，运行时自动钳制不超过 TimeoutMs）。 |
-| `FrameDelimiter` | 帧尾定界符 | `string` | "" | - | Yes | 文本编码模式下的完整响应帧结束标记（支持 \r、\n、\t 转义），命中后缀即刻结束读取返回；HEX 模式下无效。 |
-| `InterCharacterTimeoutMs` | 字节间超时(毫秒) | `int` | 15 | [0, 1000] | Yes | 未配置帧尾定界符（或处于 HEX 模式）时判定分片报文收齐的字节间最大静默间隔（毫秒，范围 0~1000）。 |
+| `ProfileId` | 串口 Profile | `string` | "" | - | Yes | 服务端预授权的串口资源 Profile 标识（必填，物理串口号、波特率、数据位、停止位与校验位均由该 Profile 权威决定）。 |
+| `Operation` | 操作类型 | `enum` | SendAndReceive | SendAndReceive/发送并接收；SendOnly/仅发送；ReceiveOnly/仅接收 | Yes | 串口通信操作模式：发送并接收、仅发送或仅接收。 |
+| `SendData` | 发送内容 | `string` | "" | - | Yes | 未提供上游动态输入时发送的静态内容（文本模式支持 \r、\n、\t、\\ 转义；十六进制模式填写偶数位十六进制字节串，支持空格、换行、制表符或连字符分隔）。 |
+| `DataFormat` | 数据格式 | `enum` | Text | Text/文本；Hex/十六进制 | Yes | 收发数据格式：文本（按所选字符编码编解码）或十六进制（原始字节流，输出统一大写无空格 HEX）。 |
+| `Encoding` | 字符编码 | `enum` | UTF8 | UTF8/UTF-8；ASCII；GBK | Yes | 文本数据格式下使用的字符编码（UTF-8、ASCII 或 GBK）。 |
+| `LineEnding` | 发送行尾 | `enum` | None | None/无；CR/CR(\r)；LF/LF(\n)；CRLF/CRLF(\r\n) | Yes | 文本发送时自动追加至发送内容末尾的行尾控制符。 |
+| `FrameDelimiter` | 接收结束符 | `string` | "" | - | Yes | 接收响应帧的结束定界符（文本模式支持 \r、\n、\t、\\ 转义；十六进制模式填偶数位十六进制字节序列）；命中首次出现位置即截断返回并保留多余尾部。 |
+| `TimeoutMs` | 总超时(ms) | `int` | 3000 | [100, 60000] | Yes | 单次串口收发操作的单一总超时上限（毫秒，范围 100~60000）。 |
+| `ResponseWaitMs` | 首字节等待(ms) | `int` | 1000 | [50, 60000] | Yes | 等待设备返回首个响应字节的最长时间（毫秒，范围 50~60000，受 TimeoutMs 总预算约束）。 |
+| `InterCharacterTimeoutMs` | 字节间静默(ms) | `int` | 30 | [0, 5000] | Yes | 未配置接收结束符时，用于判定分片响应收齐的字节间最大静默间隔（毫秒，范围 0~5000）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Data` | 发送数据 | `Any` | No | 可选的上游动态发送内容（按 Data > JudgmentValue > Value 优先级读取，非空时覆盖静态 SendData）。 |
+| `Data` | 发送数据 | `Any` | No | 可选的上游动态发送内容（按 Data > JudgmentValue > Value 优先级读取，非空时覆盖静态 SendData；非字符串复合对象自动 JSON 序列化）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Response` | 接收数据 | `Any` | 解码后的串口响应字符串（HEX 模式下输出以空格分隔的大写十六进制字节串，无回包时为空字符串）。 |
+| `Response` | 响应内容 | `String` | 接收到的串口响应内容（Text 模式按所选字符编码解码，Hex 模式输出连续大写十六进制字符串；仅发送模式为空字符串）。 |
+| `IsSuccess` | 是否成功 | `Boolean` | 本次串口通信是否执行成功。 |
+| `BytesReceived` | 接收字节数 | `Integer` | 本次操作实际接收的完整响应帧原始字节数（仅发送模式为 0）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `Encoding` | metadata; - | visible: -; hidden: ALL(DataFormat == Hex) | enabled: -; disabled: ALL(DataFormat == Hex) | ALL(DataFormat == Hex) | - | - | `SERIAL_ENCODING_DISABLED_IN_HEX_FORMAT` |
+| `FrameDelimiter` | optional; - | visible: -; hidden: ALL(Operation == SendOnly) | enabled: -; disabled: ALL(Operation == SendOnly) | ALL(Operation == SendOnly) | - | - | `SERIAL_RECEIVE_PARAM_DISABLED_IN_SEND_ONLY` |
+| `InterCharacterTimeoutMs` | metadata; - | visible: -; hidden: ALL(Operation == SendOnly) | enabled: -; disabled: ALL(Operation == SendOnly) | ALL(Operation == SendOnly) | - | - | `SERIAL_RECEIVE_PARAM_DISABLED_IN_SEND_ONLY` |
+| `LineEnding` | metadata; - | visible: -; hidden: ANY(Operation == ReceiveOnly \|\| DataFormat == Hex) | enabled: -; disabled: ANY(Operation == ReceiveOnly \|\| DataFormat == Hex) | ANY(Operation == ReceiveOnly \|\| DataFormat == Hex) | - | - | `SERIAL_LINE_ENDING_ONLY_FOR_TEXT_SEND` |
+| `ProfileId` | required; - | visible: -; hidden: - | enabled: -; disabled: - | - | serial_profile | - | `SERIAL_PROFILE_REQUIRED` |
+| `ResponseWaitMs` | metadata; - | visible: -; hidden: ALL(Operation == SendOnly) | enabled: -; disabled: ALL(Operation == SendOnly) | ALL(Operation == SendOnly) | - | - | `SERIAL_RECEIVE_PARAM_DISABLED_IN_SEND_ONLY` |
+| `SendData` | optional; - | visible: -; hidden: ALL(Operation == ReceiveOnly) | enabled: -; disabled: ALL(Operation == ReceiveOnly) | ALL(Operation == ReceiveOnly) | - | Data | `SERIAL_SEND_DATA_DISABLED_IN_RECEIVE_ONLY` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -82,44 +91,39 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F2EB0421F3B80BCA2318045B3CA5949C1FB39DA6ECAA0CF02867A16C1C9445A9`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`F3BEE275D700A7F02665B93E8AABDA1D44C396E0CE4D9AF94FC0F266FC520FBC`
+- `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
-| 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
-|------|------|------|
-| `BytesReceived` | `Any` | 源码顶层输出字典初始化中可见字段。 |
-| `Port` | `Any` | 源码顶层输出字典初始化中可见字段。 |
-| `Success` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+- 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(B)，B 为收发报文总字节数，延迟主要由串口波特率传输时间与设备响应延迟决定 |
-| 典型耗时 (Typical Latency) | 通常 10~200 ms（取决于波特率、ResponseWaitMs 及字节间静默等待） |
-| 内存特征 (Memory Profile) | O(B) MemoryStream 拼包缓冲，每物理端口在共享池中仅维持单一实例 |
+| 时间复杂度 (Time Complexity) | O(B)，B 为单次收发报文总字节数（受 1MB MaxFrameBytes 硬上限保护） |
+| 典型耗时 (Typical Latency) | 通常 10~200 ms（取决于波特率、首字节等待及字节间静默窗口） |
+| 内存特征 (Memory Profile) | O(B) 有界 MemoryStream 拼包缓冲（上限 1MB），每物理串口在共享池中最多维持单一活跃实例 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 10 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 13 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：与光源控制器、扫码枪、电子秤、单片机下位机或激光测距仪进行 ASCII/UTF-8 指令或 HEX 二进制帧问答通信。
-- 适合 (Suitable)：分片到达的低速 RS-232/485 串口设备完整响应帧可靠拼包（避免首字节到达即半包截断）。
+- 适合 (Suitable)：与光源控制器、扫码枪、电子秤、单片机下位机或激光测距仪进行 UTF-8/ASCII/GBK 文本或 HEX 二进制帧收发通信。
+- 适合 (Suitable)：分片到达或多帧粘包的 RS-232/485 串口设备可靠定界符截断与字节间静默拼包。
 - 不适合 (Not Suitable)：标准 Modbus RTU 寄存器字典映射访问（需手动构造并校验 CRC16 HEX 报文，或改用以太网网关走 Modbus TCP）。
-- 不适合 (Not Suitable)：无主从问答节拍、由外部设备全双工高频异步主动推送的无界连续字节流监听。
+- 不适合 (Not Suitable)：超过 1MB 单帧载荷的高吞吐无界连续流传输。
 
 ## 已知限制 / Known Limitations
-1. 运行时物理串口号、波特率、数据位、停止位和校验位均以服务端授权的 ProfileId 配置为唯一权威来源，忽略节点本地同名静态字段。
-2. 在 HEX 编码模式下，因原始字节流不可按文本编码解析，FrameDelimiter 帧尾定界符不生效，将自动依赖 InterCharacterTimeoutMs 字节间静默超时收齐报文。
+1. 运行时物理串口号、波特率、数据位、停止位和校验位均以服务端授权的 ProfileId 配置为唯一权威来源，传入旧裸连接参数将被参数校验直接拒绝。
+2. 单帧接收硬上限为 1MB（1048576 字节），超限时将中止读取并强制重置串口连接以防内存溢出。
 3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
-5. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
-6. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
+4. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -108,6 +108,29 @@ public class CalibrationLoaderOperatorTests
         Assert.False(validation.IsValid);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WhenCancellationRequested_ShouldPropagateOperationCanceledException()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"calibration_cancel_{Guid.NewGuid():N}.json");
+        try
+        {
+            await File.WriteAllTextAsync(tempFile, CreateAcceptedV2BundleJson());
+            var op = CreateOperator(new Dictionary<string, object> { { "FilePath", tempFile } });
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => _operator.ExecuteAsync(op, null, cts.Token));
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator("CalibrationLoader", OperatorType.CalibrationLoader, 0, 0);

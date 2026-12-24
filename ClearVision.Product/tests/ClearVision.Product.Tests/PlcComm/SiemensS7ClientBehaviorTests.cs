@@ -1,6 +1,8 @@
+using System.Text;
 using ClearVision.PlcComm.Core;
 using ClearVision.PlcComm.Siemens;
 using FluentAssertions;
+using S7.Net;
 
 namespace ClearVision.Product.Tests.PlcComm;
 
@@ -103,14 +105,19 @@ public class SiemensS7ClientBehaviorTests
     }
 
     [Fact]
-    public async Task PingCoreAsync_ShouldUseMerkerHeartbeatAddress()
+    public async Task PingCoreAsync_WithoutHeartbeatAddress_ShouldNotBlindlyReadMw0_AndUseConfiguredAddressWhenSet()
     {
         var sut = new TestableSiemensS7Client();
+        sut.SetConnectedForTest(true);
+
+        var withoutAddress = await sut.PingCorePublicAsync();
+        withoutAddress.Should().BeTrue();
+        sut.LastReadAddress.Should().BeNull();
+
+        sut.HeartbeatAddress = "MW0";
         sut.EnqueueReadResponse(0x12, 0x34);
-
-        var result = await sut.PingCorePublicAsync();
-
-        result.Should().BeTrue();
+        var withAddress = await sut.PingCorePublicAsync();
+        withAddress.Should().BeTrue();
         sut.LastReadAddress.Should().NotBeNull();
         sut.LastReadAddress!.AreaType.Should().Be("M");
         sut.LastReadAddress.StartAddress.Should().Be(0);
@@ -134,6 +141,112 @@ public class SiemensS7ClientBehaviorTests
         shortResult.IsSuccess.Should().BeTrue(shortResult.Message);
         shortResult.Content.Should().Be(0x1234);
         sut.LastReadByteCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ReadAndWriteStringAsync_ShouldProtectS7StringHeaderAndSupportLongStrings()
+    {
+        var sut = new TestableSiemensS7Client();
+        sut.SetConnectedForTest(true);
+
+        // 1. 写入时先读 2B 头 (MaxLen=32, CurLen=5)，保留 MaxLen=32 并写出 [32, 3, 'O', 'K', '1']
+        sut.EnqueueReadResponse(32, 5);
+        var writeResult = await sut.WriteStringAsync("DB1.DBB10", "OK1");
+        writeResult.IsSuccess.Should().BeTrue(writeResult.Message);
+        sut.LastWriteBytes.Should().Equal(32, 3, (byte)'O', (byte)'K', (byte)'1');
+
+        // 2. 写入超出 PLC 已声明 MaxLen=4 时必须中止保护内存
+        sut.EnqueueReadResponse(4, 2);
+        var overflowWrite = await sut.WriteStringAsync("DB1.DBB10", "TOOLONG");
+        overflowWrite.IsSuccess.Should().BeFalse();
+        overflowWrite.Message.Should().Contain("最大容量");
+
+        // 3. 长字符串读取（40 字符，读 2 + 40 = 42 字节）
+        const string longText = "CLEARVISION_SN_20261224_BATCH001_PASS_01";
+        var s7Payload = SiemensS7Client.EncodeS7String(longText, 64);
+        var padded = new byte[42];
+        Array.Copy(s7Payload, padded, s7Payload.Length);
+        sut.EnqueueReadResponse(padded);
+
+        var readResult = await sut.ReadStringAsync("DB1.DBB10", 40);
+        readResult.IsSuccess.Should().BeTrue(readResult.Message);
+        readResult.Content.Should().Be(longText);
+        sut.LastReadByteCount.Should().Be(42);
+    }
+
+    [Fact]
+    public async Task BaseReadBoolProtocol_ShouldRejectNonBitAddressAndOutOfBoundsBitRange()
+    {
+        var sut = new BaseBoolTestS7Client();
+        sut.SetConnectedForTest(true);
+
+        var nonBitSingle = await sut.CallBaseReadBoolAsync("DB1.DBW0");
+        nonBitSingle.IsSuccess.Should().BeFalse();
+        nonBitSingle.Message.Should().Contain("位地址");
+
+        var nonBitMulti = await sut.CallBaseReadBoolArrayAsync("MW10", 4);
+        nonBitMulti.IsSuccess.Should().BeFalse();
+        nonBitMulti.Message.Should().Contain("位地址");
+
+        var nonBitWrite = await sut.CallBaseWriteBoolAsync("DB1.DBW0", true);
+        nonBitWrite.IsSuccess.Should().BeFalse();
+        nonBitWrite.Message.Should().Contain("位地址");
+
+        var outOfBounds = await sut.CallBaseReadBoolArrayAsync("DB1.DBX65535.6", 4);
+        outOfBounds.IsSuccess.Should().BeFalse();
+        outOfBounds.Message.Should().Contain("65535");
+    }
+
+    [Fact]
+    public async Task ReadCoreAsync_WhenByteCountOverflows_ShouldFailGracefullyWithoutThrowing()
+    {
+        var sut = new TestableSiemensS7Client();
+
+        var overflowResult = await sut.ReadCorePublicAsync("DB1.DBW0", 40000);
+
+        overflowResult.IsSuccess.Should().BeFalse();
+        overflowResult.Message.Should().Contain("溢出");
+    }
+
+    [Fact]
+    public async Task TypedAccess_ShouldRejectMismatchedBitAndWordAreas()
+    {
+        var sut = new TestableSiemensS7Client();
+        sut.SetConnectedForTest(true);
+
+        var writeShortToBit = await sut.WriteAsync<short>("DB1.DBX0.0", 1);
+        writeShortToBit.IsSuccess.Should().BeFalse();
+
+        var writeBoolToWord = await sut.WriteAsync<bool>("DB1.DBW0", true);
+        writeBoolToWord.IsSuccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public void IsTransportError_ShouldIncludeWrongNumberReceivedBytes()
+    {
+        var ex = new PlcException(ErrorCode.WrongNumberReceivedBytes, "short read");
+        SiemensS7Client.IsTransportError(ex).Should().BeTrue();
+    }
+
+    private sealed class BaseBoolTestS7Client : SiemensS7Client
+    {
+        private bool _connected;
+
+        public BaseBoolTestS7Client() : base("127.0.0.1")
+        {
+        }
+
+        public override bool IsConnected => _connected || base.IsConnected;
+        public void SetConnectedForTest(bool connected) => _connected = connected;
+
+        public Task<OperateResult<bool>> CallBaseReadBoolAsync(string address) =>
+            base.ReadBoolProtocolAsync(address, CancellationToken.None);
+
+        public Task<OperateResult<bool[]>> CallBaseReadBoolArrayAsync(string address, ushort length) =>
+            base.ReadBoolProtocolAsync(address, length, CancellationToken.None);
+
+        public Task<OperateResult> CallBaseWriteBoolAsync(string address, bool value) =>
+            base.WriteBoolProtocolAsync(address, value, CancellationToken.None);
     }
 
     private sealed class TestableSiemensS7Client : SiemensS7Client

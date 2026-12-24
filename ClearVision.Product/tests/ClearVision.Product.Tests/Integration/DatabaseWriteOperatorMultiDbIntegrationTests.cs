@@ -296,10 +296,20 @@ public sealed class DatabaseWriteOperatorMultiDbIntegrationTests : IAsyncLifetim
                 "RESOURCE_SERIAL_PROFILE_NOT_FOUND",
                 "The requested test profile does not exist.");
 
+        public ExecutionResourceProfileResolution<ResolvedTcpExecutionResource> ResolveTcp(string profileId) =>
+            ExecutionResourceProfileResolution<ResolvedTcpExecutionResource>.Reject(
+                "RESOURCE_TCP_PROFILE_NOT_FOUND",
+                "The requested test profile does not exist.");
+
         public ExecutionResourceProfileResolution<ResolvedPlcExecutionResource> ResolvePlc(
             string profileId,
             PlcExecutionResourceRequest request) =>
             ExecutionResourceProfileResolution<ResolvedPlcExecutionResource>.Reject(
+                "RESOURCE_PLC_PROFILE_NOT_FOUND",
+                "The requested test profile does not exist.");
+
+        public ExecutionResourceProfileResolution<ResolvedPlcEndpoint> ResolvePlcEndpoint(string profileId) =>
+            ExecutionResourceProfileResolution<ResolvedPlcEndpoint>.Reject(
                 "RESOURCE_PLC_PROFILE_NOT_FOUND",
                 "The requested test profile does not exist.");
     }

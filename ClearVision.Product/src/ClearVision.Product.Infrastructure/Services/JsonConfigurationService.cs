@@ -518,8 +518,6 @@ public sealed class JsonConfigurationService : IConfigurationService
     {
         var snapshot = Clone(source);
         destination.General = snapshot.General;
-        destination.Communication = snapshot.Communication;
-        destination.TcpCommunication = snapshot.TcpCommunication;
         destination.ExecutionResources = snapshot.ExecutionResources;
         destination.Storage = snapshot.Storage;
         destination.Runtime = snapshot.Runtime;

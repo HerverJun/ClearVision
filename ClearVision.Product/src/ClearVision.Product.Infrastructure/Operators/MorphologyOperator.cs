@@ -23,8 +23,12 @@ namespace ClearVision.Product.Infrastructure.Operators;
     LifecycleNote = "旧版图像形态学兼容节点；新流程使用“形态学操作”或 Region* 系列算子。",
     IconName = "morphology",
     Keywords = new[] { "形态学", "腐蚀", "膨胀", "开运算", "闭运算", "旧版", "Morphology", "Legacy" },
-    Tags = new[] { "legacy", "deprecated", "compatibility", "image-only" }
+    Tags = new[] { "legacy", "deprecated", "compatibility", "image-only" },
+    Version = "1.0.1"
 )]
+[OperatorGenerationDependency(typeof(MorphologyCore))]
+[OperatorGenerationDependency(typeof(MorphologyExecutionHelper))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [AlgorithmInfo(
     Name = "方形核图像形态学变换（旧版兼容）",
     CoreApi = "MorphologyExecutionHelper.Execute -> Cv2.GetStructuringElement -> Cv2.MorphologyEx",
@@ -60,6 +64,18 @@ public class MorphologyOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!MorphologyCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!MorphologyCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
         if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required."));
@@ -73,61 +89,28 @@ public class MorphologyOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
         }
 
-        var operation = GetStringParam(@operator, "Operation", "Erode");
-        var kernelSize = GetIntParam(@operator, "KernelSize", 3, min: 1, max: 51);
-        var kernelShape = GetStringParam(@operator, "KernelShape", "Rect");
-        var iterations = GetIntParam(@operator, "Iterations", 1, min: 1, max: 10);
-        var anchorX = GetIntParam(@operator, "AnchorX", -1);
-        var anchorY = GetIntParam(@operator, "AnchorY", -1);
-
         var dst = MorphologyExecutionHelper.Execute(
             src,
-            operation,
-            kernelShape,
-            kernelSize,
-            kernelSize,
-            iterations,
-            anchorX,
-            anchorY);
+            parameters.Operation,
+            parameters.KernelShape,
+            parameters.KernelSize,
+            parameters.KernelSize,
+            parameters.Iterations,
+            parameters.AnchorX,
+            parameters.AnchorY);
 
         return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(dst, new Dictionary<string, object>
         {
-            { "Operation", operation },
-            { "KernelShape", kernelShape },
-            { "KernelSize", $"{kernelSize}x{kernelSize}" },
-            { "Iterations", iterations },
+            { "Operation", parameters.Operation },
+            { "KernelShape", parameters.KernelShape },
+            { "KernelSize", $"{parameters.KernelSize}x{parameters.KernelSize}" },
+            { "Iterations", parameters.Iterations },
             { "LegacyCompatible", true }
         })));
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var kernelSize = GetIntParam(@operator, "KernelSize", 3);
-        if (kernelSize < 1 || kernelSize > 51)
-        {
-            return ValidationResult.Invalid("KernelSize must be between 1 and 51.");
-        }
-
-        var iterations = GetIntParam(@operator, "Iterations", 1);
-        if (iterations < 1 || iterations > 10)
-        {
-            return ValidationResult.Invalid("Iterations must be between 1 and 10.");
-        }
-
-        var operation = GetStringParam(@operator, "Operation", "Erode");
-        if (!MorphologyExecutionHelper.IsValidOperation(operation))
-        {
-            return ValidationResult.Invalid($"Unsupported operation: {operation}");
-        }
-
-        var kernelShape = GetStringParam(@operator, "KernelShape", "Rect");
-        if (!MorphologyExecutionHelper.IsValidShape(kernelShape))
-        {
-            return ValidationResult.Invalid($"Unsupported kernel shape: {kernelShape}");
-        }
-
-        return ValidationResult.Valid();
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        MorphologyCore.ValidateParameters(@operator);
 
     private void LogLegacyUsageOnce()
     {

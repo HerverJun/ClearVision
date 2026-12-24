@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -17,61 +18,7 @@ namespace ClearVision.Product.Tests.Services;
 public class TcpDeviceManagerTests
 {
     [Fact]
-    public async Task SendTransientAsync_WithSameIdAsPersistentSession_ShouldNotCloseOrAffectPersistentConnection()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var serverTask = RunConcurrentEchoServerAsync(listener, cts.Token);
-
-        // 同一个 profile.Id ("robot") 既用于持久连接，也用于 transient 发送，
-        // 用来覆盖 transient 误关闭同 Id 持久连接的隔离边界。
-        var profile = CreateClientProfile("robot", port);
-        await using var manager = CreateManager(profile);
-
-        try
-        {
-            // 1. 建立持久连接。
-            var connect = await manager.ConnectAsync("robot", cts.Token);
-            connect.Success.Should().BeTrue(connect.Message);
-
-            var connectedStatus = await manager.GetStatusAsync("robot", cts.Token);
-            connectedStatus.IsConnected.Should().BeTrue();
-
-            // 2. 使用相同 profile.Id 的 transient 发送。
-            var transient = await manager.SendTransientAsync(
-                CreateClientProfile("robot", port),
-                new TcpDeviceSendRequest("PING", WaitResponse: true, ResponseTimeoutMs: 2500),
-                cts.Token);
-            transient.Success.Should().BeTrue(transient.Message);
-            transient.Response.Should().Be("PING");
-
-            // 3. transient 成功后持久连接仍应存在，不被误关闭。
-            var statusAfterTransient = await manager.GetStatusAsync("robot", cts.Token);
-            statusAfterTransient.IsConnected.Should().BeTrue("transient 发送不得关闭同 profile.Id 的持久连接");
-            statusAfterTransient.RemoteEndpoint.Should().NotBeNull();
-
-            // 4. 持久连接后续 SendAsync 仍可继续发送成功。
-            var persistentSend = await manager.SendAsync(
-                "robot",
-                new TcpDeviceSendRequest("PONG", WaitResponse: true, ResponseTimeoutMs: 2500),
-                cts.Token);
-            persistentSend.Success.Should().BeTrue(persistentSend.Message);
-            persistentSend.Response.Should().Be("PONG");
-            persistentSend.Status.Should().NotBeNull();
-            persistentSend.Status!.IsConnected.Should().BeTrue();
-        }
-        finally
-        {
-            cts.Cancel();
-            listener.Stop();
-            await IgnoreServerTerminationAsync(serverTask);
-        }
-    }
-
-    [Fact]
-    public async Task SendAsync_ClientProfile_ShouldConnectSendAndReceiveLoopbackResponse()
+    public async Task SendAsync_ClientProfile_ShouldConnectSendReceiveAndRecordFrames()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -89,6 +36,7 @@ public class TcpDeviceManagerTests
 
             result.Success.Should().BeTrue(result.Message);
             result.Response.Should().Be("PONG");
+            result.BytesReceived.Should().Be(4);
 
             var frames = await manager.GetFramesAsync("client", cts.Token);
             frames.Should().Contain(frame => frame.Direction == "Tx" && frame.Text == "PING");
@@ -103,10 +51,438 @@ public class TcpDeviceManagerTests
     }
 
     [Fact]
-    public async Task StartServerAsync_ShouldReceiveFromClientAndSendManualReply()
+    public async Task SendAsync_WithGbkEncoding_ShouldEncodeAndDecodeChineseBytesAccurately()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        var gbk = Encoding.GetEncoding(936);
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        byte[]? receivedWireBytes = null;
+        var serverTask = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync(cts.Token);
+            await using var stream = client.GetStream();
+            var buf = new byte[256];
+            var read = await stream.ReadAsync(buf, cts.Token);
+            receivedWireBytes = buf.AsSpan(0, read).ToArray();
+
+            var reply = gbk.GetBytes("良品合格\r\n");
+            await stream.WriteAsync(reply, cts.Token);
+            await stream.FlushAsync(cts.Token);
+        }, CancellationToken.None);
+
+        var profile = CreateClientProfile("gbk-dev", port);
+        profile.Encoding = TcpCommunicationProfile.EncodingGbk;
+        profile.FrameMode = TcpCommunicationProfile.FrameModeLine;
+        profile.LineEnding = TcpCommunicationProfile.LineEndingCrlf;
+        await using var manager = CreateManager(profile);
+
+        try
+        {
+            var result = await manager.SendAsync(
+                "gbk-dev",
+                new TcpDeviceSendRequest("开始检测", StripDelimiter: true),
+                cts.Token);
+
+            result.Success.Should().BeTrue(result.Message);
+            result.Response.Should().Be("良品合格");
+            await serverTask;
+
+            receivedWireBytes.Should().NotBeNull();
+            receivedWireBytes.Should().Equal(gbk.GetBytes("开始检测\r\n"), "GBK 编码不得静默回退为 UTF-8");
+        }
+        finally
+        {
+            cts.Cancel();
+            listener.Stop();
+            await IgnoreServerTerminationAsync(serverTask);
+        }
+    }
+
+    [Fact]
+    public async Task SendAsync_HexFormatWithDelimiters_ShouldRoundTripUppercaseHex()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var serverTask = RunConcurrentEchoServerAsync(listener, cts.Token);
+
+        var profile = CreateClientProfile("hex-dev", port);
+        profile.Encoding = TcpCommunicationProfile.EncodingHex;
+        await using var manager = CreateManager(profile);
+
+        try
+        {
+            var result = await manager.SendAsync(
+                "hex-dev",
+                new TcpDeviceSendRequest("01 03-00 0A", IsHex: true, ReceiveEndModeOverride: "FixedLength", FixedLengthOverride: 4),
+                cts.Token);
+
+            result.Success.Should().BeTrue(result.Message);
+            result.Response.Should().Be("0103000A");
+            result.BytesReceived.Should().Be(4);
+        }
+        finally
+        {
+            cts.Cancel();
+            listener.Stop();
+            await IgnoreServerTerminationAsync(serverTask);
+        }
+    }
+
+    [Fact]
+    public async Task SendAsync_InvalidHexPayload_ShouldReturnControlledErrorWithoutConnecting()
+    {
+        var profile = CreateClientProfile("hex", 65000);
+        profile.Encoding = TcpCommunicationProfile.EncodingHex;
+        await using var manager = CreateManager(profile);
+
+        var result = await manager.SendAsync(
+            "hex",
+            new TcpDeviceSendRequest("ABC", IsHex: true, WaitResponse: false));
+
+        result.Success.Should().BeFalse();
+        result.Message.Should().Contain("HEX");
+    }
+
+    [Fact]
+    public async Task SendAsync_ExplicitTextOnHexProfile_ShouldNotForceHexParsing()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var serverTask = RunConcurrentEchoServerAsync(listener, cts.Token);
+
+        var profile = CreateClientProfile("hex-prof-text-req", port);
+        profile.Encoding = TcpCommunicationProfile.EncodingHex;
+        await using var manager = CreateManager(profile);
+
+        try
+        {
+            var result = await manager.SendAsync(
+                "hex-prof-text-req",
+                new TcpDeviceSendRequest("PING\n", IsHex: false, ReceiveEndModeOverride: "Line", StripDelimiter: true),
+                cts.Token);
+
+            result.Success.Should().BeTrue(result.Message);
+            result.Response.Should().Be("PING");
+        }
+        finally
+        {
+            cts.Cancel();
+            listener.Stop();
+            await IgnoreServerTerminationAsync(serverTask);
+        }
+    }
+
+    [Fact]
+    public async Task SendAsync_ClientDrainResidualDataBeforeSend_ShouldPreventStaleSendOnlyReplyContamination()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var serverTask = RunConcurrentEchoServerAsync(listener, cts.Token);
+        await using var manager = CreateManager(CreateClientProfile("drain-residual", port));
+
+        try
+        {
+            // 先执行一次 SendOnly，但对端回显了 "STALE_ACK" 留在本地接收缓冲区
+            var first = await manager.SendAsync(
+                "drain-residual",
+                new TcpDeviceSendRequest("STALE_ACK", Operation: "SendOnly", WaitResponse: false),
+                cts.Token);
+            first.Success.Should().BeTrue(first.Message);
+
+            // 等待对端回显到达本地 socket 缓冲区
+            await Task.Delay(80, cts.Token);
+
+            // 下一次 SendAndReceive 发送前应先排空残留的 "STALE_ACK"，只返回自己的 "FRESH_REQ"
+            var second = await manager.SendAsync(
+                "drain-residual",
+                new TcpDeviceSendRequest("FRESH_REQ", Operation: "SendAndReceive", ResponseTimeoutMs: 2500),
+                cts.Token);
+            second.Success.Should().BeTrue(second.Message);
+            second.Response.Should().Be("FRESH_REQ");
+        }
+        finally
+        {
+            cts.Cancel();
+            listener.Stop();
+            await IgnoreServerTerminationAsync(serverTask);
+        }
+    }
+
+    [Fact]
+    public async Task SendAsync_CoalescedDelimiterFrames_ShouldPreserveLeftoverForSubsequentReceiveOnly()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var serverTask = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync(cts.Token);
+            await using var stream = client.GetStream();
+            var buf = new byte[64];
+            _ = await stream.ReadAsync(buf, cts.Token);
+            // 模拟两帧粘包一次发出
+            await stream.WriteAsync(Encoding.UTF8.GetBytes("FRAME1\r\nFRAME2\r\n"), cts.Token);
+            await stream.FlushAsync(cts.Token);
+            await Task.Delay(300, cts.Token);
+        }, CancellationToken.None);
+
+        await using var manager = CreateManager(CreateClientProfile("sticky", port));
+
+        try
+        {
+            var first = await manager.SendAsync(
+                "sticky",
+                new TcpDeviceSendRequest("GO", ReceiveEndModeOverride: "Delimiter", DelimiterOverride: "\r\n", StripDelimiter: true),
+                cts.Token);
+            first.Success.Should().BeTrue(first.Message);
+            first.Response.Should().Be("FRAME1");
+            first.BytesReceived.Should().Be(8);
+
+            var second = await manager.SendAsync(
+                "sticky",
+                new TcpDeviceSendRequest(Operation: "ReceiveOnly", ReceiveEndModeOverride: "Delimiter", DelimiterOverride: "\r\n", StripDelimiter: false),
+                cts.Token);
+            second.Success.Should().BeTrue(second.Message);
+            second.Response.Should().Be("FRAME2\r\n");
+            second.BytesReceived.Should().Be(8);
+        }
+        finally
+        {
+            cts.Cancel();
+            listener.Stop();
+            await IgnoreServerTerminationAsync(serverTask);
+        }
+    }
+
+    [Fact]
+    public async Task ReconcileProfilesAsync_WhenEndpointChangedDisabledOrDeleted_ShouldCloseOldSessionAndRouteToNewTarget()
+    {
+        using var listenerA = new TcpListener(IPAddress.Loopback, 0);
+        using var listenerB = new TcpListener(IPAddress.Loopback, 0);
+        listenerA.Start();
+        listenerB.Start();
+        var portA = ((IPEndPoint)listenerA.LocalEndpoint).Port;
+        var portB = ((IPEndPoint)listenerB.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var serverA = RunTaggedResponderServerAsync(listenerA, "FROM_A", cts.Token);
+        var serverB = RunTaggedResponderServerAsync(listenerB, "FROM_B", cts.Token);
+
+        var config = new AppConfig();
+        config.ExecutionResources.TcpProfiles.Add(CreateClientProfile("robot", portA));
+        var configService = Substitute.For<IConfigurationService>();
+        configService.LoadAsync().Returns(_ => Task.FromResult(config));
+        configService.GetCurrent().Returns(_ => config);
+        await using var manager = new TcpDeviceManager(configService, Substitute.For<ILogger<TcpDeviceManager>>());
+
+        try
+        {
+            // 1. 连接到 A 并收发
+            var resA = await manager.SendAsync("robot", new TcpDeviceSendRequest("REQ1"), cts.Token);
+            resA.Success.Should().BeTrue(resA.Message);
+            resA.Response.Should().Be("FROM_A");
+
+            // 2. 修改端口为 B 并同步运行态：旧连接必须断开，不再发往 A
+            var updatedProfile = CreateClientProfile("robot", portB);
+            config.ExecutionResources.TcpProfiles = [updatedProfile];
+            await manager.ReconcileProfilesAsync(config.ExecutionResources.TcpProfiles, cts.Token);
+
+            (await manager.GetStatusAsync("robot", cts.Token)).IsConnected.Should().BeFalse();
+
+            var resB = await manager.SendAsync("robot", new TcpDeviceSendRequest("REQ2"), cts.Token);
+            resB.Success.Should().BeTrue(resB.Message);
+            resB.Response.Should().Be("FROM_B");
+
+            // 3. 禁用 Profile 后同步：断开连接并拒绝发送
+            var disabledProfile = CreateClientProfile("robot", portB);
+            disabledProfile.Enabled = false;
+            config.ExecutionResources.TcpProfiles = [disabledProfile];
+            await manager.ReconcileProfilesAsync(config.ExecutionResources.TcpProfiles, cts.Token);
+
+            (await manager.GetStatusAsync("robot", cts.Token)).IsConnected.Should().BeFalse();
+            (await manager.SendAsync("robot", new TcpDeviceSendRequest("REQ3"), cts.Token)).Success.Should().BeFalse();
+
+            // 4. 删除 Profile 后同步：帧日志和状态清理
+            config.ExecutionResources.TcpProfiles = [];
+            await manager.ReconcileProfilesAsync(config.ExecutionResources.TcpProfiles, cts.Token);
+            (await manager.GetFramesAsync("robot", cts.Token)).Should().BeEmpty();
+        }
+        finally
+        {
+            cts.Cancel();
+            listenerA.Stop();
+            listenerB.Stop();
+            await IgnoreServerTerminationAsync(serverA);
+            await IgnoreServerTerminationAsync(serverB);
+        }
+    }
+
+    [Fact]
+    public async Task ReconnectPolicy_FalseShouldRequireManualConnect_TrueShouldAutoReconnectOnDroppedSession()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var acceptCount = 0;
+        var serverTask = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                var client = await listener.AcceptTcpClientAsync(cts.Token);
+                var connIndex = Interlocked.Increment(ref acceptCount);
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        using (client)
+                        await using (var stream = client.GetStream())
+                        {
+                            if (connIndex == 2)
+                            {
+                                // 第二条连接（给 auto-reconnect 测试）：先回一包，随后主动关闭制造断连
+                                var buf = new byte[64];
+                                var read = await stream.ReadAsync(buf, cts.Token);
+                                if (read > 0)
+                                {
+                                    await stream.WriteAsync(Encoding.UTF8.GetBytes("OK1"), cts.Token);
+                                    await stream.FlushAsync(cts.Token);
+                                }
+
+                                // 等待一小段时间确保客户端收完后立即关连接
+                                await Task.Delay(50, cts.Token);
+                                return;
+                            }
+
+                            var buffer = new byte[128];
+                            while (!cts.IsCancellationRequested)
+                            {
+                                var n = await stream.ReadAsync(buffer, cts.Token);
+                                if (n == 0)
+                                {
+                                    break;
+                                }
+
+                                await stream.WriteAsync(buffer.AsMemory(0, n), cts.Token);
+                                await stream.FlushAsync(cts.Token);
+                            }
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }, CancellationToken.None);
+            }
+        }, CancellationToken.None);
+
+        var manualProfile = CreateClientProfile("manual", port);
+        manualProfile.Reconnect = false;
+
+        var autoProfile = CreateClientProfile("auto", port);
+        autoProfile.Reconnect = true;
+
+        await using var manager = CreateManager(manualProfile, autoProfile);
+
+        try
+        {
+            // 1. Reconnect=false 未连接时直接失败，不偷偷建连
+            var beforeConnect = await manager.SendAsync("manual", new TcpDeviceSendRequest("PING"), cts.Token);
+            beforeConnect.Success.Should().BeFalse();
+            Volatile.Read(ref acceptCount).Should().Be(0);
+
+            // 手动连接后发送成功
+            var manualConnect = await manager.ConnectAsync("manual", cts.Token);
+            manualConnect.Success.Should().BeTrue(manualConnect.Message);
+            var afterConnect = await manager.SendAsync("manual", new TcpDeviceSendRequest("PING"), cts.Token);
+            afterConnect.Success.Should().BeTrue(afterConnect.Message);
+            afterConnect.Response.Should().Be("PING");
+
+            // 2. Reconnect=true 自动建连，旧连接被对端关闭后下一次发送自动重连 1 次并成功
+            var firstAuto = await manager.SendAsync("auto", new TcpDeviceSendRequest("HELLO"), cts.Token);
+            firstAuto.Success.Should().BeTrue(firstAuto.Message);
+            firstAuto.Response.Should().Be("OK1");
+
+            // 等对端关闭 connIndex==2
+            await Task.Delay(120, cts.Token);
+
+            var secondAuto = await manager.SendAsync("auto", new TcpDeviceSendRequest("RETRY_OK"), cts.Token);
+            secondAuto.Success.Should().BeTrue(secondAuto.Message);
+            secondAuto.Response.Should().Be("RETRY_OK");
+            Volatile.Read(ref acceptCount).Should().BeGreaterThanOrEqualTo(3);
+        }
+        finally
+        {
+            cts.Cancel();
+            listener.Stop();
+            await IgnoreServerTerminationAsync(serverTask);
+        }
+    }
+
+    [Fact]
+    public async Task StartAutoConnectProfilesAsync_ShouldConnectClientAndStartServerWithoutBlockingOnFailure()
+    {
+        using var targetListener = new TcpListener(IPAddress.Loopback, 0);
+        targetListener.Start();
+        var clientTargetPort = ((IPEndPoint)targetListener.LocalEndpoint).Port;
+        var deadPort = GetFreeLoopbackPort();
+        var serverPort = GetFreeLoopbackPort();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var targetServer = RunConcurrentEchoServerAsync(targetListener, cts.Token);
+
+        var failedClient = CreateClientProfile("bad-startup", deadPort);
+        failedClient.ConnectOnStartup = true;
+        failedClient.TimeoutMs = 200;
+
+        var goodClient = CreateClientProfile("good-startup", clientTargetPort);
+        goodClient.ConnectOnStartup = true;
+
+        var autoServer = CreateServerProfile("server-startup", serverPort);
+        autoServer.ConnectOnStartup = true;
+
+        var nonAutoClient = CreateClientProfile("lazy-client", clientTargetPort);
+        nonAutoClient.ConnectOnStartup = false;
+
+        await using var manager = CreateManager(failedClient, goodClient, autoServer, nonAutoClient);
+
+        try
+        {
+            await manager.StartAutoConnectProfilesAsync(cts.Token);
+
+            (await manager.GetStatusAsync("good-startup", cts.Token)).IsConnected.Should().BeTrue();
+            (await manager.GetStatusAsync("server-startup", cts.Token)).IsListening.Should().BeTrue();
+            (await manager.GetStatusAsync("lazy-client", cts.Token)).IsConnected.Should().BeFalse();
+            (await manager.GetStatusAsync("bad-startup", cts.Token)).IsConnected.Should().BeFalse();
+        }
+        finally
+        {
+            cts.Cancel();
+            targetListener.Stop();
+            await IgnoreServerTerminationAsync(targetServer);
+        }
+    }
+
+    [Fact]
+    public async Task ServerMode_ShouldSupportReceiveOnlySendOnlyAndSendAndReceive()
     {
         var port = GetFreeLoopbackPort();
-        await using var manager = CreateManager(CreateServerProfile("server", port));
+        var profile = CreateServerProfile("server", port);
+        profile.FrameMode = TcpCommunicationProfile.FrameModeLine;
+        profile.LineEnding = TcpCommunicationProfile.LineEndingLf;
+        await using var manager = CreateManager(profile);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
         var start = await manager.StartServerAsync("server", cts.Token);
@@ -115,116 +491,151 @@ public class TcpDeviceManagerTests
         using var client = new TcpClient();
         await client.ConnectAsync(IPAddress.Loopback, port, cts.Token);
         await using var stream = client.GetStream();
-        await stream.WriteAsync(Encoding.UTF8.GetBytes("PING"), cts.Token);
+
+        // 1. 客户端主动推送 -> Server ReceiveOnly 收到
+        await stream.WriteAsync(Encoding.UTF8.GetBytes("HELLO_SRV\n"), cts.Token);
         await stream.FlushAsync(cts.Token);
 
-        var receivedFrames = await WaitForFramesAsync(manager, "server", frame => frame.Direction == "Rx", cts.Token);
-        receivedFrames.Should().Contain(frame => frame.Text == "PING");
-
-        var send = await manager.SendAsync(
+        var received = await manager.SendAsync(
             "server",
-            new TcpDeviceSendRequest("PONG", WaitResponse: false, ResponseTimeoutMs: 2500),
+            new TcpDeviceSendRequest(Operation: "ReceiveOnly", StripDelimiter: true, ResponseTimeoutMs: 2500),
             cts.Token);
-        send.Success.Should().BeTrue(send.Message);
+        received.Success.Should().BeTrue(received.Message);
+        received.Response.Should().Be("HELLO_SRV");
+        received.BytesReceived.Should().Be(10);
 
-        var buffer = new byte[4];
-        var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cts.Token);
-        Encoding.UTF8.GetString(buffer, 0, read).Should().Be("PONG");
+        // 2. 客户端先发一帧积压旧消息，再验证 Server SendAndReceive 会清旧帧并收到真正的本次回复
+        await stream.WriteAsync(Encoding.UTF8.GetBytes("STALE_OLD\n"), cts.Token);
+        await stream.FlushAsync(cts.Token);
+        await WaitForFramesAsync(manager, "server", f => f.Direction == "Rx" && f.Text.Contains("STALE_OLD"), cts.Token);
 
-        var status = await manager.GetStatusAsync("server", cts.Token);
-        status.IsListening.Should().BeTrue();
-        status.ConnectedClients.Should().BeGreaterThanOrEqualTo(1);
+        var clientReplyTask = Task.Run(async () =>
+        {
+            var buf = new byte[64];
+            var read = await stream.ReadAsync(buf, cts.Token);
+            Encoding.UTF8.GetString(buf, 0, read).Should().Be("ASK_CLIENT\n");
+            await stream.WriteAsync(Encoding.UTF8.GetBytes("CLIENT_ACK\n"), cts.Token);
+            await stream.FlushAsync(cts.Token);
+        }, cts.Token);
+
+        var roundTrip = await manager.SendAsync(
+            "server",
+            new TcpDeviceSendRequest("ASK_CLIENT", Operation: "SendAndReceive", StripDelimiter: true, ResponseTimeoutMs: 2500),
+            cts.Token);
+        await clientReplyTask;
+
+        roundTrip.Success.Should().BeTrue(roundTrip.Message);
+        roundTrip.Response.Should().Be("CLIENT_ACK");
+        roundTrip.BytesReceived.Should().Be(11);
+
+        // 3. 停止 Server 后不应残留取消导致的误报 LastError
+        var stop = await manager.StopServerAsync("server", cts.Token);
+        stop.Success.Should().BeTrue(stop.Message);
+        stop.Status!.IsListening.Should().BeFalse();
+        stop.Status.LastError.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task SendTransientAsync_LegacyProfileWithoutId_ShouldNotRetainReusableSessionAfterSuccess()
+    public async Task PartialFrameDisconnect_FixedLengthAndDelimiter_ShouldFailAndDisconnectSession()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        using var serverCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var serverTask = RunSingleEchoServerAsync(listener, "PING", "PONG", serverCts.Token);
-        await using var manager = CreateManager();
-        var profile = CreateTransientClientProfile(port);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var serverTask = Task.Run(async () =>
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                using var client = await listener.AcceptTcpClientAsync(cts.Token);
+                await using var stream = client.GetStream();
+                var buf = new byte[64];
+                _ = await stream.ReadAsync(buf, cts.Token);
+                // 仅发送 4 字节不完整数据后直接关闭连接
+                await stream.WriteAsync(Encoding.UTF8.GetBytes("PART"), cts.Token);
+                await stream.FlushAsync(cts.Token);
+                client.Client.Shutdown(SocketShutdown.Both);
+            }
+        }, CancellationToken.None);
+
+        await using var manager = CreateManager(CreateClientProfile("partial", port));
 
         try
         {
-            var result = await manager.SendTransientAsync(
-                profile,
-                new TcpDeviceSendRequest("PING", WaitResponse: true, ResponseTimeoutMs: 2500),
-                CancellationToken.None);
+            var fixedResult = await manager.SendAsync(
+                "partial",
+                new TcpDeviceSendRequest("REQ1", ReceiveEndModeOverride: "FixedLength", FixedLengthOverride: 10),
+                cts.Token);
 
-            result.Success.Should().BeTrue(result.Message);
-            result.Response.Should().Be("PONG");
+            fixedResult.Success.Should().BeFalse("半包提前断连绝不能当成功返回");
+            fixedResult.Message.Should().Contain("提前关闭");
+            fixedResult.Status!.IsConnected.Should().BeFalse();
+            (await manager.GetStatusAsync("partial", cts.Token)).IsConnected.Should().BeFalse();
 
-            // 返回的状态不得表现为可复用连接。
-            result.Status.Should().NotBeNull();
-            result.Status!.IsConnected.Should().BeFalse();
-            result.Status.RemoteEndpoint.Should().BeNull();
+            var delimiterResult = await manager.SendAsync(
+                "partial",
+                new TcpDeviceSendRequest("REQ2", ReceiveEndModeOverride: "Delimiter", DelimiterOverride: "\r\n"),
+                cts.Token);
 
-            // 后续查询状态同样不得残留可复用连接。
-            var status = await manager.GetStatusAsync(profile.Id, CancellationToken.None);
-            status.IsConnected.Should().BeFalse();
-            status.RemoteEndpoint.Should().BeNull();
+            delimiterResult.Success.Should().BeFalse("未收齐结束符即断连绝不能当成功返回");
+            delimiterResult.Message.Should().Contain("提前关闭");
+            delimiterResult.Status!.IsConnected.Should().BeFalse();
+            (await manager.GetStatusAsync("partial", cts.Token)).IsConnected.Should().BeFalse();
         }
         finally
         {
-            serverCts.Cancel();
+            cts.Cancel();
             listener.Stop();
             await IgnoreServerTerminationAsync(serverTask);
         }
     }
 
     [Fact]
-    public async Task SendTransientAsync_WhenSendFails_ShouldReleaseSessionAndReportDisconnected()
-    {
-        // 指向一个未监听的本地端口，确保连接/通信失败。
-        var port = GetFreeLoopbackPort();
-        await using var manager = CreateManager();
-        var profile = CreateTransientClientProfile(port);
-        profile.TimeoutMs = 500;
-
-        var result = await manager.SendTransientAsync(
-            profile,
-            new TcpDeviceSendRequest("PING", WaitResponse: true, ResponseTimeoutMs: 500));
-
-        result.Success.Should().BeFalse();
-
-        var status = await manager.GetStatusAsync(profile.Id);
-        status.IsConnected.Should().BeFalse();
-        status.RemoteEndpoint.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task SendTransientAsync_TwiceInSequence_ShouldSucceedWithoutStaleConnection()
+    public async Task OversizeFrameBeyond1MB_ShouldFailAndDisconnectToPreventDesync()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var serverTask = RunEchoServerLoopAsync(listener, cts.Token);
-        await using var manager = CreateManager();
-        var profile = CreateTransientClientProfile(port);
+
+        var serverTask = Task.Run(async () =>
+        {
+            try
+            {
+                using var client = await listener.AcceptTcpClientAsync(cts.Token);
+                await using var stream = client.GetStream();
+                var buf = new byte[64];
+                _ = await stream.ReadAsync(buf, cts.Token);
+
+                var chunk = new byte[65536];
+                Array.Fill(chunk, (byte)'A');
+                // 连续发送 17 * 64KB > 1MB 且不含结束符
+                for (var i = 0; i < 17; i++)
+                {
+                    await stream.WriteAsync(chunk, cts.Token);
+                }
+
+                await stream.FlushAsync(cts.Token);
+            }
+            catch
+            {
+                // 客户端检测到超限后会主动断连
+            }
+        }, CancellationToken.None);
+
+        await using var manager = CreateManager(CreateClientProfile("oversize", port));
 
         try
         {
-            var first = await manager.SendTransientAsync(
-                profile,
-                new TcpDeviceSendRequest("PING", WaitResponse: true, ResponseTimeoutMs: 2500),
+            var result = await manager.SendAsync(
+                "oversize",
+                new TcpDeviceSendRequest("FLOOD", ReceiveEndModeOverride: "Delimiter", DelimiterOverride: "\r\n"),
                 cts.Token);
-            first.Success.Should().BeTrue(first.Message);
-            first.Response.Should().Be("PING");
 
-            // 第一次已释放连接，第二次应重新建立连接并成功。
-            var second = await manager.SendTransientAsync(
-                profile,
-                new TcpDeviceSendRequest("PONG", WaitResponse: true, ResponseTimeoutMs: 2500),
-                cts.Token);
-            second.Success.Should().BeTrue(second.Message);
-            second.Response.Should().Be("PONG");
-
-            var status = await manager.GetStatusAsync(profile.Id, cts.Token);
-            status.IsConnected.Should().BeFalse();
+            result.Success.Should().BeFalse();
+            result.Message.Should().Contain("1MB");
+            result.Status!.IsConnected.Should().BeFalse();
+            (await manager.GetStatusAsync("oversize", cts.Token)).IsConnected.Should().BeFalse();
         }
         finally
         {
@@ -251,30 +662,6 @@ public class TcpDeviceManagerTests
     }
 
     [Fact]
-    public async Task SendAsync_InvalidHexPayload_ShouldReturnControlledErrorWithoutConnecting()
-    {
-        await using var manager = CreateManager(new TcpCommunicationProfile
-        {
-            Id = "hex",
-            Name = "Hex",
-            Enabled = true,
-            Mode = TcpCommunicationProfile.ModeClient,
-            RemoteHost = "127.0.0.1",
-            RemotePort = 65000,
-            Encoding = TcpCommunicationProfile.EncodingHex,
-            FrameMode = TcpCommunicationProfile.FrameModeHex,
-            TimeoutMs = 500
-        });
-
-        var result = await manager.SendAsync(
-            "hex",
-            new TcpDeviceSendRequest("ABC", IsHex: true, WaitResponse: false));
-
-        result.Success.Should().BeFalse();
-        result.Message.Should().Contain("HEX");
-    }
-
-    [Fact]
     public async Task StartServerAsync_WhenPortOccupied_ShouldReturnControlledError()
     {
         using var occupied = new TcpListener(IPAddress.Loopback, 0);
@@ -286,6 +673,19 @@ public class TcpDeviceManagerTests
 
         result.Success.Should().BeFalse();
         result.Message.Should().Contain("监听失败");
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_ForConfiguredIdleServerProfile_ShouldReportServerMode()
+    {
+        var port = GetFreeLoopbackPort();
+        await using var manager = CreateManager(CreateServerProfile("idle-srv", port));
+
+        var status = await manager.GetStatusAsync("  idle-srv  ");
+
+        status.ProfileId.Should().Be("idle-srv");
+        status.Mode.Should().Be(TcpCommunicationProfile.ModeServer);
+        status.IsListening.Should().BeFalse();
     }
 
     [Fact]
@@ -303,7 +703,7 @@ public class TcpDeviceManagerTests
             var initialConnect = await manager.ConnectAsync("stress", cts.Token);
             initialConnect.Success.Should().BeTrue(initialConnect.Message);
 
-            var disposedExceptions = new System.Collections.Concurrent.ConcurrentBag<Exception>();
+            var disposedExceptions = new ConcurrentBag<Exception>();
             var workers = new List<Task>();
 
             for (var i = 0; i < 6; i++)
@@ -350,7 +750,7 @@ public class TcpDeviceManagerTests
             }, cts.Token));
 
             await Task.WhenAll(workers);
-            disposedExceptions.Should().BeEmpty("并发 SendAsync 与 DisconnectAsync 不应出现锁或句柄提前释放导致的 ObjectDisposedException");
+            disposedExceptions.Should().BeEmpty("并发 SendAsync 与 DisconnectAsync 不应出现 ObjectDisposedException");
         }
         finally
         {
@@ -390,7 +790,6 @@ public class TcpDeviceManagerTests
 
                             if (currentConn == 1)
                             {
-                                // 第一次连接延迟响应，让客户端在等待回包期间外部取消。
                                 await Task.Delay(400, serverCts.Token);
                             }
 
@@ -398,10 +797,7 @@ public class TcpDeviceManagerTests
                             await stream.FlushAsync(serverCts.Token);
                         }
                     }
-                    catch (OperationCanceledException)
-                    {
-                    }
-                    catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+                    catch
                     {
                     }
                 }, CancellationToken.None);
@@ -423,9 +819,8 @@ public class TcpDeviceManagerTests
 
             await cancelledAction.Should().ThrowAsync<OperationCanceledException>();
 
-            // 取消后原连接必须被主动拆除，下一次发送走新连接且只收到自己的响应 "SECOND"，不会读到错位的 "FIRST"。
             var statusAfterCancel = await manager.GetStatusAsync("cancel-desync", serverCts.Token);
-            statusAfterCancel.IsConnected.Should().BeFalse("中途取消等待响应必须丢弃可能残留脏数据的旧会话");
+            statusAfterCancel.IsConnected.Should().BeFalse("中途取消等待响应必须丢弃旧会话");
 
             var second = await manager.SendAsync(
                 "cancel-desync",
@@ -443,48 +838,16 @@ public class TcpDeviceManagerTests
         }
     }
 
-    private static TcpDeviceManager CreateManager(TcpCommunicationProfile profile)
+    private static TcpDeviceManager CreateManager(params TcpCommunicationProfile[] profiles)
     {
-        var config = new AppConfig
-        {
-            TcpCommunication = new TcpCommunicationConfig
-            {
-                Profiles = [profile]
-            }
-        };
+        var config = new AppConfig();
+        config.ExecutionResources.TcpProfiles = [.. profiles];
         config.Normalize();
 
         var configService = Substitute.For<IConfigurationService>();
         configService.LoadAsync().Returns(Task.FromResult(config));
         configService.GetCurrent().Returns(config);
-        configService.SaveAsync(Arg.Any<AppConfig>()).Returns(Task.CompletedTask);
         return new TcpDeviceManager(configService, Substitute.For<ILogger<TcpDeviceManager>>());
-    }
-
-    // Transient 发送不依赖已保存的 Profile，使用一个没有配置服务的 manager 即可，
-    // 模拟 legacy / 无 ProfileId 的现场调用路径。
-    private static TcpDeviceManager CreateManager()
-    {
-        return new TcpDeviceManager(null, Substitute.For<ILogger<TcpDeviceManager>>());
-    }
-
-    private static TcpCommunicationProfile CreateTransientClientProfile(int port)
-    {
-        var profile = new TcpCommunicationProfile
-        {
-            Id = $"legacy-127.0.0.1-{port}",
-            Name = $"Legacy 127.0.0.1:{port}",
-            Enabled = true,
-            Mode = TcpCommunicationProfile.ModeClient,
-            RemoteHost = "127.0.0.1",
-            RemotePort = port,
-            Encoding = TcpCommunicationProfile.EncodingUtf8,
-            FrameMode = TcpCommunicationProfile.FrameModeRaw,
-            TimeoutMs = 2500,
-            Reconnect = true
-        };
-        profile.Normalize();
-        return profile;
     }
 
     private static TcpCommunicationProfile CreateClientProfile(string id, int port)
@@ -499,7 +862,8 @@ public class TcpDeviceManagerTests
             RemotePort = port,
             Encoding = TcpCommunicationProfile.EncodingUtf8,
             FrameMode = TcpCommunicationProfile.FrameModeRaw,
-            TimeoutMs = 2500
+            TimeoutMs = 2500,
+            Reconnect = true
         };
     }
 
@@ -556,28 +920,43 @@ public class TcpDeviceManagerTests
         client.Client.Shutdown(SocketShutdown.Send);
     }
 
-    // 每个连接读取一次请求并原样回显，用于验证连续 transient 发送都能重新建立连接。
-    private static async Task RunEchoServerLoopAsync(TcpListener listener, CancellationToken cancellationToken)
+    private static async Task RunTaggedResponderServerAsync(
+        TcpListener listener,
+        string replyTag,
+        CancellationToken cancellationToken)
     {
+        var replyBytes = Encoding.UTF8.GetBytes(replyTag);
         while (!cancellationToken.IsCancellationRequested)
         {
-            using var client = await listener.AcceptTcpClientAsync(cancellationToken);
-            await using var stream = client.GetStream();
-            var buffer = new byte[256];
-            var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
-            if (read == 0)
+            var client = await listener.AcceptTcpClientAsync(cancellationToken);
+            _ = Task.Run(async () =>
             {
-                continue;
-            }
+                try
+                {
+                    using (client)
+                    await using (var stream = client.GetStream())
+                    {
+                        var buffer = new byte[256];
+                        while (!cancellationToken.IsCancellationRequested)
+                        {
+                            var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
+                            if (read == 0)
+                            {
+                                break;
+                            }
 
-            await stream.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-            await stream.FlushAsync(cancellationToken);
+                            await stream.WriteAsync(replyBytes, cancellationToken);
+                            await stream.FlushAsync(cancellationToken);
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }, CancellationToken.None);
         }
     }
 
-    // 并发 echo 服务器：每个连接在独立任务里读取一次请求并原样回显。
-    // 与 RunEchoServerLoopAsync 不同，它不会在单个连接上阻塞，
-    // 因此允许持久连接与 transient 连接同时在线（覆盖同 profile.Id 隔离场景）。
     private static async Task RunConcurrentEchoServerAsync(TcpListener listener, CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
@@ -604,13 +983,8 @@ public class TcpDeviceManagerTests
                         }
                     }
                 }
-                catch (OperationCanceledException)
+                catch
                 {
-                    // Expected on test cleanup.
-                }
-                catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
-                {
-                    // Connection torn down during cleanup.
                 }
             }, CancellationToken.None);
         }
@@ -730,15 +1104,12 @@ public class TcpDeviceManagerTests
         }
         catch (OperationCanceledException)
         {
-            // Expected on test cleanup.
         }
         catch (SocketException)
         {
-            // Listener stop during cleanup can interrupt Accept.
         }
         catch (ObjectDisposedException)
         {
-            // Listener/stream may already be disposed during cleanup.
         }
     }
 }

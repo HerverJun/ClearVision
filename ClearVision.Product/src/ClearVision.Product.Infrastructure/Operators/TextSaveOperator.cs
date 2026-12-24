@@ -20,8 +20,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.OutputAndAuxiliary,
     IconName = "save-text",
     Keywords = new[] { "save text", "export csv", "log", "json export" },
-    Version = "1.0.2"
+    Version = "1.0.3"
 )]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [AlgorithmInfo(
     Name = "基于固定分片文件锁条带与防公式注入的线程安全文本/CSV/JSON 异步落盘",
     CoreApi = "256 路哈希分片 SemaphoreSlim 文件锁 + CsvSanitizer.FormatField + JsonSerializer + 异步 FileStream/StreamWriter",
@@ -55,6 +56,14 @@ public class TextSaveOperator : OperatorBase
 
     internal static int RetainedFileLockCount => FileLockStripes.Length;
 
+    private static readonly string[] ValidFormats = ["Text", "CSV", "JSON"];
+    private static readonly string[] ValidEncodings = ["UTF8", "GBK"];
+
+    static TextSaveOperator()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    }
+
     public override OperatorType OperatorType => OperatorType.TextSave;
 
     public TextSaveOperator(ILogger<TextSaveOperator> logger) : base(logger)
@@ -66,16 +75,18 @@ public class TextSaveOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var filePathTemplate = GetStringParam(@operator, "FilePath", "output_{date}_{time}.txt");
-        var format = GetStringParam(@operator, "Format", "Text");
+        if (!OperatorScalarInputHelper.TryNormalizeInputPorts(inputs, ["Text", "Data"], out var portError))
+        {
+            return OperatorExecutionOutput.Failure(portError);
+        }
+
+        if (!TryResolveValidatedParameters(@operator, out var filePathTemplate, out var format, out var encodingName, out var paramError))
+        {
+            return OperatorExecutionOutput.Failure(paramError);
+        }
+
         var appendMode = GetBoolParam(@operator, "AppendMode", true);
         var addTimestamp = GetBoolParam(@operator, "AddTimestamp", true);
-        var encodingName = GetStringParam(@operator, "Encoding", "UTF8");
-
-        if (OperatorParameterValueSemantics.IsMissing(filePathTemplate))
-        {
-            return OperatorExecutionOutput.Failure("FilePath is required.");
-        }
 
         try
         {
@@ -114,27 +125,42 @@ public class TextSaveOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var filePath = GetStringParam(@operator, "FilePath", string.Empty);
+        return TryResolveValidatedParameters(@operator, out _, out _, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
+    }
+
+    private bool TryResolveValidatedParameters(
+        Operator @operator,
+        out string filePath,
+        out string format,
+        out string encoding,
+        out string error)
+    {
+        filePath = GetStringParam(@operator, "FilePath", string.Empty);
+        format = OperatorEnumOptionHelper.StripLabel(GetStringParam(@operator, "Format", "Text"));
+        encoding = OperatorEnumOptionHelper.StripLabel(GetStringParam(@operator, "Encoding", "UTF8"));
+        error = string.Empty;
+
         if (OperatorParameterValueSemantics.IsMissing(filePath))
         {
-            return ValidationResult.Invalid("FilePath cannot be empty.");
+            error = "FilePath cannot be empty.";
+            return false;
         }
 
-        var format = GetStringParam(@operator, "Format", "Text");
-        var validFormats = new[] { "Text", "CSV", "JSON" };
-        if (!validFormats.Contains(format, StringComparer.OrdinalIgnoreCase))
+        if (!ValidFormats.Contains(format, StringComparer.OrdinalIgnoreCase))
         {
-            return ValidationResult.Invalid("Format must be Text, CSV or JSON.");
+            error = "Format must be Text, CSV or JSON.";
+            return false;
         }
 
-        var encoding = GetStringParam(@operator, "Encoding", "UTF8");
-        var validEncodings = new[] { "UTF8", "GBK" };
-        if (!validEncodings.Contains(encoding, StringComparer.OrdinalIgnoreCase))
+        if (!ValidEncodings.Contains(encoding, StringComparer.OrdinalIgnoreCase))
         {
-            return ValidationResult.Invalid("Encoding must be UTF8 or GBK.");
+            error = "Encoding must be UTF8 or GBK.";
+            return false;
         }
 
-        return ValidationResult.Valid();
+        return true;
     }
 
     private static string ResolvePath(string template)

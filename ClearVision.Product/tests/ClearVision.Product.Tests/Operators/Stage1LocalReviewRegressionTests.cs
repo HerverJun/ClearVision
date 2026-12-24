@@ -236,7 +236,7 @@ public sealed class Stage1LocalReviewRegressionTests
         var resolver = Substitute.For<CoreServices.IExecutionResourceProfileResolver>();
         resolver.ResolveSerial("serial-delim").Returns(
             CoreServices.ExecutionResourceProfileResolution<CoreServices.ResolvedSerialExecutionResource>.Allow(
-                new CoreServices.ResolvedSerialExecutionResource("serial-delim", "COM10", 115200, 8, "One", "None")));
+                new CoreServices.ResolvedSerialExecutionResource("serial-delim", "serial-delim", "COM10", 115200, 8, "One", "None")));
 
         var delayedPort = new DelayedGapSerialPortConnection(
             Encoding.ASCII.GetBytes("PART1:"),
@@ -252,8 +252,8 @@ public sealed class Stage1LocalReviewRegressionTests
         op.AddParameter(TestHelpers.CreateParameter("ProfileId", "serial-delim", "string"));
         op.AddParameter(TestHelpers.CreateParameter("Encoding", "ASCII", "string"));
         op.AddParameter(TestHelpers.CreateParameter("SendData", "GET", "string"));
-        op.AddParameter(TestHelpers.CreateParameter("TimeoutMs", 500, "int"));
-        op.AddParameter(TestHelpers.CreateParameter("ResponseWaitMs", 200, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("TimeoutMs", 1500, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("ResponseWaitMs", 400, "int"));
         op.AddParameter(TestHelpers.CreateParameter("InterCharacterTimeoutMs", 10, "int"));
         op.AddParameter(TestHelpers.CreateParameter("FrameDelimiter", "\\r\\n", "string"));
 

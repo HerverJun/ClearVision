@@ -14,9 +14,9 @@ import {
 } from 'lucide-vue-next';
 import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
-import { useTcpStore } from '@/stores/tcp';
+import { useCommunicationProfilesStore } from '@/stores/communicationProfiles';
 import UiButton from '@/components/ui/UiButton.vue';
-import type { TcpCommunicationProfile, TcpFrameLogEntry } from '@/types/tcp';
+import type { TcpCommunicationProfile, TcpFrameLogEntry } from '@/types/communicationProfiles';
 
 const props = defineProps<{
   profile: TcpCommunicationProfile;
@@ -24,7 +24,7 @@ const props = defineProps<{
   hasUnsavedChanges: boolean;
 }>();
 
-const tcpStore = useTcpStore();
+const store = useCommunicationProfilesStore();
 
 const sendFormat = ref<'text' | 'hex'>('text');
 const sendPayload = ref('PING');
@@ -33,12 +33,40 @@ const refreshing = ref(false);
 const clearingFrames = ref(false);
 
 const isServer = computed(() => props.profile.mode === 'Server');
-const status = computed(() => tcpStore.statusById[props.profile.id] ?? null);
+const isHexEncoding = computed(() => props.profile.encoding === 'HEX');
+const status = computed(() => store.tcpStatusById[props.profile.id] ?? null);
 const frames = computed<TcpFrameLogEntry[]>(() => {
-  const list = tcpStore.framesById[props.profile.id] ?? [];
+  const list = store.tcpFramesById[props.profile.id] ?? [];
   return [...list].slice(-80).reverse();
 });
-const lastResponse = computed(() => tcpStore.lastResponseById[props.profile.id] ?? '');
+const lastResponse = computed(() => store.tcpLastResponseById[props.profile.id] ?? '');
+
+const isConnected = computed(() => Boolean(status.value?.isConnected));
+const isListening = computed(() => Boolean(status.value?.isListening));
+const connectedClients = computed(() => status.value?.connectedClients ?? 0);
+
+const canStartOrConnect = computed(() => {
+  if (!props.canOperate || store.tcpOperating || props.hasUnsavedChanges || !props.profile.enabled) return false;
+  return isServer.value ? !isListening.value : !isConnected.value;
+});
+
+const canStopOrDisconnect = computed(() => {
+  if (!props.canOperate || store.tcpOperating) return false;
+  return isServer.value ? isListening.value : isConnected.value;
+});
+
+const sendDisabledReason = computed(() => {
+  if (!props.canOperate) return '需要硬件操作权限';
+  if (props.hasUnsavedChanges) return '当前 Profile 存在未保存修改，请先保存后再调试发送';
+  if (!props.profile.enabled) return '当前 Profile 已禁用';
+  if (isServer.value) {
+    if (!isListening.value) return '服务端尚未启动监听';
+    if (connectedClients.value <= 0) return '当前没有客户端接入，无法向对端下发报文';
+  }
+  return '';
+});
+
+const canSend = computed(() => !store.tcpSending && sendDisabledReason.value === '');
 
 const statusBadge = computed(() => {
   const s = status.value;
@@ -71,12 +99,14 @@ const statusBadge = computed(() => {
 });
 
 watch(
-  () => [props.profile.id, props.profile.encoding, props.profile.frameMode] as const,
-  ([, encoding, frameMode], prev) => {
-    const preferHex = encoding === 'HEX' || frameMode === 'Hex';
-    if (!prev || prev[0] !== props.profile.id) {
+  () => [props.profile.id, props.profile.encoding] as const,
+  ([id, encoding], prev) => {
+    const preferHex = encoding === 'HEX';
+    if (!prev || prev[0] !== id) {
       sendFormat.value = preferHex ? 'hex' : 'text';
       sendPayload.value = preferHex ? '50494E47' : 'PING';
+    } else if (preferHex) {
+      sendFormat.value = 'hex';
     }
   },
   { immediate: true }
@@ -104,7 +134,7 @@ async function handleRefresh(): Promise<void> {
   if (refreshing.value) return;
   refreshing.value = true;
   try {
-    await tcpStore.refreshRuntime(props.profile.id);
+    await store.refreshTcpRuntime(props.profile.id);
   } catch (err) {
     if (isStaleSessionError(err)) return;
     pushToast(describeApiError(err, '刷新 TCP 运行状态失败'), 'error');
@@ -114,11 +144,11 @@ async function handleRefresh(): Promise<void> {
 }
 
 function togglePolling(): void {
-  if (tcpStore.polling) {
-    tcpStore.stopPolling();
+  if (store.tcpPolling) {
+    store.stopTcpPolling();
     return;
   }
-  tcpStore.startPolling(props.profile.id, 2000);
+  store.startTcpPolling(props.profile.id, 2000);
   void handleRefresh();
 }
 
@@ -130,39 +160,28 @@ async function runAction(
   try {
     const res = await action();
     pushToast(res?.message || successFallback, 'success');
-    await tcpStore.fetchFrames(props.profile.id).catch(() => {});
+    await store.fetchTcpFrames(props.profile.id).catch(() => {});
   } catch (err) {
     if (isStaleSessionError(err)) return;
     pushToast(describeApiError(err, errorFallback), 'error');
   }
 }
 
-function handleConnect(): Promise<void> {
-  return runAction(() => tcpStore.connect(props.profile.id), 'TCP 已连接', 'TCP 连接失败');
-}
-
-function handleDisconnect(): Promise<void> {
-  return runAction(() => tcpStore.disconnect(props.profile.id), 'TCP 已断开', '断开 TCP 失败');
-}
-
-function handleStartServer(): Promise<void> {
-  return runAction(() => tcpStore.startServer(props.profile.id), 'TCP 服务端已启动监听', '启动监听失败');
-}
-
-function handleStopServer(): Promise<void> {
-  return runAction(() => tcpStore.stopServer(props.profile.id), 'TCP 服务端已停止监听', '停止监听失败');
-}
+const handleConnect = () => runAction(() => store.connectTcp(props.profile.id), 'TCP 已连接', 'TCP 连接失败');
+const handleDisconnect = () => runAction(() => store.disconnectTcp(props.profile.id), 'TCP 已断开', '断开 TCP 失败');
+const handleStartServer = () => runAction(() => store.startTcpServer(props.profile.id), 'TCP 服务端已启动监听', '启动监听失败');
+const handleStopServer = () => runAction(() => store.stopTcpServer(props.profile.id), 'TCP 服务端已停止监听', '停止监听失败');
 
 async function handleSend(): Promise<void> {
+  if (!canSend.value) return;
   try {
-    const res = await tcpStore.send(props.profile.id, {
+    const res = await store.sendTcp(props.profile.id, {
       payload: sendPayload.value,
-      isHex: sendFormat.value === 'hex',
+      isHex: isHexEncoding.value || sendFormat.value === 'hex',
       waitResponse: waitResponse.value,
-      responseTimeoutMs: props.profile.timeoutMs,
     });
     pushToast(res?.message || 'TCP 报文已发送', 'success');
-    await tcpStore.fetchFrames(props.profile.id).catch(() => {});
+    await store.fetchTcpFrames(props.profile.id).catch(() => {});
   } catch (err) {
     if (isStaleSessionError(err)) return;
     pushToast(describeApiError(err, 'TCP 发送失败'), 'error');
@@ -173,7 +192,7 @@ async function handleClearFrames(): Promise<void> {
   if (clearingFrames.value) return;
   clearingFrames.value = true;
   try {
-    const res = await tcpStore.clearFrames(props.profile.id);
+    const res = await store.clearTcpFrames(props.profile.id);
     pushToast(res?.message || 'TCP 收发日志已清空', 'success');
   } catch (err) {
     if (isStaleSessionError(err)) return;
@@ -184,7 +203,7 @@ async function handleClearFrames(): Promise<void> {
 }
 
 onBeforeUnmount(() => {
-  tcpStore.stopPolling();
+  store.stopTcpPolling();
 });
 </script>
 
@@ -197,7 +216,9 @@ onBeforeUnmount(() => {
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
       <div class="flex min-w-0 items-center gap-2">
         <Activity class="size-4 shrink-0 text-info" />
-        <h3 class="text-[13px] font-semibold text-fg">即时运行与收发调试</h3>
+        <h3 class="text-[13px] font-semibold text-fg">
+          {{ isServer ? '服务端监听与报文调试' : '即时连接与收发调试' }}
+        </h3>
         <span
           class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
           :class="statusBadge.badgeClass"
@@ -214,8 +235,7 @@ onBeforeUnmount(() => {
           <UiButton
             variant="primary"
             size="xs"
-            :disabled="!canOperate || tcpStore.operating"
-            :title="canOperate ? '按已保存配置启动服务端监听' : '需要 TCP 运行调试权限'"
+            :disabled="!canStartOrConnect"
             data-testid="btn-tcp-server-start"
             @click="handleStartServer"
           >
@@ -225,8 +245,7 @@ onBeforeUnmount(() => {
           <UiButton
             variant="secondary"
             size="xs"
-            :disabled="!canOperate || tcpStore.operating"
-            :title="canOperate ? '停止当前服务端监听' : '需要 TCP 运行调试权限'"
+            :disabled="!canStopOrDisconnect"
             data-testid="btn-tcp-server-stop"
             @click="handleStopServer"
           >
@@ -238,8 +257,7 @@ onBeforeUnmount(() => {
           <UiButton
             variant="primary"
             size="xs"
-            :disabled="!canOperate || tcpStore.operating"
-            :title="canOperate ? '按已保存配置建立客户端连接' : '需要 TCP 运行调试权限'"
+            :disabled="!canStartOrConnect"
             data-testid="btn-tcp-connect"
             @click="handleConnect"
           >
@@ -249,8 +267,7 @@ onBeforeUnmount(() => {
           <UiButton
             variant="secondary"
             size="xs"
-            :disabled="!canOperate || tcpStore.operating"
-            :title="canOperate ? '断开当前客户端连接' : '需要 TCP 运行调试权限'"
+            :disabled="!canStopOrDisconnect"
             data-testid="btn-tcp-disconnect"
             @click="handleDisconnect"
           >
@@ -265,7 +282,6 @@ onBeforeUnmount(() => {
           variant="secondary"
           size="xs"
           :disabled="!canOperate || refreshing"
-          :title="canOperate ? '手动刷新状态与收发帧' : '需要 TCP 运行调试权限'"
           data-testid="btn-tcp-refresh-runtime"
           @click="handleRefresh"
         >
@@ -274,28 +290,26 @@ onBeforeUnmount(() => {
         </UiButton>
 
         <UiButton
-          :variant="tcpStore.polling ? 'primary' : 'ghost'"
+          :variant="store.tcpPolling ? 'primary' : 'ghost'"
           size="xs"
           :disabled="!canOperate"
-          :title="canOperate ? '每 2 秒自动轮询运行状态与收发日志' : '需要 TCP 运行调试权限'"
           data-testid="btn-tcp-toggle-poll"
           @click="togglePolling"
         >
-          <Radio class="size-3" :class="tcpStore.polling && 'animate-pulse'" />
-          <span>{{ tcpStore.polling ? '轮询中' : '自动轮询' }}</span>
+          <Radio class="size-3" :class="store.tcpPolling && 'animate-pulse'" />
+          <span>{{ store.tcpPolling ? '轮询中' : '自动轮询' }}</span>
         </UiButton>
       </div>
     </div>
 
     <div class="space-y-4 p-4">
-      <!-- Unsaved Config Notice -->
       <div
         v-if="hasUnsavedChanges"
         class="flex items-center gap-2 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg"
         data-testid="tcp-runtime-unsaved-notice"
       >
         <AlertTriangle class="size-3.5 shrink-0" />
-        <span>当前配置有未保存修改；即时连接与收发调试仅使用服务端已保存的配置，请先点击上方「保存配置」使修改生效。</span>
+        <span>当前配置存在未保存修改；运行态调试严格依据服务端已保存配置执行，请先点击「保存配置」。</span>
       </div>
 
       <!-- Endpoint & Last Error Strip -->
@@ -305,8 +319,10 @@ onBeforeUnmount(() => {
           <span class="font-mono text-fg">{{ status?.localEndpoint || '--' }}</span>
         </div>
         <div class="truncate">
-          <span class="text-fg-subtle">远端端点：</span>
-          <span class="font-mono text-fg">{{ status?.remoteEndpoint || '--' }}</span>
+          <span class="text-fg-subtle">{{ isServer ? '已接入客户端：' : '远端端点：' }}</span>
+          <span class="font-mono text-fg">
+            {{ isServer ? `${connectedClients} 台` : status?.remoteEndpoint || '--' }}
+          </span>
         </div>
         <div class="truncate" :title="status?.lastError || ''">
           <span class="text-fg-subtle">最近状态：</span>
@@ -323,8 +339,9 @@ onBeforeUnmount(() => {
             <div class="inline-flex items-center rounded-md border border-border bg-toolbar p-0.5 text-xs">
               <button
                 type="button"
-                class="rounded px-2 py-0.5 font-medium transition-colors cursor-pointer"
-                :class="sendFormat === 'text' ? 'bg-surface text-fg cv-shadow-card' : 'text-fg-muted hover:text-fg'"
+                :disabled="isHexEncoding"
+                class="rounded px-2 py-0.5 font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                :class="!isHexEncoding && sendFormat === 'text' ? 'bg-surface text-fg cv-shadow-card' : 'text-fg-muted hover:text-fg'"
                 data-testid="btn-tcp-format-text"
                 @click="sendFormat = 'text'"
               >
@@ -333,7 +350,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="rounded px-2 py-0.5 font-medium transition-colors cursor-pointer"
-                :class="sendFormat === 'hex' ? 'bg-surface text-fg cv-shadow-card' : 'text-fg-muted hover:text-fg'"
+                :class="isHexEncoding || sendFormat === 'hex' ? 'bg-surface text-fg cv-shadow-card' : 'text-fg-muted hover:text-fg'"
                 data-testid="btn-tcp-format-hex"
                 @click="sendFormat = 'hex'"
               >
@@ -348,32 +365,36 @@ onBeforeUnmount(() => {
                 class="size-3.5 accent-action"
                 data-testid="checkbox-tcp-wait-response"
               />
-              <span>等待响应 (WaitResponse)</span>
+              <span>等待对端回包</span>
             </label>
           </div>
+
+          <p v-if="isHexEncoding" class="text-[11px] text-fg-subtle" data-testid="tcp-hex-encoding-hint">
+            当前 Profile 编码为 HEX，发送与接收均按十六进制字节流编解码。
+          </p>
 
           <textarea
             v-model="sendPayload"
             rows="3"
-            :placeholder="sendFormat === 'hex' ? '输入十六进制报文，例如 50494E47' : '输入待发送文本，例如 PING'"
+            :placeholder="isHexEncoding || sendFormat === 'hex' ? '输入十六进制报文，例如 50 49 4E 47' : '输入待发送文本，例如 PING'"
             data-testid="input-tcp-send-payload"
             class="w-full rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
           />
 
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs text-fg-subtle">
-              响应超时：{{ profile.timeoutMs }} ms
+              {{ sendDisabledReason || '超时时间采用服务端已保存的 Profile 配置' }}
             </span>
             <UiButton
               variant="primary"
               size="xs"
-              :disabled="!canOperate || tcpStore.sending"
-              :title="canOperate ? '发送当前报文' : '需要 TCP 运行调试权限'"
+              :disabled="!canSend"
+              :title="sendDisabledReason || '发送当前报文'"
               data-testid="btn-tcp-send"
               @click="handleSend"
             >
               <Send class="size-3" />
-              <span>{{ sendFormat === 'hex' ? '发送 HEX' : '发送文本' }}</span>
+              <span>{{ isHexEncoding || sendFormat === 'hex' ? '发送 HEX' : '发送文本' }}</span>
             </UiButton>
           </div>
         </div>
@@ -405,7 +426,6 @@ onBeforeUnmount(() => {
             variant="ghost"
             size="xs"
             :disabled="!canOperate || clearingFrames || frames.length === 0"
-            :title="canOperate ? '清空当前 Profile 收发日志' : '需要 TCP 运行调试权限'"
             data-testid="btn-tcp-clear-frames"
             @click="handleClearFrames"
           >
@@ -428,15 +448,9 @@ onBeforeUnmount(() => {
             </thead>
             <tbody class="divide-y divide-border/70">
               <tr v-if="frames.length === 0">
-                <td colspan="6" class="px-3 py-6 text-center text-xs text-fg-subtle">
-                  暂无收发帧记录
-                </td>
+                <td colspan="6" class="px-3 py-6 text-center text-xs text-fg-subtle">暂无收发帧记录</td>
               </tr>
-              <tr
-                v-for="frame in frames"
-                :key="frame.id"
-                class="hover:bg-toolbar/60"
-              >
+              <tr v-for="frame in frames" :key="frame.id" class="hover:bg-toolbar/60">
                 <td class="px-3 py-1.5 font-mono text-xs tabular-nums text-fg-subtle">
                   {{ formatTimestamp(frame.timestampUtc) }}
                 </td>
@@ -448,9 +462,7 @@ onBeforeUnmount(() => {
                     {{ frame.direction }}
                   </span>
                 </td>
-                <td class="px-3 py-1.5 font-mono text-xs tabular-nums text-fg-muted">
-                  {{ frame.byteCount }}
-                </td>
+                <td class="px-3 py-1.5 font-mono text-xs tabular-nums text-fg-muted">{{ frame.byteCount }}</td>
                 <td class="max-w-[140px] truncate px-3 py-1.5 font-mono text-xs text-fg-subtle" :title="frame.remoteEndpoint || ''">
                   {{ frame.remoteEndpoint || '—' }}
                 </td>
