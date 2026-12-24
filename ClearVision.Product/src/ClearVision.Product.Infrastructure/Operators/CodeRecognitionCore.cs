@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using ClearVision.Product.Core.Entities;
@@ -21,7 +22,8 @@ public enum CodeRecognitionTargetFormat
 
 public readonly record struct CodeRecognitionParameters(
     CodeRecognitionTargetFormat CodeType,
-    int MaxResults);
+    int MaxResults,
+    int TimeoutMs = CodeRecognitionCore.DefaultTimeoutMs);
 
 public readonly record struct CodeRecognitionPoint2D(float X, float Y);
 
@@ -29,6 +31,11 @@ public sealed record CodeRecognitionDecodedItem(
     string Text,
     string Format,
     IReadOnlyList<CodeRecognitionPoint2D> Points);
+
+public sealed record CodeRecognitionDecodeResult(
+    IReadOnlyList<CodeRecognitionDecodedItem> Items,
+    bool TimedOut,
+    long ElapsedMs);
 
 public readonly record struct CodeRecognitionClippedSegment(int X1, int Y1, int X2, int Y2);
 
@@ -46,6 +53,9 @@ public static class CodeRecognitionCore
     public const int DefaultMaxResults = 10;
     public const int MinMaxResults = 1;
     public const int MaxMaxResults = 100;
+    public const int DefaultTimeoutMs = 0;
+    public const int MinTimeoutMs = 0;
+    public const int MaxTimeoutMs = 60_000;
     public const int MaxImageDimension = 32_768;
     public const long MaxImagePixels = 100_000_000L;
     public const int MaxOpenCvLineCoordinate = 16_384;
@@ -86,11 +96,26 @@ public static class CodeRecognitionCore
 
         if (maxResults < MinMaxResults || maxResults > MaxMaxResults)
         {
-            error = $"MaxResults must be an integer in [{MinMaxResults}, {MaxMaxResults}] (got {maxResults}).";
+            error = string.Create(
+                CultureInfo.InvariantCulture,
+                $"MaxResults must be an integer in [{MinMaxResults}, {MaxMaxResults}] (got {maxResults}).");
             return false;
         }
 
-        parameters = new CodeRecognitionParameters(codeType, maxResults);
+        if (!TryReadStrictIntParam(@operator, "TimeoutMs", DefaultTimeoutMs, out var timeoutMs, out error))
+        {
+            return false;
+        }
+
+        if (timeoutMs < MinTimeoutMs || timeoutMs > MaxTimeoutMs)
+        {
+            error = string.Create(
+                CultureInfo.InvariantCulture,
+                $"TimeoutMs must be an integer in [{MinTimeoutMs}, {MaxTimeoutMs}] (got {timeoutMs}).");
+            return false;
+        }
+
+        parameters = new CodeRecognitionParameters(codeType, maxResults, timeoutMs);
         error = string.Empty;
         return true;
     }
@@ -274,7 +299,26 @@ public static class CodeRecognitionCore
         byte[] luminance,
         int width,
         int height,
-        CodeRecognitionParameters parameters)
+        CodeRecognitionParameters parameters,
+        CancellationToken cancellationToken = default,
+        int timeoutMs = 0)
+    {
+        return DecodeGray8BufferWithDiagnostics(
+            luminance,
+            width,
+            height,
+            parameters,
+            cancellationToken,
+            timeoutMs).Items;
+    }
+
+    public static CodeRecognitionDecodeResult DecodeGray8BufferWithDiagnostics(
+        byte[] luminance,
+        int width,
+        int height,
+        CodeRecognitionParameters parameters,
+        CancellationToken cancellationToken = default,
+        int timeoutMs = 0)
     {
         ArgumentNullException.ThrowIfNull(luminance);
 
@@ -286,7 +330,9 @@ public static class CodeRecognitionCore
         if (luminance.Length < pixelCount)
         {
             throw new ArgumentException(
-                $"Luminance buffer length ({luminance.Length}) is smaller than required pixel count ({pixelCount}).",
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Luminance buffer length ({luminance.Length}) is smaller than required pixel count ({pixelCount})."),
                 nameof(luminance));
         }
 
@@ -294,10 +340,37 @@ public static class CodeRecognitionCore
         {
             throw new ArgumentOutOfRangeException(
                 nameof(parameters),
-                $"MaxResults must be in [{MinMaxResults}, {MaxMaxResults}] (got {parameters.MaxResults}).");
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"MaxResults must be in [{MinMaxResults}, {MaxMaxResults}] (got {parameters.MaxResults})."));
         }
 
-        var source = new RGBLuminanceSource(luminance, width, height, RGBLuminanceSource.BitmapFormat.Gray8);
+        if (parameters.TimeoutMs < MinTimeoutMs || parameters.TimeoutMs > MaxTimeoutMs)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(parameters),
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"TimeoutMs must be in [{MinTimeoutMs}, {MaxTimeoutMs}] (got {parameters.TimeoutMs})."));
+        }
+
+        if (timeoutMs < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(timeoutMs),
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"timeoutMs must be >= 0 (got {timeoutMs})."));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var effectiveTimeoutMs = ResolveEffectiveTimeoutMs(parameters.TimeoutMs, timeoutMs);
+        var stopwatch = Stopwatch.StartNew();
+        var guard = new DecodeExecutionGuard(cancellationToken, stopwatch, effectiveTimeoutMs);
+
+        var rawSource = new RGBLuminanceSource(luminance, width, height, RGBLuminanceSource.BitmapFormat.Gray8);
+        var guardedSource = new CancellableLuminanceSource(rawSource, guard);
         var hints = new Dictionary<DecodeHintType, object>
         {
             { DecodeHintType.TRY_HARDER, true },
@@ -305,20 +378,52 @@ public static class CodeRecognitionCore
             { DecodeHintType.POSSIBLE_FORMATS, ResolveBarcodeFormats(parameters.CodeType) }
         };
 
-        var rawResults = TryDecodeWithBinarizer(new GlobalHistogramBinarizer(source), hints);
-        if (rawResults is null || rawResults.Length == 0)
+        var collectedRawResults = new List<Result>();
+        var binarizerFactories = new Func<LuminanceSource, Binarizer>[]
         {
-            rawResults = TryDecodeWithBinarizer(new HybridBinarizer(source), hints);
+            static src => new GlobalHistogramBinarizer(src),
+            static src => new HybridBinarizer(src)
+        };
+
+        for (var attempt = 0; attempt < binarizerFactories.Length; attempt++)
+        {
+            if (guard.IsTimedOut)
+            {
+                break;
+            }
+
+            try
+            {
+                guard.ThrowIfCanceledOrTimedOut();
+            }
+            catch (DecodeTimeoutException)
+            {
+                break;
+            }
+
+            var attemptResults = TryDecodeWithBinarizer(binarizerFactories[attempt](guardedSource), hints, guard);
+            if (attemptResults is { Length: > 0 })
+            {
+                collectedRawResults.AddRange(attemptResults);
+                break;
+            }
         }
 
-        if (rawResults is null || rawResults.Length == 0)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (collectedRawResults.Count == 0)
         {
-            return Array.Empty<CodeRecognitionDecodedItem>();
+            stopwatch.Stop();
+            return new CodeRecognitionDecodeResult(
+                Array.Empty<CodeRecognitionDecodedItem>(),
+                guard.IsTimedOut,
+                stopwatch.ElapsedMilliseconds);
         }
 
-        var candidates = new List<(CodeRecognitionDecodedItem Item, double? CenterX, double? CenterY)>(rawResults.Length);
-        foreach (var result in rawResults)
+        var candidates = new List<(CodeRecognitionDecodedItem Item, double? CenterX, double? CenterY)>(collectedRawResults.Count);
+        foreach (var result in collectedRawResults)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (result is null)
             {
                 continue;
@@ -337,6 +442,7 @@ public static class CodeRecognitionCore
         var deduped = new List<(CodeRecognitionDecodedItem Item, double? CenterX, double? CenterY)>(candidates.Count);
         foreach (var candidate in candidates)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var isDuplicate = false;
             foreach (var existing in deduped)
             {
@@ -379,7 +485,8 @@ public static class CodeRecognitionCore
             .Select(c => c.Item)
             .ToArray();
 
-        return ordered;
+        stopwatch.Stop();
+        return new CodeRecognitionDecodeResult(ordered, guard.IsTimedOut, stopwatch.ElapsedMilliseconds);
     }
 
     public static bool TryClipPolygonSegments(
@@ -442,18 +549,235 @@ public static class CodeRecognitionCore
         return clipped.Count > 0;
     }
 
-    private static Result[]? TryDecodeWithBinarizer(Binarizer binarizer, IDictionary<DecodeHintType, object> hints)
+    private static int ResolveEffectiveTimeoutMs(int parameterTimeoutMs, int explicitTimeoutMs)
     {
+        if (parameterTimeoutMs > 0 && explicitTimeoutMs > 0)
+        {
+            return Math.Min(parameterTimeoutMs, explicitTimeoutMs);
+        }
+
+        return explicitTimeoutMs > 0 ? explicitTimeoutMs : parameterTimeoutMs;
+    }
+
+    private static Result[]? TryDecodeWithBinarizer(
+        Binarizer binarizer,
+        IDictionary<DecodeHintType, object> hints,
+        DecodeExecutionGuard guard)
+    {
+        var guardedReader = new CancellableReader(new MultiFormatReader(), guard);
         try
         {
+            guard.ThrowIfCanceledOrTimedOut();
             var bitmap = new BinaryBitmap(binarizer);
-            var reader = new MultiFormatReader();
-            var multiReader = new GenericMultipleBarcodeReader(reader);
+            var multiReader = new GenericMultipleBarcodeReader(guardedReader);
             return multiReader.decodeMultiple(bitmap, hints);
+        }
+        catch (DecodeTimeoutException)
+        {
+            return guardedReader.CollectedResults.Count > 0
+                ? guardedReader.CollectedResults.ToArray()
+                : null;
         }
         catch (ReaderException)
         {
-            return null;
+            return guardedReader.CollectedResults.Count > 0
+                ? guardedReader.CollectedResults.ToArray()
+                : null;
+        }
+    }
+
+    private sealed class DecodeTimeoutException : Exception
+    {
+    }
+
+    private sealed class DecodeExecutionGuard
+    {
+        private readonly CancellationToken _cancellationToken;
+        private readonly Stopwatch _stopwatch;
+        private readonly long _timeoutMs;
+        private int _probeCount;
+
+        public DecodeExecutionGuard(CancellationToken cancellationToken, Stopwatch stopwatch, int timeoutMs)
+        {
+            _cancellationToken = cancellationToken;
+            _stopwatch = stopwatch;
+            _timeoutMs = timeoutMs;
+        }
+
+        public bool IsTimedOut { get; private set; }
+        public int CurrentCropOffsetX { get; private set; }
+        public int CurrentCropOffsetY { get; private set; }
+
+        public void SetCurrentCropOffset(int offsetX, int offsetY)
+        {
+            CurrentCropOffsetX = offsetX;
+            CurrentCropOffsetY = offsetY;
+        }
+
+        public void ThrowIfCanceledOrTimedOut()
+        {
+            _cancellationToken.ThrowIfCancellationRequested();
+            if (_timeoutMs > 0 && _stopwatch.ElapsedMilliseconds >= _timeoutMs)
+            {
+                IsTimedOut = true;
+                throw new DecodeTimeoutException();
+            }
+        }
+
+        public void CheckHotPath()
+        {
+            if ((++_probeCount & 0x0F) == 0)
+            {
+                ThrowIfCanceledOrTimedOut();
+            }
+        }
+    }
+
+    private sealed class CancellableReader : Reader
+    {
+        private readonly Reader _inner;
+        private readonly DecodeExecutionGuard _guard;
+
+        public CancellableReader(Reader inner, DecodeExecutionGuard guard)
+        {
+            _inner = inner;
+            _guard = guard;
+        }
+
+        public List<Result> CollectedResults { get; } = new();
+
+        public Result decode(BinaryBitmap image)
+        {
+            _guard.ThrowIfCanceledOrTimedOut();
+            var result = _inner.decode(image);
+            if (result is not null)
+            {
+                CollectedResults.Add(TranslateResultPoints(result, _guard.CurrentCropOffsetX, _guard.CurrentCropOffsetY));
+            }
+
+            return result!;
+        }
+
+        public Result decode(BinaryBitmap image, IDictionary<DecodeHintType, object> hints)
+        {
+            _guard.ThrowIfCanceledOrTimedOut();
+            var result = _inner.decode(image, hints);
+            if (result is not null)
+            {
+                CollectedResults.Add(TranslateResultPoints(result, _guard.CurrentCropOffsetX, _guard.CurrentCropOffsetY));
+            }
+
+            return result!;
+        }
+
+        public void reset() => _inner.reset();
+
+        internal static Result TranslateResultPoints(Result result, int offsetX, int offsetY)
+        {
+            if (offsetX == 0 && offsetY == 0)
+            {
+                return result;
+            }
+
+            var rawPoints = result.ResultPoints;
+            ResultPoint[]? translatedPoints = null;
+            if (rawPoints is not null)
+            {
+                translatedPoints = new ResultPoint[rawPoints.Length];
+                for (var i = 0; i < rawPoints.Length; i++)
+                {
+                    var pt = rawPoints[i];
+                    translatedPoints[i] = pt is null
+                        ? null!
+                        : new ResultPoint(pt.X + offsetX, pt.Y + offsetY);
+                }
+            }
+
+            var translated = new Result(
+                result.Text,
+                result.RawBytes,
+                result.NumBits,
+                translatedPoints,
+                result.BarcodeFormat,
+                result.Timestamp);
+            if (result.ResultMetadata is not null)
+            {
+                translated.putAllMetadata(result.ResultMetadata);
+            }
+
+            return translated;
+        }
+    }
+
+    private sealed class CancellableLuminanceSource : LuminanceSource
+    {
+        private readonly LuminanceSource _inner;
+        private readonly DecodeExecutionGuard _guard;
+        private readonly int _offsetX;
+        private readonly int _offsetY;
+
+        public CancellableLuminanceSource(
+            LuminanceSource inner,
+            DecodeExecutionGuard guard,
+            int offsetX = 0,
+            int offsetY = 0)
+            : base(inner.Width, inner.Height)
+        {
+            _inner = inner;
+            _guard = guard;
+            _offsetX = offsetX;
+            _offsetY = offsetY;
+        }
+
+        public override byte[] getRow(int y, byte[] row)
+        {
+            _guard.SetCurrentCropOffset(_offsetX, _offsetY);
+            _guard.CheckHotPath();
+            return _inner.getRow(y, row);
+        }
+
+        public override byte[] Matrix
+        {
+            get
+            {
+                _guard.SetCurrentCropOffset(_offsetX, _offsetY);
+                _guard.ThrowIfCanceledOrTimedOut();
+                return _inner.Matrix;
+            }
+        }
+
+        public override bool CropSupported => _inner.CropSupported;
+
+        public override LuminanceSource crop(int left, int top, int width, int height)
+        {
+            _guard.ThrowIfCanceledOrTimedOut();
+            return new CancellableLuminanceSource(
+                _inner.crop(left, top, width, height),
+                _guard,
+                _offsetX + left,
+                _offsetY + top);
+        }
+
+        public override bool RotateSupported => _inner.RotateSupported;
+
+        public override LuminanceSource rotateCounterClockwise()
+        {
+            _guard.ThrowIfCanceledOrTimedOut();
+            return new CancellableLuminanceSource(_inner.rotateCounterClockwise(), _guard, _offsetX, _offsetY);
+        }
+
+        public override LuminanceSource rotateCounterClockwise45()
+        {
+            _guard.ThrowIfCanceledOrTimedOut();
+            return new CancellableLuminanceSource(_inner.rotateCounterClockwise45(), _guard, _offsetX, _offsetY);
+        }
+
+        public override bool InversionSupported => _inner.InversionSupported;
+
+        public override LuminanceSource invert()
+        {
+            _guard.ThrowIfCanceledOrTimedOut();
+            return new CancellableLuminanceSource(_inner.invert(), _guard, _offsetX, _offsetY);
         }
     }
 

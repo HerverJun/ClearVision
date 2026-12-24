@@ -266,6 +266,74 @@ public class RegionSkeletonCoreTests
     }
 
     [Fact]
+    public void TryComputeSkeleton_With90DegreePolylineAndTJunction_ShouldUseCrossingNumberForBranchPoints()
+    {
+        // 1px 宽 90° L 形折线：拐角邻点具有 3 个 8-邻域前景邻居，但环形 0->1 跃迁仅 2 次，不应误报为分支点
+        var thinL = BuildRegionFromPixels(
+            Enumerable.Range(10, 11).Select(y => (10, y))
+                .Concat(Enumerable.Range(10, 11).Select(x => (x, 20)))
+                .ToHashSet());
+        RegionSkeletonCore.TryComputeSkeleton(thinL, new RegionSkeletonParameters(100, true), out var thinLResult, out var err)
+            .Should().BeTrue(err);
+        CountEightConnectedComponents(thinLResult.SkeletonRegion).Should().Be(1);
+        thinLResult.EndPoints.Should().HaveCount(2);
+        thinLResult.BranchPoints.Should().BeEmpty();
+
+        // 3px 宽 90° L 形细化后同样应无分支点误报
+        var thickL = BuildRectUnion((10, 10, 3, 11), (10, 18, 11, 3));
+        RegionSkeletonCore.TryComputeSkeleton(thickL, new RegionSkeletonParameters(100, true), out var thickLResult, out err)
+            .Should().BeTrue(err);
+        CountEightConnectedComponents(thickLResult.SkeletonRegion).Should().Be(1);
+        thickLResult.EndPoints.Should().HaveCount(2);
+        thickLResult.BranchPoints.Should().BeEmpty();
+
+        // 1px 宽 T 型三叉线：仅交汇中心 (20, 10) 具有 A(p)=3，不应将其余 3 个邻接像素重复计为分支点
+        var thinT = BuildRegionFromPixels(
+            Enumerable.Range(10, 21).Select(x => (x, 10))
+                .Concat(Enumerable.Range(10, 11).Select(y => (20, y)))
+                .ToHashSet());
+        RegionSkeletonCore.TryComputeSkeleton(thinT, new RegionSkeletonParameters(100, true), out var thinTResult, out err)
+            .Should().BeTrue(err);
+        CountEightConnectedComponents(thinTResult.SkeletonRegion).Should().Be(1);
+        thinTResult.EndPoints.Should().HaveCount(3);
+        thinTResult.BranchPoints.Should().ContainSingle().Which.Should().Be(new RegionSkeletonPoint(20, 10));
+
+        // 1px 宽 X 型十字交叉：仅交汇中心 (20, 20) 具有 A(p)=4
+        var thinX = BuildRegionFromPixels(
+            Enumerable.Range(10, 21).Select(x => (x, 20))
+                .Concat(Enumerable.Range(10, 21).Select(y => (20, y)))
+                .ToHashSet());
+        RegionSkeletonCore.TryComputeSkeleton(thinX, new RegionSkeletonParameters(100, true), out var thinXResult, out err)
+            .Should().BeTrue(err);
+        CountEightConnectedComponents(thinXResult.SkeletonRegion).Should().Be(1);
+        thinXResult.EndPoints.Should().HaveCount(4);
+        thinXResult.BranchPoints.Should().ContainSingle().Which.Should().Be(new RegionSkeletonPoint(20, 20));
+    }
+
+    [Fact]
+    public void TryComputeSkeleton_WhenPreserveTopologyIsFalse_ShouldPruneShortTerminalSpur()
+    {
+        // 主水平骨架 (10..30, 10) 附带 2px 短毛刺 (20, 11) 与 (20, 12)
+        var pixels = Enumerable.Range(10, 21).Select(x => (x, 10)).ToHashSet();
+        pixels.Add((20, 11));
+        pixels.Add((20, 12));
+        var regionWithSpur = BuildRegionFromPixels(pixels);
+
+        RegionSkeletonCore.TryComputeSkeleton(regionWithSpur, new RegionSkeletonParameters(100, true), out var preserved, out var err)
+            .Should().BeTrue(err);
+        preserved.SkeletonLength.Should().Be(23);
+        preserved.EndPoints.Should().HaveCount(3);
+        preserved.BranchPoints.Should().ContainSingle().Which.Should().Be(new RegionSkeletonPoint(20, 10));
+
+        RegionSkeletonCore.TryComputeSkeleton(regionWithSpur, new RegionSkeletonParameters(100, false), out var pruned, out err)
+            .Should().BeTrue(err);
+        CountEightConnectedComponents(pruned.SkeletonRegion).Should().Be(1);
+        pruned.SkeletonLength.Should().Be(21);
+        pruned.EndPoints.Should().HaveCount(2);
+        pruned.BranchPoints.Should().BeEmpty();
+    }
+
+    [Fact]
     public void TryComputeSkeleton_WithHugeSparseRegion_ShouldFailClosedToPreventOom()
     {
         var hugeSparse = new Region(

@@ -53,51 +53,97 @@ public sealed class PPFEstimation
         var normals = GetOrEstimateNormals(model, normalRadius, useExistingNormals);
         try
         {
-            var nIdx = normals.GetGenericIndexer<float>();
-            var points = model.Points.GetGenericIndexer<float>();
-
-            var grid = SpatialHashGrid.Build(points, n, cellSize: featureRadius);
-            var r2 = (double)featureRadius * featureRadius;
-            var neighbors = new List<int>(capacity: 64);
-
-            var map = new Dictionary<int, List<PPFFeature>>(capacity: n);
-
-            for (int i = 0; i < n; i++)
-            {
-                var p1 = new Vector3(points[i, 0], points[i, 1], points[i, 2]);
-                var n1 = new Vector3(nIdx[i, 0], nIdx[i, 1], nIdx[i, 2]);
-                if (!PPFEstimationCore.IsFinite(p1) || !PPFEstimationCore.TryNormalize(n1, out n1))
-                {
-                    map[i] = new List<PPFFeature>(capacity: 0);
-                    continue;
-                }
-
-                neighbors.Clear();
-                SpatialHashGrid.CollectRadiusNeighbors(points, i, grid, featureRadius, r2, neighbors);
-
-                var features = new List<PPFFeature>(capacity: neighbors.Count);
-
-                for (int t = 0; t < neighbors.Count; t++)
-                {
-                    var j = neighbors[t];
-                    var p2 = new Vector3(points[j, 0], points[j, 1], points[j, 2]);
-                    var n2 = new Vector3(nIdx[j, 0], nIdx[j, 1], nIdx[j, 2]);
-
-                    if (PPFEstimationCore.TryComputeCanonicalFeature(p1, n1, p2, n2, out var ppf) && ppf.Distance > 0f)
-                    {
-                        features.Add(ppf);
-                    }
-                }
-
-                map[i] = features;
-            }
-
-            return map;
+            return ComputeModelCore(model.Points, normals, n, featureRadius, CancellationToken.None);
         }
         finally
         {
             ReturnMat(normals);
         }
+    }
+
+    /// <summary>
+    /// 基于已完成法线归一化与朝向一致化的点云计算 PPF 特征字典，避免重复执行法线一致化。
+    /// </summary>
+    internal Dictionary<int, List<PPFFeature>> ComputeModelFromPreparedNormals(
+        PointCloud modelWithNormals,
+        float featureRadius,
+        CancellationToken cancellationToken = default)
+    {
+        if (modelWithNormals == null)
+            throw new ArgumentNullException(nameof(modelWithNormals));
+        if (modelWithNormals.IsDisposed)
+            throw new ObjectDisposedException(nameof(modelWithNormals), "点云对象已释放，无法计算 PPF 特征。");
+        if (modelWithNormals.Normals == null)
+            throw new ArgumentException("modelWithNormals must contain prepared normals.", nameof(modelWithNormals));
+        if (featureRadius <= 0 || !float.IsFinite(featureRadius))
+            throw new ArgumentOutOfRangeException(nameof(featureRadius), "featureRadius must be positive and finite.");
+
+        return ComputeModelCore(modelWithNormals.Points, modelWithNormals.Normals, modelWithNormals.Count, featureRadius, cancellationToken);
+    }
+
+    private static Dictionary<int, List<PPFFeature>> ComputeModelCore(
+        Mat pointsMat,
+        Mat normalsMat,
+        int n,
+        float featureRadius,
+        CancellationToken cancellationToken)
+    {
+        if (n < 2)
+        {
+            var empty = new Dictionary<int, List<PPFFeature>>(capacity: n);
+            for (int i = 0; i < n; i++)
+            {
+                empty[i] = new List<PPFFeature>(capacity: 0);
+            }
+
+            return empty;
+        }
+
+        var nIdx = normalsMat.GetGenericIndexer<float>();
+        var points = pointsMat.GetGenericIndexer<float>();
+
+        var grid = SpatialHashGrid.Build(points, n, cellSize: featureRadius);
+        var r2 = (double)featureRadius * featureRadius;
+        var neighbors = new List<int>(capacity: 64);
+
+        var map = new Dictionary<int, List<PPFFeature>>(capacity: n);
+
+        for (int i = 0; i < n; i++)
+        {
+            if ((i & 63) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            var p1 = new Vector3(points[i, 0], points[i, 1], points[i, 2]);
+            var n1 = new Vector3(nIdx[i, 0], nIdx[i, 1], nIdx[i, 2]);
+            if (!PPFEstimationCore.IsFinite(p1) || !PPFEstimationCore.TryNormalize(n1, out n1))
+            {
+                map[i] = new List<PPFFeature>(capacity: 0);
+                continue;
+            }
+
+            neighbors.Clear();
+            SpatialHashGrid.CollectRadiusNeighbors(points, i, grid, featureRadius, r2, neighbors);
+
+            var features = new List<PPFFeature>(capacity: neighbors.Count);
+
+            for (int t = 0; t < neighbors.Count; t++)
+            {
+                var j = neighbors[t];
+                var p2 = new Vector3(points[j, 0], points[j, 1], points[j, 2]);
+                var n2 = new Vector3(nIdx[j, 0], nIdx[j, 1], nIdx[j, 2]);
+
+                if (PPFEstimationCore.TryComputeCanonicalFeature(p1, n1, p2, n2, out var ppf) && ppf.Distance > 0f)
+                {
+                    features.Add(ppf);
+                }
+            }
+
+            map[i] = features;
+        }
+
+        return map;
     }
 
     /// <summary>
@@ -162,18 +208,9 @@ public sealed class PPFEstimation
             }
         }
 
+        // NormalEstimation.Estimate 内部已完成一次 NormalizeAndOrientConsistently，无需重复调用。
         var estimator = new NormalEstimation(_pool);
-        var normalsEstimated = estimator.Estimate(cloud, normalRadius);
-        try
-        {
-            NormalEstimation.NormalizeAndOrientConsistently(cloud.Points, normalsEstimated, normalRadius);
-            return normalsEstimated;
-        }
-        catch
-        {
-            ReturnMat(normalsEstimated);
-            throw;
-        }
+        return estimator.Estimate(cloud, normalRadius);
     }
 
     private void ReturnMat(Mat mat)

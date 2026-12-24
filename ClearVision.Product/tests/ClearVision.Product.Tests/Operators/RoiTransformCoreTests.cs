@@ -33,6 +33,8 @@ public sealed class RoiTransformCoreTests
         metadata.InputPorts.Should().NotContain(p => p.DataType == PortDataType.Image);
         metadata.OutputPorts.Select(p => p.Name).Should().Equal("SearchRegion");
         metadata.Parameters.Should().ContainSingle(p => p.Name == "MatchIndex");
+        var angleConvention = metadata.Parameters.Should().ContainSingle(p => p.Name == "AngleConvention").Subject;
+        angleConvention.DefaultValue.Should().Be(RoiTransformCore.DefaultAngleConvention);
         metadata.ImageInputContracts.Should().BeEmpty();
         metadata.ParameterConstraints.Should().BeEmpty();
     }
@@ -449,18 +451,251 @@ public sealed class RoiTransformCoreTests
         res45.SearchRegion.CenterX.Should().Be(50.0);
         res45.SearchRegion.CenterY.Should().Be(30.0);
 
-        // 验证正角逆时针方向（与 Cv2.GetRotationMatrix2D 一致）：
+        // 验证显式 OpenCvCounterClockwise 保持逆时针正角约定（与 Cv2.GetRotationMatrix2D 一致）：
         // TopRight 局部向量 (+50, -30) 在 +90° (cos=0, sin=1) 下变换为:
         // dx' = +50*0 + (-30)*1 = -30, dy' = -50*1 + (-30)*0 = -50 -> (50 - 30, 30 - 50) = (20, -20)
-        var ok90 = RoiTransformCore.TryTransformRoi(
+        var ok90Ccw = RoiTransformCore.TryTransformRoi(
             baseRoi,
             new RoiTransformPose(50.0, 30.0, 90.0, 1.0),
-            out var res90,
-            out var err90);
+            RoiTransformAngleConvention.OpenCvCounterClockwise,
+            out var res90Ccw,
+            out var err90Ccw);
 
-        ok90.Should().BeTrue(err90);
-        res90.TopRight.X.Should().BeApproximately(20.0, 1e-12);
-        res90.TopRight.Y.Should().BeApproximately(-20.0, 1e-12);
+        ok90Ccw.Should().BeTrue(err90Ccw);
+        res90Ccw.AngleConvention.Should().Be(RoiTransformAngleConvention.OpenCvCounterClockwise);
+        res90Ccw.TopRight.X.Should().BeApproximately(20.0, 1e-12);
+        res90Ccw.TopRight.Y.Should().BeApproximately(-20.0, 1e-12);
+
+        // 验证默认 ImageClockwise（图像系 Y 向下顺时针为正，与 PointAlignment / PointCorrection / PositionCorrection 一致）：
+        // TopRight 局部向量 (+50, -30) 在 +90° (cos=0, sin=1) 下变换为:
+        // dx' = +50*0 - (-30)*1 = +30, dy' = +50*1 + (-30)*0 = +50 -> (50 + 30, 30 + 50) = (80, 80)
+        var ok90Cw = RoiTransformCore.TryTransformRoi(
+            baseRoi,
+            new RoiTransformPose(50.0, 30.0, 90.0, 1.0),
+            out var res90Cw,
+            out var err90Cw);
+
+        ok90Cw.Should().BeTrue(err90Cw);
+        res90Cw.AngleConvention.Should().Be(RoiTransformAngleConvention.ImageClockwise);
+        res90Cw.TopRight.X.Should().BeApproximately(80.0, 1e-12);
+        res90Cw.TopRight.Y.Should().BeApproximately(80.0, 1e-12);
+    }
+
+    [Fact]
+    public void NormalizeAngleDegrees_ShouldEnforceHalfOpenMinus180To180_ConsistentWithAlignmentChain()
+    {
+        // -0.0 与 ±360 整数倍统一归一化为 +0.0（符号位为 0）
+        foreach (var zeroEquivalent in new[] { 0.0, -0.0, 360.0, -360.0, 720.0, -720.0 })
+        {
+            var normalizedZero = RoiTransformCore.NormalizeAngleDegrees(zeroEquivalent);
+            BitConverter.DoubleToInt64Bits(normalizedZero).Should().Be(0L);
+            normalizedZero.Should().Be(PointAlignmentCore.NormalizeAngleDegrees(zeroEquivalent));
+            normalizedZero.Should().Be(PointCorrectionCore.NormalizeAngle(zeroEquivalent));
+            normalizedZero.Should().Be(PositionCorrectionCore.NormalizeAngle(zeroEquivalent));
+        }
+
+        // +180.0、-180.0、±540.0 统一折叠到半开区间左闭端点 -180.0
+        foreach (var halfTurn in new[] { -180.0, 180.0, 540.0, -540.0 })
+        {
+            var normalized = RoiTransformCore.NormalizeAngleDegrees(halfTurn);
+            normalized.Should().Be(-180.0);
+            normalized.Should().Be(PointAlignmentCore.NormalizeAngleDegrees(halfTurn));
+            normalized.Should().Be(PointCorrectionCore.NormalizeAngle(halfTurn));
+            normalized.Should().Be(PositionCorrectionCore.NormalizeAngle(halfTurn));
+        }
+
+        RoiTransformCore.NormalizeAngleDegrees(270.0).Should().Be(-90.0);
+        RoiTransformCore.NormalizeAngleDegrees(-270.0).Should().Be(90.0);
+
+        // IEEE-754 边界与微抖动严格落入 [-180.0, 180.0)
+        var boundarySamples = new[]
+        {
+            Math.BitDecrement(180.0),
+            Math.BitIncrement(180.0),
+            Math.BitDecrement(-180.0),
+            Math.BitIncrement(-180.0),
+            -1e-17,
+            1e9,
+            -1e9
+        };
+        foreach (var sample in boundarySamples)
+        {
+            var normalized = RoiTransformCore.NormalizeAngleDegrees(sample);
+            normalized.Should().BeGreaterOrEqualTo(-180.0);
+            normalized.Should().BeLessThan(180.0);
+            normalized.Should().BeApproximately(PointAlignmentCore.NormalizeAngleDegrees(sample), 1e-12);
+        }
+
+        double.IsNaN(RoiTransformCore.NormalizeAngleDegrees(double.NaN)).Should().BeTrue();
+        double.IsNaN(RoiTransformCore.NormalizeAngleDegrees(double.PositiveInfinity)).Should().BeTrue();
+        double.IsNaN(RoiTransformCore.NormalizeAngleDegrees(double.NegativeInfinity)).Should().BeTrue();
+
+        // TryTransformRoi 输出的 Pose.AngleDeg 也严格遵循 [-180, 180)
+        var baseRoi = new RoiTransformRect(100, 200, 40, 20);
+        RoiTransformCore.TryTransformRoi(baseRoi, new RoiTransformPose(120.0, 210.0, 180.0, 1.0), out var resPos180, out var errPos).Should().BeTrue(errPos);
+        RoiTransformCore.TryTransformRoi(baseRoi, new RoiTransformPose(120.0, 210.0, -180.0, 1.0), out var resNeg180, out var errNeg).Should().BeTrue(errNeg);
+        resPos180.Pose.AngleDeg.Should().Be(-180.0);
+        resNeg180.Pose.AngleDeg.Should().Be(-180.0);
+        resPos180.TopLeft.Should().Be(resNeg180.TopLeft);
+        resPos180.BottomRight.Should().Be(resNeg180.BottomRight);
+    }
+
+    [Fact]
+    public void ValidateParameters_AndTryResolveAngleConvention_ShouldSupportValidValuesAndFailClosedOnInvalid()
+    {
+        var defaultOp = new Operator("roi", OperatorType.RoiTransform, 0, 0);
+        RoiTransformCore.ValidateParameters(defaultOp).IsValid.Should().BeTrue();
+        RoiTransformCore.TryResolveAngleConvention(defaultOp, out var defaultConv, out var defaultErr).Should().BeTrue(defaultErr);
+        defaultConv.Should().Be(RoiTransformAngleConvention.ImageClockwise);
+
+        var prevCulture = CultureInfo.CurrentCulture;
+        var prevUiCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            var tr = CultureInfo.GetCultureInfo("tr-TR");
+            CultureInfo.CurrentCulture = tr;
+            CultureInfo.CurrentUICulture = tr;
+
+            var cwOp = CreateOperator(("angleconvention", " imageclockwise "));
+            RoiTransformCore.ValidateParameters(cwOp).IsValid.Should().BeTrue();
+            RoiTransformCore.TryResolveAngleConvention(cwOp, out var cwConv, out var cwErr).Should().BeTrue(cwErr);
+            cwConv.Should().Be(RoiTransformAngleConvention.ImageClockwise);
+
+            var ccwOp = CreateOperator(("ANGLECONVENTION", "OPENCVCOUNTERCLOCKWISE"));
+            RoiTransformCore.ValidateParameters(ccwOp).IsValid.Should().BeTrue();
+            RoiTransformCore.TryResolveAngleConvention(ccwOp, out var ccwConv, out var ccwErr).Should().BeTrue(ccwErr);
+            ccwConv.Should().Be(RoiTransformAngleConvention.OpenCvCounterClockwise);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = prevCulture;
+            CultureInfo.CurrentUICulture = prevUiCulture;
+        }
+
+        using var jsonDoc = JsonDocument.Parse("\"OpenCvCounterClockwise\"");
+        var jsonOp = CreateOperator(("AngleConvention", jsonDoc.RootElement));
+        RoiTransformCore.TryResolveAngleConvention(jsonOp, out var jsonConv, out var jsonErr).Should().BeTrue(jsonErr);
+        jsonConv.Should().Be(RoiTransformAngleConvention.OpenCvCounterClockwise);
+
+        foreach (var invalid in new object[] { "", "   ", "Clockwise", "Auto", 0, 1, true })
+        {
+            var invalidOp = CreateOperator(("AngleConvention", invalid));
+            RoiTransformCore.ValidateParameters(invalidOp).IsValid.Should().BeFalse($"invalid={invalid}");
+            RoiTransformCore.TryResolveAngleConvention(invalidOp, out _, out var err).Should().BeFalse();
+            err.Should().Contain("AngleConvention");
+        }
+
+        // 未定义强类型枚举值在直接调用 TryTransformRoi 时也必须失败关闭
+        RoiTransformCore.TryTransformRoi(
+            new RoiTransformRect(0, 0, 10, 10),
+            new RoiTransformPose(5.0, 5.0, 0.0, 1.0),
+            (RoiTransformAngleConvention)99,
+            out _,
+            out var badEnumErr).Should().BeFalse();
+        badEnumErr.Should().Contain("AngleConvention");
+    }
+
+    [Theory]
+    [InlineData(20.0, 1.0)]
+    [InlineData(-20.0, 1.0)]
+    [InlineData(20.0, 1.25)]
+    [InlineData(-20.0, 0.85)]
+    public void PointAlignmentToRoiTransform_PlusMinus20Degrees_ShouldAlignAllFourCornersWithinSubMicronTolerance(
+        double trueAngleDeg,
+        double trueScale)
+    {
+        var baseRoi = new RoiTransformRect(80, 120, 100, 60); // Center = (130, 150)
+        var targetCenter = new Position(312.75, 246.5);
+
+        var baseCorners = new List<Position>
+        {
+            new(baseRoi.X, baseRoi.Y),
+            new(baseRoi.X + baseRoi.Width, baseRoi.Y),
+            new(baseRoi.X + baseRoi.Width, baseRoi.Y + baseRoi.Height),
+            new(baseRoi.X, baseRoi.Y + baseRoi.Height)
+        };
+
+        var (sin, cos) = double.SinCosPi(trueAngleDeg / 180.0);
+        var targetCorners = baseCorners
+            .Select(corner =>
+            {
+                var dx = corner.X - baseRoi.CenterX;
+                var dy = corner.Y - baseRoi.CenterY;
+                var x = targetCenter.X + (trueScale * ((dx * cos) - (dy * sin)));
+                var y = targetCenter.Y + (trueScale * ((dx * sin) + (dy * cos)));
+                return new Position(x, y);
+            })
+            .ToList();
+
+        // 1. PointAlignment 从基准四角点求解到目标四角点的刚性/相似配准位姿
+        var alignOp = new Operator("align", OperatorType.PointAlignment, 0, 0);
+        alignOp.AddParameter(new Parameter(Guid.NewGuid(), "OutputUnit", "OutputUnit", string.Empty, "enum", "Pixel"));
+        alignOp.AddParameter(new Parameter(
+            Guid.NewGuid(),
+            "TransformModel",
+            "TransformModel",
+            string.Empty,
+            "enum",
+            Math.Abs(trueScale - 1.0) < 1e-12 ? "Rigid" : "Similarity"));
+
+        var alignInputs = new Dictionary<string, object>
+        {
+            ["CurrentPoints"] = baseCorners,
+            ["ReferencePoints"] = targetCorners
+        };
+
+        PointAlignmentCore.TryExecute(alignOp, alignInputs, out var alignment, out var alignError).Should().BeTrue(alignError);
+        alignment.RotationDeg.Should().BeApproximately(trueAngleDeg, 1e-10);
+        alignment.Scale.Should().BeApproximately(trueScale, 1e-10);
+        alignment.MaxResidual.Should().BeLessThan(1e-10);
+
+        // 2. 将 PointAlignment 输出的 OffsetX/OffsetY/RotationDeg/Scale 接入默认配置的 RoiTransform
+        var matchPayload = new Dictionary<string, object>
+        {
+            ["CenterX"] = baseRoi.CenterX - alignment.OffsetX,
+            ["CenterY"] = baseRoi.CenterY - alignment.OffsetY,
+            ["RotationDeg"] = alignment.RotationDeg,
+            ["Scale"] = alignment.Scale
+        };
+        var roiInputs = new Dictionary<string, object>
+        {
+            ["BaseRoi"] = baseRoi,
+            ["Matches"] = matchPayload
+        };
+
+        var defaultRoiOp = new Operator("roi", OperatorType.RoiTransform, 0, 0);
+        RoiTransformCore.TryExecute(defaultRoiOp, roiInputs, out var roiResult, out var roiError).Should().BeTrue(roiError);
+        roiResult.AngleConvention.Should().Be(RoiTransformAngleConvention.ImageClockwise);
+
+        var actualCorners = new[]
+        {
+            roiResult.TopLeft,
+            roiResult.TopRight,
+            roiResult.BottomRight,
+            roiResult.BottomLeft
+        };
+
+        for (var i = 0; i < 4; i++)
+        {
+            var errTarget = double.Hypot(actualCorners[i].X - targetCorners[i].X, actualCorners[i].Y - targetCorners[i].Y);
+            var errAligned = double.Hypot(actualCorners[i].X - alignment.AlignedPoints[i].X, actualCorners[i].Y - alignment.AlignedPoints[i].Y);
+            errTarget.Should().BeLessThan(1e-6, $"corner[{i}] must match target within 1e-6 px");
+            errAligned.Should().BeLessThan(1e-6, $"corner[{i}] must match PointAlignment.AlignedPoints within 1e-6 px");
+        }
+
+        // 3. 显式 OpenCvCounterClockwise 反向约定在 ±20° 下会产生 > 20 px 角点偏差，证明闭环联调强判别力
+        var ccwRoiOp = CreateOperator(("AngleConvention", RoiTransformCore.OpenCvCounterClockwiseConventionName));
+        RoiTransformCore.TryExecute(ccwRoiOp, roiInputs, out var ccwResult, out var ccwError).Should().BeTrue(ccwError);
+        var ccwCorners = new[]
+        {
+            ccwResult.TopLeft,
+            ccwResult.TopRight,
+            ccwResult.BottomRight,
+            ccwResult.BottomLeft
+        };
+        var maxCcwError = Enumerable.Range(0, 4)
+            .Max(i => double.Hypot(ccwCorners[i].X - targetCorners[i].X, ccwCorners[i].Y - targetCorners[i].Y));
+        maxCcwError.Should().BeGreaterThan(20.0);
     }
 
     [Fact]

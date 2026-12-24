@@ -57,6 +57,7 @@ public static class RegionSkeletonCore
     public const int MinMaxIterations = 1;
     public const int MaxMaxIterations = 1000;
     public const bool DefaultPreserveTopology = true;
+    public const int DefaultNonTopologyMaxSpurLength = 3;
 
     public const int MaxGridDimension = 16_384;
     public const long MaxGridPixels = 64_000_000L;
@@ -293,14 +294,7 @@ public static class RegionSkeletonCore
                         continue;
                     }
 
-                    var a = (p1 == 0 && p2 == 1 ? 1 : 0)
-                          + (p2 == 0 && p3 == 1 ? 1 : 0)
-                          + (p3 == 0 && p4 == 1 ? 1 : 0)
-                          + (p4 == 0 && p5 == 1 ? 1 : 0)
-                          + (p5 == 0 && p6 == 1 ? 1 : 0)
-                          + (p6 == 0 && p7 == 1 ? 1 : 0)
-                          + (p7 == 0 && p8 == 1 ? 1 : 0)
-                          + (p8 == 0 && p1 == 1 ? 1 : 0);
+                    var a = CountTransitions(p1, p2, p3, p4, p5, p6, p7, p8);
 
                     if (a == 1 && (p1 & p3 & p5) == 0 && (p3 & p5 & p7) == 0)
                     {
@@ -343,14 +337,7 @@ public static class RegionSkeletonCore
                         continue;
                     }
 
-                    var a = (p1 == 0 && p2 == 1 ? 1 : 0)
-                          + (p2 == 0 && p3 == 1 ? 1 : 0)
-                          + (p3 == 0 && p4 == 1 ? 1 : 0)
-                          + (p4 == 0 && p5 == 1 ? 1 : 0)
-                          + (p5 == 0 && p6 == 1 ? 1 : 0)
-                          + (p6 == 0 && p7 == 1 ? 1 : 0)
-                          + (p7 == 0 && p8 == 1 ? 1 : 0)
-                          + (p8 == 0 && p1 == 1 ? 1 : 0);
+                    var a = CountTransitions(p1, p2, p3, p4, p5, p6, p7, p8);
 
                     if (a == 1 && (p1 & p3 & p7) == 0 && (p1 & p5 & p7) == 0)
                     {
@@ -370,6 +357,11 @@ public static class RegionSkeletonCore
                 converged = true;
                 break;
             }
+        }
+
+        if (!parameters.PreserveTopology)
+        {
+            PruneShortTerminalSpurs(grid, w, h, DefaultNonTopologyMaxSpurLength);
         }
 
         // 从平坦网格直接提取原坐标系游程、端点与分支点
@@ -395,20 +387,23 @@ public static class RegionSkeletonCore
                 while (x < w - 1 && grid[rowOffset + x] != 0)
                 {
                     var idx = rowOffset + x;
-                    var neighbors = grid[idx - w]
-                                  + grid[idx - w + 1]
-                                  + grid[idx + 1]
-                                  + grid[idx + w + 1]
-                                  + grid[idx + w]
-                                  + grid[idx + w - 1]
-                                  + grid[idx - 1]
-                                  + grid[idx - w - 1];
+                    var p1 = grid[idx - w];
+                    var p2 = grid[idx - w + 1];
+                    var p3 = grid[idx + 1];
+                    var p4 = grid[idx + w + 1];
+                    var p5 = grid[idx + w];
+                    var p6 = grid[idx + w - 1];
+                    var p7 = grid[idx - 1];
+                    var p8 = grid[idx - w - 1];
+
+                    var neighbors = p1 + p2 + p3 + p4 + p5 + p6 + p7 + p8;
+                    var transitions = CountTransitions(p1, p2, p3, p4, p5, p6, p7, p8);
 
                     if (neighbors == 1)
                     {
                         endPoints.Add(new RegionSkeletonPoint(x + originX, worldY));
                     }
-                    else if (neighbors >= 3)
+                    else if (transitions >= 3)
                     {
                         branchPoints.Add(new RegionSkeletonPoint(x + originX, worldY));
                     }
@@ -603,6 +598,204 @@ public static class RegionSkeletonCore
             {
                 grid[i] = 0;
                 markers[i] = 0;
+            }
+        }
+    }
+
+    private static int CountTransitions(
+        byte p1,
+        byte p2,
+        byte p3,
+        byte p4,
+        byte p5,
+        byte p6,
+        byte p7,
+        byte p8) =>
+        (p1 == 0 && p2 == 1 ? 1 : 0)
+        + (p2 == 0 && p3 == 1 ? 1 : 0)
+        + (p3 == 0 && p4 == 1 ? 1 : 0)
+        + (p4 == 0 && p5 == 1 ? 1 : 0)
+        + (p5 == 0 && p6 == 1 ? 1 : 0)
+        + (p6 == 0 && p7 == 1 ? 1 : 0)
+        + (p7 == 0 && p8 == 1 ? 1 : 0)
+        + (p8 == 0 && p1 == 1 ? 1 : 0);
+
+    private static int CountTransitions(byte[] grid, int w, int idx) =>
+        CountTransitions(
+            grid[idx - w],
+            grid[idx - w + 1],
+            grid[idx + 1],
+            grid[idx + w + 1],
+            grid[idx + w],
+            grid[idx + w - 1],
+            grid[idx - 1],
+            grid[idx - w - 1]);
+
+    private static bool IsTerminalTip(byte[] grid, int w, int idx)
+    {
+        var p1 = grid[idx - w];
+        var p2 = grid[idx - w + 1];
+        var p3 = grid[idx + 1];
+        var p4 = grid[idx + w + 1];
+        var p5 = grid[idx + w];
+        var p6 = grid[idx + w - 1];
+        var p7 = grid[idx - 1];
+        var p8 = grid[idx - w - 1];
+
+        var neighbors = p1 + p2 + p3 + p4 + p5 + p6 + p7 + p8;
+        if (neighbors == 1)
+        {
+            return true;
+        }
+
+        var cardinalNeighbors = p1 + p3 + p5 + p7;
+        return cardinalNeighbors == 1 && CountTransitions(p1, p2, p3, p4, p5, p6, p7, p8) == 1;
+    }
+
+    /// <summary>
+    /// 当 PreserveTopology == false 时执行受控短端枝毛刺剪枝：
+    /// 仅移除长度不超过 maxSpurLength 且完全汇入原始分支点主干的末端毛刺，保留无分支主干与长主臂。
+    /// </summary>
+    private static void PruneShortTerminalSpurs(byte[] grid, int w, int h, int maxSpurLength)
+    {
+        if (maxSpurLength <= 0)
+        {
+            return;
+        }
+
+        var totalCells = grid.Length;
+        var isOriginalBranch = new bool[totalCells];
+        var totalForeground = 0;
+        var hasBranchPoint = false;
+
+        for (var y = 1; y < h - 1; y++)
+        {
+            var rowOffset = y * w;
+            for (var x = 1; x < w - 1; x++)
+            {
+                var idx = rowOffset + x;
+                if (grid[idx] == 0)
+                {
+                    continue;
+                }
+
+                totalForeground++;
+                if (CountTransitions(grid, w, idx) >= 3)
+                {
+                    isOriginalBranch[idx] = true;
+                    hasBranchPoint = true;
+                }
+            }
+        }
+
+        if (!hasBranchPoint || totalForeground <= 1)
+        {
+            return;
+        }
+
+        var peel = new byte[totalCells];
+        Buffer.BlockCopy(grid, 0, peel, 0, totalCells);
+        var removed = new bool[totalCells];
+        var stepRemoved = new List<int>();
+
+        for (var step = 0; step < maxSpurLength; step++)
+        {
+            stepRemoved.Clear();
+            for (var y = 1; y < h - 1; y++)
+            {
+                var rowOffset = y * w;
+                for (var x = 1; x < w - 1; x++)
+                {
+                    var idx = rowOffset + x;
+                    if (peel[idx] != 0 && IsTerminalTip(peel, w, idx))
+                    {
+                        stepRemoved.Add(idx);
+                    }
+                }
+            }
+
+            if (stepRemoved.Count == 0)
+            {
+                break;
+            }
+
+            for (var i = 0; i < stepRemoved.Count; i++)
+            {
+                var idx = stepRemoved[i];
+                peel[idx] = 0;
+                removed[idx] = true;
+            }
+        }
+
+        var visitedRemoved = new bool[totalCells];
+        var queue = new Queue<int>();
+        var component = new List<int>();
+        var toPrune = new List<int>();
+        int[] neighborOffsets = [-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1];
+
+        for (var y = 1; y < h - 1; y++)
+        {
+            var rowOffset = y * w;
+            for (var x = 1; x < w - 1; x++)
+            {
+                var seed = rowOffset + x;
+                if (!removed[seed] || visitedRemoved[seed])
+                {
+                    continue;
+                }
+
+                component.Clear();
+                visitedRemoved[seed] = true;
+                queue.Enqueue(seed);
+
+                var hasAnchors = false;
+                var touchesOriginalBranch = false;
+                var touchesRemainingTip = false;
+
+                while (queue.Count > 0)
+                {
+                    var cur = queue.Dequeue();
+                    component.Add(cur);
+
+                    for (var k = 0; k < neighborOffsets.Length; k++)
+                    {
+                        var next = cur + neighborOffsets[k];
+                        if (removed[next])
+                        {
+                            if (!visitedRemoved[next])
+                            {
+                                visitedRemoved[next] = true;
+                                queue.Enqueue(next);
+                            }
+                        }
+                        else if (peel[next] != 0)
+                        {
+                            hasAnchors = true;
+                            if (isOriginalBranch[next])
+                            {
+                                touchesOriginalBranch = true;
+                            }
+
+                            if (IsTerminalTip(peel, w, next))
+                            {
+                                touchesRemainingTip = true;
+                            }
+                        }
+                    }
+                }
+
+                if (hasAnchors && touchesOriginalBranch && !touchesRemainingTip)
+                {
+                    toPrune.AddRange(component);
+                }
+            }
+        }
+
+        if (toPrune.Count > 0 && toPrune.Count < totalForeground)
+        {
+            for (var i = 0; i < toPrune.Count; i++)
+            {
+                grid[toPrune[i]] = 0;
             }
         }
     }

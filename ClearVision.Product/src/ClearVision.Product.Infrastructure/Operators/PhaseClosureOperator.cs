@@ -15,10 +15,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
 
 [OperatorMeta(
     DisplayName = "相位解缠绕",
-    Description = "对二维包裹相位图执行 Itoh、质量引导或洪泛式解缠绕，并输出解缠相位与不连续区域。",
+    Description = "对二维包裹相位图执行 Itoh、质量引导、洪泛或 2D DCT 最小二乘解缠绕，并输出解缠相位、残差点诊断与不连续区域。",
     CategoryId = OperatorCategoryId.Measurement,
     IconName = "phase-closure",
-    Keywords = new[] { "Phase", "Unwrap", "Interferometry", "Closure", "Wavelength", "Phase Closure", "相位闭合" },
+    Keywords = new[] { "Phase", "Unwrap", "Interferometry", "Closure", "Wavelength", "Phase Closure", "相位闭合", "DCT" },
     Version = "1.0.1"
 )]
 [OperatorImageContractProvider(typeof(PhaseClosureImageContractProvider))]
@@ -27,32 +27,33 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
 [AlgorithmInfo(
-    Name = "Itoh 行列积分与质量图优先引导二维相位解缠绕",
-    CoreApi = "PhaseClosureCore(TryPrepareWrappedPhaseFromGrayscaleDoubles / ItohUnwrapRadians / QualityGuidedUnwrapRadians / FloodFillUnwrapRadians / DetectDiscontinuities / TryQuantizeToDisplayBytes) + Cv2.CheckRange / Cv2.ApplyColorMap",
-    ImplementationStrategy = "前置拦截浮点 NaN/±Infinity 并校验 PhaseImage 与可选 QualityMap 契约位深（8U/16U/32F/64F × C1/C3）及分辨率严格一致，将输入归一化并折叠至 (-π, π] 包裹相位图，按配置在纯托管双精度累积域执行 Itoh 先行后列一维包裹差分积分、基于确定性复合优先级破平局优先队列的质量引导扩展、或四邻域 FIFO 广度洪泛解缠（含未访问孤岛补填）；当给定波长大于 0 时换算为物理位移场并执行 CV_32F 后置有限值门禁，同步输出 0.9π 跳变不连续掩膜、零梯度安全的平滑质量评分与防次正规极差溢出的三联伪彩可视化图像。",
-    TimeComplexity = "质量引导模式（quality）为 O(W*H log(W*H))；Itoh 与洪泛（floodfill）模式为 O(W*H)",
+    Name = "Itoh 行列积分、质量图引导与 2D DCT 全局最小二乘二维相位解缠绕",
+    CoreApi = "PhaseClosureCore(TryPrepareWrappedPhaseFromGrayscaleDoubles / CountResidues / ItohUnwrapRadians / QualityGuidedUnwrapRadians / FloodFillUnwrapRadians / DctLeastSquaresUnwrapRadians / DetectDiscontinuities / TryQuantizeToDisplayBytes) + Cv2.CheckRange / Cv2.ApplyColorMap",
+    ImplementationStrategy = "前置拦截浮点 NaN/±Infinity 并校验 PhaseImage 与可选 QualityMap 契约位深（8U/16U/32F/64F × C1/C3）及分辨率严格一致，将输入归一化并折叠至 (-π, π] 包裹相位图，统计 2x2 闭合环路缠绕相位梯度和非零残差点总数（ResidueCount）；按配置在纯托管双精度累积域执行 Itoh 先行后列一维包裹差分积分、基于确定性复合优先级破平局优先队列的质量引导扩展、四邻域 FIFO 广度洪泛解缠（含未访问孤岛补填）或基于 2D Type-II DCT 的全局最小二乘泊松方程求解（dct_ls，支持无权一步求解及外部 QualityMap PCG 加权求解）；当给定波长大于 0 时换算为物理位移场并执行 CV_32F 后置有限值门禁，同步输出 0.9π 跳变不连续掩膜、零梯度安全的平滑质量评分与防次正规极差溢出的三联伪彩可视化图像。",
+    TimeComplexity = "质量引导模式（quality）与 DCT 最小二乘模式（dct_ls）为 O(W*H log(W*H))；Itoh 与洪泛（floodfill）模式为 O(W*H)",
     TypicalLatency = "22 个合成 Golden 基准用例实测平均 1.429 ms，最大 4.590 ms",
-    SpaceComplexity = "O(W*H)（包裹/解缠相位缓冲、访问标记、确定性优先队列与三联可视化画布）",
+    SpaceComplexity = "O(W*H)（包裹/解缠相位缓冲、访问标记、确定性优先队列或 DCT 工作区与三联可视化画布）",
     SuitableUseCases = new[]
     {
         "相邻像素真实相位步长满足平滑采样条件（|Δφ| < π）的连续二维包裹相位图解缠绕。",
-        "光学干涉或条纹投影形貌检测中需同步输出解缠相位（或纳米光程位移）、不连续跳变掩膜与质量评分的场景。"
+        "含局部噪声或孤立残差点（ResidueCount > 0）时可使用 dct_ls 全局最小二乘泊松求解抑制路径积分误差扩散。",
+        "光学干涉或条纹投影形貌检测中需同步输出解缠相位（或纳米光程位移）、残差点计数、不连续跳变掩膜与质量评分的场景。"
     },
     UnsuitableUseCases = new[]
     {
-        "含高密度散斑噪声且未做前置滤波或无效区掩膜隔离的强残差点包裹相位图（局部相位误差会沿积分路径扩散）。",
-        "存在超过 π 的真实陡峭台阶断层或复杂拓扑奇点、必须依赖枝切法（Branch-Cut）或全局最小范数优化的相位场。"
+        "存在超过 π 的大面积真实陡峭台阶断层或高密度非保守奇点、必须依赖外部先验掩膜或枝切法（Branch-Cut）隔离的相位场。"
     },
     KnownLimitations = new[]
     {
         "quality 模式在未提供外部 QualityMap 时使用包裹相位局部 Sobel 梯度幅值倒数作为内置质量图。",
+        "dct_ls 为全局 L2 最小二乘解，含残差点时会在残差附近平滑分摊相位不一致性，相较路径积分显著抑制全局 2π 条纹扩散但局部梯度可能略微平滑。",
         "输出的 Quality 为基于解缠后梯度标准差的平滑稳定性启发式评分，并非经计量标定的相位物理不确定度。"
     },
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [InputPort("PhaseImage", "包裹相位图", PortDataType.Image, IsRequired = true, Description = "输入的二维包裹相位图像（8U/16U 自动按 [0, 2π] 线性缩放后折叠至 (-π, π]，32F/64F 直接按弧度折叠至 (-π, π]）。")]
 [InputPort("Wavelength", "波长", PortDataType.Float, IsRequired = false, Description = "干涉测量波长（nm，默认 0）；大于 0 时将解缠相位按 Wavelength/(2π) 换算为物理位移量，小于等于 0 时保持弧度（rad）。")]
-[InputPort("UnwrapMethod", "解缠绕方法", PortDataType.String, IsRequired = false, Description = "解缠绕算法选择字符串：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）或 floodfill（四邻域洪泛解缠）。")]
+[InputPort("UnwrapMethod", "解缠绕方法", PortDataType.String, IsRequired = false, Description = "解缠绕算法选择字符串：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）、floodfill（四邻域洪泛解缠）或 dct_ls（基于 2D Type-II DCT 的全局最小二乘泊松方程解缠）。")]
 [InputPort("QualityMap", "质量图", PortDataType.Image, IsRequired = false, Description = "可选外部像素质量权重图（分辨率须与 PhaseImage 完全一致，值越大优先级越高）；未提供时按局部梯度倒数自动生成。")]
 [OutputPort("UnwrappedPhase", "解缠绕相位图", PortDataType.Image, Description = "连续解缠后的单通道 32 位浮点相位图像（CV_32FC1，Wavelength>0 时量纲为 nm，否则为 rad）。")]
 [OutputPort("Discontinuities", "相位不连续图", PortDataType.Image, Description = "包裹相位相邻像素跳变幅度超过 0.9π 的条纹不连续边界二值掩膜图（CV_8UC1）。")]
@@ -259,6 +260,7 @@ public class PhaseClosureOperator : OperatorBase
                 { "UnwrappedPhase", unwrappedOutputWrapper },
                 { "Discontinuities", discontinuitiesOutputWrapper },
                 { "Quality", coreResult.Quality },
+                { "ResidueCount", coreResult.ResidueCount },
                 { "Wavelength", coreResult.Wavelength },
                 { "Method", coreResult.CanonicalMethod },
                 { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }

@@ -184,6 +184,201 @@ public sealed class PPFMatchOperatorTests
         Convert.ToInt32(result.OutputData["InlierCount"]).Should().BeGreaterThanOrEqualTo(80);
     }
 
+    [Fact]
+    public async Task Match_CoreMatcherAndOperator_OnSameSyntheticCloud_ShouldReturnConsistentPoseAndScores()
+    {
+        var (rawModelPts, rawModelNrm) = BuildDeterministicAsymmetricVectors(seed: 515);
+        var gt = Matrix4x4.CreateFromYawPitchRoll(0.42f, -0.23f, 0.31f) * Matrix4x4.CreateTranslation(0.14f, -0.09f, 0.06f);
+        var rawScenePts = rawModelPts.Select(p => Vector3.Transform(p, gt)).ToArray();
+        var rawSceneNrm = rawModelNrm.Select(n => Vector3.Normalize(Vector3.TransformNormal(n, gt))).ToArray();
+
+        using var rawModelCloud = CreatePointCloud(rawModelPts, rawModelNrm);
+        using var rawSceneCloud = CreatePointCloud(rawScenePts, rawSceneNrm);
+
+        var ppfEst = new ClearVision.Product.Infrastructure.PointCloud.Features.PPFEstimation();
+        using var modelCloud = ppfEst.ComputePointCloudWithNormals(rawModelCloud, normalRadius: 0.05f, useExistingNormals: true);
+        using var sceneCloud = ppfEst.ComputePointCloudWithNormals(rawSceneCloud, normalRadius: 0.05f, useExistingNormals: true);
+
+        var modelPts = ExtractVectors(modelCloud.Points);
+        var modelNrm = ExtractVectors(modelCloud.Normals!);
+        var scenePts = ExtractVectors(sceneCloud.Points);
+        var sceneNrm = ExtractVectors(sceneCloud.Normals!);
+
+        var parameters = new PPFMatchParameters(
+            NormalRadius: 0.05f,
+            FeatureRadius: 0.12f,
+            NumSamples: 120,
+            ModelRefStride: 2,
+            Seed: 123,
+            RansacIterations: 600,
+            InlierThreshold: 0.01f,
+            MinInliers: 60,
+            DistanceStep: 0.01f,
+            AngleStepDeg: 5.0f);
+
+        var coreResult = PPFMatchCore.Match(modelPts, modelNrm, scenePts, sceneNrm, parameters);
+
+        var matcher = new PPFMatcher(seed: parameters.Seed);
+        var matcherResult = matcher.Match(
+            modelCloud,
+            sceneCloud,
+            normalRadius: parameters.NormalRadius,
+            featureRadius: parameters.FeatureRadius,
+            distanceStep: parameters.DistanceStep,
+            angleStepRad: parameters.AngleStepRad,
+            numSamples: parameters.NumSamples,
+            modelRefStride: parameters.ModelRefStride,
+            ransacIterations: parameters.RansacIterations,
+            inlierThreshold: parameters.InlierThreshold,
+            minInliers: parameters.MinInliers);
+
+        var sut = new PPFMatchOperator(Substitute.For<ILogger<PPFMatchOperator>>());
+        var op = new Operator("ppf_match_converged", OperatorType.PPFMatch, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "Seed", "Seed", string.Empty, "int", parameters.Seed));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "NormalRadius", "NormalRadius", string.Empty, "double", (double)parameters.NormalRadius));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "FeatureRadius", "FeatureRadius", string.Empty, "double", (double)parameters.FeatureRadius));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "NumSamples", "NumSamples", string.Empty, "int", parameters.NumSamples));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "ModelRefStride", "ModelRefStride", string.Empty, "int", parameters.ModelRefStride));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "RansacIterations", "RansacIterations", string.Empty, "int", parameters.RansacIterations));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "InlierThreshold", "InlierThreshold", string.Empty, "double", (double)parameters.InlierThreshold));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "MinInliers", "MinInliers", string.Empty, "int", parameters.MinInliers));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "DistanceStep", "DistanceStep", string.Empty, "double", (double)parameters.DistanceStep));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "AngleStepDeg", "AngleStepDeg", string.Empty, "double", (double)parameters.AngleStepDeg));
+
+        var opResult = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["ModelPointCloud"] = modelCloud,
+            ["ScenePointCloud"] = sceneCloud
+        });
+
+        opResult.IsSuccess.Should().BeTrue(opResult.ErrorMessage);
+        var opData = opResult.OutputData!;
+        var opTransform = opData["TransformMatrix"].Should().BeOfType<Matrix4x4>().Subject;
+
+        coreResult.IsMatched.Should().BeTrue();
+        matcherResult.IsMatched.Should().Be(coreResult.IsMatched);
+        Convert.ToBoolean(opData["IsMatched"]).Should().Be(coreResult.IsMatched);
+        Convert.ToBoolean(opData["IsMatch"]).Should().Be(coreResult.IsMatched);
+
+        matcherResult.InlierCount.Should().Be(coreResult.InlierCount);
+        Convert.ToInt32(opData["InlierCount"]).Should().Be(coreResult.InlierCount);
+        matcherResult.CorrespondenceCount.Should().Be(coreResult.CorrespondenceCount);
+        Convert.ToInt32(opData["CorrespondenceCount"]).Should().Be(coreResult.CorrespondenceCount);
+        matcherResult.RmsError.Should().BeApproximately(coreResult.RmsError, 1e-6);
+        Convert.ToDouble(opData["RmsError"]).Should().BeApproximately(coreResult.RmsError, 1e-6);
+        matcherResult.NormalConsistency.Should().BeApproximately(coreResult.NormalConsistency, 1e-6);
+        Convert.ToDouble(opData["NormalConsistency"]).Should().BeApproximately(coreResult.NormalConsistency, 1e-6);
+        matcherResult.AmbiguityScore.Should().BeApproximately(coreResult.AmbiguityScore, 1e-6);
+        Convert.ToDouble(opData["AmbiguityScore"]).Should().BeApproximately(coreResult.AmbiguityScore, 1e-6);
+        matcherResult.StabilityScore.Should().BeApproximately(coreResult.StabilityScore, 1e-6);
+        Convert.ToDouble(opData["StabilityScore"]).Should().BeApproximately(coreResult.StabilityScore, 1e-6);
+        matcherResult.IsAmbiguous.Should().Be(coreResult.IsAmbiguous);
+        Convert.ToBoolean(opData["AmbiguityDetected"]).Should().Be(coreResult.IsAmbiguous);
+
+        AssertTransformsClose(coreResult.TransformModelToScene, matcherResult.TransformModelToScene);
+        AssertTransformsClose(coreResult.TransformModelToScene, opTransform);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenCanceled_ShouldThrowOperationCanceledException()
+    {
+        var sut = new PPFMatchOperator(Substitute.For<ILogger<PPFMatchOperator>>());
+        var op = new Operator("ppf_match_cancel", OperatorType.PPFMatch, 0, 0);
+        var (modelPts, modelNrm) = BuildDeterministicAsymmetricVectors(seed: 516);
+        using var model = CreatePointCloud(modelPts, modelNrm);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var act = async () => await sut.ExecuteAsync(
+            op,
+            new Dictionary<string, object>
+            {
+                ["ModelPointCloud"] = model,
+                ["ScenePointCloud"] = model
+            },
+            cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private static (Vector3[] Points, Vector3[] Normals) BuildDeterministicAsymmetricVectors(int seed)
+    {
+        var rng = new Random(seed);
+        var pts = new List<Vector3>(300);
+        var nrm = new List<Vector3>(300);
+
+        for (int i = 0; i < 180; i++)
+        {
+            var u = rng.NextDouble();
+            var v = rng.NextDouble();
+            var theta = 2.0 * Math.PI * u;
+            var phi = Math.Acos(v);
+            var n = Vector3.Normalize(new Vector3(
+                (float)(Math.Sin(phi) * Math.Cos(theta)),
+                (float)(Math.Sin(phi) * Math.Sin(theta)),
+                (float)Math.Cos(phi)));
+            pts.Add(n * 0.15f);
+            nrm.Add(n);
+        }
+
+        for (int i = 0; i < 120; i++)
+        {
+            var x = 0.16f + (float)(rng.NextDouble() * 0.18);
+            var y = -0.04f + (float)(rng.NextDouble() * 0.08);
+            pts.Add(new Vector3(x, y, 0.02f));
+            nrm.Add(Vector3.UnitZ);
+        }
+
+        return (pts.ToArray(), nrm.ToArray());
+    }
+
+    private static PointCloudModel CreatePointCloud(Vector3[] points, Vector3[] normals)
+    {
+        var pool = MatPool.Shared;
+        var pMat = pool.Rent(width: 3, height: points.Length, type: MatType.CV_32FC1);
+        var nMat = pool.Rent(width: 3, height: normals.Length, type: MatType.CV_32FC1);
+        var pIdx = pMat.GetGenericIndexer<float>();
+        var nIdx = nMat.GetGenericIndexer<float>();
+
+        for (int i = 0; i < points.Length; i++)
+        {
+            pIdx[i, 0] = points[i].X;
+            pIdx[i, 1] = points[i].Y;
+            pIdx[i, 2] = points[i].Z;
+            nIdx[i, 0] = normals[i].X;
+            nIdx[i, 1] = normals[i].Y;
+            nIdx[i, 2] = normals[i].Z;
+        }
+
+        return new PointCloudModel(pMat, colors: null, normals: nMat, isOrganized: false, pool: pool);
+    }
+
+    private static Vector3[] ExtractVectors(Mat mat)
+    {
+        var vectors = new Vector3[mat.Rows];
+        var idx = mat.GetGenericIndexer<float>();
+        for (int i = 0; i < mat.Rows; i++)
+        {
+            vectors[i] = new Vector3(idx[i, 0], idx[i, 1], idx[i, 2]);
+        }
+
+        return vectors;
+    }
+
+    private static void AssertTransformsClose(Matrix4x4 expected, Matrix4x4 actual)
+    {
+        var transDelta = Vector3.Distance(
+            new Vector3(expected.M41, expected.M42, expected.M43),
+            new Vector3(actual.M41, actual.M42, actual.M43));
+        transDelta.Should().BeLessThan(1e-4f);
+
+        Matrix4x4.Decompose(expected, out _, out var qExpected, out _).Should().BeTrue();
+        Matrix4x4.Decompose(actual, out _, out var qActual, out _).Should().BeTrue();
+        var deltaQ = Quaternion.Normalize(Quaternion.Normalize(qActual) * Quaternion.Conjugate(Quaternion.Normalize(qExpected)));
+        var rotDeg = 2.0 * Math.Acos(Math.Clamp(Math.Abs(deltaQ.W), 0.0f, 1.0f)) * 180.0 / Math.PI;
+        rotDeg.Should().BeLessThan(0.05);
+    }
+
     private static PointCloudModel BuildAsymmetricModel(SyntheticPointCloudGenerator gen)
     {
         using var sphere = gen.GenerateSphere(

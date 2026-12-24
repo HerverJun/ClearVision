@@ -142,6 +142,36 @@ public sealed class PPFEstimationTests
         }
     }
 
+    [Fact]
+    public void ComputeModelAndComputePointCloudWithNormals_WithoutExistingNormals_ShouldOrientNormalsOnlyOnce()
+    {
+        var gen = new SyntheticPointCloudGenerator(seed: 197);
+        using var cloudWithoutNormals = gen.GenerateSphere(
+            center: Vector3.Zero,
+            radius: 0.2f,
+            numPoints: 400,
+            noise: 0.0002f,
+            includeColors: false,
+            includeNormals: false,
+            outlierRatio: 0.0f);
+
+        var estimator = new PPFEstimation();
+
+        using (NormalEstimation.BeginOrientInvocationTracking(out var getComputeModelCount))
+        {
+            var map = estimator.ComputeModel(cloudWithoutNormals, normalRadius: 0.04f, featureRadius: 0.06f, useExistingNormals: true);
+            map.Should().HaveCount(cloudWithoutNormals.Count);
+            getComputeModelCount().Should().Be(1, "NormalEstimation.Estimate already normalizes and orients normals consistently");
+        }
+
+        using (NormalEstimation.BeginOrientInvocationTracking(out var getWithNormalsCount))
+        {
+            using var oriented = estimator.ComputePointCloudWithNormals(cloudWithoutNormals, normalRadius: 0.04f, useExistingNormals: false);
+            oriented.Normals.Should().NotBeNull();
+            getWithNormalsCount().Should().Be(1, "ComputePointCloudWithNormals must not re-run normal orientation after Estimate");
+        }
+    }
+
     private static Dictionary<int, int> Histogram(List<PPFFeature> features, float distStep, float angleStep)
     {
         var dict = new Dictionary<int, int>(capacity: Math.Max(16, features.Count));

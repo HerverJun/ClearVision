@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-24T13:27:50.3636459+08:00",
-  "generationFingerprint": "201171673DA0548A29F36299D24CA30ED8B0470DAA554C05D422101F44995E8A",
+  "generatedAt": "2026-12-24T14:37:37.3729521+08:00",
+  "generationFingerprint": "D5D0689968C7AB1AE16B22BAF00C19D1EFA322A6AF799DA3B17A44FD391E1911",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -1714,9 +1714,9 @@
           "name": "SigmaColor",
           "displayName": "色彩Sigma",
           "dataType": "double",
-          "description": "值域（色彩/灰阶）高斯核标准差（范围 1~255），值越大允许跨越大灰阶落差进行混合，保边能力随之减弱。",
+          "description": "值域（色彩/灰阶）高斯核标准差（范围 0.001~255，支持 [0, 1] 归一化浮点图保边），值越大允许跨越大灰阶落差进行混合，保边能力随之减弱。",
           "defaultValue": "75",
-          "min": "1",
+          "min": "0.001",
           "max": "255",
           "isRequired": true,
           "options": null
@@ -1829,7 +1829,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "A8534ADF84A3CF28C61490D3B88294F00EDDAFF259B8EA7DE6AB51B2D47EE78C",
+      "generationFingerprint": "DA0A8777E324213258D46AE62399478067E0CD0424EA238AE0BF64197329BC96",
       "docPath": "算子资料/算子名片/BilateralFilter.md"
     },
     {
@@ -3072,9 +3072,9 @@
           "name": "SigmaColor",
           "displayName": "双边色彩Sigma",
           "dataType": "double",
-          "description": "仅双边滤波生效的色彩/灰阶值域高斯标准差（范围 1~255），值越大允许跨越大色差进行平滑混合。",
+          "description": "仅双边滤波生效的色彩/灰阶值域高斯标准差（范围 0.001~255，支持 [0, 1] 归一化浮点图保边），值越大允许跨越大色差进行平滑混合。",
           "defaultValue": "75",
-          "min": "1",
+          "min": "0.001",
           "max": "255",
           "isRequired": true,
           "options": null
@@ -3758,7 +3758,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "43D9FF275610CD2D76C112F32D56485FCB644C37A0ACEFBEE94BC1509BA040B7",
+      "generationFingerprint": "1D3E5FEFAAB870F32F2B451F9A9EFEB073DE53DC62C650DBF59A0D2F95F47A29",
       "docPath": "算子资料/算子名片/Filtering.md"
     },
     {
@@ -10026,7 +10026,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageStitchingImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "D261276AB320A2F4187720A059CEE0AB76EDDC766A34625F65127FFBDBDD6C16",
+      "generationFingerprint": "4F182D877D58C08F38AF8B13E232DD49081CD19D1FE989BC3BE9820F3A715A05",
       "docPath": "算子资料/算子名片/ImageStitching.md"
     },
     {
@@ -11847,7 +11847,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "D497E03BCA1403A19A35927A4C875DE005857F0AB31EC09D40B4E2E39C28DD9F",
+      "generationFingerprint": "02188683CF1773470F00F864AB040A695487514A5C18ACAFB319033ABF799DAD",
       "docPath": "算子资料/算子名片/MeanFilter.md"
     },
     {
@@ -12095,7 +12095,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "142BD488F5358A4043C6C6F560453E104254580D03C74609520C3A24EC6DD3B6",
+      "generationFingerprint": "0AB182A39266D4587AEBD6B2EB8243142F0FA977AFA440654DEF3AD5A76DECF6",
       "docPath": "算子资料/算子名片/MedianBlur.md"
     },
     {
@@ -20622,7 +20622,7 @@
           "displayName": "分支点数量",
           "dataType": "Integer",
           "isRequired": false,
-          "description": "骨架上 8 邻域前景邻居数 >= 3 的分叉/交叉像素点数量。"
+          "description": "骨架上 8 邻域顺时针 0->1 跃迁数 A(p) >= 3（Crossing Number >= 3）的分叉/交叉像素点数量。"
         },
         {
           "name": "EndPoints",
@@ -20648,7 +20648,7 @@
           "name": "PreserveTopology",
           "displayName": "保持拓扑",
           "dataType": "bool",
-          "description": "拓扑保持标记（当前固定采用 Zhang-Suen 8 邻域跃迁规则保持区域连通性，该布尔值同步记录于输出元数据）。",
+          "description": "是否严格保持完整骨架拓扑：true 保留 Zhang-Suen 全部端枝与连通结构；false 在细化后剪除长度 <= 3px 的分支短毛刺。",
           "defaultValue": "true",
           "min": null,
           "max": null,
@@ -20782,7 +20782,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionSkeletonCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionSkeletonImageContractProvider"
       ],
-      "generationFingerprint": "A6B068A7E683CDF46B290A3A710C8B82822F6E8E81E7CDFA751D1A0D1FF74BD1",
+      "generationFingerprint": "8B88F9048104056A017D7C51D2215D1B1C0A743AFA522900F23BD0D117CC255B",
       "docPath": "算子资料/算子名片/RegionSkeleton.md"
     },
     {
@@ -21700,6 +21700,17 @@
           "max": "100",
           "isRequired": true,
           "options": null
+        },
+        {
+          "name": "TimeoutMs",
+          "displayName": "解码超时(ms)",
+          "dataType": "int",
+          "description": "单帧条码解码超时上限（毫秒，0 表示不限超时，范围 0~60000）。",
+          "defaultValue": "0",
+          "min": "0",
+          "max": "60000",
+          "isRequired": false,
+          "options": null
         }
       ],
       "parameterConditions": [],
@@ -21827,7 +21838,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "22EAC35EC46EBC94F1CBD7172AD6A0C62B79D6AD348D59CD6EFA78FA306F6F62",
+      "generationFingerprint": "752364727057381B6A694F0298374263C1824FE6E6BEA3EAD2C631577E4C94DD",
       "docPath": "算子资料/算子名片/CodeRecognition.md"
     },
     {
@@ -28895,7 +28906,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SharpnessEvaluationCore",
         "type:ClearVision.Product.Infrastructure.Operators.SharpnessImageContractProvider"
       ],
-      "generationFingerprint": "4DBB51C9BEEE2695CC1F505C08CD27B29F40195B795925EA79B7D579BC146689",
+      "generationFingerprint": "90963B6F17E68DDF50E9F802130C08A1C74C580415949D7E76A8E54AB74E3E64",
       "docPath": "算子资料/算子名片/SharpnessEvaluation.md"
     },
     {
@@ -32148,7 +32159,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.LocalDeformableMovingLeastSquaresHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "C205BACEB14572151E9141332CAB9D425F36DCD62A99EAEBAD5AD320D35CBD0D",
+      "generationFingerprint": "3292114B8DC30F442D05EDBD59B0394E781334D8BE40A4108AF33CAC285A474A",
       "docPath": "算子资料/算子名片/LocalDeformableMatching.md"
     },
     {
@@ -34530,7 +34541,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlanarMatchingCore",
         "type:ClearVision.Product.Infrastructure.Operators.PlanarMatchingImageContractProvider"
       ],
-      "generationFingerprint": "B1942F0D82F683475C0F971B243AA5BEA5BBD0BF119786FE7DE31132FF805A7E",
+      "generationFingerprint": "A975B64DC861255C4E089F4EC9DF4D3220912242F5C534E5F4D33B9078726831",
       "docPath": "算子资料/算子名片/PlanarMatching.md"
     },
     {
@@ -37294,6 +37305,26 @@
           "max": "100",
           "isRequired": true,
           "options": null
+        },
+        {
+          "name": "AngleConvention",
+          "displayName": "角度正方向约定",
+          "dataType": "enum",
+          "description": "输入匹配角度的正方向约定（均归一化至 [-180°, 180°)）：ImageClockwise 为图像坐标系 Y 轴向下顺时针为正（与 PointAlignment/PointCorrection/PositionCorrection 一致，默认）；OpenCvCounterClockwise 为 OpenCV GetRotationMatrix2D 逆时针为正（兼容模板/形状匹配角度）。",
+          "defaultValue": "ImageClockwise",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "ImageClockwise",
+              "label": "图像顺时针(与定位纠偏一致)"
+            },
+            {
+              "value": "OpenCvCounterClockwise",
+              "label": "OpenCV逆时针(GetRotationMatrix2D)"
+            }
+          ]
         }
       ],
       "parameterConditions": [],
@@ -37303,7 +37334,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.RoiTransformCore"
       ],
-      "generationFingerprint": "7569F10F1D0F75B5829861593D990E86B1CE7748446B073D30CBDDEF8FC8FD8F",
+      "generationFingerprint": "7EAFDD089D284FF9AC9188834ECC0B202306BB7B7E68B4CBEB4E46DCC2F911AC",
       "docPath": "算子资料/算子名片/RoiTransform.md"
     },
     {
@@ -42312,7 +42343,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionCore",
         "type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionImageContractProvider"
       ],
-      "generationFingerprint": "5AC9EBB6B8FC1051C1C9CF634A5DE5F2282A6922EC1215226215DE3EF5FA223B",
+      "generationFingerprint": "428CFA7F1D34C78B2747056C7B4D141C96EA37CEC3B5F38637DAFCD8E120FDAF",
       "docPath": "算子资料/算子名片/SurfaceDefectDetection.md"
     },
     {
@@ -51106,7 +51137,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "相位解缠绕",
-      "description": "对二维包裹相位图执行 Itoh、质量引导或洪泛式解缠绕，并输出解缠相位与不连续区域。",
+      "description": "对二维包裹相位图执行 Itoh、质量引导、洪泛或 2D DCT 最小二乘解缠绕，并输出解缠相位、残差点诊断与不连续区域。",
       "categoryId": "Measurement",
       "categoryOrder": 7,
       "category": "测量",
@@ -51128,6 +51159,7 @@
       "version": "1.0.1",
       "keywords": [
         "Closure",
+        "DCT",
         "Interferometry",
         "Phase",
         "Phase Closure",
@@ -51145,7 +51177,7 @@
         "生命周期:Stable",
         "算法类型:基于OpenCV"
       ],
-      "algorithm": "Itoh 行列积分与质量图优先引导二维相位解缠绕",
+      "algorithm": "Itoh 行列积分、质量图引导与 2D DCT 全局最小二乘二维相位解缠绕",
       "inputPorts": [
         {
           "name": "PhaseImage",
@@ -51166,7 +51198,7 @@
           "displayName": "解缠绕方法",
           "dataType": "String",
           "isRequired": false,
-          "description": "解缠绕算法选择字符串：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）或 floodfill（四邻域洪泛解缠）。"
+          "description": "解缠绕算法选择字符串：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）、floodfill（四邻域洪泛解缠）或 dct_ls（基于 2D Type-II DCT 的全局最小二乘泊松方程解缠）。"
         },
         {
           "name": "QualityMap",
@@ -51392,7 +51424,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PhaseClosureCore",
         "type:ClearVision.Product.Infrastructure.Operators.PhaseClosureImageContractProvider"
       ],
-      "generationFingerprint": "3CDF97CF724CFAA484BD6ACED1F62422DE8E572603D20326D89BC9313CFCC95A",
+      "generationFingerprint": "F8A3E94CD1DF93A43ADA60B26F096EF07C875490FC79CFE090D275E6B16ECF28",
       "docPath": "算子资料/算子名片/PhaseClosure.md"
     },
     {
@@ -56117,7 +56149,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationCore",
         "type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationImageContractProvider"
       ],
-      "generationFingerprint": "680F96D3540DA69C7A58E1EB48B04742E3053CF695BA95831E130CBA87A25AEA",
+      "generationFingerprint": "40AC52D37F72FFA9842042EA31EDC930762F201FB18B6922C7D94E52E843D25D",
       "docPath": "算子资料/算子名片/StereoCalibration.md"
     },
     {
@@ -57888,7 +57920,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "3C552DBE6361F1DE6EEF8CF13D95D25601493281B8519B79F143C47A13B5F5F8",
+      "generationFingerprint": "0129155C97C970F480A9C2849916306A07A24465527492B5E99D2569B93EFDBC",
       "docPath": "算子资料/算子名片/AnomalyDetection.md"
     },
     {
@@ -61195,7 +61227,7 @@
         "type:ClearVision.Product.Infrastructure.PointCloud.Features.PPFEstimation",
         "type:ClearVision.Product.Infrastructure.PointCloud.Features.SpatialHashGrid"
       ],
-      "generationFingerprint": "F55F425106FBEF9E8010DE1D7ABF4E1ED1DA776AA25280D775FF5E109EDD515C",
+      "generationFingerprint": "B2E2A4EDEC386C504E37A2A71B87E709F1D5D0A9A98CBC49DC481DB45B98DF28",
       "docPath": "算子资料/算子名片/PPFEstimation.md"
     },
     {
@@ -61496,7 +61528,7 @@
         "type:ClearVision.Product.Infrastructure.PointCloud.Features.SpatialHashGrid",
         "type:ClearVision.Product.Infrastructure.PointCloud.Matching.PPFMatcher"
       ],
-      "generationFingerprint": "9C61DE6CF91B9D91291A9A406F99DCBC9E168C219BC1C5C9CAB59C554CBA8D43",
+      "generationFingerprint": "3F9AB5AF35BE1C4F58F085FCBCBA353A3951B8CB548935FBF4CC5DC96B258446",
       "docPath": "算子资料/算子名片/PPFMatch.md"
     },
     {

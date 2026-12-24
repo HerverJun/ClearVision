@@ -29,9 +29,9 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：以文化无关（InvariantCulture）与有限性门禁（double.IsFinite）严格解析 MatchIndex、基准矩形 BaseRoi 及上游单目标或序列匹配位姿（兼容大小写无关字典、只读字典、JsonElement、强类型视觉值对象及匿名包围盒），围绕基准 ROI 双精度几何中心执行象限精确三角旋转缩放（对齐 Cv2.GetRotationMatrix2D 逆时针正角约定，消除 90°/180° 浮点外扩毛刺与奇数尺寸半像素偏差）并平移至匹配中心，经 32 位整型溢出防护后输出轴对齐外接整数矩形 SearchRegion。
+- 核心实现策略：以文化无关（InvariantCulture）与有限性门禁（double.IsFinite）严格解析 MatchIndex、AngleConvention、基准矩形 BaseRoi 及上游单目标或序列匹配位姿（兼容大小写无关字典、只读字典、JsonElement、强类型视觉值对象及匿名包围盒），将输入角度统一归一化至 [-180°, 180°)，围绕基准 ROI 双精度几何中心按显式 AngleConvention（默认 ImageClockwise 图像系顺时针为正，与 PointAlignment/PointCorrection/PositionCorrection 一致；可选 OpenCvCounterClockwise 兼容 Cv2.GetRotationMatrix2D 逆时针正角约定）执行象限精确三角旋转缩放（消除 90°/180° 浮点外扩毛刺与奇数尺寸半像素偏差）并平移至匹配中心，经 32 位整型溢出防护后输出轴对齐外接整数矩形 SearchRegion。
 - 先校验必填输入：`BaseRoi`、`Matches`；缺失时通常返回失败结果。
-- 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
+- 参数解析覆盖 2 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
@@ -45,6 +45,7 @@
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
 | `MatchIndex` | 匹配索引 | `int` | 0 | [0, 100] | Yes | 选取目标的从零开始索引（0~100，默认 0 取首个目标；单目标输入仅允许索引 0）。 |
+| `AngleConvention` | 角度正方向约定 | `enum` | ImageClockwise | ImageClockwise/图像顺时针(与定位纠偏一致)；OpenCvCounterClockwise/OpenCV逆时针(GetRotationMatrix2D) | Yes | 输入匹配角度的正方向约定（均归一化至 [-180°, 180°)）：ImageClockwise 为图像坐标系 Y 轴向下顺时针为正（与 PointAlignment/PointCorrection/PositionCorrection 一致，默认）；OpenCvCounterClockwise 为 OpenCV GetRotationMatrix2D 逆时针为正（兼容模板/形状匹配角度）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -70,7 +71,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`7569F10F1D0F75B5829861593D990E86B1CE7748446B073D30CBDDEF8FC8FD8F`
+- 组合指纹 (Generation Fingerprint)：`7EAFDD089D284FF9AC9188834ECC0B202306BB7B7E68B4CBEB4E46DCC2F911AC`
 - `type:ClearVision.Product.Infrastructure.Operators.RoiTransformCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -108,4 +109,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-17 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

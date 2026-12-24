@@ -2,6 +2,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Infrastructure.AI.Anomaly;
 using ClearVision.Product.Infrastructure.Operators;
+using ClearVision.Product.Tests.Runtime;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -10,6 +11,7 @@ using OpenCvSharp;
 namespace ClearVision.Product.Tests.Operators;
 
 [TestClassification(TestDomain.Detection, TestPurpose.Integration, TestLane.Nightly, TestEvidenceType.IntegrationEvidence, TestOracleType.Contract, TestResourceRequirement.ModelAsset, TestExpectedDuration.Long, TestFlakyPolicy.Blocking, "operator-quality")]
+[Collection(RuntimeConcurrencyCollection.Name)]
 public sealed class AnomalyDetectionOperatorTests
 {
     [Fact]
@@ -473,6 +475,123 @@ public sealed class AnomalyDetectionOperatorTests
 
         result.IsSuccess.Should().BeFalse();
         result.ErrorMessage.Should().Contain("IMAGE_CHANNELS_UNSUPPORTED");
+    }
+
+    [Fact]
+    public void ComposePatchScoreMap_HighScoreSmallPatchOverlappedByLowScoreLargePatch_ShouldPreservePeakWithoutDilution()
+    {
+        var patchScores = new[]
+        {
+            new SimplePatchCoreDetector.PatchScoreRegion(new Rect(16, 16, 16, 16), 0.95f),
+            new SimplePatchCoreDetector.PatchScoreRegion(new Rect(8, 8, 48, 48), 0.10f)
+        };
+
+        using var scoreMap = SimplePatchCoreDetector.ComposePatchScoreMap(64, 64, patchScores);
+
+        // 修复前 roi.SetTo(Math.Max(normalized, roi.Mean().Val0)) 会把高分小块从 0.95 稀释至 ~0.1056；
+        // 修复后逐像素 Cv2.Max 必须完整保留小块 0.95 峰值，且不污染外部低分区域。
+        scoreMap.At<float>(24, 24).Should().BeApproximately(0.95f, 1e-6f);
+        scoreMap.At<float>(16, 16).Should().BeApproximately(0.95f, 1e-6f);
+        scoreMap.At<float>(31, 31).Should().BeApproximately(0.95f, 1e-6f);
+        scoreMap.At<float>(10, 10).Should().BeApproximately(0.10f, 1e-6f);
+        scoreMap.At<float>(50, 50).Should().BeApproximately(0.10f, 1e-6f);
+        scoreMap.At<float>(0, 0).Should().BeApproximately(0.0f, 1e-6f);
+    }
+
+    [Fact]
+    public void Analyze_OverlappingPatches_ShouldPreserveAnomalyPeakAndAlignMaskWithBlurredScoreMap()
+    {
+        using var normal = new Mat(64, 64, MatType.CV_8UC3, new Scalar(90, 90, 90));
+        var bank = SimplePatchCoreDetector.BuildFeatureBank(
+            new[] { normal },
+            new SimplePatchCoreOptions { PatchSize = 16, PatchStride = 8, CoresetRatio = 1.0 });
+
+        // 仅在左上 6x6 放置高对比缺陷（距 x=8/y=8 至少 2px，避免 3x3 Sobel 核向相邻重叠 Patch 渗入梯度）：
+        // 仅 (0,0,16,16) Patch 命中缺陷（得分 1.0），后续重叠 Patch (8,0)、(0,8)、(8,8) 均严格为 0.0。
+        using var defect = normal.Clone();
+        Cv2.Rectangle(defect, new Rect(0, 0, 6, 6), new Scalar(255, 255, 255), -1);
+
+        const double threshold = 0.50;
+        var result = SimplePatchCoreDetector.Analyze(defect, bank, threshold);
+        try
+        {
+            result.IsAnomaly.Should().BeTrue();
+
+            // 修复前 (8,8) 与 (10,10) 被后续 3 个零分重叠 Patch 均值稀释至 ~0.48 与 ~0.33；
+            // 修复后逐像素取最大值保留完整 16x16 高响应区，高斯平滑后仍保持 ~0.99 与 ~0.94。
+            result.ScoreMap.At<float>(8, 8).Should().BeGreaterThan(0.90f);
+            result.ScoreMap.At<float>(10, 10).Should().BeGreaterThan(0.85f);
+
+            // 验证 Mask 与平滑后的 ScoreMap 基准逐像素完全一致（修复前 Mask 基于未模糊 patchScoreMap 必然在过渡带失配）
+            for (var y = 0; y < result.ScoreMap.Rows; y++)
+            {
+                for (var x = 0; x < result.ScoreMap.Cols; x++)
+                {
+                    var expectedMask = result.ScoreMap.At<float>(y, x) >= result.ThresholdUsed ? (byte)255 : (byte)0;
+                    result.Mask.At<byte>(y, x).Should().Be(expectedMask, $"Mask and blurred ScoreMap must match at ({x}, {y})");
+                }
+            }
+        }
+        finally
+        {
+            result.ScoreMap.Dispose();
+            result.Mask.Dispose();
+            result.Heatmap.Dispose();
+        }
+    }
+
+    [Fact]
+    public void ExtractEmbeddings_StaticBatchOneOnnxModel_ShouldNotRehashPerPatch()
+    {
+        var modelPath = ResolveEmbeddingModelPath();
+        var manifestPath = ResolveEmbeddingManifestPath();
+        var identity = AnomalyEmbeddingManifest.LoadAndValidate(manifestPath, modelPath);
+        var options = new SimplePatchCoreOptions
+        {
+            PatchSize = 2,
+            PatchStride = 2,
+            CoresetRatio = 1.0,
+            FeatureExtractorId = "onnx_embedding",
+            EmbeddingModelPath = modelPath,
+            EmbeddingManifestPath = manifestPath,
+            EmbeddingModelSha256 = identity.ModelSha256,
+            PreprocessFingerprint = identity.PreprocessFingerprint,
+            EmbeddingPreprocess = identity.Preprocess
+        };
+
+        var patches = Enumerable.Range(0, 6)
+            .Select(i => new Mat(2, 2, MatType.CV_8UC3, new Scalar(40 + i * 20, 80 + i * 10, 120 + i * 15)))
+            .ToList();
+
+        try
+        {
+            OnnxPatchEmbeddingExtractor.ClearSessionCache();
+
+            // 预热缓存会话（identity_2x2.onnx 静态输入维度 [1, 3, 2, 2]，触发 maxBatchSize == 1 分支）
+            _ = OnnxPatchEmbeddingExtractor.ExtractEmbedding(patches[0], options);
+
+            var beforeHashes = OnnxModelFileIdentity.FullHashComputationCountForTests;
+            var embeddings = OnnxPatchEmbeddingExtractor.ExtractEmbeddings(patches, options);
+            var hashDelta = OnnxModelFileIdentity.FullHashComputationCountForTests - beforeHashes;
+
+            embeddings.Should().HaveCount(patches.Count);
+            hashDelta.Should().Be(1, "batch extraction with static batch=1 model must acquire one lease and not recursively re-hash per patch");
+            foreach (var embedding in embeddings)
+            {
+                embedding.Should().NotBeEmpty();
+                var norm = Math.Sqrt(embedding.Sum(v => (double)v * v));
+                norm.Should().BeApproximately(1.0, 1e-4);
+            }
+        }
+        finally
+        {
+            foreach (var patch in patches)
+            {
+                patch.Dispose();
+            }
+
+            OnnxPatchEmbeddingExtractor.ClearSessionCache();
+        }
     }
 
     private static Operator CreateTrainOperator(string featureBankPath)

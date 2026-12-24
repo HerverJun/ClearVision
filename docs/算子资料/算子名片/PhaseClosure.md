@@ -24,12 +24,12 @@
 | 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Measurement`, `分类显示:测量`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
-该算子用于对二维包裹相位图执行 Itoh、质量引导或洪泛式解缠绕，并输出解缠相位与不连续区域。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Itoh 行列积分与质量图优先引导二维相位解缠绕` 为主；元数据未声明更多细分时，以当前源码实现为准。
+该算子用于对二维包裹相位图执行 Itoh、质量引导、洪泛或 2D DCT 最小二乘解缠绕，并输出解缠相位、残差点诊断与不连续区域。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `Itoh 行列积分、质量图引导与 2D DCT 全局最小二乘二维相位解缠绕` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：前置拦截浮点 NaN/±Infinity 并校验 PhaseImage 与可选 QualityMap 契约位深（8U/16U/32F/64F × C1/C3）及分辨率严格一致，将输入归一化并折叠至 (-π, π] 包裹相位图，按配置在纯托管双精度累积域执行 Itoh 先行后列一维包裹差分积分、基于确定性复合优先级破平局优先队列的质量引导扩展、或四邻域 FIFO 广度洪泛解缠（含未访问孤岛补填）；当给定波长大于 0 时换算为物理位移场并执行 CV_32F 后置有限值门禁，同步输出 0.9π 跳变不连续掩膜、零梯度安全的平滑质量评分与防次正规极差溢出的三联伪彩可视化图像。
+- 核心实现策略：前置拦截浮点 NaN/±Infinity 并校验 PhaseImage 与可选 QualityMap 契约位深（8U/16U/32F/64F × C1/C3）及分辨率严格一致，将输入归一化并折叠至 (-π, π] 包裹相位图，统计 2x2 闭合环路缠绕相位梯度和非零残差点总数（ResidueCount）；按配置在纯托管双精度累积域执行 Itoh 先行后列一维包裹差分积分、基于确定性复合优先级破平局优先队列的质量引导扩展、四邻域 FIFO 广度洪泛解缠（含未访问孤岛补填）或基于 2D Type-II DCT 的全局最小二乘泊松方程求解（dct_ls，支持无权一步求解及外部 QualityMap PCG 加权求解）；当给定波长大于 0 时换算为物理位移场并执行 CV_32F 后置有限值门禁，同步输出 0.9π 跳变不连续掩膜、零梯度安全的平滑质量评分与防次正规极差溢出的三联伪彩可视化图像。
 - 先校验必填输入：`PhaseImage`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Wavelength`、`UnwrapMethod`、`QualityMap`。
 - 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
@@ -38,7 +38,7 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `PhaseClosureCore(TryPrepareWrappedPhaseFromGrayscaleDoubles / ItohUnwrapRadians / QualityGuidedUnwrapRadians / FloodFillUnwrapRadians / DetectDiscontinuities / TryQuantizeToDisplayBytes) + Cv2.CheckRange / Cv2.ApplyColorMap`
+- `PhaseClosureCore(TryPrepareWrappedPhaseFromGrayscaleDoubles / CountResidues / ItohUnwrapRadians / QualityGuidedUnwrapRadians / FloodFillUnwrapRadians / DctLeastSquaresUnwrapRadians / DetectDiscontinuities / TryQuantizeToDisplayBytes) + Cv2.CheckRange / Cv2.ApplyColorMap`
 - `Cv2.CheckRange`
 - `Cv2.ApplyColorMap`
 - `Cv2.CvtColor`
@@ -59,7 +59,7 @@
 |------|------|------|------|------|
 | `PhaseImage` | 包裹相位图 | `Image` | Yes | 输入的二维包裹相位图像（8U/16U 自动按 [0, 2π] 线性缩放后折叠至 (-π, π]，32F/64F 直接按弧度折叠至 (-π, π]）。 |
 | `Wavelength` | 波长 | `Float` | No | 干涉测量波长（nm，默认 0）；大于 0 时将解缠相位按 Wavelength/(2π) 换算为物理位移量，小于等于 0 时保持弧度（rad）。 |
-| `UnwrapMethod` | 解缠绕方法 | `String` | No | 解缠绕算法选择字符串：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）或 floodfill（四邻域洪泛解缠）。 |
+| `UnwrapMethod` | 解缠绕方法 | `String` | No | 解缠绕算法选择字符串：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）、floodfill（四邻域洪泛解缠）或 dct_ls（基于 2D Type-II DCT 的全局最小二乘泊松方程解缠）。 |
 | `QualityMap` | 质量图 | `Image` | No | 可选外部像素质量权重图（分辨率须与 PhaseImage 完全一致，值越大优先级越高）；未提供时按局部梯度倒数自动生成。 |
 
 ### 输出 / Outputs
@@ -100,7 +100,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3CDF97CF724CFAA484BD6ACED1F62422DE8E572603D20326D89BC9313CFCC95A`
+- 组合指纹 (Generation Fingerprint)：`F8A3E94CD1DF93A43ADA60B26F096EF07C875490FC79CFE090D275E6B16ECF28`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.PhaseClosureCore`
@@ -112,14 +112,15 @@
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
 | `Method` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `ResidueCount` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 质量引导模式（quality）为 O(W*H log(W*H))；Itoh 与洪泛（floodfill）模式为 O(W*H) |
+| 时间复杂度 (Time Complexity) | 质量引导模式（quality）与 DCT 最小二乘模式（dct_ls）为 O(W*H log(W*H))；Itoh 与洪泛（floodfill）模式为 O(W*H) |
 | 典型耗时 (Typical Latency) | 22 个合成 Golden 基准用例实测平均 1.429 ms，最大 4.590 ms |
-| 内存特征 (Memory Profile) | O(W*H)（包裹/解缠相位缓冲、访问标记、确定性优先队列与三联可视化画布） |
+| 内存特征 (Memory Profile) | O(W*H)（包裹/解缠相位缓冲、访问标记、确定性优先队列或 DCT 工作区与三联可视化画布） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -129,15 +130,16 @@
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：相邻像素真实相位步长满足平滑采样条件（|Δφ| < π）的连续二维包裹相位图解缠绕。
-- 适合 (Suitable)：光学干涉或条纹投影形貌检测中需同步输出解缠相位（或纳米光程位移）、不连续跳变掩膜与质量评分的场景。
-- 不适合 (Not Suitable)：含高密度散斑噪声且未做前置滤波或无效区掩膜隔离的强残差点包裹相位图（局部相位误差会沿积分路径扩散）。
-- 不适合 (Not Suitable)：存在超过 π 的真实陡峭台阶断层或复杂拓扑奇点、必须依赖枝切法（Branch-Cut）或全局最小范数优化的相位场。
+- 适合 (Suitable)：含局部噪声或孤立残差点（ResidueCount > 0）时可使用 dct_ls 全局最小二乘泊松求解抑制路径积分误差扩散。
+- 适合 (Suitable)：光学干涉或条纹投影形貌检测中需同步输出解缠相位（或纳米光程位移）、残差点计数、不连续跳变掩膜与质量评分的场景。
+- 不适合 (Not Suitable)：存在超过 π 的大面积真实陡峭台阶断层或高密度非保守奇点、必须依赖外部先验掩膜或枝切法（Branch-Cut）隔离的相位场。
 
 ## 已知限制 / Known Limitations
 1. quality 模式在未提供外部 QualityMap 时使用包裹相位局部 Sobel 梯度幅值倒数作为内置质量图。
-2. 输出的 Quality 为基于解缠后梯度标准差的平滑稳定性启发式评分，并非经计量标定的相位物理不确定度。
-3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+2. dct_ls 为全局 L2 最小二乘解，含残差点时会在残差附近平滑分摊相位不一致性，相较路径积分显著抑制全局 2π 条纹扩散但局部梯度可能略微平滑。
+3. 输出的 Quality 为基于解缠后梯度标准差的平滑稳定性启发式评分，并非经计量标定的相位物理不确定度。
+4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |

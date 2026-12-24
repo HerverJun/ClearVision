@@ -56,7 +56,7 @@
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
 | `MaxIterations` | 最大迭代次数 | `int` | 100 | [1, 1000] | Yes | Zhang-Suen 双步细化的最大迭代轮数上限（1~1000 次；实心区域半宽超过该轮数时内部可能残留未完全细化的核块）。 |
-| `PreserveTopology` | 保持拓扑 | `bool` | true | - | Yes | 拓扑保持标记（当前固定采用 Zhang-Suen 8 邻域跃迁规则保持区域连通性，该布尔值同步记录于输出元数据）。 |
+| `PreserveTopology` | 保持拓扑 | `bool` | true | - | Yes | 是否严格保持完整骨架拓扑：true 保留 Zhang-Suen 全部端枝与连通结构；false 在细化后剪除长度 <= 3px 的分支短毛刺。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -71,7 +71,7 @@
 | `Region` | 骨架区域 | `Region` | 细化收敛后与原区域同坐标系的单像素级骨架 RLE Region。 |
 | `Image` | 可视化图像 | `Image` | 骨架拓扑诊断预览图（黄色为骨架像素，红点为端点，蓝点为分支点）。 |
 | `SkeletonLength` | 骨架长度 | `Integer` | 骨架 Region 包含的像素总个数（px，作为离散骨架像素长度估计）。 |
-| `BranchPoints` | 分支点数量 | `Integer` | 骨架上 8 邻域前景邻居数 >= 3 的分叉/交叉像素点数量。 |
+| `BranchPoints` | 分支点数量 | `Integer` | 骨架上 8 邻域顺时针 0->1 跃迁数 A(p) >= 3（Crossing Number >= 3）的分叉/交叉像素点数量。 |
 | `EndPoints` | 端点数量 | `Integer` | 骨架上 8 邻域前景邻居数等于 1 的末端像素点数量。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
@@ -100,7 +100,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A6B068A7E683CDF46B290A3A710C8B82822F6E8E81E7CDFA751D1A0D1FF74BD1`
+- 组合指纹 (Generation Fingerprint)：`8B88F9048104056A017D7C51D2215D1B1C0A743AFA522900F23BD0D117CC255B`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
@@ -138,8 +138,8 @@
 - 不适合 (Not Suitable)：需要亚像素级中心线提取、计量级中轴拟合（可改用 Steger 条纹线条提取）或超大跨度稀疏块直接细化场景。
 
 ## 已知限制 / Known Limitations
-1. 端点（8 邻域前景数=1）与分支点（8 邻域前景数>=3）基于离散栅格统计，在斜向交汇节点处可能出现单交叉口多分支点计数。
-2. PreserveTopology 参数虽写入输出元数据，但当前执行路径始终采用固定的 Zhang-Suen 拓扑保持细化规则。
+1. 端点（8 邻域前景数=1）与分支点（8 邻域顺时针 0->1 跃迁数 A(p)>=3，即 Crossing Number >= 3）基于离散单像素栅格统计，已消除 90° 折线拐角与分叉邻接像素的误报。
+2. 当 PreserveTopology=false 时，在 Zhang-Suen 细化后会额外剪除长度不超过 3 像素且直连分支点的短端枝毛刺。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。

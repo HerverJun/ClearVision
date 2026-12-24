@@ -215,7 +215,7 @@ internal static class SharpnessEvaluationCore
 
     public static double ComputeBrennerScore(ReadOnlySpan<double> buffer, int stride, int offsetX, int offsetY, int width, int height)
     {
-        if (width < 3 || height < 1 || stride < offsetX + width || buffer.Length < ((long)(offsetY + height - 1) * stride) + offsetX + width)
+        if (offsetX < 0 || offsetY < 0 || width < 3 || height < 1 || stride < offsetX + width || buffer.Length < ((long)(offsetY + height - 1) * stride) + offsetX + width)
         {
             return double.NaN;
         }
@@ -231,12 +231,12 @@ internal static class SharpnessEvaluationCore
             }
         }
 
-        return sum / Math.Max(1L, (long)width * height);
+        return sum / ((width - 2L) * height);
     }
 
     public static double ComputeSmdScore(ReadOnlySpan<double> buffer, int stride, int offsetX, int offsetY, int width, int height)
     {
-        if (width < 2 || height < 2 || stride < offsetX + width || buffer.Length < ((long)(offsetY + height - 1) * stride) + offsetX + width)
+        if (offsetX < 0 || offsetY < 0 || width < 2 || height < 2 || stride < offsetX + width || buffer.Length < ((long)(offsetY + height - 1) * stride) + offsetX + width)
         {
             return double.NaN;
         }
@@ -253,7 +253,7 @@ internal static class SharpnessEvaluationCore
             }
         }
 
-        return sum / Math.Max(1L, (long)width * height);
+        return sum / ((width - 1L) * (height - 1L));
     }
 
     private static string? MatchCanonical(string? raw, params string[] candidates)

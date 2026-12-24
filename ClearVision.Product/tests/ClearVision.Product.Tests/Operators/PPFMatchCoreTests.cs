@@ -266,6 +266,104 @@ public sealed class PPFMatchCoreTests
         result.RmsError.Should().BeLessThan(0.01);
     }
 
+    [Fact]
+    public void Match_SymmetricSphere_ShouldExposeAmbiguityConsistentWithRuntimeMatcher()
+    {
+        var (modelPts, modelNrm) = BuildUniformSphere(radius: 0.16f, count: 1800);
+        var gt = Matrix4x4.CreateFromYawPitchRoll(0.52f, -0.18f, 0.41f) * Matrix4x4.CreateTranslation(0.06f, -0.04f, 0.03f);
+        var scenePts = modelPts.Select(p => Vector3.Transform(p, gt)).ToArray();
+        var sceneNrm = modelNrm.Select(n => Vector3.TransformNormal(n, gt)).ToArray();
+
+        var parameters = new PPFMatchParameters(
+            NormalRadius: 0.05f,
+            FeatureRadius: 0.10f,
+            NumSamples: 180,
+            ModelRefStride: 2,
+            Seed: 333,
+            RansacIterations: 1000,
+            InlierThreshold: 0.012f,
+            MinInliers: 140,
+            DistanceStep: 0.01f,
+            AngleStepDeg: 5.0f);
+
+        var result = PPFMatchCore.Match(modelPts, modelNrm, scenePts, sceneNrm, parameters);
+
+        result.InlierCount.Should().BeGreaterThanOrEqualTo(parameters.MinInliers);
+        result.IsAmbiguous.Should().BeTrue("converged PPFMatchCore must apply the same symmetry/ambiguity verification as runtime PPFMatcher");
+        result.IsMatched.Should().BeFalse();
+        result.AmbiguityScore.Should().BeGreaterThan(0.85);
+    }
+
+    [Fact]
+    public void Match_LowNormalConsistency_ShouldBeRejectedBySharedNormalConsistencyGate()
+    {
+        var (modelPts, modelNrm) = BuildAsymmetricHemispherePlusArm(seed: 42);
+        var gt = Matrix4x4.CreateFromYawPitchRoll(0.45f, -0.25f, 0.35f) * Matrix4x4.CreateTranslation(0.18f, -0.11f, 0.09f);
+        var scenePts = modelPts.Select(p => Vector3.Transform(p, gt)).ToArray();
+        var sceneNrm = modelNrm.Select(n => Vector3.TransformNormal(n, gt)).ToArray();
+
+        // 保留 50% 点的正确法线以恢复精确几何位姿，将另外 50% 点的法线旋转至正交切向，拉低平均法线一致度至 ~0.50 (< 0.70 门禁)
+        for (int i = 0; i < sceneNrm.Length; i += 2)
+        {
+            var n = Vector3.Normalize(sceneNrm[i]);
+            var refAxis = MathF.Abs(n.X) < 0.9f ? Vector3.UnitX : Vector3.UnitY;
+            sceneNrm[i] = Vector3.Normalize(Vector3.Cross(n, refAxis));
+        }
+
+        var parameters = new PPFMatchParameters(
+            NormalRadius: 0.05f,
+            FeatureRadius: 0.12f,
+            NumSamples: 120,
+            ModelRefStride: 1,
+            Seed: 123,
+            RansacIterations: 800,
+            InlierThreshold: 0.01f,
+            MinInliers: 60,
+            DistanceStep: 0.01f,
+            AngleStepDeg: 5.0f);
+
+        var result = PPFMatchCore.Match(modelPts, modelNrm, scenePts, sceneNrm, parameters);
+
+        result.InlierCount.Should().BeGreaterThanOrEqualTo(parameters.MinInliers);
+        result.NormalConsistency.Should().BeLessThan(PPFMatchCore.MinimumRecommendedNormalConsistency);
+        result.IsMatched.Should().BeFalse("converged PPFMatchCore must enforce the runtime normal-consistency gate (>= 0.70)");
+    }
+
+    [Fact]
+    public void Match_WhenCanceled_ShouldThrowOperationCanceledException()
+    {
+        var (modelPts, modelNrm) = BuildAsymmetricHemispherePlusArm(seed: 42);
+        var parameters = new PPFMatchParameters(0.05f, 0.12f, 80, 2, 123, 200, 0.01f, 40, 0.01f, 5.0f);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var act = () => PPFMatchCore.Match(modelPts, modelNrm, modelPts, modelNrm, parameters, cts.Token);
+
+        act.Should().Throw<OperationCanceledException>();
+    }
+
+    private static (Vector3[] Points, Vector3[] Normals) BuildUniformSphere(float radius, int count)
+    {
+        var pts = new Vector3[count];
+        var nrm = new Vector3[count];
+        var goldenAngle = Math.PI * (3.0 - Math.Sqrt(5.0));
+
+        for (int i = 0; i < count; i++)
+        {
+            var y = 1.0 - (2.0 * (i + 0.5) / count);
+            var r = Math.Sqrt(Math.Max(0.0, 1.0 - (y * y)));
+            var theta = goldenAngle * i;
+            var normal = Vector3.Normalize(new Vector3(
+                (float)(Math.Cos(theta) * r),
+                (float)y,
+                (float)(Math.Sin(theta) * r)));
+            pts[i] = normal * radius;
+            nrm[i] = normal;
+        }
+
+        return (pts, nrm);
+    }
+
     private static (Vector3[] Points, Vector3[] Normals) BuildAsymmetricHemispherePlusArm(int seed, int hemisphereCount = 180, int armCount = 120)
     {
         var rng = new Random(seed);

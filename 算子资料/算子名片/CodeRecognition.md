@@ -31,7 +31,7 @@
 ## 实现策略 / Implementation Strategy
 - 核心实现策略：通过纯托管 CodeRecognitionCore 严格校验 CodeType 与 MaxResults 参数、图像尺寸预算及 28 变体输入契约；将 8U/16U/32F/64F 单/三/四通道输入统一转换为 8 位灰度（非连续 ROI 逐行安全拷贝），优先以 GlobalHistogramBinarizer 解码并自动回退 HybridBinarizer，启用 TRY_HARDER 与反色兼容（ALSO_INVERTED），在 8 位 BGR 可视化画布上按 Liang-Barsky 裁剪后的安全线段绘制绿色定位框。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
-- 参数解析覆盖 2 个当前元数据字段，默认值、范围和枚举项以参数表为准。
+- 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
@@ -55,6 +55,7 @@
 |--------|------|------|--------|------|------|------|
 | `CodeType` | 码制类型 | `enum` | All | All/全部支持码制；QR/QR二维码；Code128/Code128一维码；DataMatrix/DataMatrix二维码；EAN13/EAN-13商品条码；Code39/Code39一维码 | Yes | 限定解码器检索的目标码制：指定单一码制可显著缩短耗时并降低误识率，All 模式扫描全部 12 种常见一维/二维码。 |
 | `MaxResults` | 最大结果数 | `int` | 10 | [1, 100] | Yes | 单帧图像最多返回与标注的条码结果数量上限（1~100 个，超出部分将被截断忽略）。 |
+| `TimeoutMs` | 解码超时(ms) | `int` | 0 | [0, 60000] | No | 单帧条码解码超时上限（毫秒，0 表示不限超时，范围 0~60000）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -96,7 +97,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`22EAC35EC46EBC94F1CBD7172AD6A0C62B79D6AD348D59CD6EFA78FA306F6F62`
+- 组合指纹 (Generation Fingerprint)：`752364727057381B6A694F0298374263C1824FE6E6BEA3EAD2C631577E4C94DD`
 - `type:ClearVision.Product.Infrastructure.Operators.CodeRecognitionCore`
 - `type:ClearVision.Product.Infrastructure.Operators.CodeRecognitionImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`

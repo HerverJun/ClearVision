@@ -496,4 +496,181 @@ public class PlanarMatchingCoreTests
         Assert.Contains("0.612", lowScoreReason, StringComparison.Ordinal);
         Assert.Contains("0.950", lowScoreReason, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void HomographyVerificationHelper_WithMirroredDegenerateOrVanishingHomography_ShouldRejectAndAcceptOrientationPreservingTransforms()
+    {
+        // 1. Horizontal reflection diag(-1, 1, 1) translated into positive quadrant [120..220] x [40..140]:
+        //    Unsigned area == template area (100x100) and all 4 corners lie inside 400x400 image,
+        //    but local Jacobian det(J) == -1 and winding orientation is reversed -> MUST reject.
+        var horizontalMirror = new double[,]
+        {
+            { -1.0, 0.0, 220.0 },
+            {  0.0, 1.0,  40.0 },
+            {  0.0, 0.0,   1.0 }
+        };
+        var horizontalAccepted = HomographyVerificationHelper.TryValidateHomographyGeometry(
+            horizontalMirror,
+            templateWidth: 100,
+            templateHeight: 100,
+            searchWidth: 400,
+            searchHeight: 400,
+            out _,
+            out _,
+            out _,
+            out _,
+            out _,
+            out var horizontalQuadValid);
+        Assert.False(horizontalAccepted);
+        Assert.False(horizontalQuadValid);
+
+        // 2. Vertical reflection diag(1, -1, 1) translated into positive quadrant -> MUST reject.
+        var verticalMirror = new double[,]
+        {
+            { 1.0,  0.0,  40.0 },
+            { 0.0, -1.0, 220.0 },
+            { 0.0,  0.0,   1.0 }
+        };
+        var verticalAccepted = HomographyVerificationHelper.TryValidateHomographyGeometry(
+            verticalMirror,
+            templateWidth: 100,
+            templateHeight: 100,
+            searchWidth: 400,
+            searchHeight: 400,
+            out _,
+            out _,
+            out _,
+            out _,
+            out _,
+            out var verticalQuadValid);
+        Assert.False(verticalAccepted);
+        Assert.False(verticalQuadValid);
+
+        // 3. Severely collapsed local Jacobian det(J) = 1e-8 <= MinLocalJacobianDeterminant -> MUST reject.
+        var collapsed = new double[,]
+        {
+            { 1e-4, 0.0, 100.0 },
+            { 0.0, 1e-4, 100.0 },
+            { 0.0,  0.0,   1.0 }
+        };
+        var collapsedAccepted = HomographyVerificationHelper.TryValidateHomographyGeometry(
+            collapsed,
+            templateWidth: 100,
+            templateHeight: 100,
+            searchWidth: 400,
+            searchHeight: 400,
+            out _,
+            out _,
+            out _,
+            out _,
+            out _,
+            out var collapsedQuadValid);
+        Assert.False(collapsedAccepted);
+        Assert.False(collapsedQuadValid);
+
+        // 4. Vanishing line crossing template (w changes sign from +1 at x=0 to -1 at x=100) -> MUST reject.
+        var vanishingCross = new double[,]
+        {
+            {  1.0,  0.0, 100.0 },
+            {  0.0,  1.0, 100.0 },
+            { -0.02, 0.0,   1.0 }
+        };
+        var vanishingAccepted = HomographyVerificationHelper.TryValidateHomographyGeometry(
+            vanishingCross,
+            templateWidth: 100,
+            templateHeight: 100,
+            searchWidth: 400,
+            searchHeight: 400,
+            out _,
+            out _,
+            out _,
+            out _,
+            out _,
+            out var vanishingQuadValid);
+        Assert.False(vanishingAccepted);
+        Assert.False(vanishingQuadValid);
+
+        // 5. Negated homogeneous scale of a valid translation (-H === H in P^2) -> MUST accept (scale & sign invariant).
+        var negatedValidTranslation = new double[,]
+        {
+            { -1.0,  0.0, -40.0 },
+            {  0.0, -1.0, -50.0 },
+            {  0.0,  0.0,  -1.0 }
+        };
+        var negatedAccepted = HomographyVerificationHelper.TryValidateHomographyGeometry(
+            negatedValidTranslation,
+            templateWidth: 100,
+            templateHeight: 100,
+            searchWidth: 400,
+            searchHeight: 400,
+            out var negatedCorners,
+            out _,
+            out var negatedAreaRatio,
+            out var negatedInsideCount,
+            out var negatedCenterInside,
+            out var negatedQuadValid);
+        Assert.True(negatedAccepted);
+        Assert.True(negatedQuadValid);
+        Assert.Equal(4, negatedCorners.Length);
+        Assert.Equal(4, negatedInsideCount);
+        Assert.True(negatedCenterInside);
+        Assert.Equal(1.0, negatedAreaRatio, 6);
+
+        // 6. Orientation-preserving 30-degree rotation at large physical offset (5000, 5000) -> MUST accept without cancellation error.
+        var angle = Math.PI / 6.0;
+        var cos = Math.Cos(angle);
+        var sin = Math.Sin(angle);
+        var rotatedLargeOffset = new double[,]
+        {
+            { cos, -sin, 5000.0 },
+            { sin,  cos, 5000.0 },
+            { 0.0,  0.0,    1.0 }
+        };
+        var rotatedAccepted = HomographyVerificationHelper.TryValidateHomographyGeometry(
+            rotatedLargeOffset,
+            templateWidth: 100,
+            templateHeight: 100,
+            searchWidth: 10_000,
+            searchHeight: 10_000,
+            out _,
+            out _,
+            out var rotatedAreaRatio,
+            out var rotatedInsideCount,
+            out var rotatedCenterInside,
+            out var rotatedQuadValid);
+        Assert.True(rotatedAccepted);
+        Assert.True(rotatedQuadValid);
+        Assert.Equal(4, rotatedInsideCount);
+        Assert.True(rotatedCenterInside);
+        Assert.Equal(1.0, rotatedAreaRatio, 6);
+    }
+
+    [Fact]
+    public void HomographyVerificationHelper_CenterOnlyGate_ShouldRejectReversedWindingQuadrilateral()
+    {
+        var method = typeof(HomographyVerificationHelper).GetMethod(
+            "IsCenterOnlyProjectionAcceptable",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+
+        var mirroredCorners = new[]
+        {
+            new OpenCvSharp.Point2f(220f, 40f),
+            new OpenCvSharp.Point2f(120f, 40f),
+            new OpenCvSharp.Point2f(120f, 140f),
+            new OpenCvSharp.Point2f(220f, 140f)
+        };
+        var mirroredAccepted = (bool)method!.Invoke(null, new object[] { mirroredCorners, 1.0, 0.9, 0.3 })!;
+        Assert.False(mirroredAccepted);
+
+        var orientationPreservingCorners = new[]
+        {
+            new OpenCvSharp.Point2f(120f, 40f),
+            new OpenCvSharp.Point2f(220f, 40f),
+            new OpenCvSharp.Point2f(220f, 140f),
+            new OpenCvSharp.Point2f(120f, 140f)
+        };
+        var validAccepted = (bool)method.Invoke(null, new object[] { orientationPreservingCorners, 1.0, 0.9, 0.3 })!;
+        Assert.True(validAccepted);
+    }
 }

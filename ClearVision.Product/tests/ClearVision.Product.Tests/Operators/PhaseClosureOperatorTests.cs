@@ -30,6 +30,7 @@ public sealed class PhaseClosureOperatorTests
     [InlineData("CV_32F", 3, "quality")]
     [InlineData("CV_64F", 1, "floodfill")]
     [InlineData("CV_64F", 3, "quality")]
+    [InlineData("CV_32F", 1, "dct_ls")]
     public async Task ExecuteAsync_AcrossAllAdmittedDepthsAndChannels_ShouldSucceedAndProduceValidOutputs(
         string depthName,
         int channels,
@@ -59,6 +60,8 @@ public sealed class PhaseClosureOperatorTests
         var quality = Convert.ToDouble(output["Quality"]);
         double.IsFinite(quality).Should().BeTrue();
         quality.Should().BeInRange(0.0, 1.0);
+        output.Should().ContainKey("ResidueCount");
+        Convert.ToInt32(output["ResidueCount"]).Should().BeGreaterThanOrEqualTo(0);
 
         using var unwrappedWrapper = output["UnwrappedPhase"].Should().BeOfType<ImageWrapper>().Subject;
         using var discontinuitiesWrapper = output["Discontinuities"].Should().BeOfType<ImageWrapper>().Subject;
@@ -415,6 +418,73 @@ public sealed class PhaseClosureOperatorTests
             cts.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithSyntheticResiduesAndDctLs_ShouldReportResidueCountAndOutperformItoh()
+    {
+        var op = CreateOperator();
+        const int rows = 40;
+        const int cols = 40;
+        using var phase = CreateRampMat32F(rows, cols, slopeX: 0.22, slopeY: 0.16);
+        phase.Set(0, 14, PhaseClosureCore.WrapToMinusPiToPi((14 * 0.22) + 2.0));
+        phase.Set(0, 15, PhaseClosureCore.WrapToMinusPiToPi((15 * 0.22) - 2.0));
+
+        var itohResult = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["PhaseImage"] = new ImageWrapper(phase.Clone()),
+            ["UnwrapMethod"] = "itoh"
+        });
+        var dctResult = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["PhaseImage"] = new ImageWrapper(phase.Clone()),
+            ["UnwrapMethod"] = "dct_ls"
+        });
+
+        try
+        {
+            itohResult.IsSuccess.Should().BeTrue(itohResult.ErrorMessage);
+            dctResult.IsSuccess.Should().BeTrue(dctResult.ErrorMessage);
+            Convert.ToInt32(itohResult.OutputData!["ResidueCount"]).Should().BeGreaterThan(0);
+            Convert.ToInt32(dctResult.OutputData!["ResidueCount"]).Should().Be(Convert.ToInt32(itohResult.OutputData["ResidueCount"]));
+            dctResult.OutputData["Method"].Should().Be("dct_ls");
+
+            var itohMat = ((ImageWrapper)itohResult.OutputData["UnwrappedPhase"]).GetMat();
+            var dctMat = ((ImageWrapper)dctResult.OutputData["UnwrappedPhase"]).GetMat();
+            Cv2.CheckRange(dctMat, quiet: true).Should().BeTrue();
+
+            var itohMae = ComputeRampMae(itohMat, 0.22, 0.16);
+            var dctMae = ComputeRampMae(dctMat, 0.22, 0.16);
+            dctMae.Should().BeLessThan(itohMae * 0.25);
+        }
+        finally
+        {
+            if (itohResult.OutputData is not null)
+            {
+                DisposeOutputImages(itohResult.OutputData);
+            }
+
+            if (dctResult.OutputData is not null)
+            {
+                DisposeOutputImages(dctResult.OutputData);
+            }
+        }
+    }
+
+    private static double ComputeRampMae(Mat unwrapped, double slopeX, double slopeY)
+    {
+        var anchor = unwrapped.At<float>(0, 0);
+        var sum = 0.0;
+        for (var y = 0; y < unwrapped.Rows; y++)
+        {
+            for (var x = 0; x < unwrapped.Cols; x++)
+            {
+                var expected = (x * slopeX) + (y * slopeY);
+                sum += Math.Abs((unwrapped.At<float>(y, x) - anchor) - expected);
+            }
+        }
+
+        return sum / (unwrapped.Rows * unwrapped.Cols);
     }
 
     private static void DisposeOutputImages(Dictionary<string, object> outputData)

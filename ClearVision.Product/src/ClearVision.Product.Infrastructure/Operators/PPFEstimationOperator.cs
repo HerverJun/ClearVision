@@ -93,7 +93,7 @@ public sealed class PPFEstimationOperator : OperatorBase
                 cancellationToken);
 
             map = await RunCpuBoundWork(
-                () => estimator.ComputeModel(withNormals, parameters.NormalRadius, parameters.FeatureRadius, useExistingNormals: true),
+                () => estimator.ComputeModelFromPreparedNormals(withNormals, parameters.FeatureRadius, cancellationToken),
                 cancellationToken);
         }
         catch (OperationCanceledException)

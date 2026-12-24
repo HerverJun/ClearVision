@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-24 13:27:50 +08:00`
+> 生成时间 / Generated At: `2026-12-24 14:37:37 +08:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -92,7 +92,7 @@
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.BlobLabeling` | Blob分类标注 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 4 | `1.1.0` | 连通域特征区间分级与标签着色 | [BlobLabeling](./operators/BlobLabeling.md) |
-| `OperatorType.CodeRecognition` | 条码识别 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 2 | `1.0.0` | 基于 ZXing 多码制灰度缓冲池条码识别 | [CodeRecognition](./operators/CodeRecognition.md) |
+| `OperatorType.CodeRecognition` | 条码识别 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 3 | `1.0.0` | 基于 ZXing 多码制灰度缓冲池条码识别 | [CodeRecognition](./operators/CodeRecognition.md) |
 | `OperatorType.ColorDetection` | 颜色分析 | `Implemented` | `Unknown` | `Experimental` | `NotValidated` | 2 | 10 | 18 | `2.1.0` | 多色彩空间统计、确定性K-Means++主色与CIEDE2000色差分析 | [ColorDetection](./operators/ColorDetection.md) |
 | `OperatorType.ContourDetection` | 轮廓检测 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 11 | `1.1.0` | 多阈值预处理与层级重映射轮廓提取 | [ContourDetection](./operators/ContourDetection.md) |
 | `OperatorType.CornerDetection` | 角点检测 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 8 | `1.1.0` | Shi-Tomasi / Harris 角点检测与自适应安全窗口亚像素梯度正交精化 | [CornerDetection](./operators/CornerDetection.md) |
@@ -122,7 +122,7 @@
 | `OperatorType.PyramidShapeMatch` | 金字塔形状匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 15 | `1.2.0` | LINEMOD 金字塔与形状描述符匹配 | [PyramidShapeMatch](./operators/PyramidShapeMatch.md) |
 | `OperatorType.QuadrilateralFind` | 四边形查找 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 6 | 4 | `1.1.0` | 多边形逼近与亚像素角点四边形检测 | [QuadrilateralFind](./operators/QuadrilateralFind.md) |
 | `OperatorType.RectangleDetection` | 矩形检测 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 10 | 4 | `1.1.0` | 直角约束轮廓矩形检测 | [RectangleDetection](./operators/RectangleDetection.md) |
-| `OperatorType.RoiTransform` | ROI位姿变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 1 | `1.1.0` | 位姿驱动 ROI 矩形变换 | [RoiTransform](./operators/RoiTransform.md) |
+| `OperatorType.RoiTransform` | ROI位姿变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 2 | `1.1.0` | 位姿驱动 ROI 矩形变换 | [RoiTransform](./operators/RoiTransform.md) |
 | `OperatorType.ShapeMatching` | 旋转尺度模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 16 | `1.4.0` | 金字塔旋转尺度灰度与稀疏梯度形状匹配 | [ShapeMatching](./operators/ShapeMatching.md) |
 | `OperatorType.TemplateMatching` | 模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 13 | 20 | `1.4.0` | 多域模板匹配与归一化梯度向量匹配（NGVC） | [TemplateMatching](./operators/TemplateMatching.md) |
 
@@ -151,7 +151,7 @@
 | `OperatorType.LineMeasurement` | 直线测量 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 1 | 6 | 8 | `1.4.0` | 霍夫初值引导的多截面 Steger 高斯导数卡尺重采样与正交 IRLS 直线计量 | [LineMeasurement](./operators/LineMeasurement.md) |
 | `OperatorType.Measurement` | 测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 6 | 17 | 8 | `1.1.0` | 统一二维基础几何距离与角度测量门面算子 | [Measurement](./operators/Measurement.md) |
 | `OperatorType.MinEnclosingGeometry` | 最小外接几何体 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 10 | `1.2.0` | 轮廓驱动的最小外接几何体求解与 RANSAC/MSAC 鲁棒圆弧拟合 | [MinEnclosingGeometry](./operators/MinEnclosingGeometry.md) |
-| `OperatorType.PhaseClosure` | 相位解缠绕 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 4 | 0 | `1.0.1` | Itoh 行列积分与质量图优先引导二维相位解缠绕 | [PhaseClosure](./operators/PhaseClosure.md) |
+| `OperatorType.PhaseClosure` | 相位解缠绕 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 4 | 0 | `1.0.1` | Itoh 行列积分、质量图引导与 2D DCT 全局最小二乘二维相位解缠绕 | [PhaseClosure](./operators/PhaseClosure.md) |
 | `OperatorType.PointLineDistance` | 点线距离 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 2 | `1.1.0` | 二维点到线段/无限直线局部中心化双精度正交投影与解析不确定度传播 | [PointLineDistance](./operators/PointLineDistance.md) |
 | `OperatorType.WidthMeasurement` | 宽度测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 8 | 8 | `1.1.0` | 双参考线引导的多截面物理空间高斯导数卡尺测宽与跨扫描一致性配对 | [WidthMeasurement](./operators/WidthMeasurement.md) |
 

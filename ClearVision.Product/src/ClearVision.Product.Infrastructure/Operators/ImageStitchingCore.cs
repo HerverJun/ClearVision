@@ -97,6 +97,9 @@ internal static class ImageStitchingCore
     public const int MaxPyramidLevels = 5;
     public const int MinPyramidDimension = 32;
 
+    public const int MinRansacInlierCount = 8;
+    public const double MinRansacInlierRatio = 0.25;
+
     private const double HomographyScaleEpsilon = 1e-9;
     private const double HomographyDenominatorEpsilon = 1e-4;
     private const double JacobianDeterminantEpsilon = 1e-4;
@@ -305,6 +308,41 @@ internal static class ImageStitchingCore
                 error = $"{FailureCodeDepthUnsupported}: Port '{portName}' only supports CV_8U, CV_16U, and CV_32F depths, but received '{depthName}'.";
                 return false;
         }
+    }
+
+    public static bool EvaluateRansacInliers(
+        int inlierCount,
+        int totalMatches,
+        out double inlierRatio,
+        out string failureReason)
+    {
+        if (totalMatches <= 0)
+        {
+            inlierRatio = 0.0;
+            failureReason = "RANSAC inlier gate rejected homography: total match count must be positive.";
+            return false;
+        }
+
+        var clampedInliers = Math.Clamp(inlierCount, 0, totalMatches);
+        inlierRatio = clampedInliers / (double)totalMatches;
+        if (clampedInliers < MinRansacInlierCount)
+        {
+            failureReason = string.Create(
+                CultureInfo.InvariantCulture,
+                $"RANSAC inlier gate rejected homography: inlier count {clampedInliers} is below minimum {MinRansacInlierCount} (total matches: {totalMatches}).");
+            return false;
+        }
+
+        if (inlierRatio < MinRansacInlierRatio)
+        {
+            failureReason = string.Create(
+                CultureInfo.InvariantCulture,
+                $"RANSAC inlier gate rejected homography: inlier ratio {inlierRatio:F3} ({clampedInliers}/{totalMatches}) is below minimum {MinRansacInlierRatio:F2}.");
+            return false;
+        }
+
+        failureReason = string.Empty;
+        return true;
     }
 
     public static bool TryNormalizeHomography(

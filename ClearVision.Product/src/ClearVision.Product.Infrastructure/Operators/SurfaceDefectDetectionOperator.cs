@@ -81,6 +81,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("MinLocalResponseProminence", "Min Local Response Prominence", "double", DefaultValue = 0.0, Min = 0.0, Max = 255.0, Description = "仅 ShapeAndResponseStats 模式生效：面积不超 CompactNoiseAreaMax 的候选峰值相对周围膨胀环均值的最小显著度差值（0~255）。")]
 [OperatorParam("EnableCandidateProfile", "Enable Candidate Profile", "bool", DefaultValue = false, Description = "是否启用预设候选参数配置方案（开启并选定 taxonomy_v2 时自动覆盖为局部对比度与形状响应精筛组合）。")]
 [OperatorParam("CandidateProfile", "Candidate Profile", "enum", DefaultValue = "default", Options = new[] { "default|默认配置", "taxonomy_v2|表面缺陷分类配置v2" }, Description = "预设表面缺陷候选参数方案：taxonomy_v2 针对微弱纹理表面启用 CLAHE 局部对比度与多维形状显著度去噪。")]
+// CNF 规则语义：OperatorParameterConditionSet 按 ALL(All) && ANY(Any) 求值。
+// 当 EnableCandidateProfile==false 时，Disabled 等价于 (ThresholdMode==Otsu) || (ThresholdMode==Auto && Method!=ReferenceDiff)，
+// 与 ResolveThresholdMode(method, thresholdMode) == "Otsu" 严格一致（显式 Manual 与 ReferenceStats 在所有 Method 下均可用）。
 [OperatorParameterRule(
     "Threshold",
     DisabledWhenAll = new[] { "EnableCandidateProfile==false", "ThresholdMode!=Manual", "ThresholdMode!=ReferenceStats" },
@@ -120,6 +123,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
     HiddenWhenAll = new[] { "NormalizationMode!=ClaheLocalMean" },
     IgnoredWhenAll = new[] { "NormalizationMode!=ClaheLocalMean" },
     ReasonCode = "SURFACE_DEFECT_CLAHE_ONLY_IN_CLAHE_NORMALIZATION")]
+// CNF 规则语义：Disabled = (ThresholdMode!=ReferenceStats) && (ThresholdMode!=Auto || Method!=ReferenceDiff)，
+// 取反得 Active = (ThresholdMode==ReferenceStats) || (ThresholdMode==Auto && Method==ReferenceDiff)，
+// 与 ResolveThresholdMode(method, thresholdMode) == "ReferenceStats" 严格一致。
 [OperatorParameterRule(
     "ReferenceStatsSigma",
     DisabledWhenAll = new[] { "ThresholdMode!=ReferenceStats" },
@@ -335,6 +341,11 @@ public class SurfaceDefectDetectionOperator : OperatorBase
                 responseMean.Val0,
                 responseStdDev.Val0);
 
+            using var localProminenceKernel =
+                shapeStatsFilter && compactNoiseAreaMax > 0 && minLocalResponseProminence > 0.0
+                    ? Cv2.GetStructuringElement(MorphShapes.Rect, new Size(9, 9))
+                    : null;
+
             foreach (var contour in contours)
             {
                 var area = Cv2.ContourArea(contour);
@@ -373,13 +384,14 @@ public class SurfaceDefectDetectionOperator : OperatorBase
                     continue;
                 }
 
-                if (shapeStatsFilter &&
+                if (localProminenceKernel is not null &&
                     !AcceptComponentByLocalResponseProminence(
                         response,
                         contour,
                         area,
                         compactNoiseAreaMax,
                         minLocalResponseProminence,
+                        localProminenceKernel,
                         out _,
                         out _,
                         out _))
@@ -774,23 +786,57 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         }
     }
 
-    private static (double Low, double High) EstimateFloatPercentiles(Mat values32f, double lowPercentile, double highPercentile)
+    internal static unsafe (double Low, double High) EstimateFloatPercentiles(
+        Mat values32f,
+        double lowPercentile,
+        double highPercentile)
     {
-        var stride = SurfaceDefectDetectionCore.ComputeSamplingStride(values32f.Rows, values32f.Cols);
-        var estimatedCount = (int)Math.Min((long)values32f.Rows * values32f.Cols, 262_144L);
-        var values = new List<float>(Math.Max(0, estimatedCount));
-        for (var y = 0; y < values32f.Rows; y += stride)
+        if (values32f.Type() != MatType.CV_32FC1)
         {
-            for (var x = 0; x < values32f.Cols; x += stride)
+            throw new ArgumentException("Expected a single-channel 32-bit float image.", nameof(values32f));
+        }
+
+        var rows = values32f.Rows;
+        var cols = values32f.Cols;
+        if (rows <= 0 || cols <= 0 || values32f.Data == IntPtr.Zero)
+        {
+            return (double.NaN, double.NaN);
+        }
+
+        var stride = SurfaceDefectDetectionCore.ComputeSamplingStride(rows, cols);
+        var sampledRows = (rows + stride - 1) / stride;
+        var sampledCols = (cols + stride - 1) / stride;
+        var estimatedCount = (int)Math.Min((long)sampledRows * sampledCols, 1_048_576L);
+        var values = new List<float>(Math.Max(0, estimatedCount));
+
+        for (var y = 0; y < rows; y += stride)
+        {
+            var rowSpan = new ReadOnlySpan<float>(values32f.Ptr(y).ToPointer(), cols);
+            if (stride == 1)
             {
-                var value = values32f.At<float>(y, x);
-                if (float.IsFinite(value))
+                for (var x = 0; x < rowSpan.Length; x++)
                 {
-                    values.Add(value);
+                    var value = rowSpan[x];
+                    if (float.IsFinite(value))
+                    {
+                        values.Add(value);
+                    }
+                }
+            }
+            else
+            {
+                for (var x = 0; x < rowSpan.Length; x += stride)
+                {
+                    var value = rowSpan[x];
+                    if (float.IsFinite(value))
+                    {
+                        values.Add(value);
+                    }
                 }
             }
         }
 
+        GC.KeepAlive(values32f);
         return SurfaceDefectDetectionCore.ComputeFloatPercentiles(values, lowPercentile, highPercentile);
     }
 
@@ -914,6 +960,7 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         double area,
         int compactNoiseAreaMax,
         double minLocalResponseProminence,
+        Mat ringDilateKernel,
         out double componentMean,
         out double ringMean,
         out double peakProminence)
@@ -941,9 +988,8 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         componentMean = Cv2.Mean(responseRoi, mask).Val0;
         Cv2.MinMaxLoc(responseRoi, out _, out var componentPeak, out _, out _, mask);
 
-        using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(9, 9));
         using var dilated = new Mat();
-        Cv2.Dilate(mask, dilated, kernel);
+        Cv2.Dilate(mask, dilated, ringDilateKernel);
         using var ring = new Mat();
         Cv2.Subtract(dilated, mask, ring);
         if (Cv2.CountNonZero(ring) <= 0)
@@ -1116,7 +1162,7 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             : OperatorImageDepthHelper.ResolveThresholdToNativeRange(response, computedByte);
     }
 
-    private static int[] BuildByteHistogram(Mat image)
+    internal static unsafe int[] BuildByteHistogram(Mat image)
     {
         if (image.Type() != MatType.CV_8UC1)
         {
@@ -1124,14 +1170,35 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         }
 
         var histogram = new int[256];
-        for (var y = 0; y < image.Rows; y++)
+        var rows = image.Rows;
+        var cols = image.Cols;
+        if (rows <= 0 || cols <= 0 || image.Data == IntPtr.Zero)
         {
-            for (var x = 0; x < image.Cols; x++)
+            return histogram;
+        }
+
+        if (image.IsContinuous())
+        {
+            var ptr = (byte*)image.Data.ToPointer();
+            var total = (long)rows * cols;
+            for (long i = 0; i < total; i++)
             {
-                histogram[image.At<byte>(y, x)]++;
+                histogram[ptr[i]]++;
+            }
+        }
+        else
+        {
+            for (var y = 0; y < rows; y++)
+            {
+                var row = (byte*)image.Ptr(y).ToPointer();
+                for (var x = 0; x < cols; x++)
+                {
+                    histogram[row[x]]++;
+                }
             }
         }
 
+        GC.KeepAlive(image);
         return histogram;
     }
 }

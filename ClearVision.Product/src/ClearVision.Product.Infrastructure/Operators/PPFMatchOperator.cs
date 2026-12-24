@@ -136,7 +136,8 @@ public sealed class PPFMatchOperator : OperatorBase
                     modelRefStride: parameters.ModelRefStride,
                     ransacIterations: parameters.RansacIterations,
                     inlierThreshold: parameters.InlierThreshold,
-                    minInliers: parameters.MinInliers),
+                    minInliers: parameters.MinInliers,
+                    cancellationToken: cancellationToken),
                 cancellationToken);
         }
         catch (OperationCanceledException)

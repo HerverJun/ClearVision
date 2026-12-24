@@ -56,7 +56,7 @@
 | `SigmaY` | Y方向Sigma | `double` | 0 | [0, 10] | Yes | 仅高斯滤波生效的垂直 Y 方向高斯核标准差（单位 px，范围 0.0~10.0）；设为 0 时由 OpenCV 自动取与 SigmaX 相同的值。 |
 | `BorderType` | 边界类型 | `enum` | 4 | 0/常量填充(Constant)；1/边缘复制(Replicate)；2/镜像反射(Reflect)；4/默认反射(Default) | Yes | 非中值滤波模式下的图像边界外推方式（对应 OpenCV BorderTypes 整数值，仅允许 0/1/2/4）。 |
 | `Diameter` | 双边直径 | `int` | 9 | [1, 25] | Yes | 仅双边滤波生效的像素邻域直径（单位 px，范围 1~25）；执行时自动规范化为不小于 3 的奇数有效直径。 |
-| `SigmaColor` | 双边色彩Sigma | `double` | 75 | [1, 255] | Yes | 仅双边滤波生效的色彩/灰阶值域高斯标准差（范围 1~255），值越大允许跨越大色差进行平滑混合。 |
+| `SigmaColor` | 双边色彩Sigma | `double` | 75 | [0.001, 255] | Yes | 仅双边滤波生效的色彩/灰阶值域高斯标准差（范围 0.001~255，支持 [0, 1] 归一化浮点图保边），值越大允许跨越大色差进行平滑混合。 |
 | `SigmaSpace` | 双边空间Sigma | `double` | 75 | [1, 255] | Yes | 仅双边滤波生效的空间距离高斯标准差（单位 px，范围 1~255），控制邻域坐标距离对平滑权重的影响。 |
 
 ## 输入/输出端口 / Input/Output Ports
@@ -117,7 +117,7 @@
 | `Image` | - | `FILTERING_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`43D9FF275610CD2D76C112F32D56485FCB644C37A0ACEFBEE94BC1509BA040B7`
+- 组合指纹 (Generation Fingerprint)：`1D3E5FEFAAB870F32F2B451F9A9EFEB073DE53DC62C650DBF59A0D2F95F47A29`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterCore`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel`
@@ -159,4 +159,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.3.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

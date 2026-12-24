@@ -90,6 +90,8 @@ public class LocalDeformableMatchingOperator : OperatorBase
 {
     private const int TemplateCacheCapacity = 10;
     private const double OcclusionDifferenceThreshold = 32.0;
+    private const int MinPyramidLevelDimension = 8;
+    private const int MinNextPyramidLevelDimension = 4;
     public override OperatorType OperatorType => OperatorType.LocalDeformableMatching;
 
     // Template cache.
@@ -263,12 +265,17 @@ public class LocalDeformableMatchingOperator : OperatorBase
             MlsLambda = tpsLambda,
             OcclusionThreshold = occlusionThreshold
         };
-        var currentLevel = pyramidLevels - 1;
+        var requestedLevels = Math.Min(pyramidLevels, template.Pyramid.Count);
+        if (requestedLevels <= 0)
+        {
+            result.FailureReason = "Template pyramid is empty.";
+            return result;
+        }
 
-        // Build the search image pyramid.
-        var searchPyramid = BuildImagePyramid(searchImage, pyramidLevels);
+        // Build the search image pyramid bounded by the template's actual available levels.
+        var searchPyramid = BuildImagePyramid(searchImage, requestedLevels);
 
-        // Iterate from coarse to fine.
+        // Iterate from coarse to fine using the aligned available levels of both pyramids.
         Mat? currentHomography = null;
         Point2f[]? controlPoints = null;
         Point2f[]? deformedPoints = null;
@@ -276,6 +283,14 @@ public class LocalDeformableMatchingOperator : OperatorBase
         var bestVerifiedInlierRatio = 0.0;
         try
         {
+            var effectiveLevels = Math.Min(searchPyramid.Count, template.Pyramid.Count);
+            if (effectiveLevels <= 0)
+            {
+                result.FailureReason = "Image pyramid is empty.";
+                return result;
+            }
+
+            var currentLevel = effectiveLevels - 1;
             for (var level = currentLevel; level >= 0; level--)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -285,12 +300,6 @@ public class LocalDeformableMatchingOperator : OperatorBase
 
                 // Scale control points to the current pyramid level.
                 var scale = Math.Pow(2, level);
-                if (controlPoints == null)
-                {
-                    // Initialize a uniform control grid.
-                    controlPoints = InitializeControlPoints(
-                        levelTemplate.Width, levelTemplate.Height, tpsGridSize);
-                }
 
                 // Feature matching.
                 var (matches, templateKpts, searchKpts) = MatchFeaturesAtLevel(
@@ -324,6 +333,13 @@ public class LocalDeformableMatchingOperator : OperatorBase
                         result.FailureReason = "Failed to estimate initial rigid transform";
                         return result;
                     }
+                }
+
+                if (controlPoints == null)
+                {
+                    // Initialize a uniform control grid matched to the level where registration first succeeds.
+                    controlPoints = InitializeControlPoints(
+                        levelTemplate.Width, levelTemplate.Height, tpsGridSize);
                 }
 
                 // Refine the MLS deformation.
@@ -704,6 +720,18 @@ public class LocalDeformableMatchingOperator : OperatorBase
         };
     }
 
+    internal static bool CanDownsamplePyramidLevel(int width, int height)
+    {
+        if (width <= MinPyramidLevelDimension || height <= MinPyramidLevelDimension)
+        {
+            return false;
+        }
+
+        var nextWidth = (width + 1) / 2;
+        var nextHeight = (height + 1) / 2;
+        return nextWidth >= MinNextPyramidLevelDimension && nextHeight >= MinNextPyramidLevelDimension;
+    }
+
     private TemplateData BuildTemplatePyramid(Mat templateImage, int levels)
     {
         var data = new TemplateData
@@ -724,26 +752,51 @@ public class LocalDeformableMatchingOperator : OperatorBase
                 // 提取特征
                 using var orb = ORB.Create(1000, 1.2f, 8);
                 KeyPoint[] keypoints;
-                var descriptors = new Mat();
-                orb.DetectAndCompute(gray, null, out keypoints, descriptors);
-
-                data.Pyramid.Add(new PyramidLevel
+                Mat? descriptors = new Mat();
+                Mat? levelImage = null;
+                try
                 {
-                    Image = currentImage.Clone(),
-                    KeyPoints = keypoints,
-                    Descriptors = descriptors,
-                    Width = currentImage.Width,
-                    Height = currentImage.Height,
-                    Scale = Math.Pow(2, i)
-                });
+                    orb.DetectAndCompute(gray, null, out keypoints, descriptors);
+                    levelImage = currentImage.Clone();
+                    data.Pyramid.Add(new PyramidLevel
+                    {
+                        Image = levelImage,
+                        KeyPoints = keypoints,
+                        Descriptors = descriptors,
+                        Width = levelImage.Width,
+                        Height = levelImage.Height,
+                        Scale = Math.Pow(2, i)
+                    });
+                    levelImage = null;
+                    descriptors = null;
+                }
+                finally
+                {
+                    levelImage?.Dispose();
+                    descriptors?.Dispose();
+                }
 
-                // Downsample.
+                // Downsample only while dimensions remain safely above the pyramid floor.
                 if (i < levels - 1)
                 {
-                    using var nextImage = new Mat();
-                    Cv2.PyrDown(currentImage, nextImage);
+                    if (!CanDownsamplePyramidLevel(currentImage.Width, currentImage.Height))
+                    {
+                        break;
+                    }
+
+                    var nextImage = new Mat();
+                    try
+                    {
+                        Cv2.PyrDown(currentImage, nextImage);
+                    }
+                    catch
+                    {
+                        nextImage.Dispose();
+                        throw;
+                    }
+
                     currentImage.Dispose();
-                    currentImage = nextImage.Clone();
+                    currentImage = nextImage;
                 }
             }
         }
@@ -762,18 +815,45 @@ public class LocalDeformableMatchingOperator : OperatorBase
 
     private List<Mat> BuildImagePyramid(Mat image, int levels)
     {
-        var pyramid = new List<Mat> { image.Clone() };
-        var current = image;
-
-        for (int i = 1; i < levels; i++)
+        var pyramid = new List<Mat>();
+        try
         {
-            using var next = new Mat();
-            Cv2.PyrDown(current, next);
-            pyramid.Add(next.Clone());
-            current = pyramid.Last();
-        }
+            pyramid.Add(image.Clone());
+            var current = pyramid[0];
 
-        return pyramid;
+            for (var i = 1; i < levels; i++)
+            {
+                if (!CanDownsamplePyramidLevel(current.Width, current.Height))
+                {
+                    break;
+                }
+
+                var next = new Mat();
+                try
+                {
+                    Cv2.PyrDown(current, next);
+                }
+                catch
+                {
+                    next.Dispose();
+                    throw;
+                }
+
+                pyramid.Add(next);
+                current = next;
+            }
+
+            return pyramid;
+        }
+        catch
+        {
+            foreach (var level in pyramid)
+            {
+                level.Dispose();
+            }
+
+            throw;
+        }
     }
 
     private Point2f[] InitializeControlPoints(int width, int height, int gridSize)

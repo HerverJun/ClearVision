@@ -427,6 +427,75 @@ public class LocalDeformableMatchingOperatorTests
         Convert.ToDouble(resParallel.OutputData["Score"]).Should().BeApproximately(Convert.ToDouble(resSerial.OutputData["Score"]), 1e-6);
     }
 
+    [Theory]
+    [InlineData(20, 20, true)]
+    [InlineData(10, 10, true)]
+    [InlineData(9, 9, true)]
+    [InlineData(8, 8, false)]
+    [InlineData(5, 5, false)]
+    [InlineData(20, 8, false)]
+    [InlineData(8, 20, false)]
+    [InlineData(4, 4, false)]
+    [InlineData(0, 16, false)]
+    public void CanDownsamplePyramidLevel_ShouldEnforceMinimumDimensionFloor(int width, int height, bool expected)
+    {
+        LocalDeformableMatchingOperator.CanDownsamplePyramidLevel(width, height).Should().Be(expected);
+    }
+
+    [WindowsOnlyFact]
+    public async Task ExecuteAsync_WithSmall20x20TemplateAndPyramidLevels6_ShouldClampPyramidSafelyWithoutException()
+    {
+        using var template = new Mat(20, 20, MatType.CV_8UC3, Scalar.Black);
+        Cv2.Rectangle(template, new Rect(2, 2, 7, 7), Scalar.White, -1);
+        Cv2.Circle(template, new Point(14, 6), 3, new Scalar(200, 200, 200), -1);
+        Cv2.Line(template, new Point(2, 17), new Point(17, 11), Scalar.White, 2);
+
+        using var scene = new Mat(160, 160, MatType.CV_8UC3, Scalar.Black);
+        using (var patch = new Mat(scene, new Rect(64, 64, template.Width, template.Height)))
+        {
+            template.CopyTo(patch);
+        }
+
+        // Verify BuildImagePyramid stops before dimensions collapse below 4x4 (20 -> 10 -> 5 = 3 levels).
+        var buildImagePyramidMethod = typeof(LocalDeformableMatchingOperator).GetMethod(
+            "BuildImagePyramid",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        buildImagePyramidMethod.Should().NotBeNull();
+        var smallPyramid = (List<Mat>)buildImagePyramidMethod!.Invoke(_operator, new object[] { template, 6 })!;
+        try
+        {
+            smallPyramid.Count.Should().Be(3);
+            smallPyramid.Should().OnlyContain(level => level.Width >= 4 && level.Height >= 4);
+        }
+        finally
+        {
+            foreach (var level in smallPyramid)
+            {
+                level.Dispose();
+            }
+        }
+
+        var op = new Operator("LocalDeformableMatching_SmallTemplateHighLevels", OperatorType.LocalDeformableMatching, 0, 0);
+        op.Parameters.Add(TestHelpers.CreateParameter("PyramidLevels", 6, "int"));
+        op.Parameters.Add(TestHelpers.CreateParameter("MinMatchScore", 0.2, "double"));
+        op.Parameters.Add(TestHelpers.CreateParameter("CandidateThreshold", 0.2, "double"));
+
+        using var sceneWrapper = new ImageWrapper(scene.Clone());
+        using var templateWrapper = new ImageWrapper(template.Clone());
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = sceneWrapper,
+            ["Template"] = templateWrapper
+        });
+        using var outputImage = result.OutputData?["Image"] as IDisposable;
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData.Should().ContainKeys("Image", "IsMatch", "MatchCount", "FailureReason");
+        result.OutputData!["FailureReason"].Should().BeOfType<string>()
+            .Which.Should().NotStartWith("Exception:");
+    }
+
     private static Mat CreatePatternTemplate()
     {
         var template = new Mat(120, 120, MatType.CV_8UC3, Scalar.Black);

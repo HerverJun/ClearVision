@@ -107,7 +107,7 @@ public sealed class ImageDepthFailureEvidenceTests
         var result = await executor.ExecuteAsync(op, CreateImageInputs(source));
 
         result.IsSuccess.Should().BeTrue(result.ErrorMessage);
-        Convert.ToDouble(result.OutputData!["Score"]).Should().BeApproximately(32768.0, 1e-9);
+        Convert.ToDouble(result.OutputData!["Score"]).Should().BeApproximately(65536.0, 1e-9);
         Convert.ToBoolean(result.OutputData["DecisionReady"]).Should().BeFalse();
         result.OutputData.Should().NotContainKey("IsSharp");
     }
@@ -130,7 +130,7 @@ public sealed class ImageDepthFailureEvidenceTests
         var result = await executor.ExecuteAsync(op, CreateImageInputs(source));
 
         result.IsSuccess.Should().BeTrue(result.ErrorMessage);
-        Convert.ToDouble(result.OutputData!["Score"]).Should().BeApproximately(0.5, 1e-9);
+        Convert.ToDouble(result.OutputData!["Score"]).Should().BeApproximately(2.0, 1e-9);
         Convert.ToBoolean(result.OutputData["DecisionReady"]).Should().BeFalse();
         result.OutputData.Should().NotContainKey("IsSharp");
     }

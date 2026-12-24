@@ -535,4 +535,196 @@ public class StereoCalibrationOperatorTests
             }
         }
     }
+
+    [Fact]
+    public void CalculateEpipolarError_WithStrongRadialDistortion_ShouldUndistortPointsBelowPointOnePixel()
+    {
+        using var k1 = CreateCameraMatrix(800.0, 800.0, 400.0, 300.0);
+        using var k2 = CreateCameraMatrix(810.0, 805.0, 405.0, 295.0);
+        using var d1 = CreateDistCoeffs(-0.25, 0.04, 0.001, -0.001, 0.0);
+        using var d2 = CreateDistCoeffs(-0.25, 0.03, -0.001, 0.001, 0.0);
+        using var zeroDist = CreateDistCoeffs(0.0, 0.0, 0.0, 0.0, 0.0);
+
+        using var rvecStereo = CreateVec3dMat(0.02, -0.06, 0.01);
+        using var tvecStereo = CreateVec3dMat(-120.0, 4.0, 10.0);
+        using var rotation = new Mat();
+        Cv2.Rodrigues(rvecStereo, rotation);
+        using var fundamental = ComputeFundamentalMatrix(k1, k2, rotation, tvecStereo);
+
+        var objectPointViews = CreateWideStereoObjectPointViews();
+        using var zeroRvec = CreateVec3dMat(0.0, 0.0, 0.0);
+        using var zeroTvec = CreateVec3dMat(0.0, 0.0, 0.0);
+
+        var leftDistortedViews = new List<Point2f[]>(objectPointViews.Count);
+        var rightDistortedViews = new List<Point2f[]>(objectPointViews.Count);
+        foreach (var objectPoints in objectPointViews)
+        {
+            using var objMat = Mat.FromArray(objectPoints);
+            using var leftProj = new Mat();
+            using var rightProj = new Mat();
+            using var jacLeft = new Mat();
+            using var jacRight = new Mat();
+
+            Cv2.ProjectPoints(objMat, zeroRvec, zeroTvec, k1, d1, leftProj, jacLeft, 0.0);
+            Cv2.ProjectPoints(objMat, rvecStereo, tvecStereo, k2, d2, rightProj, jacRight, 0.0);
+
+            leftDistortedViews.Add(ReadPoint2fVector(leftProj));
+            rightDistortedViews.Add(ReadPoint2fVector(rightProj));
+        }
+
+        // 使用真实内参与 k1 = -0.25 强畸变系数去畸变后，双向对称极线误差必须远小于 0.1 px
+        var undistortedEpipolarError = StereoCalibrationOperator.CalculateEpipolarError(
+            leftDistortedViews,
+            rightDistortedViews,
+            k1,
+            d1,
+            k2,
+            d2,
+            fundamental);
+
+        double.IsFinite(undistortedEpipolarError).Should().BeTrue();
+        undistortedEpipolarError.Should().BeLessThan(0.1);
+
+        // 对照验证：未去畸变（零畸变系数）时该强畸变场景极线误差必然显著大于 1.0 px（修复前必红）
+        var rawDistortedEpipolarError = StereoCalibrationOperator.CalculateEpipolarError(
+            leftDistortedViews,
+            rightDistortedViews,
+            k1,
+            zeroDist,
+            k2,
+            zeroDist,
+            fundamental);
+
+        rawDistortedEpipolarError.Should().BeGreaterThan(1.0);
+    }
+
+    [Fact]
+    public void CalculateEpipolarError_WithAsymmetricFocalLengthsAndDegenerateF_ShouldComputeSymmetricDistanceAndGuardZeroDenom()
+    {
+        // K1(fy=400), K2(fy=800), R=I, T=[-100, 0, 0]：
+        // 右点相对左光心沿 Y 方向偏移 +2.0 px 时，d(p_r, F*p_l) = 2.0 px，d(p_l, F^T*p_r) = 1.0 px，
+        // 双向对称极线距精确等于 (2.0 + 1.0) / 2.0 = 1.5 px（修复前单向距离返回 2.0 px）。
+        using var k1 = CreateCameraMatrix(400.0, 400.0, 320.0, 240.0);
+        using var k2 = CreateCameraMatrix(800.0, 800.0, 320.0, 240.0);
+        using var zeroDist = CreateDistCoeffs(0.0, 0.0, 0.0, 0.0, 0.0);
+        using var identity = Mat.Eye(3, 3, MatType.CV_64FC1).ToMat();
+        using var translation = CreateVec3dMat(-100.0, 0.0, 0.0);
+        using var fundamental = ComputeFundamentalMatrix(k1, k2, identity, translation);
+
+        var leftViews = new List<Point2f[]> { new[] { new Point2f(320f, 240f) } };
+        var rightViews = new List<Point2f[]> { new[] { new Point2f(320f, 242f) } };
+
+        var symmetricError = StereoCalibrationOperator.CalculateEpipolarError(
+            leftViews,
+            rightViews,
+            k1,
+            zeroDist,
+            k2,
+            zeroDist,
+            fundamental);
+
+        symmetricError.Should().BeApproximately(1.5, 1e-6);
+
+        // 退化基础矩阵（全零）必须安全返回 PositiveInfinity 而非 NaN
+        using var degenerateF = new Mat(3, 3, MatType.CV_64FC1, Scalar.All(0));
+        var degenerateError = StereoCalibrationOperator.CalculateEpipolarError(
+            leftViews,
+            rightViews,
+            k1,
+            zeroDist,
+            k2,
+            zeroDist,
+            degenerateF);
+
+        double.IsPositiveInfinity(degenerateError).Should().BeTrue();
+    }
+
+    private static Mat CreateDistCoeffs(double k1, double k2, double p1, double p2, double k3)
+    {
+        var dist = new Mat(1, 5, MatType.CV_64FC1, Scalar.All(0));
+        dist.Set(0, 0, k1);
+        dist.Set(0, 1, k2);
+        dist.Set(0, 2, p1);
+        dist.Set(0, 3, p2);
+        dist.Set(0, 4, k3);
+        return dist;
+    }
+
+    private static Mat CreateVec3dMat(double x, double y, double z)
+    {
+        var mat = new Mat(3, 1, MatType.CV_64FC1);
+        mat.Set(0, 0, x);
+        mat.Set(1, 0, y);
+        mat.Set(2, 0, z);
+        return mat;
+    }
+
+    private static Mat ComputeFundamentalMatrix(Mat k1, Mat k2, Mat rotation, Mat translation)
+    {
+        using var tSkew = new Mat(3, 3, MatType.CV_64FC1, Scalar.All(0));
+        var tx = translation.At<double>(0, 0);
+        var ty = translation.At<double>(1, 0);
+        var tz = translation.At<double>(2, 0);
+        tSkew.Set(0, 1, -tz);
+        tSkew.Set(0, 2, ty);
+        tSkew.Set(1, 0, tz);
+        tSkew.Set(1, 2, -tx);
+        tSkew.Set(2, 0, -ty);
+        tSkew.Set(2, 1, tx);
+
+        using var k1Inv = new Mat();
+        using var k2Inv = new Mat();
+        using var k2InvT = new Mat();
+        Cv2.Invert(k1, k1Inv);
+        Cv2.Invert(k2, k2Inv);
+        Cv2.Transpose(k2Inv, k2InvT);
+
+        using var essential = Multiply3x3(tSkew, rotation);
+        using var k2InvTEssential = Multiply3x3(k2InvT, essential);
+        return Multiply3x3(k2InvTEssential, k1Inv);
+    }
+
+    private static Mat Multiply3x3(Mat a, Mat b)
+    {
+        var result = new Mat(3, 3, MatType.CV_64FC1, Scalar.All(0));
+        for (var r = 0; r < 3; r++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                var sum = 0.0;
+                for (var k = 0; k < 3; k++)
+                {
+                    sum += a.At<double>(r, k) * b.At<double>(k, c);
+                }
+
+                result.Set(r, c, sum);
+            }
+        }
+
+        return result;
+    }
+
+    private static List<Point3f[]> CreateWideStereoObjectPointViews()
+    {
+        var depths = new[] { 460f, 540f, 620f };
+        var views = new List<Point3f[]>(depths.Length);
+        foreach (var baseZ in depths)
+        {
+            var points = new List<Point3f>(35);
+            for (var row = -2; row <= 2; row++)
+            {
+                for (var col = -3; col <= 3; col++)
+                {
+                    var x = col * 60f;
+                    var y = row * 60f;
+                    var z = baseZ + col * 5f - row * 4f;
+                    points.Add(new Point3f(x, y, z));
+                }
+            }
+
+            views.Add(points.ToArray());
+        }
+
+        return views;
+    }
 }
