@@ -261,6 +261,86 @@ public sealed class StationPackageStoreTests
         }
     }
 
+    [Fact]
+    public async Task ImportRuntimePackageAsync_WhenLegacyFlowIsRepaired_ShouldUpdatePackageJsonAndPassValidator()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ClearVisionStationLegacyRepairPackageTests", Guid.NewGuid().ToString("N"));
+        var dbPath = Path.Combine(root, "vision.db");
+        var runtimeRoot = Path.Combine(root, "legacy-runtime-package");
+        Directory.CreateDirectory(root);
+
+        try
+        {
+            await CreateRuntimePackageRootAsync(runtimeRoot, "pkg-repaired-legacy");
+
+            var factory = new OperatorFactory();
+            var repairedFlow = new OperatorFlowDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "Repaired flow after admission",
+                Operators =
+                [
+                    CreateOperator(factory, OperatorType.ResultJudgment)
+                ],
+                Connections = []
+            }.WithStringDecisionBinding();
+            var repairedFlowJson = JsonSerializer.Serialize(repairedFlow, JsonOptions);
+            var repairedEntity = repairedFlow.ToEntity();
+            var repairedFlowHash = ExecutionFlowIdentity.ComputeFlowHash(repairedEntity);
+            var repairedDecisionHash = ExecutionFlowIdentity.ComputeDecisionConfigurationHash(repairedEntity.DecisionConfiguration);
+
+            var admissionGate = Substitute.For<IWorkflowArtifactAdmissionGate>();
+            admissionGate.InspectJson(Arg.Any<string>(), Arg.Any<string>())
+                .Returns(new WorkflowArtifactAdmissionResult
+                {
+                    Disposition = WorkflowArtifactAdmissionDisposition.RepairableLegacy,
+                    Flow = repairedFlow,
+                    Entity = repairedEntity,
+                    Report = new WorkflowQuarantineReport
+                    {
+                        CanRun = true,
+                        CanExport = true,
+                        CanSyncStation = true
+                    }
+                });
+
+            await using (var provider = new ServiceCollection()
+                .AddLogging()
+                .AddDbContext<VisionDbContext>(options => options.UseSqlite($"Data Source={dbPath}"))
+                .AddSingleton<StationPackageStore>()
+                .AddSingleton<RuntimePackageValidator>()
+                .AddSingleton<RuntimePackageLoader>()
+                .AddSingleton(admissionGate)
+                .BuildServiceProvider())
+            {
+                await using (var scope = provider.CreateAsyncScope())
+                {
+                    await scope.ServiceProvider.GetRequiredService<VisionDbContext>().Database.EnsureCreatedAsync();
+                }
+
+                var store = provider.GetRequiredService<StationPackageStore>();
+                var manifest = await store.ImportRuntimePackageAsync(runtimeRoot, "tester", CancellationToken.None);
+                manifest.FlowHash.Should().Be(repairedFlowHash);
+
+                var extractRoot = Path.Combine(root, "extract-repaired");
+                ZipFile.ExtractToDirectory(store.GetPackagePath(manifest.PackageId)!, extractRoot);
+                var extractedRuntimeRoot = Path.Combine(extractRoot, "package");
+
+                var loaded = await provider.GetRequiredService<RuntimePackageLoader>().LoadAsync(extractedRuntimeRoot);
+                loaded.Manifest.FlowHash.Should().Be(repairedFlowHash);
+                loaded.Manifest.DecisionConfigurationHash.Should().Be(repairedDecisionHash);
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(root))
+            {
+                DeleteDirectoryWithRetry(root);
+            }
+        }
+    }
+
     private static async Task CreateRuntimePackageRootAsync(string runtimeRoot, string packageId)
     {
         Directory.CreateDirectory(runtimeRoot);

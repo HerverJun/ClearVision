@@ -238,7 +238,7 @@ public sealed class StationPackageDeploymentServiceTests
                 ]
             });
 
-            await using var runtimeHost = new RuntimeHost(
+            await using var runtimeHost = RuntimeHost.CreateForDirectExecution(
                 CreateValidatingFlowExecutionService(),
                 loader,
                 new RuntimeResultNormalizer(),
@@ -294,7 +294,7 @@ public sealed class StationPackageDeploymentServiceTests
             });
 
             var loader = new RuntimePackageLoader(new RuntimePackageValidator(), NullLogger<RuntimePackageLoader>.Instance);
-            await using var runtimeHost = new RuntimeHost(
+            await using var runtimeHost = RuntimeHost.CreateForDirectExecution(
                 CreateValidatingFlowExecutionService(),
                 loader,
                 new RuntimeResultNormalizer(),
@@ -319,6 +319,55 @@ public sealed class StationPackageDeploymentServiceTests
             runtimeHost.LoadedPackage.Should().NotBeNull();
             runtimeHost.LoadedPackage!.AssetContext.TryGetCalibrationBundleByAssetId(assetId, out var asset).Should().BeTrue();
             asset.BundleId.Should().Be(bundleId);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task TrimArchiveDirectories_ShouldKeepOnlyLatestFiveArchives()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ClearVisionPackageArchiveTrimTests", Guid.NewGuid().ToString("N"));
+        var archiveRoot = Path.Combine(root, "archive");
+        Directory.CreateDirectory(archiveRoot);
+        try
+        {
+            for (var i = 1; i <= 8; i++)
+            {
+                var dir = Path.Combine(archiveRoot, $"pkg-2026010100000{i}");
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "marker.txt"), i.ToString());
+                Directory.SetLastWriteTimeUtc(dir, DateTime.UtcNow.AddMinutes(i));
+            }
+
+            var loader = new RuntimePackageLoader(new RuntimePackageValidator(), NullLogger<RuntimePackageLoader>.Instance);
+            await using var runtimeHost = RuntimeHost.CreateForDirectExecution(
+                CreateValidatingFlowExecutionService(),
+                loader,
+                new RuntimeResultNormalizer(),
+                NullLogger<RuntimeHost>.Instance);
+            var service = new StationPackageDeploymentService(
+                Options.Create(new StationSyncOptions
+                {
+                    PackageDirectory = root,
+                    StudioHubUrl = "http://localhost/hubs/station-ingest"
+                }),
+                runtimeHost,
+                new StationLocalSettingsStore(Path.Combine(root, "settings")),
+                new StationSiteProfileStore(Path.Combine(root, "station")),
+                NullLogger<StationPackageDeploymentService>.Instance);
+
+            var trimMethod = typeof(StationPackageDeploymentService).GetMethod(
+                "TrimArchiveDirectories",
+                BindingFlags.NonPublic | BindingFlags.Instance)!;
+            trimMethod.Invoke(service, [archiveRoot, 5]);
+
+            Directory.GetDirectories(archiveRoot).Length.Should().Be(5);
         }
         finally
         {

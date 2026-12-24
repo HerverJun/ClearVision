@@ -434,6 +434,146 @@ public sealed class StationSyncHostedServiceTests
         }
     }
 
+    [Fact]
+    public async Task NextReconnectBackoffDelay_ShouldEscalateAndNeverReturnZero()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ClearVisionStationSyncBackoffTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            await using var fixture = CreateFixture(root, outboundQueueCapacity: 4);
+            var delays = Enumerable.Range(0, 7)
+                .Select(_ => fixture.Service.NextReconnectBackoffDelay())
+                .ToList();
+
+            delays.Should().AllSatisfy(delay => delay.Should().BeGreaterThan(TimeSpan.Zero));
+            delays[0].Should().Be(TimeSpan.FromSeconds(1));
+            delays[1].Should().Be(TimeSpan.FromSeconds(2));
+            delays[^1].Should().Be(TimeSpan.FromSeconds(30));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ReportCommandAsync_ShouldTruncateOversizedMessageAndErrorDetailToPreventSignalRPoisonPill()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ClearVisionStationSyncPoisonPillTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var hubConnection = new RecordingStationHubConnection();
+        try
+        {
+            await using var fixture = CreateFixture(
+                root,
+                outboundQueueCapacity: 4,
+                connectionFactory: (_, _) => hubConnection);
+            var command = BuildCommand("cmd-oversize", StationCommandType.DeployPackage, "{}");
+            var hugeMessage = new string('M', 5_000);
+            var hugeErrorDetail = new string('E', 40_000);
+
+            var reportMethod = typeof(StationSyncHostedService).GetMethod(
+                "ReportCommandAsync",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await (Task)reportMethod.Invoke(
+                fixture.Service,
+                [command, StationCommandStatus.Failed, 100, hugeMessage, CancellationToken.None, "CommandFailed", hugeErrorDetail, true])!;
+
+            var reported = hubConnection.ReportedCommandResults.Should().ContainSingle().Subject;
+            reported.Message.Should().NotBeNull();
+            reported.Message!.Length.Should().BeLessThanOrEqualTo(2048);
+            reported.Message.Should().EndWith("...(truncated)");
+            reported.ErrorDetail.Should().NotBeNull();
+            reported.ErrorDetail!.Length.Should().BeLessThanOrEqualTo(8192);
+            reported.ErrorDetail.Should().EndWith("...(truncated)");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task TryPollAndExecuteCommandAsync_WhenCommandIsLongRunning_ShouldDispatchToBackgroundSlot()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ClearVisionStationSyncLongCommandTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var hubConnection = new RecordingStationHubConnection
+        {
+            NextCommand = BuildCommand("cmd-collect", StationCommandType.CollectLogs, "{}")
+        };
+        try
+        {
+            await using var fixture = CreateFixture(
+                root,
+                outboundQueueCapacity: 4,
+                connectionFactory: (_, _) => hubConnection);
+
+            var didWork = await InvokeTryPollAndExecuteCommandAsync(fixture.Service);
+            didWork.Should().BeTrue();
+            await fixture.Service.ActiveCommandTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+            hubConnection.ReportedCommandResults.Select(item => item.Status)
+                .Should().ContainInOrder(StationCommandStatus.Accepted, StationCommandStatus.Running, StationCommandStatus.Succeeded);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task BuildResultSyncDiagnostic_ShouldUseHighWaterThresholdAndRecoverAfterDropsDrain()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ClearVisionStationSyncBackpressureTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            await using var fixture = CreateFixture(root, outboundQueueCapacity: 10);
+            var buildDiagnostic = typeof(StationSyncHostedService).GetMethod(
+                "BuildResultSyncDiagnostic",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var emptyCommandSpool = new StationCommandResultSpoolHealth(0, 0, null, 0, false, false, null);
+
+            var singleQueued = ((string? Code, string? Message))buildDiagnostic.Invoke(
+                fixture.Service,
+                [1L, 0L, 0L, 0, 0L, 1024L, (0L, 0L), emptyCommandSpool])!;
+            singleQueued.Code.Should().BeNull();
+
+            var highWaterQueued = ((string? Code, string? Message))buildDiagnostic.Invoke(
+                fixture.Service,
+                [5L, 0L, 0L, 0, 0L, 1024L, (0L, 0L), emptyCommandSpool])!;
+            highWaterQueued.Code.Should().Be("StationResultBackpressure");
+
+            var firstDropped = ((string? Code, string? Message))buildDiagnostic.Invoke(
+                fixture.Service,
+                [0L, 1L, 2L, 0, 0L, 1024L, (0L, 0L), emptyCommandSpool])!;
+            firstDropped.Code.Should().Be("StationResultSpoolPersistFailed");
+
+            var recoveredAfterDrain = ((string? Code, string? Message))buildDiagnostic.Invoke(
+                fixture.Service,
+                [0L, 1L, 2L, 0, 0L, 1024L, (0L, 0L), emptyCommandSpool])!;
+            recoveredAfterDrain.Code.Should().BeNull();
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
     private static StationSyncHostedServiceFixture CreateFixture(
         string root,
         int outboundQueueCapacity,
@@ -462,7 +602,7 @@ public sealed class StationSyncHostedServiceTests
         flowExecution.ValidateSnapshot(Arg.Any<ExecutionSnapshot>())
             .Returns(new FlowValidationResult { IsValid = true });
 
-        var runtimeHost = new RuntimeHost(
+        var runtimeHost = RuntimeHost.CreateForDirectExecution(
             flowExecution,
             new RuntimePackageLoader(new RuntimePackageValidator(), NullLogger<RuntimePackageLoader>.Instance),
             new RuntimeResultNormalizer(),

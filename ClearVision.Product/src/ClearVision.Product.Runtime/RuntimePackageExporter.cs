@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
+using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Decisions;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -809,6 +810,8 @@ public sealed class RuntimePackageExporter
             ?? throw new RuntimePackageException("Unable to clone flow for runtime packaging.");
     }
 
+    private const int MaxSubGraphDepth = 16;
+
     private async Task<IReadOnlyList<RuntimeBundledAsset>> BundleFlowResourcesAsync(
         OperatorFlowDto flow,
         string packageRoot,
@@ -817,6 +820,34 @@ public sealed class RuntimePackageExporter
         var assets = new List<RuntimeBundledAsset>();
         var bundledBySource = new Dictionary<string, RuntimeBundledAsset>(StringComparer.OrdinalIgnoreCase);
         var (requiredModelIdsByCatalog, fullCatalogPaths) = CollectReferencedCatalogModelIds(flow);
+
+        await BundleFlowOperatorsAsync(
+            flow,
+            packageRoot,
+            requiredModelIdsByCatalog,
+            fullCatalogPaths,
+            bundledBySource,
+            assets,
+            depth: 0,
+            cancellationToken);
+
+        return assets;
+    }
+
+    private async Task BundleFlowOperatorsAsync(
+        OperatorFlowDto flow,
+        string packageRoot,
+        Dictionary<string, HashSet<string>> requiredModelIdsByCatalog,
+        HashSet<string> fullCatalogPaths,
+        Dictionary<string, RuntimeBundledAsset> bundledBySource,
+        List<RuntimeBundledAsset> assets,
+        int depth,
+        CancellationToken cancellationToken)
+    {
+        if (depth > MaxSubGraphDepth)
+        {
+            return;
+        }
 
         foreach (var op in flow.Operators)
         {
@@ -827,7 +858,36 @@ public sealed class RuntimePackageExporter
 
             foreach (var parameter in op.Parameters)
             {
+                if (op.Type == OperatorType.ForEach &&
+                    parameter.Name.Equals("SubGraph", StringComparison.OrdinalIgnoreCase))
+                {
+                    var originalSubGraphJson = NormalizeScalar(parameter.Value);
+                    if (TryDeserializeSubGraph(originalSubGraphJson, out var subFlow))
+                    {
+                        await BundleFlowOperatorsAsync(
+                            subFlow!,
+                            packageRoot,
+                            requiredModelIdsByCatalog,
+                            fullCatalogPaths,
+                            bundledBySource,
+                            assets,
+                            depth + 1,
+                            cancellationToken);
+                        var updatedSubGraphJson = JsonSerializer.Serialize(subFlow, RuntimeJson.SerializerOptions);
+                        parameter.Value = updatedSubGraphJson;
+                        var defaultSubGraphJson = NormalizeScalar(parameter.DefaultValue);
+                        if (!string.IsNullOrWhiteSpace(defaultSubGraphJson) &&
+                            string.Equals(defaultSubGraphJson, originalSubGraphJson, StringComparison.Ordinal))
+                        {
+                            parameter.DefaultValue = updatedSubGraphJson;
+                        }
+                    }
+
+                    continue;
+                }
+
                 if (inactiveParameters.Contains(parameter.Name) ||
+                    IsOutputFileParameter(op, parameter) ||
                     !LooksLikeFileParameter(parameter))
                 {
                     continue;
@@ -890,8 +950,6 @@ public sealed class RuntimePackageExporter
                 assets,
                 cancellationToken);
         }
-
-        return assets;
     }
 
     private static async Task WriteProjectAssetFilesAsync(
@@ -1016,7 +1074,7 @@ public sealed class RuntimePackageExporter
         var requiredModelIdsByCatalog = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var fullCatalogPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var op in flow.Operators)
+        foreach (var op in EnumerateOperatorsRecursive(flow))
         {
             var inactiveParameters = ResolveInactiveRuntimeParameters(op);
             var catalogParameter = op.Parameters.FirstOrDefault(parameter =>
@@ -1463,12 +1521,13 @@ public sealed class RuntimePackageExporter
 
     private IEnumerable<string> FindMissingResources(OperatorFlowDto flow)
     {
-        foreach (var op in flow.Operators)
+        foreach (var op in EnumerateOperatorsRecursive(flow))
         {
             var inactiveParameters = ResolveInactiveRuntimeParameters(op);
             foreach (var parameter in op.Parameters)
             {
                 if (inactiveParameters.Contains(parameter.Name) ||
+                    IsOutputFileParameter(op, parameter) ||
                     !LooksLikeFileParameter(parameter))
                 {
                     continue;
@@ -1490,7 +1549,7 @@ public sealed class RuntimePackageExporter
 
     private static IEnumerable<string> FindSecretLikeFields(OperatorFlowDto flow)
     {
-        foreach (var op in flow.Operators)
+        foreach (var op in EnumerateOperatorsRecursive(flow))
         {
             foreach (var parameter in op.Parameters)
             {
@@ -1517,6 +1576,74 @@ public sealed class RuntimePackageExporter
                     yield return $"{op.Name}.{parameter.Name}";
                 }
             }
+        }
+    }
+
+    private bool IsOutputFileParameter(OperatorDto op, ParameterDto parameter)
+    {
+        var metadata = _operatorFactory.GetMetadata(op.Type);
+        if (metadata != null &&
+            metadata.ParameterConstraints.Any(constraint =>
+                (string.Equals(constraint.ResourceKind, "output_file", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(constraint.ResourceKind, nameof(OperatorResourceKind.OutputFile), StringComparison.OrdinalIgnoreCase)) &&
+                constraint.Parameter.Equals(parameter.Name, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return (op.Type == OperatorType.ImageSave &&
+                (parameter.Name.Equals("Directory", StringComparison.OrdinalIgnoreCase) ||
+                 parameter.Name.Equals("FolderPath", StringComparison.OrdinalIgnoreCase))) ||
+               (op.Type == OperatorType.TextSave &&
+                parameter.Name.Equals("FilePath", StringComparison.OrdinalIgnoreCase)) ||
+               (op.Type == OperatorType.ResultOutput &&
+                parameter.Name.Equals("SaveToFile", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static IEnumerable<OperatorDto> EnumerateOperatorsRecursive(OperatorFlowDto flow, int depth = 0)
+    {
+        if (depth > MaxSubGraphDepth)
+        {
+            yield break;
+        }
+
+        foreach (var op in flow.Operators)
+        {
+            yield return op;
+
+            if (op.Type != OperatorType.ForEach)
+            {
+                continue;
+            }
+
+            var subGraphParam = op.Parameters.FirstOrDefault(p =>
+                p.Name.Equals("SubGraph", StringComparison.OrdinalIgnoreCase));
+            if (TryDeserializeSubGraph(NormalizeScalar(subGraphParam?.Value), out var subFlow))
+            {
+                foreach (var nested in EnumerateOperatorsRecursive(subFlow!, depth + 1))
+                {
+                    yield return nested;
+                }
+            }
+        }
+    }
+
+    private static bool TryDeserializeSubGraph(string? json, out OperatorFlowDto? subFlow)
+    {
+        subFlow = null;
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return false;
+        }
+
+        try
+        {
+            subFlow = JsonSerializer.Deserialize<OperatorFlowDto>(json, RuntimeJson.SerializerOptions);
+            return subFlow != null;
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 

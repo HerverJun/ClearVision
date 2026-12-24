@@ -567,6 +567,48 @@ public sealed class StationCommunicationSettingsStoreTests : IDisposable
         options.SharedToken.Should().Be("override-token");
     }
 
+    [Fact]
+    public void GetSettings_WhenStationUiOverridesSyncSettings_ShouldNotOverwriteOrThrow503()
+    {
+        var store = new StationCommunicationSettingsStore(_root);
+        var running = CreateRunningIngress();
+        var initialSave = store.SaveSettings(
+            new StationCommunicationSettingsUpdateRequest
+            {
+                Mode = "LocalLoopback",
+                Port = 5180
+            },
+            running);
+        initialSave.Success.Should().BeTrue();
+
+        var stationStore = new StationSyncSettingsStore(store.StationSyncSettingsPath, new StationSyncOptions());
+        stationStore.SaveConnectionSettings(new StationSyncConnectionSettings
+        {
+            Enabled = true,
+            StudioBaseUrl = "http://10.0.0.99:5000",
+            SharedToken = "remote-station-token"
+        });
+
+        var settings = store.GetSettings(running);
+        settings.Success.Should().BeTrue();
+        settings.Port.Should().Be(5180);
+        settings.Diagnostics.Should().Contain(message => message.Contains("手动独立配置"));
+
+        stationStore.Current.StudioBaseUrl.Should().Be("http://10.0.0.99:5000");
+        stationStore.Current.SharedToken.Should().Be("remote-station-token");
+
+        var reManagedSave = store.SaveSettings(
+            new StationCommunicationSettingsUpdateRequest
+            {
+                Mode = "LocalLoopback",
+                Port = 5181
+            },
+            running);
+        reManagedSave.Success.Should().BeTrue();
+        ReadGeneration(store.StudioSettingsPath).Should().Be(reManagedSave.Settings!.GenerationId);
+        ReadGeneration(store.StationSyncSettingsPath).Should().Be(reManagedSave.Settings.GenerationId);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root))

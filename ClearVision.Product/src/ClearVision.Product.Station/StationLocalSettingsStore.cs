@@ -88,9 +88,19 @@ public sealed class StationLocalSettingsStore
 
     public void UpdateLastGoodPackage(string packagePath)
     {
+        UpdateLastGoodPackage(packagePath, packageVersion: null);
+    }
+
+    public void UpdateLastGoodPackage(string packagePath, string? packageVersion)
+    {
         lock (_syncRoot)
         {
             _settings.LastGoodPackagePath = packagePath;
+            if (!string.IsNullOrWhiteSpace(packageVersion))
+            {
+                _settings.CurrentPackageVersion = packageVersion.Trim();
+            }
+
             SaveLocked();
         }
     }

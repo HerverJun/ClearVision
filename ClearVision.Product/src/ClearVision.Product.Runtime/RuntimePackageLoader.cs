@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ClearVision.Product.Application.DTOs;
+using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.RuntimeAssets;
 using ClearVision.Product.Core.Services;
@@ -21,14 +22,22 @@ public sealed class RuntimePackageLoader
         _logger = logger;
     }
 
-    public async Task<RuntimePackage> LoadAsync(string packageRoot, CancellationToken cancellationToken = default)
+    public Task<RuntimePackage> LoadAsync(string packageRoot, CancellationToken cancellationToken = default)
+    {
+        return LoadAsync(packageRoot, RuntimePathTrustMode.RestrictedRoots, cancellationToken);
+    }
+
+    public async Task<RuntimePackage> LoadAsync(
+        string packageRoot,
+        RuntimePathTrustMode pathTrustMode,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(packageRoot))
         {
             throw new RuntimePackageException("运行包路径不能为空。");
         }
 
-        var normalizedRoot = RuntimePathGuard.ResolveApprovedPackageRoot(packageRoot);
+        var normalizedRoot = RuntimePathGuard.ResolveApprovedPackageRoot(packageRoot, pathTrustMode);
         if (!Directory.Exists(normalizedRoot))
         {
             throw new RuntimePackageException($"运行包目录不存在：{normalizedRoot}");
@@ -169,33 +178,61 @@ public sealed class RuntimePackageLoader
         CancellationToken cancellationToken)
     {
         var calibrationAssets = manifest.Assets?.CalibrationAssets;
-        if (calibrationAssets == null || calibrationAssets.Count == 0)
+        var spatialAssets = manifest.Assets?.SpatialAssets;
+        var hasCalibration = calibrationAssets is { Count: > 0 };
+        var hasSpatial = spatialAssets is { Count: > 0 };
+        if (!hasCalibration && !hasSpatial)
         {
             return RuntimeAssetContext.Empty;
         }
 
-        var bundles = new List<RuntimeCalibrationBundleAsset>(calibrationAssets.Count);
-        foreach (var manifestAsset in calibrationAssets)
+        var bundles = new List<RuntimeCalibrationBundleAsset>(calibrationAssets?.Count ?? 0);
+        if (hasCalibration)
         {
-            var assetPath = RuntimePathGuard.ResolveAssetPath(packageRoot, manifestAsset.RelativePath);
-            var bytes = await File.ReadAllBytesAsync(assetPath, cancellationToken);
-            var projectAsset = JsonSerializer.Deserialize<ProjectCalibrationAssetDto>(bytes, ProjectAssetJson.Options)
-                ?? throw new RuntimePackageException($"RuntimeAssetLoadFailed: calibration asset JSON could not be parsed ({manifestAsset.RelativePath}).");
+            foreach (var manifestAsset in calibrationAssets!)
+            {
+                var assetPath = RuntimePathGuard.ResolveAssetPath(packageRoot, manifestAsset.RelativePath);
+                var bytes = await File.ReadAllBytesAsync(assetPath, cancellationToken);
+                var projectAsset = JsonSerializer.Deserialize<ProjectCalibrationAssetDto>(bytes, ProjectAssetJson.Options)
+                    ?? throw new RuntimePackageException($"RuntimeAssetLoadFailed: calibration asset JSON could not be parsed ({manifestAsset.RelativePath}).");
 
-            var bundleId = ReadPayloadString(projectAsset.Payload, "bundleId");
-            bundles.Add(new RuntimeCalibrationBundleAsset(
-                manifestAsset.AssetId,
-                bundleId ?? string.Empty,
-                manifestAsset.Kind,
-                manifestAsset.Version,
-                manifestAsset.ProjectRevision,
-                manifestAsset.ContentHash,
-                manifestAsset.FileHash,
-                manifestAsset.RelativePath,
-                projectAsset.Payload.GetRawText()));
+                var bundleId = ReadPayloadString(projectAsset.Payload, "bundleId");
+                bundles.Add(new RuntimeCalibrationBundleAsset(
+                    manifestAsset.AssetId,
+                    bundleId ?? string.Empty,
+                    manifestAsset.Kind,
+                    manifestAsset.Version,
+                    manifestAsset.ProjectRevision,
+                    manifestAsset.ContentHash,
+                    manifestAsset.FileHash,
+                    manifestAsset.RelativePath,
+                    projectAsset.Payload.GetRawText()));
+            }
         }
 
-        return new RuntimeAssetContext(bundles);
+        var loadedSpatialAssets = new List<RuntimeSpatialAsset>(spatialAssets?.Count ?? 0);
+        if (hasSpatial)
+        {
+            foreach (var manifestAsset in spatialAssets!)
+            {
+                var assetPath = RuntimePathGuard.ResolveAssetPath(packageRoot, manifestAsset.RelativePath);
+                var bytes = await File.ReadAllBytesAsync(assetPath, cancellationToken);
+                var projectAsset = JsonSerializer.Deserialize<ProjectSpatialAssetDto>(bytes, ProjectAssetJson.Options)
+                    ?? throw new RuntimePackageException($"RuntimeAssetLoadFailed: spatial asset JSON could not be parsed ({manifestAsset.RelativePath}).");
+
+                loadedSpatialAssets.Add(new RuntimeSpatialAsset(
+                    manifestAsset.AssetId,
+                    manifestAsset.Kind,
+                    manifestAsset.Version,
+                    manifestAsset.ProjectRevision,
+                    manifestAsset.ContentHash,
+                    manifestAsset.FileHash,
+                    manifestAsset.RelativePath,
+                    projectAsset.Payload.GetRawText()));
+            }
+        }
+
+        return new RuntimeAssetContext(bundles, loadedSpatialAssets);
     }
 
     private static string? ReadPayloadString(JsonElement payload, string propertyName)
@@ -289,13 +326,43 @@ public sealed class RuntimePackageLoader
         return profile;
     }
 
-    private static void RebasePackageRelativeFileParameters(OperatorFlowDto flow, string packageRoot)
+    private const int MaxSubGraphDepth = 16;
+
+    private static void RebasePackageRelativeFileParameters(OperatorFlowDto flow, string packageRoot, int depth = 0)
     {
+        if (depth > MaxSubGraphDepth)
+        {
+            return;
+        }
+
         foreach (var op in flow.Operators)
         {
             foreach (var parameter in op.Parameters)
             {
-                if (!LooksLikeFileParameter(parameter))
+                if (op.Type == OperatorType.ForEach &&
+                    parameter.Name.Equals("SubGraph", StringComparison.OrdinalIgnoreCase))
+                {
+                    var subGraphJson = NormalizeScalar(parameter.Value);
+                    if (!string.IsNullOrWhiteSpace(subGraphJson))
+                    {
+                        try
+                        {
+                            var subFlow = JsonSerializer.Deserialize<OperatorFlowDto>(subGraphJson, RuntimeJson.SerializerOptions);
+                            if (subFlow != null)
+                            {
+                                RebasePackageRelativeFileParameters(subFlow, packageRoot, depth + 1);
+                                parameter.Value = JsonSerializer.Serialize(subFlow, RuntimeJson.SerializerOptions);
+                            }
+                        }
+                        catch (JsonException)
+                        {
+                        }
+                    }
+
+                    continue;
+                }
+
+                if (IsOutputFileParameter(op, parameter) || !LooksLikeFileParameter(parameter))
                 {
                     continue;
                 }
@@ -313,6 +380,17 @@ public sealed class RuntimePackageLoader
                 }
             }
         }
+    }
+
+    private static bool IsOutputFileParameter(OperatorDto op, ParameterDto parameter)
+    {
+        return (op.Type == OperatorType.ImageSave &&
+                (parameter.Name.Equals("Directory", StringComparison.OrdinalIgnoreCase) ||
+                 parameter.Name.Equals("FolderPath", StringComparison.OrdinalIgnoreCase))) ||
+               (op.Type == OperatorType.TextSave &&
+                parameter.Name.Equals("FilePath", StringComparison.OrdinalIgnoreCase)) ||
+               (op.Type == OperatorType.ResultOutput &&
+                parameter.Name.Equals("SaveToFile", StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool IsPackagedResourceRelativePath(string path)

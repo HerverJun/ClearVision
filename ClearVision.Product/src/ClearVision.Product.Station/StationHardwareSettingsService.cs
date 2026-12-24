@@ -35,6 +35,38 @@ public sealed class StationHardwareSettingsService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
+    public static string ResolveHardwareConfigPath(string? localAppDataRoot = null, string? legacyBaseDirectory = null)
+    {
+        var targetPath = ClearVision.Product.Runtime.Abstractions.StationSettingsPaths.GetStationHardwareConfigPath(localAppDataRoot);
+        var targetDirectory = Path.GetDirectoryName(targetPath);
+        if (!string.IsNullOrWhiteSpace(targetDirectory))
+        {
+            Directory.CreateDirectory(targetDirectory);
+        }
+
+        if (!File.Exists(targetPath))
+        {
+            var baseDir = string.IsNullOrWhiteSpace(legacyBaseDirectory)
+                ? AppContext.BaseDirectory
+                : legacyBaseDirectory;
+            var legacyPath = Path.Combine(
+                baseDir,
+                ClearVision.Product.Runtime.Abstractions.StationSettingsPaths.StationHardwareConfigFileName);
+            if (File.Exists(legacyPath))
+            {
+                try
+                {
+                    File.Copy(legacyPath, targetPath, overwrite: false);
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        return targetPath;
+    }
+
     public async Task<StationHardwareSettingsSnapshot> LoadAsync(CancellationToken cancellationToken = default)
     {
         var config = await _configurationService.LoadAsync();

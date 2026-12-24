@@ -11,7 +11,8 @@ public sealed class StationIngressIsolationMiddleware
     private static readonly string[] AllowedRemotePathPrefixes =
     [
         StationSyncContractDefaults.HubPath,
-        "/api/station-packages/"
+        "/api/station-packages/",
+        "/api/station-ingest/"
     ];
 
     private static readonly string[] AllowedRemotePaths =

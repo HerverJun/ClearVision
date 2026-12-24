@@ -68,6 +68,8 @@ public sealed class StationSyncSettingsStore
         {
             saved = NormalizeForSave(settings);
             var root = ReadDocumentCore();
+            root.Remove("GenerationId");
+            root["StationOverride"] = true;
             var stationSync = GetOrCreateStationSyncObject(root);
             stationSync["Enabled"] = saved.Enabled;
             stationSync["StudioBaseUrl"] = saved.StudioBaseUrl;

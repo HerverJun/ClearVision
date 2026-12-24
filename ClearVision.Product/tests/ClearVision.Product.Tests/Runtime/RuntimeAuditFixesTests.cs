@@ -6,12 +6,14 @@ using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Outcomes;
 using ClearVision.Product.Core.ProjectVariables;
+using ClearVision.Product.Core.RuntimeAssets;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Services;
 using ClearVision.Product.Runtime;
 using ClearVision.Product.Runtime.Abstractions;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -172,6 +174,304 @@ public sealed class RuntimeAuditFixesTests
         finally
         {
             SafeDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task RuntimeHost_InteractiveSelection_ShouldAllowLocalInputOutsideRestrictedRoots()
+    {
+        var root = CreateTempDirectory();
+        var externalRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".clearvision-test-external-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(externalRoot);
+        try
+        {
+            var export = await ExportMinimalPackageAsync(root, "interactive-path-trust");
+            var copiedPackageRoot = Path.Combine(externalRoot, "exported-package");
+            CopyDirectory(export.PackageRootPath, copiedPackageRoot);
+            var externalImagePath = Path.Combine(externalRoot, "sample.bmp");
+            await File.WriteAllBytesAsync(externalImagePath, ValidBmpBytes);
+
+            var flowExecution = Substitute.For<IFlowExecutionService>();
+            flowExecution.ValidateSnapshot(Arg.Any<ExecutionSnapshot>())
+                .Returns(new FlowValidationResult { IsValid = true });
+            flowExecution.ExecuteWithSnapshotAsync(
+                    Arg.Any<ExecutionSnapshot>(),
+                    Arg.Any<Dictionary<string, object>?>(),
+                    Arg.Any<ProjectVariableExecutionContext>(),
+                    Arg.Any<bool>(),
+                    Arg.Any<CancellationToken>())
+                .Returns(new FlowExecutionResult
+                {
+                    IsSuccess = true,
+                    OutputData = new Dictionary<string, object> { ["JudgmentResult"] = "OK" }
+                });
+
+            await using var host = new RuntimeHost(
+                flowExecution,
+                new RuntimePackageLoader(new RuntimePackageValidator(), NullLogger<RuntimePackageLoader>.Instance),
+                new RuntimeResultNormalizer(),
+                NullLogger<RuntimeHost>.Instance);
+
+            var restrictedLoad = () => host.LoadPackageAsync(copiedPackageRoot);
+            await restrictedLoad.Should().ThrowAsync<RuntimePackageException>();
+
+            var loaded = await host.LoadPackageAsync(copiedPackageRoot, RuntimePathTrustMode.UserInteractiveSelection);
+            loaded.RootPath.Should().Be(Path.GetFullPath(copiedPackageRoot));
+
+            var restrictedRun = () => host.RunSingleAsync(externalImagePath);
+            await restrictedRun.Should().ThrowAsync<RuntimePackageException>();
+
+            var result = await host.RunSingleAsync(externalImagePath, RuntimePathTrustMode.UserInteractiveSelection);
+            result.ExecutionOutcome.Should().Be(ExecutionOutcome.Succeeded);
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+            SafeDeleteDirectory(externalRoot);
+        }
+    }
+
+    [Fact]
+    public async Task RuntimeHost_WhenRegisteredAsSingletonWithScopedFlowExecution_ShouldPassStrictDiScopeValidation()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var export = await ExportMinimalPackageAsync(root, "scoped-di-runtime-host");
+            var createdScopedServices = 0;
+
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddScoped<IFlowExecutionService>(_ =>
+            {
+                Interlocked.Increment(ref createdScopedServices);
+                var mock = Substitute.For<IFlowExecutionService>();
+                mock.ValidateSnapshot(Arg.Any<ExecutionSnapshot>())
+                    .Returns(new FlowValidationResult { IsValid = true });
+                mock.ExecuteWithSnapshotAsync(
+                        Arg.Any<ExecutionSnapshot>(),
+                        Arg.Any<Dictionary<string, object>?>(),
+                        Arg.Any<ProjectVariableExecutionContext>(),
+                        Arg.Any<bool>(),
+                        Arg.Any<CancellationToken>())
+                    .Returns(new FlowExecutionResult
+                    {
+                        IsSuccess = true,
+                        OutputData = new Dictionary<string, object> { ["JudgmentResult"] = "OK" }
+                    });
+                return mock;
+            });
+            services.AddSingleton<RuntimePackageValidator>();
+            services.AddSingleton<RuntimePackageLoader>();
+            services.AddSingleton<RuntimeResultNormalizer>();
+            services.AddSingleton<RuntimeHost>();
+
+            await using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+            {
+                ValidateScopes = true,
+                ValidateOnBuild = true
+            });
+
+            var host = provider.GetRequiredService<RuntimeHost>();
+            await host.LoadPackageAsync(export.PackageRootPath);
+            var inputPath = Path.Combine(root, "sample.bmp");
+            await File.WriteAllBytesAsync(inputPath, ValidBmpBytes);
+
+            var result = await host.RunSingleAsync(inputPath);
+            result.ExecutionOutcome.Should().Be(ExecutionOutcome.Succeeded);
+            createdScopedServices.Should().BeGreaterThanOrEqualTo(2);
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task PackageExporterAndLoader_ShouldSkipOutputPathsAndBundleForEachSubGraphResources()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var nestedModelPath = Path.Combine(root, "nested-model.bin");
+            await File.WriteAllBytesAsync(nestedModelPath, [7, 8, 9, 10]);
+            var nonExistentOutputDir = Path.Combine(root, "never-created-ng-output");
+            var nonExistentOutputFile = Path.Combine(root, "never-created-dir", "result.txt");
+
+            var subFlow = new OperatorFlowDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "loop-body",
+                Operators =
+                [
+                    new OperatorDto
+                    {
+                        Id = Guid.NewGuid(),
+                        Name = "NestedModelOp",
+                        Type = OperatorType.ResultOutput,
+                        Parameters =
+                        [
+                            new ParameterDto
+                            {
+                                Id = Guid.NewGuid(),
+                                Name = "ModelPath",
+                                DisplayName = "ModelPath",
+                                DataType = "file",
+                                Value = nestedModelPath
+                            }
+                        ]
+                    }
+                ]
+            };
+
+            var project = CreateProjectWithDecision("output-and-subgraph");
+            project.Flow!.Operators.Add(new OperatorDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "SaveNgImage",
+                Type = OperatorType.ImageSave,
+                Parameters =
+                [
+                    new ParameterDto
+                    {
+                        Id = Guid.NewGuid(),
+                        Name = "Directory",
+                        DisplayName = "Directory",
+                        DataType = "string",
+                        Value = nonExistentOutputDir
+                    }
+                ]
+            });
+            project.Flow.Operators.Add(new OperatorDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "SaveText",
+                Type = OperatorType.TextSave,
+                Parameters =
+                [
+                    new ParameterDto
+                    {
+                        Id = Guid.NewGuid(),
+                        Name = "FilePath",
+                        DisplayName = "FilePath",
+                        DataType = "string",
+                        Value = nonExistentOutputFile
+                    }
+                ]
+            });
+            project.Flow.Operators.Add(new OperatorDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "Loop",
+                Type = OperatorType.ForEach,
+                Parameters =
+                [
+                    new ParameterDto
+                    {
+                        Id = Guid.NewGuid(),
+                        Name = "SubGraph",
+                        DisplayName = "SubGraph",
+                        DataType = "string",
+                        Value = JsonSerializer.Serialize(subFlow, RuntimeJson.SerializerOptions)
+                    }
+                ]
+            });
+
+            var exporter = new RuntimePackageExporter(new OperatorFactory(), NullLogger<RuntimePackageExporter>.Instance);
+            var export = await exporter.ExportAsync(new RuntimePackageExportRequest
+            {
+                Project = project,
+                TargetRootDirectory = root
+            });
+
+            var loader = new RuntimePackageLoader(new RuntimePackageValidator(), NullLogger<RuntimePackageLoader>.Instance);
+            var package = await loader.LoadAsync(export.PackageRootPath);
+
+            var imageSaveDir = package.Flow.Operators.Single(op => op.Type == OperatorType.ImageSave)
+                .Parameters.Single(p => p.Name == "Directory").Value!.ToString();
+            imageSaveDir.Should().Be(nonExistentOutputDir);
+
+            var textSavePath = package.Flow.Operators.Single(op => op.Type == OperatorType.TextSave)
+                .Parameters.Single(p => p.Name == "FilePath").Value!.ToString();
+            textSavePath.Should().Be(nonExistentOutputFile);
+
+            var rebasedSubGraphJson = package.Flow.Operators.Single(op => op.Type == OperatorType.ForEach)
+                .Parameters.Single(p => p.Name == "SubGraph").Value!.ToString()!;
+            var rebasedSubFlow = JsonSerializer.Deserialize<OperatorFlowDto>(rebasedSubGraphJson, RuntimeJson.SerializerOptions)!;
+            var rebasedModelPath = rebasedSubFlow.Operators.Single().Parameters.Single(p => p.Name == "ModelPath").Value!.ToString()!;
+            rebasedModelPath.Should().StartWith(package.RootPath);
+            File.Exists(rebasedModelPath).Should().BeTrue();
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task PackageLoader_ShouldLoadSpatialAssetsIntoRuntimeAssetContext()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var spatialPayload = JsonSerializer.SerializeToElement(new { coordinateFrame = "world", scaleMmPerPx = 0.05 });
+            var project = CreateProjectWithDecision("spatial-asset-load");
+            project.PersistenceRevision = 5;
+            project.Assets = new ProjectAssetsDto
+            {
+                SpatialAssets =
+                [
+                    new ProjectSpatialAssetDto
+                    {
+                        AssetId = "spatial-1",
+                        Kind = "SpatialTransformV1",
+                        Version = "1.0",
+                        Producer = "UnitTest",
+                        SourceDraftSessionId = "draft-1",
+                        ContentHash = ProjectAssetJson.ComputePayloadHash(spatialPayload),
+                        ProjectRevision = 5,
+                        CreatedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-1),
+                        UpdatedAtUtc = DateTimeOffset.UtcNow,
+                        Status = "authority",
+                        Payload = spatialPayload
+                    }
+                ]
+            };
+
+            var exporter = new RuntimePackageExporter(new OperatorFactory(), NullLogger<RuntimePackageExporter>.Instance);
+            var export = await exporter.ExportAsync(new RuntimePackageExportRequest
+            {
+                Project = project,
+                TargetRootDirectory = root
+            });
+
+            var loader = new RuntimePackageLoader(new RuntimePackageValidator(), NullLogger<RuntimePackageLoader>.Instance);
+            var package = await loader.LoadAsync(export.PackageRootPath);
+
+            package.AssetContext.IsEmpty.Should().BeFalse();
+            package.AssetContext.SpatialAssets.Should().ContainSingle();
+            package.AssetContext.TryGetSpatialAssetByAssetId("spatial-1", out var spatialAsset).Should().BeTrue();
+            spatialAsset.Kind.Should().Be("SpatialTransformV1");
+            spatialAsset.PayloadJson.Should().Contain("0.05");
+            package.AssetContext.FindSpatialAssetsByKind("SpatialTransformV1").Should().ContainSingle();
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+        }
+    }
+
+    private static void CopyDirectory(string source, string target)
+    {
+        Directory.CreateDirectory(target);
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(source, file);
+            var destination = Path.Combine(target, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination, overwrite: true);
         }
     }
 

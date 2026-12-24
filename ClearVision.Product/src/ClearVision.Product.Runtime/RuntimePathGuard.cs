@@ -3,6 +3,12 @@ using ClearVision.Product.Core.Services;
 
 namespace ClearVision.Product.Runtime;
 
+public enum RuntimePathTrustMode
+{
+    RestrictedRoots = 0,
+    UserInteractiveSelection = 1
+}
+
 internal static class RuntimePathGuard
 {
     private const string PackageAllowedRootsEnvironmentVariable = "CV_RUNTIME_PACKAGE_ALLOWED_ROOTS";
@@ -39,16 +45,31 @@ internal static class RuntimePathGuard
         return ResolveChildPath(rootPath, relativePath);
     }
 
-    public static string ResolveApprovedPackageRoot(string packageRoot)
+    public static string ResolveApprovedPackageRoot(
+        string packageRoot,
+        RuntimePathTrustMode trustMode = RuntimePathTrustMode.RestrictedRoots)
     {
+        if (trustMode == RuntimePathTrustMode.UserInteractiveSelection)
+        {
+            return ResolveUserInteractivePath(packageRoot, "Runtime package root");
+        }
+
         return ResolveApprovedPath(
             packageRoot,
             BuildApprovedPackageRoots(),
             "Runtime package root");
     }
 
-    public static string ResolveApprovedInputPath(string inputPath, string packageRoot)
+    public static string ResolveApprovedInputPath(
+        string inputPath,
+        string packageRoot,
+        RuntimePathTrustMode trustMode = RuntimePathTrustMode.RestrictedRoots)
     {
+        if (trustMode == RuntimePathTrustMode.UserInteractiveSelection)
+        {
+            return ResolveUserInteractivePath(inputPath, "Runtime input path");
+        }
+
         var approvedRoots = new List<string>
         {
             Path.GetFullPath(packageRoot),
@@ -58,6 +79,29 @@ internal static class RuntimePathGuard
         approvedRoots.AddRange(ReadConfiguredRoots(InputAllowedRootsEnvironmentVariable));
 
         return ResolveApprovedPath(inputPath, approvedRoots, "Runtime input path");
+    }
+
+    private static string ResolveUserInteractivePath(string requestedPath, string label)
+    {
+        if (string.IsNullOrWhiteSpace(requestedPath))
+        {
+            throw new RuntimePackageException($"{label} is empty.");
+        }
+
+        var expanded = Environment.ExpandEnvironmentVariables(requestedPath.Trim());
+        if (expanded.IndexOf('\0') >= 0 || expanded.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+        {
+            throw new RuntimePackageException($"{label} contains invalid path characters.");
+        }
+
+        try
+        {
+            return Path.GetFullPath(expanded);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new RuntimePackageException($"{label} is not a valid local path.", ex);
+        }
     }
 
     public static void ValidateStrictRelativeAssetPath(string relativePath)

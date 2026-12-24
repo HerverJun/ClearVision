@@ -7,6 +7,7 @@ namespace ClearVision.Product.Station.Sync;
 public static class StationResultMapper
 {
     private const int MaxPreviewValueLength = 512;
+    private const int MaxPreviewTotalBytes = 16 * 1024;
 
     public static StationResultSummaryDto ToSummary(RuntimeNormalizedResult result, StationIdentityContext identity)
     {
@@ -57,6 +58,7 @@ public static class StationResultMapper
     private static Dictionary<string, string?> BuildPrimaryOutputsPreview(IReadOnlyDictionary<string, object?> outputs)
     {
         var preview = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var estimatedBytes = 2; // "{}"
         foreach (var (key, value) in outputs.OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase))
         {
             if (LooksLikeImageKey(key) || LooksLikeSceneOrArtifactPayloadKey(key) || value is byte[])
@@ -64,8 +66,18 @@ public static class StationResultMapper
                 continue;
             }
 
-            preview[key] = FormatValue(value);
-            if (preview.Count >= 32)
+            var formatted = FormatValue(value);
+            var entryBytes = System.Text.Encoding.UTF8.GetByteCount(key)
+                + (formatted == null ? 4 : System.Text.Encoding.UTF8.GetByteCount(formatted))
+                + 8; // quotes, colon, comma overhead
+            if (preview.Count > 0 && estimatedBytes + entryBytes > MaxPreviewTotalBytes)
+            {
+                break;
+            }
+
+            preview[key] = formatted;
+            estimatedBytes += entryBytes;
+            if (preview.Count >= 32 || estimatedBytes >= MaxPreviewTotalBytes)
             {
                 break;
             }

@@ -351,7 +351,7 @@ public sealed class StationPackageStore
                 ? "1.0"
                 : runtimeManifest.RuntimeApiVersion.Trim(),
             PackageKind = StationPackageKind.Production,
-            FlowHash = runtimeManifest.FlowHash,
+            FlowHash = admittedFlowHash ?? runtimeManifest.FlowHash,
             CreatedBy = string.IsNullOrWhiteSpace(createdBy)
                 ? (string.IsNullOrWhiteSpace(runtimeManifest.CreatedBy) ? "Studio" : runtimeManifest.CreatedBy.Trim())
                 : createdBy.Trim(),
@@ -390,6 +390,7 @@ public sealed class StationPackageStore
     {
         var files = new[]
         {
+            Path.Combine(packageRoot, "package.json"),
             Path.Combine(packageRoot, "quality", "validation-report.json"),
             Path.Combine(packageRoot, "field", "runtime-parameters.json"),
             Path.Combine(packageRoot, "field", "station-profile.default.json"),
