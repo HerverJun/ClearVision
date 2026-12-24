@@ -328,7 +328,7 @@ async function main() {
 
     for (const [tab, testId] of [
       ['general', 'general-settings-tab'],
-      ['resources', 'execution-resources-tab'],
+      ['communication', 'communication-settings-tab'],
       ['runtime', 'runtime-settings-tab'],
       ['storage', 'storage-settings-tab'],
       ['station', 'station-communication-tab'],
@@ -376,7 +376,7 @@ async function main() {
         await page.locator('[data-testid="db-overview-card"]').waitFor({ state: 'visible', timeout: 10000 });
       }
     }
-    assert((await page.locator('[data-testid^="settings-tab-"]').count()) === 11, 'Expected 11 settings tabs mounted');
+    assert((await page.locator('[data-testid^="settings-tab-"]').count()) === 9, 'Expected 9 settings tabs mounted');
 
     const aiModelsWait = page.waitForResponse((r) => r.url().endsWith('/api/ai-v2/models') && r.request().method() === 'GET');
     await page.locator('[data-testid="nav-ai"]').click();
@@ -436,7 +436,7 @@ async function main() {
       importedFlowIdMatched: importedProj.flow.id === importedProj.id,
       deleteCurrentStatus: delResp.status(),
       inspectionResultId: resultId,
-      settingsTabsVerified: ['general', 'runtime', 'storage', 'station', 'ai', 'users', 'database'],
+      settingsTabsVerified: ['general', 'communication', 'runtime', 'storage', 'station', 'ai', 'users', 'database'],
       aiOfflineToSettingsNavVerified: true,
       reopenedOperators: reopenedOpCount,
       pageErrors: pageErrors.length,

@@ -489,6 +489,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 {
                     using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                     timeoutCts.CancelAfter(options.TimeoutMs);
+                    var writeAttempted = false;
 
                     try
                     {
@@ -496,6 +497,18 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                         if (options.Operation != TcpOperationMode.ReceiveOnly)
                         {
                             DrainResidualData(session);
+                            if (!session.IsConnected)
+                            {
+                                invalidateSession = true;
+                                invalidationError = "TCP 客户端连接已断开。";
+                                if (profile.Reconnect && attempt + 1 < maxAttempts && !cancellationToken.IsCancellationRequested)
+                                    shouldRetry = true;
+                                else
+                                    failureMessage = invalidationError;
+                                goto AfterClientIo;
+                            }
+
+                            writeAttempted = true;
                             await stream.WriteAsync(payloadBytes, timeoutCts.Token);
                             await stream.FlushAsync(timeoutCts.Token);
                             AddFrame(profile, "Tx", payloadBytes, session.RemoteEndpoint, options);
@@ -512,11 +525,18 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                             if (rawBytes.Length == 0)
                             {
                                 invalidateSession = true;
-                                invalidationError = "连接已关闭。";
-                                if (profile.Reconnect && attempt + 1 < maxAttempts && !cancellationToken.IsCancellationRequested)
+                                if (!writeAttempted && profile.Reconnect && attempt + 1 < maxAttempts && !cancellationToken.IsCancellationRequested)
+                                {
+                                    invalidationError = "连接已关闭。";
                                     shouldRetry = true;
+                                }
                                 else
+                                {
+                                    invalidationError = writeAttempted
+                                        ? "命令已发送但对端关闭连接未返回响应，为防止重复执行非幂等指令未自动重发。"
+                                        : "连接已关闭。";
                                     failureMessage = invalidationError;
+                                }
                             }
                             else
                             {
@@ -530,6 +550,8 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                                     BuildClientStatus(profile, session));
                             }
                         }
+
+                    AfterClientIo: ;
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
@@ -552,15 +574,18 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                     catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
                     {
                         invalidateSession = true;
-                        invalidationError = $"通信错误: {ex.Message}";
-                        if (profile.Reconnect && attempt + 1 < maxAttempts && !cancellationToken.IsCancellationRequested)
+                        if (!writeAttempted && profile.Reconnect && attempt + 1 < maxAttempts && !cancellationToken.IsCancellationRequested)
                         {
+                            invalidationError = $"通信错误: {ex.Message}";
                             shouldRetry = true;
                         }
                         else
                         {
                             _logger.LogError(ex, "TCP client send failed for profile {ProfileId}", profile.Id);
-                            failureMessage = $"通信错误: {ex.Message}";
+                            invalidationError = writeAttempted
+                                ? $"命令发送或等待响应期间通信中断，为防止重复执行非幂等指令未自动重发: {ex.Message}"
+                                : $"通信错误: {ex.Message}";
+                            failureMessage = invalidationError;
                         }
                     }
                 }
@@ -644,7 +669,8 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             await client.SendLock.WaitAsync(timeoutCts.Token);
             sendLockAcquired = true;
 
-            if (options.Operation == TcpOperationMode.SendAndReceive) session.DrainIncomingFrames();
+            // 仅清理本次目标客户端自己的残余接收缓冲，绝不丢弃其他在线客户端的数据
+            if (options.Operation == TcpOperationMode.SendAndReceive) client.RxBuffer.Clear();
 
             await client.Stream.WriteAsync(payloadBytes, timeoutCts.Token);
             await client.Stream.FlushAsync(timeoutCts.Token);
@@ -657,9 +683,12 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             if (options.Operation == TcpOperationMode.SendOnly)
                 return TcpDeviceSendResult.Ok("Server 发送成功。", string.Empty, 0, BuildServerStatus(profile, session));
 
-            var frame = await session.IncomingFrames.Reader.ReadAsync(timeoutCts.Token);
-            var responseText = DecodeFrameText(ApplyStripDelimiter(frame.Payload, options), options);
-            return TcpDeviceSendResult.Ok("Server 收发成功。", responseText, frame.Payload.Length, BuildServerStatus(profile, session));
+            var rawBytes = await client.RxBuffer.ReadFrameAsync(options, timeoutCts.Token);
+            if (rawBytes.Length == 0)
+                return TcpDeviceSendResult.Fail("目标客户端已断开连接，未收到响应。", BuildServerStatus(profile, session));
+
+            var responseText = DecodeFrameText(ApplyStripDelimiter(rawBytes, options), options);
+            return TcpDeviceSendResult.Ok("Server 收发成功。", responseText, rawBytes.Length, BuildServerStatus(profile, session));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -669,6 +698,10 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         {
             var msg = options.Operation == TcpOperationMode.SendAndReceive ? "Server 等待客户端响应超时。" : "发送超时。";
             return TcpDeviceSendResult.Fail(msg, BuildServerStatus(profile, session));
+        }
+        catch (TcpFrameProtocolException ex)
+        {
+            return TcpDeviceSendResult.Fail(ex.Message, BuildServerStatus(profile, session));
         }
         catch (ChannelClosedException)
         {
@@ -697,12 +730,33 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         timeoutCts.CancelAfter(options.TimeoutMs);
         try
         {
-            var frame = await session.IncomingFrames.Reader.ReadAsync(timeoutCts.Token);
-            var responseText = DecodeFrameText(ApplyStripDelimiter(frame.Payload, options), options);
-            return TcpDeviceSendResult.Ok("Server 接收成功。", responseText, frame.Payload.Length, BuildServerStatus(profile, session));
+            while (true)
+            {
+                var client = await session.WaitForClientWithDataAsync(timeoutCts.Token);
+                if (client == null)
+                    return TcpDeviceSendResult.Fail("TCP Server 监听已停止。", BuildServerStatus(profile, session));
+
+                try
+                {
+                    var rawBytes = await client.RxBuffer.ReadFrameAsync(options, timeoutCts.Token);
+                    if (rawBytes.Length == 0)
+                    {
+                        // 该客户端在缓冲为空时断开，继续等待其他客户端数据直至超时
+                        continue;
+                    }
+
+                    var responseText = DecodeFrameText(ApplyStripDelimiter(rawBytes, options), options);
+                    return TcpDeviceSendResult.Ok("Server 接收成功。", responseText, rawBytes.Length, BuildServerStatus(profile, session));
+                }
+                finally
+                {
+                    client.ReleaseReference();
+                }
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (OperationCanceledException) { return TcpDeviceSendResult.Fail("TCP Server 接收超时。", BuildServerStatus(profile, session)); }
+        catch (TcpFrameProtocolException ex) { return TcpDeviceSendResult.Fail(ex.Message, BuildServerStatus(profile, session)); }
         catch (ChannelClosedException) { return TcpDeviceSendResult.Fail("TCP Server 监听已停止。", BuildServerStatus(profile, session)); }
     }
 
@@ -759,9 +813,9 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
 
     private async Task ServerClientReadLoopAsync(ServerSession session, ServerClientSession client)
     {
-        if (!TryBuildEffectiveOptions(session.Profile, new TcpDeviceSendRequest(Operation: "ReceiveOnly"), out var readOptions, out _))
+        if (!TryBuildEffectiveOptions(session.Profile, new TcpDeviceSendRequest(Operation: "ReceiveOnly"), out var logOptions, out _))
         {
-            readOptions = new EffectiveRequestOptions(
+            logOptions = new EffectiveRequestOptions(
                 TcpOperationMode.ReceiveOnly,
                 IsHex: false,
                 Encoding.UTF8,
@@ -772,16 +826,17 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 IsLineDefaultLf: false,
                 session.Profile.TimeoutMs);
         }
+
+        var readBuffer = new byte[DefaultReadBufferSize];
+        var logBuffer = new List<byte>(256);
         try
         {
             while (!session.Cancellation.IsCancellationRequested && client.IsConnected)
             {
-                var bytes = await ReadOneFrameAsync(client.Stream, client.FrameBuffer, readOptions, session.Cancellation);
-                if (bytes.Length == 0) break;
+                var count = await client.Stream.ReadAsync(readBuffer.AsMemory(0, readBuffer.Length), session.Cancellation);
+                if (count <= 0) break;
 
-                AddFrame(session.Profile, "Rx", bytes, client.RemoteEndpoint, readOptions);
-                session.EnqueueReceivedFrame(bytes, client.RemoteEndpoint);
-                TouchActiveServerStatus(session.Profile, session, c => c with { LastReceivedAtUtc = DateTimeOffset.UtcNow, LastError = string.Empty });
+                HandleServerClientChunk(session, client, readBuffer, count, logBuffer, logOptions);
             }
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException || session.Cancellation.IsCancellationRequested)
@@ -795,6 +850,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         }
         finally
         {
+            client.RxBuffer.MarkCompleted();
             session.RemoveClient(client.Id);
             session.UntrackClientReadTask(client.Id);
             await client.DisposeAsync();
@@ -804,6 +860,93 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 BuildServerStatus(session.Profile, session);
             }
         }
+    }
+
+    private void HandleServerClientChunk(
+        ServerSession session,
+        ServerClientSession client,
+        byte[] readBuffer,
+        int count,
+        List<byte> logBuffer,
+        EffectiveRequestOptions logOptions)
+    {
+        var chunk = readBuffer.AsSpan(0, count);
+        client.RxBuffer.Append(chunk);
+        session.NotifyClientDataAvailable(client.Id);
+        RecordServerRxLogFrames(session.Profile, client.RemoteEndpoint, chunk, logBuffer, logOptions);
+        TouchActiveServerStatus(session.Profile, session, c => c with { LastReceivedAtUtc = DateTimeOffset.UtcNow, LastError = string.Empty });
+    }
+
+    private void RecordServerRxLogFrames(
+        TcpCommunicationProfile profile,
+        string? remoteEndpoint,
+        ReadOnlySpan<byte> chunk,
+        List<byte> logBuffer,
+        EffectiveRequestOptions logOptions)
+    {
+        if (logOptions.ReceiveMode == TcpReceiveMode.Raw)
+        {
+            AddFrame(profile, "Rx", chunk.ToArray(), remoteEndpoint, logOptions);
+            return;
+        }
+
+        foreach (var b in chunk) logBuffer.Add(b);
+        if (logOptions.ReceiveMode == TcpReceiveMode.FixedLength && logOptions.FixedLength > 0)
+        {
+            while (logBuffer.Count >= logOptions.FixedLength)
+            {
+                var frame = logBuffer.GetRange(0, logOptions.FixedLength).ToArray();
+                logBuffer.RemoveRange(0, logOptions.FixedLength);
+                AddFrame(profile, "Rx", frame, remoteEndpoint, logOptions);
+            }
+
+            return;
+        }
+
+        var delimiter = logOptions.DelimiterBytes;
+        if (delimiter.Length == 0)
+        {
+            AddFrame(profile, "Rx", logBuffer.ToArray(), remoteEndpoint, logOptions);
+            logBuffer.Clear();
+            return;
+        }
+
+        while (logBuffer.Count >= delimiter.Length)
+        {
+            var idx = IndexOfBytes(logBuffer, delimiter);
+            if (idx < 0) break;
+            var frameLen = idx + delimiter.Length;
+            var frame = logBuffer.GetRange(0, frameLen).ToArray();
+            logBuffer.RemoveRange(0, frameLen);
+            AddFrame(profile, "Rx", frame, remoteEndpoint, logOptions);
+        }
+
+        // 防止无结束符的长期噪声流导致日志监控缓冲无限增长
+        if (logBuffer.Count > 65536)
+        {
+            AddFrame(profile, "Rx", logBuffer.ToArray(), remoteEndpoint, logOptions);
+            logBuffer.Clear();
+        }
+    }
+
+    private static int IndexOfBytes(List<byte> haystack, byte[] needle)
+    {
+        if (needle.Length == 0 || haystack.Count < needle.Length) return -1;
+        var limit = haystack.Count - needle.Length;
+        var first = needle[0];
+        for (var i = 0; i <= limit; i++)
+        {
+            if (haystack[i] != first) continue;
+            var match = true;
+            for (var j = 1; j < needle.Length; j++)
+            {
+                if (haystack[i + j] != needle[j]) { match = false; break; }
+            }
+
+            if (match) return i;
+        }
+
+        return -1;
     }
 
     private async Task<IReadOnlyList<TcpCommunicationProfile>> LoadProfilesAsync(CancellationToken cancellationToken)
@@ -1384,7 +1527,233 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         int TimeoutMs);
 
     private sealed class TcpFrameProtocolException(string message) : IOException(message);
-    private sealed record ReceivedServerFrame(byte[] Payload, string? RemoteEndpoint, DateTimeOffset ReceivedAtUtc);
+
+    private sealed class ServerClientRxBuffer
+    {
+        private const int MaxRetainedBytes = MaxFrameBytes * 2;
+        private readonly object _sync = new();
+        private readonly List<byte> _bytes = new(256);
+        private TaskCompletionSource<bool> _signal = CreateSignal();
+        private bool _completed;
+
+        private static TaskCompletionSource<bool> CreateSignal() =>
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool HasBufferedBytes
+        {
+            get { lock (_sync) return _bytes.Count > 0; }
+        }
+
+        public void Append(ReadOnlySpan<byte> chunk)
+        {
+            if (chunk.IsEmpty) return;
+            TaskCompletionSource<bool> toSignal;
+            lock (_sync)
+            {
+                if (_completed) return;
+                foreach (var b in chunk) _bytes.Add(b);
+                if (_bytes.Count > MaxRetainedBytes)
+                {
+                    _bytes.RemoveRange(0, _bytes.Count - MaxRetainedBytes);
+                }
+
+                toSignal = _signal;
+                _signal = CreateSignal();
+            }
+
+            toSignal.TrySetResult(true);
+        }
+
+        public void Clear()
+        {
+            lock (_sync) _bytes.Clear();
+        }
+
+        public void MarkCompleted()
+        {
+            TaskCompletionSource<bool> toSignal;
+            lock (_sync)
+            {
+                if (_completed) return;
+                _completed = true;
+                toSignal = _signal;
+                _signal = CreateSignal();
+            }
+
+            toSignal.TrySetResult(false);
+        }
+
+        public async Task<byte[]> ReadFrameAsync(EffectiveRequestOptions options, CancellationToken cancellationToken)
+        {
+            return options.ReceiveMode switch
+            {
+                TcpReceiveMode.FixedLength => await ReadFixedLengthAsync(options.FixedLength, cancellationToken),
+                TcpReceiveMode.Delimiter or TcpReceiveMode.Line when options.DelimiterBytes.Length > 0 =>
+                    await ReadUntilDelimiterAsync(options.DelimiterBytes, cancellationToken),
+                _ => await ReadRawAsync(
+                    options.DelimiterBytes.Length > 0 ? options.DelimiterBytes : null,
+                    DefaultRawIdleGapMs,
+                    cancellationToken)
+            };
+        }
+
+        private async Task<byte[]> ReadFixedLengthAsync(int length, CancellationToken cancellationToken)
+        {
+            if (length is < 1 or > MaxFrameBytes)
+                throw new TcpFrameProtocolException($"定长帧长度 {length} 超出允许范围（1-{MaxFrameBytes}）。");
+
+            while (true)
+            {
+                Task<bool> waitTask;
+                lock (_sync)
+                {
+                    if (_bytes.Count >= length)
+                    {
+                        var frame = _bytes.GetRange(0, length).ToArray();
+                        _bytes.RemoveRange(0, length);
+                        return frame;
+                    }
+
+                    if (_completed)
+                    {
+                        if (_bytes.Count == 0) return Array.Empty<byte>();
+                        var partialCount = _bytes.Count;
+                        _bytes.Clear();
+                        throw new TcpFrameProtocolException($"对端连接提前关闭，未收齐定长帧（期望 {length} 字节，实际仅收到 {partialCount} 字节）。");
+                    }
+
+                    waitTask = _signal.Task;
+                }
+
+                await waitTask.WaitAsync(cancellationToken);
+            }
+        }
+
+        private async Task<byte[]> ReadUntilDelimiterAsync(byte[] delimiter, CancellationToken cancellationToken)
+        {
+            while (true)
+            {
+                Task<bool> waitTask;
+                lock (_sync)
+                {
+                    var idx = IndexOfBytes(_bytes, delimiter);
+                    if (idx >= 0)
+                    {
+                        var frameLen = idx + delimiter.Length;
+                        if (frameLen > MaxFrameBytes)
+                        {
+                            _bytes.RemoveRange(0, frameLen);
+                            throw new TcpFrameProtocolException($"接收帧超过 {MaxFrameBytes} 字节（1MB）上限。");
+                        }
+
+                        var frame = _bytes.GetRange(0, frameLen).ToArray();
+                        _bytes.RemoveRange(0, frameLen);
+                        return frame;
+                    }
+
+                    if (_bytes.Count > MaxFrameBytes)
+                    {
+                        _bytes.Clear();
+                        throw new TcpFrameProtocolException($"接收帧超过 {MaxFrameBytes} 字节（1MB）上限，缓冲已清空以防止帧失步。");
+                    }
+
+                    if (_completed)
+                    {
+                        if (_bytes.Count == 0) return Array.Empty<byte>();
+                        var partialCount = _bytes.Count;
+                        _bytes.Clear();
+                        throw new TcpFrameProtocolException($"对端连接提前关闭，未收到帧结束符（已收到 {partialCount} 字节不完整数据）。");
+                    }
+
+                    waitTask = _signal.Task;
+                }
+
+                await waitTask.WaitAsync(cancellationToken);
+            }
+        }
+
+        private async Task<byte[]> ReadRawAsync(byte[]? endMarker, int idleGapMs, CancellationToken cancellationToken)
+        {
+            using var frame = new MemoryStream(DefaultReadBufferSize);
+
+            // 等待首批字节到达
+            while (true)
+            {
+                Task<bool> waitTask;
+                lock (_sync)
+                {
+                    if (_bytes.Count > 0)
+                    {
+                        var take = Math.Min(_bytes.Count, MaxFrameBytes + 1);
+                        if (take > MaxFrameBytes)
+                        {
+                            _bytes.Clear();
+                            throw new TcpFrameProtocolException($"接收帧超过 {MaxFrameBytes} 字节（1MB）上限。");
+                        }
+
+                        var chunk = _bytes.GetRange(0, take).ToArray();
+                        _bytes.RemoveRange(0, take);
+                        frame.Write(chunk, 0, chunk.Length);
+                        break;
+                    }
+
+                    if (_completed) return Array.Empty<byte>();
+                    waitTask = _signal.Task;
+                }
+
+                await waitTask.WaitAsync(cancellationToken);
+            }
+
+            // 静默窗口内合并连续分片
+            while (true)
+            {
+                if (endMarker is { Length: > 0 } && MemoryStreamEndsWith(frame, endMarker)) break;
+
+                Task<bool> waitTask;
+                var drained = false;
+                lock (_sync)
+                {
+                    if (_bytes.Count > 0)
+                    {
+                        if (frame.Length + _bytes.Count > MaxFrameBytes)
+                        {
+                            _bytes.Clear();
+                            throw new TcpFrameProtocolException($"接收帧超过 {MaxFrameBytes} 字节（1MB）上限。");
+                        }
+
+                        var chunk = _bytes.ToArray();
+                        _bytes.Clear();
+                        frame.Write(chunk, 0, chunk.Length);
+                        drained = true;
+                        waitTask = Task.FromResult(true);
+                    }
+                    else if (_completed)
+                    {
+                        break;
+                    }
+                    else
+                    {
+                        waitTask = _signal.Task;
+                    }
+                }
+
+                if (drained) continue;
+
+                using var gapCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                gapCts.CancelAfter(Math.Max(1, idleGapMs));
+                try
+                {
+                    await waitTask.WaitAsync(gapCts.Token);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+
+            return frame.ToArray();
+        }
+    }
 
     private sealed record ResolvedProfile(bool Success, string Message, TcpCommunicationProfile? Profile, IReadOnlyList<TcpCommunicationValidationIssue>? Errors)
     {
@@ -1511,12 +1880,14 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         public string Id { get; } = Guid.NewGuid().ToString("N");
         public DateTimeOffset ConnectedAtUtc { get; } = DateTimeOffset.UtcNow;
         public SemaphoreSlim SendLock => IoLock;
+        public ServerClientRxBuffer RxBuffer { get; } = new();
     }
 
     private sealed class ServerSession : IAsyncDisposable
     {
         private readonly ConcurrentDictionary<string, ServerClientSession> _clients = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<string, Task> _clientReadTasks = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Channel<string> _readyClientIds;
         private int _disposed;
 
         public ServerSession(TcpCommunicationProfile profile, TcpListener listener)
@@ -1524,7 +1895,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             Profile = profile;
             Listener = listener;
             CancellationSource = new CancellationTokenSource();
-            IncomingFrames = Channel.CreateBounded<ReceivedServerFrame>(new BoundedChannelOptions(ServerIncomingQueueCapacity)
+            _readyClientIds = Channel.CreateBounded<string>(new BoundedChannelOptions(ServerIncomingQueueCapacity)
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
                 SingleReader = false,
@@ -1537,7 +1908,6 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         public CancellationTokenSource CancellationSource { get; }
         public CancellationToken Cancellation => CancellationSource.Token;
         public SemaphoreSlim RequestLock { get; } = new(1, 1);
-        public Channel<ReceivedServerFrame> IncomingFrames { get; }
         public Task? AcceptLoopTask { get; set; }
         public bool IsListening => Volatile.Read(ref _disposed) == 0 && !Cancellation.IsCancellationRequested;
         public string? LocalEndpoint { get { try { return Listener.LocalEndpoint?.ToString(); } catch { return null; } } }
@@ -1547,9 +1917,39 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         public void RemoveClient(string id) => _clients.TryRemove(id, out _);
         public void TrackClientReadTask(string id, Task task) => _clientReadTasks[id] = task;
         public void UntrackClientReadTask(string id) => _clientReadTasks.TryRemove(id, out _);
-        public void EnqueueReceivedFrame(byte[] payload, string? remoteEndpoint) =>
-            IncomingFrames.Writer.TryWrite(new ReceivedServerFrame(payload, remoteEndpoint, DateTimeOffset.UtcNow));
-        public void DrainIncomingFrames() { while (IncomingFrames.Reader.TryRead(out _)) { } }
+        public void NotifyClientDataAvailable(string clientId) => _readyClientIds.Writer.TryWrite(clientId);
+
+        public async Task<ServerClientSession?> WaitForClientWithDataAsync(CancellationToken cancellationToken)
+        {
+            while (true)
+            {
+                // 优先尝试按到达顺序消费通知队列中仍有数据的客户端
+                while (_readyClientIds.Reader.TryRead(out var readyId))
+                {
+                    if (_clients.TryGetValue(readyId, out var queuedClient) &&
+                        queuedClient.RxBuffer.HasBufferedBytes &&
+                        queuedClient.TryRetain())
+                    {
+                        return queuedClient;
+                    }
+                }
+
+                // 兜底检查当前全部在线客户端是否已有缓冲字节（如之前 DropOldest 或未消费尾部）
+                foreach (var candidate in _clients.Values)
+                {
+                    if (candidate.RxBuffer.HasBufferedBytes && candidate.TryRetain())
+                    {
+                        return candidate;
+                    }
+                }
+
+                if (!await _readyClientIds.Reader.WaitToReadAsync(cancellationToken))
+                {
+                    return null;
+                }
+            }
+        }
+
         public ServerClientSession? GetLatestClient() =>
             _clients.Values.Where(c => c.IsConnected).OrderByDescending(c => c.ConnectedAtUtc).FirstOrDefault();
 
@@ -1559,11 +1959,15 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
 
             try { CancellationSource.Cancel(); } catch { }
             DisposeListenerSafe(Listener);
-            IncomingFrames.Writer.TryComplete();
+            _readyClientIds.Writer.TryComplete();
 
             var clients = _clients.Values.ToArray();
             _clients.Clear();
-            foreach (var client in clients) await client.DisposeAsync();
+            foreach (var client in clients)
+            {
+                client.RxBuffer.MarkCompleted();
+                await client.DisposeAsync();
+            }
 
             var pendingTasks = new List<Task>();
             if (AcceptLoopTask != null) pendingTasks.Add(AcceptLoopTask);

@@ -492,12 +492,7 @@ public class SerialCommunicationOperator : OperatorBase
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var remainingTotalMs = GetRemainingBudgetMs(stopwatch, totalTimeoutMs);
-                if (remainingTotalMs <= 0)
-                {
-                    return hasDelimiter
-                        ? SerialReadOutcome.IncompleteDelimiter(accumulator.ToArray())
-                        : SerialReadOutcome.ContinuousStream(accumulator.ToArray());
-                }
+                var timedOutBeforeRead = remainingTotalMs <= 0;
 
                 if (accumulator.Length >= MaxFrameBytes)
                 {
@@ -507,9 +502,10 @@ public class SerialCommunicationOperator : OperatorBase
                 var remainingCapacity = MaxFrameBytes - (int)accumulator.Length;
                 var toRead = Math.Min(available, Math.Min(MaxReadChunkBytes, remainingCapacity + 1));
                 var chunk = new byte[toRead];
+                // 即使在线程调度抖动后预算刚耗尽，若缓冲区中已有就绪字节，仍以最小 1ms 窗口优先消费已到达帧以避免误丢完整包。
                 var read = await ExecuteWithStepTimeoutAsync(
                     readCt => port.ReadAsync(chunk, readCt),
-                    remainingTotalMs,
+                    Math.Max(1, remainingTotalMs),
                     $"串口读取超时 ({totalTimeoutMs}ms)",
                     cancellationToken);
                 if (read <= 0)
@@ -534,6 +530,13 @@ public class SerialCommunicationOperator : OperatorBase
                     throw new SerialFrameTooLargeException(MaxFrameBytes);
                 }
 
+                if (timedOutBeforeRead)
+                {
+                    return hasDelimiter
+                        ? SerialReadOutcome.IncompleteDelimiter(accumulator.ToArray())
+                        : SerialReadOutcome.ContinuousStream(accumulator.ToArray());
+                }
+
                 available = port.BytesToRead;
             }
 
@@ -545,6 +548,13 @@ public class SerialCommunicationOperator : OperatorBase
             var remainingAfterReadMs = GetRemainingBudgetMs(stopwatch, totalTimeoutMs);
             if (remainingAfterReadMs <= 0)
             {
+                // 预算耗尽前最后检查一次是否已有就绪字节（抵御并发负载下的线程调度抖动）
+                available = port.BytesToRead;
+                if (available > 0)
+                {
+                    continue;
+                }
+
                 return hasDelimiter
                     ? SerialReadOutcome.IncompleteDelimiter(accumulator.ToArray())
                     : SerialReadOutcome.ContinuousStream(accumulator.ToArray());

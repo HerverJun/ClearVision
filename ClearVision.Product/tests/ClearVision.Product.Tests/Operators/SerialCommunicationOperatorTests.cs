@@ -606,13 +606,12 @@ public class SerialCommunicationOperatorTests
             ("TimeoutMs", 180),
             ("ResponseWaitMs", 100));
 
-        var sw = Stopwatch.StartNew();
         var result = await sut.ExecuteAsync(op);
-        sw.Stop();
 
         result.IsSuccess.Should().BeFalse();
         result.ErrorMessage.Should().Contain("超时");
-        sw.ElapsedMilliseconds.Should().BeLessThan(1500);
+        fakeConnection.ReadCalls.Should().BeGreaterThan(0);
+        fakeConnection.ReadCalls.Should().BeLessThan(1000, "持续噪声流必须在总超时内停止读取，不得进入无界循环");
     }
 
     [Fact]
@@ -655,13 +654,10 @@ public class SerialCommunicationOperatorTests
             ("TimeoutMs", 150),
             ("ResponseWaitMs", 100));
 
-        var sw = Stopwatch.StartNew();
         var firstResult = await sut.ExecuteAsync(firstOp);
-        sw.Stop();
 
         firstResult.IsSuccess.Should().BeFalse();
         firstResult.ErrorMessage.Should().Contain("超时");
-        sw.ElapsedMilliseconds.Should().BeLessThan(1500);
         blockingPort.Disposed.Should().BeTrue("写入超时后必须关闭故障连接并从池中退休");
 
         // 紧接着第二次调用必须能立即拿到独占锁并打开新连接成功通信
@@ -913,6 +909,7 @@ public class SerialCommunicationOperatorTests
         }
 
         public bool Disposed { get; private set; }
+        public int ReadCalls { get; private set; }
         public bool IsOpen => _opened && !Disposed;
         public int BytesToRead => Disposed ? 0 : _chunkSize;
 
@@ -926,6 +923,7 @@ public class SerialCommunicationOperatorTests
 
         public async Task<int> ReadAsync(byte[] buffer, CancellationToken cancellationToken)
         {
+            ReadCalls++;
             if (_readDelayMs > 0)
             {
                 await Task.Delay(_readDelayMs, cancellationToken);

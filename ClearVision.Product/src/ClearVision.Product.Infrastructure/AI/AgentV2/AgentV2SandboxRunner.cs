@@ -98,6 +98,7 @@ public sealed class AgentV2SandboxRunner
         var skippedSideEffectNodes = new List<string>();
         const ExecutionSideEffect SandboxBlockedCapabilities =
             ExecutionSideEffect.FileWrite |
+            ExecutionSideEffect.NetworkRead |
             ExecutionSideEffect.NetworkWrite |
             ExecutionSideEffect.DeviceRead |
             ExecutionSideEffect.DeviceWrite |

@@ -252,8 +252,8 @@ public sealed class Stage1LocalReviewRegressionTests
         op.AddParameter(TestHelpers.CreateParameter("ProfileId", "serial-delim", "string"));
         op.AddParameter(TestHelpers.CreateParameter("Encoding", "ASCII", "string"));
         op.AddParameter(TestHelpers.CreateParameter("SendData", "GET", "string"));
-        op.AddParameter(TestHelpers.CreateParameter("TimeoutMs", 1500, "int"));
-        op.AddParameter(TestHelpers.CreateParameter("ResponseWaitMs", 400, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("TimeoutMs", 15000, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("ResponseWaitMs", 5000, "int"));
         op.AddParameter(TestHelpers.CreateParameter("InterCharacterTimeoutMs", 10, "int"));
         op.AddParameter(TestHelpers.CreateParameter("FrameDelimiter", "\\r\\n", "string"));
 

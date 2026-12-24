@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-24T10:53:16.6353054+08:00",
-  "generationFingerprint": "64171A96DB0231E5876FD44C62C75886EFF45719AA82F8F74E45BC69AA290EBD",
+  "generatedAt": "2026-12-24T11:34:13.5907051+08:00",
+  "generationFingerprint": "36FC6912EAB3821A243C4AF18DFC673CF52123AC2447DF2FFAB5A67632303150",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -71080,7 +71080,7 @@
         "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
       ],
-      "generationFingerprint": "F3BEE275D700A7F02665B93E8AABDA1D44C396E0CE4D9AF94FC0F266FC520FBC",
+      "generationFingerprint": "85D4658BBC3F7ECBB123B2C40CAA6538F319C0852532163A9A998D2429D0127E",
       "docPath": "算子资料/算子名片/SerialCommunication.md"
     },
     {
@@ -72236,7 +72236,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
         "type:ClearVision.Product.Infrastructure.Services.TcpDeviceManager"
       ],
-      "generationFingerprint": "81175F29D9797C9F1A3718E315AEFD37FF9D33D4A508E20F7AE42A2796BFBDBE",
+      "generationFingerprint": "595BA28D3E60F9B5EA2BA7D3C1A1E7FF219ABEBFC3C24C205BEDBE1B1F5BDFB3",
       "docPath": "算子资料/算子名片/TcpCommunication.md"
     },
     {

@@ -536,6 +536,144 @@ public class TcpDeviceManagerTests
     }
 
     [Fact]
+    public async Task SendAsync_WhenPeerClosesAfterReceivingCommand_ShouldNotReplayNonIdempotentPayload()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var receivedCommands = 0;
+        var serverTask = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                using var peer = await listener.AcceptTcpClientAsync(cts.Token);
+                await using var stream = peer.GetStream();
+                var buf = new byte[64];
+                var n = await stream.ReadAsync(buf, cts.Token);
+                if (n > 0)
+                {
+                    Interlocked.Increment(ref receivedCommands);
+                }
+                // 处理命令后不回包直接关闭连接
+            }
+        }, CancellationToken.None);
+
+        var profile = CreateClientProfile("no-replay", port);
+        profile.Reconnect = true;
+        await using var manager = CreateManager(profile);
+
+        try
+        {
+            var result = await manager.SendAsync("no-replay", new TcpDeviceSendRequest("FIRE_ONCE", Operation: "SendAndReceive"), cts.Token);
+            result.Success.Should().BeFalse("对端收包后未回响应关闭连接时必须报告失败而非重发非幂等指令");
+            Volatile.Read(ref receivedCommands).Should().Be(1, "命令已发出后绝不得自动重发第二次");
+        }
+        finally
+        {
+            cts.Cancel();
+            listener.Stop();
+            await IgnoreServerTerminationAsync(serverTask);
+        }
+    }
+
+    [Fact]
+    public async Task ServerMode_MultiClientSendAndReceive_ShouldMatchTargetClientAndPreserveOtherClientMessages()
+    {
+        var port = GetFreeLoopbackPort();
+        var profile = CreateServerProfile("srv-multi", port);
+        profile.FrameMode = TcpCommunicationProfile.FrameModeLine;
+        profile.LineEnding = TcpCommunicationProfile.LineEndingLf;
+        await using var manager = CreateManager(profile);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        (await manager.StartServerAsync("srv-multi", cts.Token)).Success.Should().BeTrue();
+
+        using var clientA = new TcpClient();
+        await clientA.ConnectAsync(IPAddress.Loopback, port, cts.Token);
+        await using var streamA = clientA.GetStream();
+        await Task.Delay(50, cts.Token);
+
+        using var clientB = new TcpClient();
+        await clientB.ConnectAsync(IPAddress.Loopback, port, cts.Token);
+        await using var streamB = clientB.GetStream();
+        await Task.Delay(50, cts.Token);
+
+        // 客户端 A 主动推送消息，此时 Server 发向最新客户端 B 的 SendAndReceive 不得串读 A 的消息
+        await streamA.WriteAsync(Encoding.UTF8.GetBytes("PUSH_FROM_A\n"), cts.Token);
+        await streamA.FlushAsync(cts.Token);
+        await WaitForFramesAsync(manager, "srv-multi", f => f.Direction == "Rx" && f.Text.Contains("PUSH_FROM_A"), cts.Token);
+
+        var clientBReply = Task.Run(async () =>
+        {
+            var buf = new byte[64];
+            var n = await streamB.ReadAsync(buf, cts.Token);
+            Encoding.UTF8.GetString(buf, 0, n).Should().Be("ASK_B\n");
+            await Task.Delay(40, cts.Token);
+            await streamB.WriteAsync(Encoding.UTF8.GetBytes("REPLY_FROM_B\n"), cts.Token);
+            await streamB.FlushAsync(cts.Token);
+        }, cts.Token);
+
+        var roundTrip = await manager.SendAsync(
+            "srv-multi",
+            new TcpDeviceSendRequest("ASK_B", Operation: "SendAndReceive", StripDelimiter: true, ResponseTimeoutMs: 2500),
+            cts.Token);
+        await clientBReply;
+
+        roundTrip.Success.Should().BeTrue(roundTrip.Message);
+        roundTrip.Response.Should().Be("REPLY_FROM_B");
+
+        // 客户端 A 的未消费消息必须依然完整保留，可供后续 ReceiveOnly 读出
+        var fromA = await manager.SendAsync(
+            "srv-multi",
+            new TcpDeviceSendRequest(Operation: "ReceiveOnly", StripDelimiter: true, ResponseTimeoutMs: 2500),
+            cts.Token);
+        fromA.Success.Should().BeTrue(fromA.Message);
+        fromA.Response.Should().Be("PUSH_FROM_A");
+    }
+
+    [Fact]
+    public async Task ServerMode_RequestFramingOverride_ShouldHonorFixedLengthAcrossDelayedFragments()
+    {
+        var port = GetFreeLoopbackPort();
+        var profile = CreateServerProfile("srv-fixed-override", port);
+        profile.FrameMode = TcpCommunicationProfile.FrameModeRaw;
+        await using var manager = CreateManager(profile);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        (await manager.StartServerAsync("srv-fixed-override", cts.Token)).Success.Should().BeTrue();
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port, cts.Token);
+        await using var stream = client.GetStream();
+
+        var sendTask = Task.Run(async () =>
+        {
+            await Task.Delay(30, cts.Token);
+            await stream.WriteAsync(Encoding.UTF8.GetBytes("12345"), cts.Token);
+            await stream.FlushAsync(cts.Token);
+            await Task.Delay(60, cts.Token); // 超过 20ms Raw 静默间隔
+            await stream.WriteAsync(Encoding.UTF8.GetBytes("67890"), cts.Token);
+            await stream.FlushAsync(cts.Token);
+        }, cts.Token);
+
+        var received = await manager.SendAsync(
+            "srv-fixed-override",
+            new TcpDeviceSendRequest(
+                Operation: "ReceiveOnly",
+                ReceiveEndModeOverride: "FixedLength",
+                FixedLengthOverride: 10,
+                ResponseTimeoutMs: 2500),
+            cts.Token);
+        await sendTask;
+
+        received.Success.Should().BeTrue(received.Message);
+        received.Response.Should().Be("1234567890");
+        received.BytesReceived.Should().Be(10);
+    }
+
+    [Fact]
     public async Task PartialFrameDisconnect_FixedLengthAndDelimiter_ShouldFailAndDisconnectSession()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
