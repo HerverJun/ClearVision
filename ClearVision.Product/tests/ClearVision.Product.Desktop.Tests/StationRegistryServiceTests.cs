@@ -871,6 +871,29 @@ public sealed class StationRegistryServiceTests
         summary.OfflineStations.Should().Be(1);
         station.Should().NotBeNull();
         station!.IsOnline.Should().BeFalse();
+        station.OnlineState.Should().Be(StationOnlineState.Offline);
+    }
+
+    [Fact]
+    public void RecordCreatedCommand_ShouldMakePendingCommandVisibleAndPublishSseEvent()
+    {
+        var registry = CreateRegistry();
+        var received = new List<StoredStationRegistryEvent>();
+        using var sub = registry.Subscribe(received.Add);
+
+        registry.PollCommand("station-cmd");
+        registry.RecordCreatedCommand(new StationCommandDto
+        {
+            CommandId = "cmd-pending-1",
+            StationId = "station-cmd",
+            CommandType = StationCommandType.Ping,
+            Status = StationCommandStatus.Created,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+
+        var commands = registry.GetRecentCommands("station-cmd", 10);
+        commands.Should().ContainSingle(c => c.CommandId == "cmd-pending-1" && c.Status == StationCommandStatus.Created);
+        received.Should().ContainSingle(evt => evt.EventType == "stationCommandUpdated");
     }
 
     [Fact]

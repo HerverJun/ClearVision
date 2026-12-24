@@ -396,6 +396,25 @@ public sealed class StationRegistryService
         }
     }
 
+    public void RecordCreatedCommand(StationCommandDto command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (string.IsNullOrWhiteSpace(command.StationId) || string.IsNullOrWhiteSpace(command.CommandId))
+        {
+            return;
+        }
+
+        StoredStationRegistryEvent storedEvent;
+        lock (_syncRoot)
+        {
+            var entry = GetOrCreateEntryLocked(command.StationId);
+            UpsertCommandLocked(entry, command);
+            storedEvent = CreateEventLocked("stationCommandUpdated", command);
+        }
+
+        PublishEvents([storedEvent]);
+    }
+
     public StationCommandDto? PollCommand(string stationId)
     {
         var command = _centralStore?.PollCommand(stationId);
@@ -506,6 +525,7 @@ public sealed class StationRegistryService
             foreach (var entry in _entries.Values.Where(entry => string.Equals(entry.ConnectionId, connectionId, StringComparison.Ordinal)).ToList())
             {
                 entry.ConnectionId = null;
+                entry.OnlineState = StationOnlineState.Offline;
                 events.Add(CreateEventLocked("stationUpserted", ToStatusViewModelLocked(entry, now)));
             }
 

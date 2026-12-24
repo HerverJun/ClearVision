@@ -1,21 +1,24 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { Activity, AlertTriangle, Radio, RefreshCw, Search, Server, Settings, Timer } from 'lucide-vue-next';
+import { m } from 'motion-v';
+import { RefreshCw, Search, Server, Settings } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useStationsStore } from '@/stores/stations';
 import { Capabilities } from '@/lib/permissions';
 import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
+import { SPRING_SNAPPY } from '@/lib/motion';
 import { pushToast } from '@/lib/toast';
+import { useAnimatedNumber } from '@/lib/useAnimatedNumber';
 import UiButton from '@/components/ui/UiButton.vue';
-import UiTabs, { type UiTabItem } from '@/components/ui/UiTabs.vue';
 import StationFleetGrid from '@/components/stations/StationFleetGrid.vue';
 import StationInspectorDrawer from '@/components/stations/StationInspectorDrawer.vue';
 import StationCommandConfirmDialog from '@/components/stations/StationCommandConfirmDialog.vue';
-import type {
-  StationCommandType,
-  StationConfirmActionRequest,
-  StationFleetFilter,
+import {
+  isStationAlert,
+  type StationCommandType,
+  type StationConfirmActionRequest,
+  type StationFleetFilter,
 } from '@/types/stations';
 
 const router = useRouter();
@@ -56,54 +59,62 @@ const summaryKpis = computed(() => {
   const total = stationsStore.stations.length;
   const online = stationsStore.onlineCount;
   const offline = stationsStore.offlineCount;
-  const faulted = stationsStore.stations.filter(
-    (s) => !stationsStore.isStationOnline(s) || s.runtimeState.toLowerCase() === 'faulted'
+  const alertCount = stationsStore.stations.filter((s) =>
+    isStationAlert(s, stationsStore.isStationOnline(s))
   ).length;
   const stats = stationsStore.summary?.outcomeStatistics;
   const ok = stats?.ok ?? stationsStore.stations.reduce((acc, s) => acc + s.sessionOutcomeStatistics.ok, 0);
   const ng = stats?.ng ?? stationsStore.stations.reduce((acc, s) => acc + s.sessionOutcomeStatistics.ng, 0);
-  const failures = stats?.executionFailures ?? stationsStore.stations.reduce((acc, s) => acc + s.sessionOutcomeStatistics.executionFailures, 0);
+  const failures =
+    stats?.executionFailures ??
+    stationsStore.stations.reduce((acc, s) => acc + s.sessionOutcomeStatistics.executionFailures, 0);
   const valid = ok + ng;
-  const yieldText = valid > 0 ? `${Math.round((ok / valid) * 1000) / 10}%` : '--';
+  const yieldRate = valid > 0 ? (ok / valid) * 100 : null;
   const avgMs =
     stationsStore.summary?.averageExecutionTimeMs ??
     (total > 0 ? stationsStore.stations.reduce((acc, s) => acc + s.averageExecutionTimeMs, 0) / total : 0);
-  return { total, online, offline, faulted, ok, ng, failures, yieldText, avgMs };
+  const onlineRatio = total > 0 ? Math.min(100, (online / total) * 100) : 0;
+  const okRatio = valid > 0 ? (ok / valid) * 100 : 0;
+  return { total, online, offline, alertCount, ok, ng, failures, valid, yieldRate, avgMs, onlineRatio, okRatio };
+});
+
+const animatedOnline = useAnimatedNumber(() => summaryKpis.value.online);
+const animatedAlert = useAnimatedNumber(() => summaryKpis.value.alertCount);
+const animatedYield = useAnimatedNumber(() => summaryKpis.value.yieldRate ?? 0);
+const animatedAvgMs = useAnimatedNumber(() => summaryKpis.value.avgMs);
+
+const yieldDisplay = computed(() =>
+  summaryKpis.value.yieldRate === null ? '--' : `${animatedYield.value.toFixed(1)}%`
+);
+
+const avgMsDisplay = computed(() => {
+  const raw = summaryKpis.value.avgMs;
+  if (!Number.isFinite(raw) || raw <= 0) return { num: '--', unit: '' };
+  if (raw >= 1000) return { num: (animatedAvgMs.value / 1000).toFixed(2), unit: 's' };
+  return { num: `${Math.round(animatedAvgMs.value)}`, unit: 'ms' };
 });
 
 const streamBadge = computed(() => {
   switch (stationsStore.streamStatus) {
     case 'streaming':
-      return { label: '实时流已连接', cls: 'border-ok/30 bg-ok-soft text-ok-soft-fg', dot: 'bg-ok animate-pulse' };
+      return { label: '实时同步', cls: 'text-ok-soft-fg', dot: 'bg-ok' };
     case 'connecting':
-      return { label: '连接中...', cls: 'border-info/30 bg-info-soft text-info-soft-fg', dot: 'bg-info animate-pulse' };
+      return { label: '连接中', cls: 'text-fg-subtle', dot: 'bg-info animate-pulse' };
     case 'reconnecting':
-      return { label: '断线重连中', cls: 'border-warn/35 bg-warn-soft text-warn-soft-fg', dot: 'bg-warn animate-pulse' };
+      return { label: '重连中', cls: 'text-warn-soft-fg', dot: 'bg-warn animate-pulse' };
     case 'error':
-      return { label: '连接异常', cls: 'border-ng/30 bg-ng-soft text-ng-soft-fg', dot: 'bg-ng' };
+      return { label: '通道异常', cls: 'text-ng-soft-fg', dot: 'bg-ng' };
     default:
-      return { label: '未连接', cls: 'border-border bg-toolbar text-fg-subtle', dot: 'bg-fg-subtle' };
+      return { label: '未连接', cls: 'text-fg-subtle', dot: 'bg-fg-subtle/60' };
   }
 });
 
 const selectedIsOnline = computed(() => stationsStore.isStationOnline(stationsStore.selectedStation));
 
-const fleetFilterTabs = computed<UiTabItem[]>(() => [
-  { value: 'all', label: '全部', count: summaryKpis.value.total, testId: 'filter-all' },
-  {
-    value: 'online',
-    label: '在线',
-    count: summaryKpis.value.online,
-    testId: 'filter-online',
-    activeClass: 'data-[state=active]:text-ok-soft-fg',
-  },
-  {
-    value: 'offline',
-    label: '离线',
-    count: summaryKpis.value.offline,
-    testId: 'filter-offline',
-    activeClass: 'data-[state=active]:text-ng-soft-fg',
-  },
+const filterOptions = computed<Array<{ id: StationFleetFilter; label: string; count: number; testId: string }>>(() => [
+  { id: 'all', label: '全部', count: summaryKpis.value.total, testId: 'filter-all' },
+  { id: 'online', label: '在线', count: summaryKpis.value.online, testId: 'filter-online' },
+  { id: 'offline', label: '离线', count: summaryKpis.value.offline, testId: 'filter-offline' },
 ]);
 
 async function refreshAll(): Promise<void> {
@@ -157,11 +168,11 @@ async function handleSendDirectCommand(payload: { commandType: StationCommandTyp
   if (!stationId) return;
   try {
     const cmd = await stationsStore.sendCommand(stationId, payload.commandType, payload.payloadJson ?? '{}');
-    pushToast(`指令 ${payload.commandType} 已下发（ID: ${cmd.commandId || '--'}）`, 'success');
+    pushToast(`指令已下发（ID: ${cmd.commandId || '--'}）`, 'success');
     await stationsStore.selectStation(stationId, { canReadSensitive: canReadSensitive.value }).catch(() => {});
   } catch (err) {
     if (isStaleSessionError(err)) return;
-    pushToast(describeApiError(err, `下发 ${payload.commandType} 指令失败`), 'error');
+    pushToast(describeApiError(err, '下发远程指令失败'), 'error');
   }
 }
 
@@ -188,7 +199,7 @@ async function handleExecuteConfirmedAction(): Promise<void> {
       pushToast(`测试包下发指令已发送（ID: ${cmd.commandId}）`, 'success');
     } else if (req.kind === 'CreateAndDeployTest') {
       const { pkg, command } = await stationsStore.createAndDeployTestPackage(stationId);
-      pushToast(`已生成测试包 ${pkg.packageId} 并通过指令通道下发（ID: ${command.commandId}）`, 'success');
+      pushToast(`已生成测试包 ${pkg.packageId} 并下发（ID: ${command.commandId}）`, 'success');
     }
     confirmOpen.value = false;
     confirmRequest.value = null;
@@ -198,13 +209,8 @@ async function handleExecuteConfirmedAction(): Promise<void> {
       confirmOpen.value = false;
       return;
     }
-    confirmError.value = describeApiError(err, '执行高危工站指令失败');
+    confirmError.value = describeApiError(err, '执行工站指令失败');
   }
-}
-
-function formatMs(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return '--';
-  return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`;
 }
 
 onMounted(() => {
@@ -218,116 +224,185 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col overflow-hidden bg-bg p-3" data-testid="stations-view">
-    <div class="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-surface">
-      <!-- Top Toolbar -->
-      <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <div class="flex flex-wrap items-center gap-2.5 min-w-0">
-          <div class="flex items-center gap-2">
-            <Server class="size-4.5 text-action" />
-            <h1 class="text-base font-semibold text-fg">工位监控</h1>
+  <div class="flex h-full flex-col overflow-hidden bg-bg" data-testid="stations-view">
+    <div class="flex-1 overflow-y-auto px-4 py-3.5 sm:px-5">
+      <div class="mx-auto flex max-w-[1600px] flex-col gap-3.5">
+        <!-- Single-row streamlined control bar -->
+        <header class="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-2 cv-shadow-card">
+          <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+            <div class="flex items-center gap-2 shrink-0">
+              <Server class="size-4 text-brand" />
+              <h1 class="text-sm font-semibold text-fg">工位监控</h1>
+            </div>
+
+            <span
+              class="inline-flex items-center gap-1.5 text-xs font-medium shrink-0"
+              :class="streamBadge.cls"
+              :title="stationsStore.lastStreamError || `离线判定阈值 ${stationsStore.offlineThresholdSeconds}s`"
+              data-testid="stations-stream-status"
+            >
+              <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
+              <span>{{ streamBadge.label }}</span>
+            </span>
+
+            <span class="hidden sm:inline-block h-4 w-px bg-border shrink-0" aria-hidden="true" />
+
+            <div class="relative w-56 sm:w-64">
+              <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
+              <input
+                v-model="keyword"
+                type="text"
+                placeholder="搜索工位名称、ID 或产线..."
+                data-testid="stations-search-input"
+                class="h-8.5 w-full rounded-md border border-border bg-toolbar pl-8 pr-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+              />
+            </div>
           </div>
 
-          <span
-            class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
-            :class="streamBadge.cls"
-            :title="stationsStore.lastStreamError || `离线超时阈值 ${stationsStore.offlineThresholdSeconds}s`"
-            data-testid="stations-stream-status"
-          >
-            <span class="size-2 rounded-full" :class="streamBadge.dot" />
-            <span>{{ streamBadge.label }}</span>
-          </span>
+          <div class="flex shrink-0 items-center gap-2">
+            <!-- Animated sliding status filter -->
+            <div
+              class="inline-flex h-8.5 items-center rounded-md border border-border bg-toolbar p-0.5"
+              role="group"
+              aria-label="工位状态筛选"
+            >
+              <button
+                v-for="tab in filterOptions"
+                :key="tab.id"
+                type="button"
+                :data-testid="tab.testId"
+                class="relative inline-flex h-7 items-center gap-1 rounded px-2.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+                :class="statusFilter === tab.id ? 'text-fg' : 'text-fg-muted hover:text-fg'"
+                @click="statusFilter = tab.id"
+              >
+                <m.span
+                  v-if="statusFilter === tab.id"
+                  layout-id="stations-filter-pill"
+                  :transition="SPRING_SNAPPY"
+                  aria-hidden="true"
+                  class="pointer-events-none absolute inset-0 rounded bg-surface cv-shadow-card"
+                />
+                <span class="relative z-10">{{ tab.label }}</span>
+                <span class="relative z-10 font-mono text-[11px] tabular-nums opacity-70">{{ tab.count }}</span>
+              </button>
+            </div>
 
-          <div class="relative w-56 sm:w-64">
-            <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-fg-subtle" />
-            <input
-              v-model="keyword"
-              type="text"
-              placeholder="搜索工位名称、ID 或产线..."
-              data-testid="stations-search-input"
-              class="h-9 w-full rounded-md border border-border bg-toolbar pl-9 pr-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
-            />
+            <UiButton
+              variant="secondary"
+              size="sm"
+              :disabled="stationsStore.loadingFleet"
+              data-testid="btn-refresh-stations"
+              @click="refreshAll"
+            >
+              <RefreshCw class="size-3.5" :class="stationsStore.loadingFleet && 'animate-spin'" />
+              <span class="hidden sm:inline">刷新</span>
+            </UiButton>
           </div>
-        </div>
+        </header>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <!-- 在线/离线筛选 -->
-          <UiTabs
-            :model-value="statusFilter"
-            :items="fleetFilterTabs"
-            variant="segmented"
-            aria-label="工位状态筛选"
-            @update:model-value="(v) => (statusFilter = v as StationFleetFilter)"
-          />
+        <!-- Seamless unified KPI strip -->
+        <section
+          class="relative overflow-hidden rounded-xl border border-border bg-surface cv-shadow-card"
+          :class="stationsStore.loadingFleet && 'cv-results-loading-bar'"
+        >
+          <div class="grid grid-cols-2 divide-y divide-border/70 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+            <!-- 在线工位 -->
+            <div class="px-4 py-3">
+              <div class="flex items-center justify-between text-xs text-fg-muted">
+                <span>在线工位</span>
+                <span class="font-mono text-[11px] text-fg-subtle tabular-nums">阈值 {{ stationsStore.offlineThresholdSeconds }}s</span>
+              </div>
+              <div class="mt-1 flex items-baseline gap-1 font-mono text-2xl font-semibold tracking-tight tabular-nums text-fg">
+                <span>{{ Math.round(animatedOnline) }}</span>
+                <span class="text-sm font-normal text-fg-subtle">/ {{ summaryKpis.total }}</span>
+              </div>
+              <div class="mt-2 h-[3px] w-full overflow-hidden rounded-full bg-surface-2">
+                <div
+                  class="h-full rounded-full bg-ok transition-all duration-500 ease-out"
+                  :style="{ width: `${summaryKpis.onlineRatio}%` }"
+                />
+              </div>
+            </div>
 
-          <UiButton
-            variant="secondary"
-            size="sm"
-            :disabled="stationsStore.loadingFleet"
-            data-testid="btn-refresh-stations"
-            @click="refreshAll"
-          >
-            <RefreshCw class="size-3.5" :class="stationsStore.loadingFleet && 'animate-spin'" />
-            <span class="hidden sm:inline">刷新</span>
-          </UiButton>
-        </div>
-      </div>
+            <!-- 告警 / 故障 -->
+            <div class="px-4 py-3">
+              <div class="flex items-center justify-between text-xs text-fg-muted">
+                <span>告警 / 故障</span>
+                <span
+                  v-if="summaryKpis.alertCount > 0"
+                  class="text-[11px] font-medium text-warn-soft-fg"
+                >需关注</span>
+              </div>
+              <div
+                class="mt-1 font-mono text-2xl font-semibold tracking-tight tabular-nums"
+                :class="summaryKpis.alertCount > 0 ? 'text-warn-soft-fg' : 'text-fg'"
+                data-testid="stations-kpi-alerts"
+              >
+                {{ Math.round(animatedAlert) }}
+              </div>
+              <div class="mt-1.5 text-xs text-fg-subtle">
+                {{ summaryKpis.offline }} 离线 · 含告警与故障工位
+              </div>
+            </div>
 
-      <!-- Summary KPI Strip -->
-      <section class="grid shrink-0 grid-cols-2 gap-3 border-b border-border bg-toolbar/60 px-4 py-3 lg:grid-cols-4">
-        <article class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
-          <div class="flex items-center justify-between text-[13px] text-fg-muted">
-            <span>在线工位</span>
-            <Radio class="size-4 text-ok" />
-          </div>
-          <div class="mt-1 font-mono text-xl font-bold tabular-nums text-fg">
-            {{ summaryKpis.online }} <span class="text-sm font-normal text-fg-subtle">/ {{ summaryKpis.total }}</span>
-          </div>
-          <div class="mt-0.5 text-xs text-fg-subtle">{{ summaryKpis.offline }} 个离线 · 阈值 {{ stationsStore.offlineThresholdSeconds }}s</div>
-        </article>
+            <!-- 集群良率 -->
+            <div class="px-4 py-3">
+              <div class="flex items-center justify-between text-xs text-fg-muted">
+                <span>集群良率</span>
+                <span class="font-mono text-[11px] text-fg-subtle tabular-nums">
+                  {{ summaryKpis.ok }} OK / {{ summaryKpis.ng }} NG
+                </span>
+              </div>
+              <div class="mt-1 flex items-baseline justify-between gap-2">
+                <span
+                  class="font-mono text-2xl font-semibold tracking-tight tabular-nums"
+                  :class="summaryKpis.yieldRate === null ? 'text-fg-subtle' : summaryKpis.yieldRate >= 95 ? 'text-ok-soft-fg' : 'text-warn-soft-fg'"
+                >
+                  {{ yieldDisplay }}
+                </span>
+                <span v-if="summaryKpis.failures > 0" class="font-mono text-xs text-ng-soft-fg tabular-nums">
+                  {{ summaryKpis.failures }} 异常
+                </span>
+              </div>
+              <div class="mt-2 flex h-[3px] w-full overflow-hidden rounded-full bg-surface-2">
+                <div
+                  class="h-full bg-ok transition-all duration-500 ease-out"
+                  :style="{ width: `${summaryKpis.okRatio}%` }"
+                />
+                <div
+                  v-if="summaryKpis.valid > 0"
+                  class="h-full bg-ng transition-all duration-500 ease-out"
+                  :style="{ width: `${Math.max(0, 100 - summaryKpis.okRatio)}%` }"
+                />
+              </div>
+            </div>
 
-        <article class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
-          <div class="flex items-center justify-between text-[13px] text-fg-muted">
-            <span>告警 / 故障</span>
-            <AlertTriangle class="size-4" :class="summaryKpis.faulted > 0 ? 'text-warn' : 'text-fg-subtle'" />
+            <!-- 平均节拍 -->
+            <div class="px-4 py-3">
+              <div class="flex items-center justify-between text-xs text-fg-muted">
+                <span>平均节拍</span>
+                <span class="text-[11px] text-fg-subtle">近期均值</span>
+              </div>
+              <div class="mt-1 flex items-baseline gap-1 font-mono text-2xl font-semibold tracking-tight tabular-nums text-fg">
+                <span>{{ avgMsDisplay.num }}</span>
+                <span v-if="avgMsDisplay.unit" class="text-xs font-normal text-fg-subtle">{{ avgMsDisplay.unit }}</span>
+              </div>
+              <div class="mt-1.5 text-xs text-fg-subtle">
+                {{ summaryKpis.total > 0 ? '实时汇总各在线工位节拍' : '接入工位后自动统计' }}
+              </div>
+            </div>
           </div>
-          <div class="mt-1 font-mono text-xl font-bold tabular-nums" :class="summaryKpis.faulted > 0 ? 'text-warn-soft-fg' : 'text-fg'">
-            {{ summaryKpis.faulted }}
-          </div>
-          <div class="mt-0.5 text-xs text-fg-subtle">离线或运行态异常工位</div>
-        </article>
+        </section>
 
-        <article class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
-          <div class="flex items-center justify-between text-[13px] text-fg-muted">
-            <span>集群良率</span>
-            <Activity class="size-4 text-info" />
-          </div>
-          <div class="mt-1 font-mono text-xl font-bold tabular-nums text-fg">{{ summaryKpis.yieldText }}</div>
-          <div class="mt-0.5 text-xs font-mono tabular-nums text-fg-subtle">
-            {{ summaryKpis.ok }} OK / {{ summaryKpis.ng }} NG · {{ summaryKpis.failures }} 异常
-          </div>
-        </article>
-
-        <article class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
-          <div class="flex items-center justify-between text-[13px] text-fg-muted">
-            <span>平均节拍</span>
-            <Timer class="size-4 text-action" />
-          </div>
-          <div class="mt-1 font-mono text-xl font-bold tabular-nums text-fg">{{ formatMs(summaryKpis.avgMs) }}</div>
-          <div class="mt-0.5 text-xs text-fg-subtle">每 5s 自动刷新心跳相对时间</div>
-        </article>
-      </section>
-
-      <!-- Main Fleet Grid -->
-      <div class="flex-1 overflow-y-auto p-4">
         <div
           v-if="loadError"
-          class="mb-4 rounded-md border border-ng/30 bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
+          class="rounded-xl border border-ng/30 bg-ng-soft px-4 py-2.5 text-xs text-ng-soft-fg"
           data-testid="stations-load-error"
         >
           {{ loadError }}
         </div>
 
+        <!-- Fleet Grid / Optical Empty Stage -->
         <StationFleetGrid
           :stations="filteredStations"
           :selected-station-id="stationsStore.selectedStationId"
@@ -366,6 +441,7 @@ onBeforeUnmount(() => {
       :loading-detail="stationsStore.loadingDetail"
       :loading-packages="stationsStore.loadingPackages"
       :command-busy="stationsStore.commandBusy"
+      :detail-error="stationsStore.detailError"
       :now-ms="stationsStore.nowMs"
       :can-read-sensitive="canReadSensitive"
       :can-read-packages="canReadPackages"

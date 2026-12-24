@@ -140,6 +140,7 @@ public static class StationEndpoints
             string stationId,
             [FromBody] StationCommandCreateRequest request,
             [FromServices] StationCentralStore store,
+            [FromServices] StationRegistryService registry,
             HttpContext context) =>
         {
             if (!IsStationAdmin(context))
@@ -175,6 +176,7 @@ public static class StationEndpoints
                 payloadJson,
                 issuedBy,
                 TimeSpan.FromSeconds(Math.Clamp(request.ExpiresInSeconds ?? 300, 30, 86_400)));
+            registry.RecordCreatedCommand(command);
             return Results.Ok(command);
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireStationAdmin);
@@ -184,6 +186,7 @@ public static class StationEndpoints
             [FromBody] StationDeployPackageRequest request,
             [FromServices] StationCentralStore commandStore,
             [FromServices] StationPackageStore packageStore,
+            [FromServices] StationRegistryService registry,
             HttpContext context) =>
         {
             if (!IsStationAdmin(context))
@@ -236,6 +239,7 @@ public static class StationEndpoints
                 payload,
                 issuedBy,
                 TimeSpan.FromMinutes(30));
+            registry.RecordCreatedCommand(command);
             return Results.Ok(command);
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireStationAdmin);
