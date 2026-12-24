@@ -62,7 +62,11 @@ public class CircleMeasurementPureLogicTests
             typeof(ImageContractVariantFactory),
             typeof(ImageInputRuntimeContractEvaluator),
             typeof(CircleCaliperFitV2Kernel),
+            typeof(CaliperMeasurementEngine),
             typeof(IndustrialCaliperKernel),
+            typeof(GeometricFittingEngine),
+            typeof(GeometricFittingMath),
+            typeof(GeometricFittingCircleSolver),
             typeof(GeometryRefinementKernel),
             typeof(MeasurementStatisticsHelper),
             typeof(MeasurementEvidenceFactory),
@@ -390,6 +394,68 @@ public class CircleMeasurementPureLogicTests
         var collinear = new[] { new Point2f(0, 0), new Point2f(10, 0), new Point2f(20, 0) };
         var degenerate = CircleMeasurementOperator.FitCircleLeastSquares(collinear);
         double.IsNaN(degenerate.r).Should().BeTrue();
+
+        var withNonFinite = new[] { new Point2f(0, 0), new Point2f(float.NaN, 10), new Point2f(20, 0), new Point2f(10, 10) };
+        var nonFiniteResult = CircleMeasurementOperator.FitCircleLeastSquares(withNonFinite);
+        double.IsNaN(nonFiniteResult.r).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(0.4)]
+    [InlineData(0.25)]
+    public void MigratedCircleCaliperPaths_Across1x25x4xOversampling_ShouldLocateContinuousStepEdgeWithin005Px(
+        double samplePitchPx)
+    {
+        const double scanLengthPx = 32.0;
+        const double trueEdgePx = 12.37;
+        var sampleCount = (int)Math.Round(scanLengthPx / samplePitchPx) + 1;
+        var profile = new double[sampleCount];
+        var invDenom = 1.0 / (0.6 * Math.Sqrt(2.0));
+        for (var i = 0; i < sampleCount; i++)
+        {
+            var x = i * samplePitchPx;
+            var step = 0.5 * (1.0 + ApproximateErf((x - trueEdgePx) * invDenom));
+            profile[i] = 220.0 - (180.0 * step);
+        }
+
+        // 1. CircleMeasurementOperator radial caliper refinement path
+        var radialOk = CircleMeasurementOperator.TrySelectRadialCaliperEdge(
+            profile,
+            searchHalfWidth: scanLengthPx * 0.5,
+            CancellationToken.None,
+            out var radialEdge);
+        radialOk.Should().BeTrue();
+        Math.Abs(radialEdge.PhysicalPositionPx - trueEdgePx).Should().BeLessThan(0.05);
+
+        // 2. CircleCaliperFitV2Kernel profile edge detection path (including GaussianSigma = 0.0 clamping to 0.5)
+        var expectedSamplePos = trueEdgePx / samplePitchPx;
+        foreach (var sigma in new[] { 1.2, 0.0 })
+        {
+            var v2Edges = CircleCaliperFitV2Kernel.DetectAndOrderProfileEdges(
+                profile,
+                samplePitchPx,
+                expectedSamplePos,
+                gaussianSigma: sigma,
+                edgeThreshold: 0.0,
+                minEdgeStrength: 4.0,
+                polarityName: "LightToDark",
+                CancellationToken.None,
+                out var effectiveThreshold);
+
+            v2Edges.Should().ContainSingle();
+            effectiveThreshold.Should().BeGreaterThanOrEqualTo(4.0);
+            Math.Abs(v2Edges[0].PhysicalPositionPx - trueEdgePx).Should().BeLessThan(0.05);
+        }
+    }
+
+    private static double ApproximateErf(double x)
+    {
+        var sign = x < 0.0 ? -1.0 : 1.0;
+        var ax = Math.Abs(x);
+        var t = 1.0 / (1.0 + (0.3275911 * ax));
+        var y = 1.0 - (((((((((1.061405429 * t) - 1.453152027) * t) + 1.421413741) * t) - 0.284496736) * t) + 0.254829592) * t * Math.Exp(-(ax * ax)));
+        return sign * y;
     }
 
     [Fact]

@@ -38,20 +38,20 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `ArcCaliperCore -> IndustrialCaliperKernel.SampleBandProfile -> EstimateEdgeThreshold -> DetectEdges -> TrySelectEdge -> InterpolatePosition, OperatorImageDepthHelper`
+- `ArcCaliperCore -> IndustrialCaliperKernel.SampleBandProfile -> CaliperMeasurementEngine.EstimateStepEdgeThreshold / DetectEdgesGaussianDerivative -> TrySelectEdge -> InterpolatePosition, OperatorImageDepthHelper`
 - `Cv2.MinMaxLoc`
 - `Cv2.Ellipse`
 - `Cv2.Circle`
 - `Cv2.PutText`
 - `Cv2.Line`
 - `IndustrialCaliperKernel.SampleBandProfile`
+- `CaliperMeasurementEngine.EstimateStepEdgeThreshold`
 - `OperatorImageDepthHelper.EnsureSingleChannelGray`
-- `IndustrialCaliperKernel.EstimateEdgeThreshold`
-- `IndustrialCaliperKernel.DetectEdges`
 - `IndustrialCaliperKernel.InterpolatePosition`
 - `OperatorImageDepthHelper.EnsureBgrColor`
 - `OperatorImageDepthHelper.ConvertSingleChannelToByte`
 - `OperatorExecutionOutput.Success(...)`
+- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -106,9 +106,10 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`30B4AAAE92ADEB66D93B9394985DEAD918EA6A67EB206D4431C9A37040DF78E8`
+- 组合指纹 (Generation Fingerprint)：`0824782F0D742FFD3E3302C504B5861F0BECDD5EC03D22838E28F275F9505676`
 - `type:ClearVision.Product.Infrastructure.Operators.ArcCaliperCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ArcCaliperImageContractProvider`
+- `type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine`
 - `type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
@@ -150,4 +151,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -266,6 +266,7 @@ public class GapMeasurementCoreTests
         dependencies.Should().Contain(typeof(GapMeasurementImageContractProvider));
         dependencies.Should().Contain(typeof(ImageContractVariantFactory));
         dependencies.Should().Contain(typeof(ImageInputRuntimeContractEvaluator));
+        dependencies.Should().Contain(typeof(CaliperMeasurementEngine));
         dependencies.Should().Contain(typeof(IndustrialCaliperKernel));
         dependencies.Should().Contain(typeof(MeasurementStatisticsHelper));
         dependencies.Should().Contain(typeof(OperatorImageDepthHelper));
@@ -463,5 +464,45 @@ public class GapMeasurementCoreTests
 
         analysis.Gaps.Should().HaveCount(2);
         analysis.Gaps.Should().OnlyContain(g => g >= 18.0 && g <= 22.0);
+    }
+
+    [Fact]
+    public void AnalyzeProfileFeatures_OnContinuousErfStepEdges_ShouldLocateSubpixelEdgesAndGapWithin005Px()
+    {
+        const double firstLeft = 12.37;
+        const double firstRight = 28.63;
+        const double secondLeft = 47.00;
+        const double secondRight = 63.42;
+        const double expectedGap = secondLeft - firstRight; // 18.37 px
+
+        var profile = new double[100];
+        var invDenom = 1.0 / (0.6 * Math.Sqrt(2.0));
+        for (var i = 0; i < profile.Length; i++)
+        {
+            var stripe1 = (0.5 * (1.0 + ApproximateErf((i - firstLeft) * invDenom))) -
+                          (0.5 * (1.0 + ApproximateErf((i - firstRight) * invDenom)));
+            var stripe2 = (0.5 * (1.0 + ApproximateErf((i - secondLeft) * invDenom))) -
+                          (0.5 * (1.0 + ApproximateErf((i - secondRight) * invDenom)));
+            profile[i] = 30.0 + (190.0 * (stripe1 + stripe2));
+        }
+
+        var analysis = GapMeasurementCore.AnalyzeProfileFeatures(profile, robustMode: false);
+
+        analysis.FeaturePositions.Should().HaveCount(4);
+        Math.Abs(analysis.FeaturePositions[0] - firstLeft).Should().BeLessThan(0.05);
+        Math.Abs(analysis.FeaturePositions[1] - firstRight).Should().BeLessThan(0.05);
+        Math.Abs(analysis.FeaturePositions[2] - secondLeft).Should().BeLessThan(0.05);
+        Math.Abs(analysis.FeaturePositions[3] - secondRight).Should().BeLessThan(0.05);
+        analysis.Gaps.Should().ContainSingle();
+        Math.Abs(analysis.Gaps[0] - expectedGap).Should().BeLessThan(0.05);
+    }
+
+    private static double ApproximateErf(double x)
+    {
+        var sign = x < 0.0 ? -1.0 : 1.0;
+        var ax = Math.Abs(x);
+        var t = 1.0 / (1.0 + (0.3275911 * ax));
+        var y = 1.0 - (((((((((1.061405429 * t) - 1.453152027) * t) + 1.421413741) * t) - 0.284496736) * t) + 0.254829592) * t * Math.Exp(-(ax * ax)));
+        return sign * y;
     }
 }

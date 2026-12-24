@@ -33,7 +33,6 @@
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 5 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
-- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
@@ -91,7 +90,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`90802615A484C8F705151E95A7CB7B3FEBB8A4E4637D5028A1F6D69262776409`
+- 组合指纹 (Generation Fingerprint)：`9FB8866585A9B59BC33886AECA8FF04DE654B8500EE05289101181DB902E18E5`
+- `type:ClearVision.Product.Infrastructure.Memory.MatPool`
 - `type:ClearVision.Product.Infrastructure.Operators.ClaheEnhancementCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ClaheEnhancementImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`

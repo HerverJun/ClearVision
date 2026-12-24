@@ -37,6 +37,7 @@ public class ArcCaliperCoreTests
         {
             typeof(ArcCaliperCore),
             typeof(ArcCaliperImageContractProvider),
+            typeof(CaliperMeasurementEngine),
             typeof(IndustrialCaliperKernel),
             typeof(MeasurementStatisticsHelper),
             typeof(OperatorImageDepthHelper)
@@ -386,5 +387,47 @@ public class ArcCaliperCoreTests
         };
         ArcCaliperCore.TryResolveInputs(inputs, 200, 200, out _, out var error).Should().BeFalse();
         error.Should().Contain("span");
+    }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(0.4)]
+    [InlineData(0.25)]
+    public void TryDetectAndSelectEdge_Across1x25x4xOversampling_ShouldLocateContinuousStepEdgeWithin005Px(double samplePitchPx)
+    {
+        const double searchHalfLength = 16.0;
+        const double trueEdgeOffsetPx = 12.37;
+        var sampleCount = (int)Math.Round((2.0 * searchHalfLength) / samplePitchPx) + 1;
+        var profile = new double[sampleCount];
+        var invDenom = 1.0 / (0.6 * Math.Sqrt(2.0));
+        for (var i = 0; i < sampleCount; i++)
+        {
+            var x = i * samplePitchPx;
+            var step = 0.5 * (1.0 + ApproximateErf((x - trueEdgeOffsetPx) * invDenom));
+            profile[i] = 210.0 - (170.0 * step);
+        }
+
+        var scanParams = new ArcCaliperScanParameters(1.0, searchHalfLength, 5.0, 6.0, ArcCaliperSelectionMode.Strongest);
+        var ok = ArcCaliperCore.TryDetectAndSelectEdge(
+            profile,
+            searchHalfLength,
+            "LightToDark",
+            scanParams,
+            CancellationToken.None,
+            out var selectedEdge);
+
+        ok.Should().BeTrue();
+        Math.Abs(selectedEdge.PhysicalPositionPx - trueEdgeOffsetPx).Should().BeLessThan(0.05);
+        selectedEdge.Polarity.Should().Be(CaliperEdgePolarity.LightToDark);
+        selectedEdge.Strength.Should().BeGreaterThan(100.0);
+    }
+
+    private static double ApproximateErf(double x)
+    {
+        var sign = x < 0.0 ? -1.0 : 1.0;
+        var ax = Math.Abs(x);
+        var t = 1.0 / (1.0 + (0.3275911 * ax));
+        var y = 1.0 - (((((((((1.061405429 * t) - 1.453152027) * t) + 1.421413741) * t) - 0.284496736) * t) + 0.254829592) * t * Math.Exp(-(ax * ax)));
+        return sign * y;
     }
 }

@@ -232,7 +232,7 @@
       "radius": 56.0,
       "edgePolarity": "LightToDark",
       "maxResidualRmse": 0.65,
-      "expected": { "success": false, "failureCode": "AmbiguousEdge" }
+      "expected": { "success": false, "failureCode": "ResidualTooHigh" }
     },
     {
       "id": "random-noise",

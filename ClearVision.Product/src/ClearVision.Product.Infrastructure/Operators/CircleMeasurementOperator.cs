@@ -52,7 +52,11 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
 [OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency(typeof(CircleCaliperFitV2Kernel))]
+[OperatorGenerationDependency(typeof(CaliperMeasurementEngine))]
 [OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
+[OperatorGenerationDependency(typeof(GeometricFittingEngine))]
+[OperatorGenerationDependency(typeof(GeometricFittingMath))]
+[OperatorGenerationDependency(typeof(GeometricFittingCircleSolver))]
 [OperatorGenerationDependency(typeof(GeometryRefinementKernel))]
 [OperatorGenerationDependency(typeof(MeasurementStatisticsHelper))]
 [OperatorGenerationDependency(typeof(MeasurementEvidenceFactory))]
@@ -1119,7 +1123,6 @@ public class CircleMeasurementOperator : OperatorBase
         var averagingThickness = Math.Clamp(seedRadius / 18.0, 3.0, 7.0);
         var sampleCount = Math.Clamp((int)Math.Ceiling(searchHalfWidth * 6.0), 33, 81);
         var angularSamples = Math.Clamp((int)Math.Ceiling(seedRadius * 1.5), 36, 120);
-        var expectedPosition = (sampleCount - 1) * 0.5;
         var edgePoints = new List<Point2f>(angularSamples);
 
         for (var i = 0; i < angularSamples; i++)
@@ -1135,19 +1138,12 @@ public class CircleMeasurementOperator : OperatorBase
                 seedCenterY + ((seedRadius + searchHalfWidth) * dirY));
 
             var profile = IndustrialCaliperKernel.SampleBandProfile(gray, start, end, averagingThickness, sampleCount, cancellationToken);
-            var threshold = IndustrialCaliperKernel.EstimateEdgeThreshold(profile, minimumThreshold: 4.0);
-            var edges = IndustrialCaliperKernel.DetectEdges(profile, threshold, "Both", sigma: 1.2);
-            if (edges.Count == 0)
+            if (!TrySelectRadialCaliperEdge(profile, searchHalfWidth, cancellationToken, out var bestEdge))
             {
                 continue;
             }
 
-            var bestEdge = edges
-                .OrderBy(edge => Math.Abs(edge.Position - expectedPosition))
-                .ThenByDescending(edge => edge.Strength)
-                .First();
-
-            var point = IndustrialCaliperKernel.InterpolatePosition(start, end, bestEdge.Position, sampleCount);
+            var point = IndustrialCaliperKernel.InterpolatePosition(start, end, bestEdge.SamplePosition, sampleCount);
             edgePoints.Add(new Point2f((float)point.X, (float)point.Y));
         }
 
@@ -1162,6 +1158,41 @@ public class CircleMeasurementOperator : OperatorBase
             out refinedRadius,
             out rmse,
             out pointCount);
+    }
+
+    internal static bool TrySelectRadialCaliperEdge(
+        IReadOnlyList<double> profile,
+        double searchHalfWidth,
+        CancellationToken cancellationToken,
+        out CaliperDetectedEdge selectedEdge)
+    {
+        selectedEdge = default;
+        if (profile.Count < 5 || !double.IsFinite(searchHalfWidth) || searchHalfWidth <= 0.0)
+        {
+            return false;
+        }
+
+        var samplePitchPx = (2.0 * searchHalfWidth) / Math.Max(profile.Count - 1, 1);
+        var threshold = CaliperMeasurementEngine.EstimateStepEdgeThreshold(profile, samplePitchPx, sigmaPx: 1.2, minimumThreshold: 4.0);
+        var edges = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(
+            profile,
+            new CaliperGaussianDerivativeOptions(
+                EdgeThreshold: threshold,
+                Polarity: "Both",
+                SigmaPx: 1.2,
+                SamplePitchPx: samplePitchPx),
+            cancellationToken);
+        if (edges.Count == 0)
+        {
+            return false;
+        }
+
+        var expectedPosition = (profile.Count - 1) * 0.5;
+        selectedEdge = edges
+            .OrderBy(edge => Math.Abs(edge.SamplePosition - expectedPosition))
+            .ThenByDescending(edge => edge.Strength)
+            .First();
+        return true;
     }
 
     internal static bool TryFitRefinedCircleFromCaliperPoints(
@@ -1266,69 +1297,35 @@ public class CircleMeasurementOperator : OperatorBase
 
     internal static (double cx, double cy, double r) FitCircleLeastSquares(Point2f[] points)
     {
-        var n = points.Length;
-        if (n < 3)
+        if (points is null || points.Length < 3)
         {
             return (double.NaN, double.NaN, double.NaN);
         }
 
-        var meanX = points.Average(point => point.X);
-        var meanY = points.Average(point => point.Y);
-        var scale = points
-            .Select(point => Math.Sqrt(Math.Pow(point.X - meanX, 2) + Math.Pow(point.Y - meanY, 2)))
-            .DefaultIfEmpty(0.0)
-            .Average();
-        if (scale < 1e-9)
+        var geoPoints = new GeoPoint2D[points.Length];
+        for (var i = 0; i < points.Length; i++)
+        {
+            var x = points[i].X;
+            var y = points[i].Y;
+            if (!float.IsFinite(x) || !float.IsFinite(y))
+            {
+                return (double.NaN, double.NaN, double.NaN);
+            }
+
+            geoPoints[i] = new GeoPoint2D(x, y);
+        }
+
+        var fit = GeometricFittingCircleSolver.FitCircle(geoPoints, GeoRobustEstimator.L2);
+        if (!fit.Success ||
+            !double.IsFinite(fit.CenterX) ||
+            !double.IsFinite(fit.CenterY) ||
+            !double.IsFinite(fit.Radius) ||
+            fit.Radius <= 0.0)
         {
             return (double.NaN, double.NaN, double.NaN);
         }
 
-        double sumX = 0;
-        double sumY = 0;
-        double sumX2 = 0;
-        double sumY2 = 0;
-        double sumXY = 0;
-        double sumX3 = 0;
-        double sumY3 = 0;
-        double sumX2Y = 0;
-        double sumXY2 = 0;
-
-        foreach (var point in points)
-        {
-            var x = (point.X - meanX) / scale;
-            var y = (point.Y - meanY) / scale;
-            sumX += x;
-            sumY += y;
-            sumX2 += x * x;
-            sumY2 += y * y;
-            sumXY += x * y;
-            sumX3 += x * x * x;
-            sumY3 += y * y * y;
-            sumX2Y += x * x * y;
-            sumXY2 += x * y * y;
-        }
-
-        var a = (n * sumX2) - (sumX * sumX);
-        var b = (n * sumXY) - (sumX * sumY);
-        var c = (n * sumY2) - (sumY * sumY);
-        var d = 0.5 * ((n * sumX3) + (n * sumXY2) - (sumX * sumX2) - (sumX * sumY2));
-        var e = 0.5 * ((n * sumX2Y) + (n * sumY3) - (sumY * sumX2) - (sumY * sumY2));
-
-        var det = (a * c) - (b * b);
-        if (Math.Abs(det) < 1e-10)
-        {
-            return (double.NaN, double.NaN, double.NaN);
-        }
-
-        var normalizedCx = ((d * c) - (b * e)) / det;
-        var normalizedCy = ((a * e) - (b * d)) / det;
-        var normalizedR = Math.Sqrt((sumX2 / n) - ((2 * normalizedCx * sumX) / n) + (normalizedCx * normalizedCx)
-                                    + (sumY2 / n) - ((2 * normalizedCy * sumY) / n) + (normalizedCy * normalizedCy));
-
-        var cx = (normalizedCx * scale) + meanX;
-        var cy = (normalizedCy * scale) + meanY;
-        var radius = normalizedR * scale;
-        return (cx, cy, radius);
+        return (fit.CenterX, fit.CenterY, fit.Radius);
     }
 
     internal static double ComputeCircleRmse(IEnumerable<Point2f> points, double cx, double cy, double radius)

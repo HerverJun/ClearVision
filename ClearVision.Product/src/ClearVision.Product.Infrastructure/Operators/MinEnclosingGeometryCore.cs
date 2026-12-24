@@ -395,167 +395,30 @@ internal static class MinEnclosingGeometryCore
         if (points is null || points.Count < 3)
             return false;
 
-        var n = points.Count;
-        double meanX = 0, meanY = 0;
-        for (var i = 0; i < n; i++)
-        {
-            meanX += points[i].X;
-            meanY += points[i].Y;
-        }
-        meanX /= n;
-        meanY /= n;
-
-        double scaleSq = 0;
-        for (var i = 0; i < n; i++)
-        {
-            var dx = points[i].X - meanX;
-            var dy = points[i].Y - meanY;
-            scaleSq += (dx * dx) + (dy * dy);
-        }
-
-        var scale = Math.Sqrt(scaleSq / n);
-        if (!double.IsFinite(scale) || scale < 1e-9)
-            return false;
-
-        double mxx = 0, myy = 0, mxy = 0, mxz = 0, myz = 0, mzz = 0;
-        for (var i = 0; i < n; i++)
-        {
-            var u = (points[i].X - meanX) / scale;
-            var v = (points[i].Y - meanY) / scale;
-            var z = (u * u) + (v * v);
-            mxx += u * u;
-            myy += v * v;
-            mxy += u * v;
-            mxz += u * z;
-            myz += v * z;
-            mzz += z * z;
-        }
-
-        mxx /= n; myy /= n; mxy /= n; mxz /= n; myz /= n; mzz /= n;
-        var mz = mxx + myy;
-        var covXy = (mxx * myy) - (mxy * mxy);
-        var varZ = mzz - (mz * mz);
-        var a3 = 4.0 * mz;
-        var a2 = (-3.0 * mz * mz) - mzz;
-        var a1 = (varZ * mz) + (4.0 * covXy * mz) - (mxz * mxz) - (myz * myz);
-        var a0 = (mxz * ((mxz * myy) - (myz * mxy))) + (myz * ((myz * mxx) - (mxz * mxy))) - (varZ * covXy);
-
-        var eta = 0.0;
-        for (var iter = 0; iter < 20; iter++)
-        {
-            var f = a0 + (eta * (a1 + (eta * (a2 + (eta * a3)))));
-            var df = a1 + (eta * ((2.0 * a2) + (eta * 3.0 * a3)));
-            if (!double.IsFinite(f) || !double.IsFinite(df) || Math.Abs(df) < 1e-18)
-                break;
-            var nextEta = Math.Max(0.0, eta - (f / df));
-            if (Math.Abs(nextEta - eta) < 1e-12)
-            {
-                eta = nextEta;
-                break;
-            }
-            eta = nextEta;
-        }
-
-        var det = ((mxx - eta) * (myy - eta)) - (mxy * mxy);
-        if (!double.IsFinite(det) || Math.Abs(det) < 1e-12)
-            return false;
-
-        var uc = ((mxz * (myy - eta)) - (myz * mxy)) / (2.0 * det);
-        var vc = ((myz * (mxx - eta)) - (mxz * mxy)) / (2.0 * det);
-        var rNormSq = (uc * uc) + (vc * vc) + mz;
-        if (!double.IsFinite(rNormSq) || rNormSq <= 0.0)
-            return false;
-
-        var cx = meanX + (uc * scale);
-        var cy = meanY + (vc * scale);
-        var radius = Math.Sqrt(rNormSq) * scale;
-        RefineCircleGeometricLm(points, ref cx, ref cy, ref radius);
-        if (!double.IsFinite(cx) || !double.IsFinite(cy) || !double.IsFinite(radius) || radius <= 0.0 || radius > MaxReasonableCircleRadius)
-            return false;
-
-        circle = new CircleModel2D(cx, cy, radius);
-        return true;
-    }
-
-    private static void RefineCircleGeometricLm(IReadOnlyList<GeometryPoint2D> points, ref double cx, ref double cy, ref double r)
-    {
-        var lambda = 1e-3;
-        var currentCost = ComputeOrthogonalCircleCost(points, cx, cy, r);
-        if (!double.IsFinite(currentCost))
-            return;
-
-        for (var iter = 0; iter < 20; iter++)
-        {
-            double h00 = lambda, h01 = 0, h02 = 0, h11 = lambda, h12 = 0, h22 = lambda;
-            double g0 = 0, g1 = 0, g2 = 0;
-            for (var i = 0; i < points.Count; i++)
-            {
-                var dx = points[i].X - cx;
-                var dy = points[i].Y - cy;
-                var dist = Math.Sqrt((dx * dx) + (dy * dy));
-                if (dist <= 1e-9 || !double.IsFinite(dist))
-                    continue;
-                var j0 = -dx / dist;
-                var j1 = -dy / dist;
-                var res = dist - r;
-                h00 += j0 * j0; h01 += j0 * j1; h02 -= j0;
-                h11 += j1 * j1; h12 -= j1; h22 += 1.0;
-                g0 += j0 * res; g1 += j1 * res; g2 -= res;
-            }
-
-            if (!TrySolveSymmetric3x3(h00, h01, h02, h11, h12, h22, -g0, -g1, -g2, out var dCx, out var dCy, out var dR))
-                break;
-
-            var nextCx = cx + dCx;
-            var nextCy = cy + dCy;
-            var nextR = r + dR;
-            if (nextR > 0.0 && nextR <= MaxReasonableCircleRadius)
-            {
-                var nextCost = ComputeOrthogonalCircleCost(points, nextCx, nextCy, nextR);
-                if (nextCost < currentCost)
-                {
-                    (cx, cy, r, currentCost) = (nextCx, nextCy, nextR, nextCost);
-                    lambda = Math.Max(1e-9, lambda * 0.3);
-                    if (((dCx * dCx) + (dCy * dCy) + (dR * dR)) < 1e-16)
-                        break;
-                    continue;
-                }
-            }
-            lambda = Math.Min(1e6, lambda * 3.0);
-        }
-    }
-
-    private static double ComputeOrthogonalCircleCost(IReadOnlyList<GeometryPoint2D> points, double cx, double cy, double r)
-    {
-        double cost = 0.0;
+        var geoPoints = new GeoPoint2D[points.Count];
         for (var i = 0; i < points.Count; i++)
         {
-            var dx = points[i].X - cx;
-            var dy = points[i].Y - cy;
-            var res = Math.Sqrt((dx * dx) + (dy * dy)) - r;
-            cost += res * res;
-        }
-        return cost;
-    }
+            var x = points[i].X;
+            var y = points[i].Y;
+            if (!double.IsFinite(x) || !double.IsFinite(y))
+                return false;
 
-    private static bool TrySolveSymmetric3x3(
-        double a00, double a01, double a02, double a11, double a12, double a22,
-        double b0, double b1, double b2, out double x0, out double x1, out double x2)
-    {
-        (x0, x1, x2) = (0, 0, 0);
-        var c00 = (a11 * a22) - (a12 * a12);
-        var c01 = (a02 * a12) - (a01 * a22);
-        var c02 = (a01 * a12) - (a02 * a11);
-        var det = (a00 * c00) + (a01 * c01) + (a02 * c02);
-        if (!double.IsFinite(det) || Math.Abs(det) < 1e-15)
+            geoPoints[i] = new GeoPoint2D(x, y);
+        }
+
+        var fit = GeometricFittingCircleSolver.FitCircle(geoPoints, GeoRobustEstimator.L2);
+        if (!fit.Success ||
+            !double.IsFinite(fit.CenterX) ||
+            !double.IsFinite(fit.CenterY) ||
+            !double.IsFinite(fit.Radius) ||
+            fit.Radius <= 0.0 ||
+            fit.Radius > MaxReasonableCircleRadius)
+        {
             return false;
-        var c11 = (a00 * a22) - (a02 * a02);
-        var c12 = (a01 * a02) - (a00 * a12);
-        var c22 = (a00 * a11) - (a01 * a01);
-        x0 = ((c00 * b0) + (c01 * b1) + (c02 * b2)) / det;
-        x1 = ((c01 * b0) + (c11 * b1) + (c12 * b2)) / det;
-        x2 = ((c02 * b0) + (c12 * b1) + (c22 * b2)) / det;
-        return double.IsFinite(x0) && double.IsFinite(x1) && double.IsFinite(x2);
+        }
+
+        circle = new CircleModel2D(fit.CenterX, fit.CenterY, fit.Radius);
+        return true;
     }
 
     public static double CalculatePointDistributionCondition(IReadOnlyList<GeometryPoint2D> points)

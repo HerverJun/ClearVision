@@ -360,6 +360,9 @@ public class MinEnclosingGeometryCoreTests
         dependencies.Should().Contain(typeof(ImageContractVariantFactory));
         dependencies.Should().Contain(typeof(ImageInputRuntimeContractEvaluator));
         dependencies.Should().Contain(typeof(OperatorImageDepthHelper));
+        dependencies.Should().Contain(typeof(GeometricFittingEngine));
+        dependencies.Should().Contain(typeof(GeometricFittingMath));
+        dependencies.Should().Contain(typeof(GeometricFittingCircleSolver));
 
         var rawRules = operatorType.GetCustomAttributes<OperatorParameterRuleAttribute>(inherit: false).ToArray();
         rawRules.GroupBy(static r => r.Parameter, StringComparer.OrdinalIgnoreCase)
@@ -519,6 +522,39 @@ public class MinEnclosingGeometryCoreTests
         wideSegs.Should().OnlyContain(s =>
             Math.Abs((long)s.X2 - s.X1) <= 8192 &&
             Math.Abs((long)s.Y2 - s.Y1) <= 8192);
+    }
+
+    [Fact]
+    public void TryRefineCircleLeastSquares_ShouldRecoverExactCircleAndRejectDegenerateOrNonFiniteInputs()
+    {
+        var circlePoints = Enumerable.Range(0, 24)
+            .Select(i =>
+            {
+                var rad = (20.0 + (120.0 * i / 23.0)) * Math.PI / 180.0;
+                return new GeometryPoint2D(312.5 + (64.25 * Math.Cos(rad)), 184.75 + (64.25 * Math.Sin(rad)));
+            })
+            .ToArray();
+
+        MinEnclosingGeometryCore.TryRefineCircleLeastSquares(circlePoints, out var fitted).Should().BeTrue();
+        fitted.CenterX.Should().BeApproximately(312.5, 1e-6);
+        fitted.CenterY.Should().BeApproximately(184.75, 1e-6);
+        fitted.Radius.Should().BeApproximately(64.25, 1e-6);
+
+        // Fewer than 3 points
+        MinEnclosingGeometryCore.TryRefineCircleLeastSquares([new GeometryPoint2D(0, 0), new GeometryPoint2D(10, 0)], out _)
+            .Should().BeFalse();
+
+        // Strictly collinear points
+        MinEnclosingGeometryCore.TryRefineCircleLeastSquares(
+                [new GeometryPoint2D(0, 0), new GeometryPoint2D(10, 5), new GeometryPoint2D(20, 10), new GeometryPoint2D(30, 15)],
+                out _)
+            .Should().BeFalse();
+
+        // Non-finite coordinates must be rejected even if >= 3 other points are finite
+        MinEnclosingGeometryCore.TryRefineCircleLeastSquares(
+                [circlePoints[0], circlePoints[4], circlePoints[8], new GeometryPoint2D(double.NaN, 10.0)],
+                out _)
+            .Should().BeFalse();
     }
 
     private static Dictionary<string, OperatorParameterConstraintState> ResolveStates(

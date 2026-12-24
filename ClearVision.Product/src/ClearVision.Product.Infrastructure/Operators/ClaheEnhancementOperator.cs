@@ -2,6 +2,7 @@ using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Infrastructure.Memory;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -29,6 +30,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorImageContractProvider(typeof(ClaheEnhancementImageContractProvider))]
 [OperatorGenerationDependency(typeof(ClaheEnhancementCore))]
 [OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(MatPool))]
 [InputPort("Image", "图像", PortDataType.Image, IsRequired = true, Description = "待增强局部对比度的输入图像，支持 CV_8U 或 CV_16U 位深的单通道灰度图、三通道 BGR 或四通道 BGRA 图像。")]
 [OutputPort("Image", "增强图像", PortDataType.Image, Description = "完成局部自适应对比度增强后的输出图像；除 Gray 模式输出单通道灰度图外，其余模式保持原通道数与位深（4 通道 BGRA 保留原 Alpha 通道）。")]
 [OperatorParam("ClipLimit", "裁剪限制", "double", Description = "局部直方图对比度放大限幅阈值（范围 [0.01, 40]，建议 0.1~40），用于截断过高直方图峰值以抑制平坦区域噪声过度放大。", DefaultValue = 2.0, Min = 0.01, Max = 40)]
@@ -68,7 +70,7 @@ public class ClaheEnhancementOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure(planError));
 
         using var clahe = Cv2.CreateCLAHE(parameters.ClipLimit, new Size(parameters.TileWidth, parameters.TileHeight));
-        var dst = plan.Mode switch
+        Mat? dst = plan.Mode switch
         {
             ClaheExecutionMode.Gray => ApplyClaheToGray(src, clahe),
             ClaheExecutionMode.All => ApplyClaheToAllChannels(src, clahe, plan.PreserveAlpha),
@@ -81,20 +83,21 @@ public class ClaheEnhancementOperator : OperatorBase
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(dst, new Dictionary<string, object>
+            var output = CreateImageOutput(dst, new Dictionary<string, object>
             {
                 { "ClipLimit", parameters.ClipLimit },
-                { "TileSize", $"{parameters.TileWidth}x{parameters.TileHeight}" },
+                { "TileSize", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{parameters.TileWidth}x{parameters.TileHeight}") },
                 { "ColorSpace", parameters.ColorSpace },
                 { "Channel", parameters.Channel },
                 { "ResolvedColorSpace", plan.ResolvedColorSpace },
                 { "ResolvedChannel", plan.ResolvedChannel }
-            })));
+            });
+            dst = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
         }
-        catch
+        finally
         {
-            dst.Dispose();
-            throw;
+            ReturnMat(dst);
         }
     }
 
@@ -107,31 +110,49 @@ public class ClaheEnhancementOperator : OperatorBase
     {
         if (src.Channels() == 1) return ApplyClahe1Ch(src, clahe);
 
-        using var gray = new Mat();
-        Cv2.CvtColor(src, gray, src.Channels() == 4 ? ColorConversionCodes.BGRA2GRAY : ColorConversionCodes.BGR2GRAY);
-        return ApplyClahe1Ch(gray, clahe);
+        Mat? gray = MatPool.Shared.Rent(src.Width, src.Height, MatType.MakeType(src.Depth(), 1));
+        try
+        {
+            Cv2.CvtColor(src, gray, src.Channels() == 4 ? ColorConversionCodes.BGRA2GRAY : ColorConversionCodes.BGR2GRAY);
+            return ApplyClahe1Ch(gray, clahe);
+        }
+        finally
+        {
+            ReturnMat(gray);
+        }
     }
 
     private static Mat ApplyClaheToAllChannels(Mat src, CLAHE clahe, bool preserveAlpha)
     {
         if (src.Channels() == 1) return ApplyClahe1Ch(src, clahe);
 
-        Cv2.Split(src, out var channels);
+        var channelCount = src.Channels();
+        var singleChannelType = MatType.MakeType(src.Depth(), 1);
+        var channels = new Mat?[channelCount];
+        Mat? sourceChannel = null;
         try
         {
-            var enhanceCount = preserveAlpha && channels.Length == 4 ? 3 : channels.Length;
+            sourceChannel = MatPool.Shared.Rent(src.Width, src.Height, singleChannelType);
+            var enhanceCount = preserveAlpha && channelCount == 4 ? 3 : channelCount;
             for (var i = 0; i < enhanceCount; i++)
             {
-                var enhanced = ApplyClahe1Ch(channels[i], clahe);
-                channels[i].Dispose();
-                channels[i] = enhanced;
+                Cv2.ExtractChannel(src, sourceChannel, i);
+                channels[i] = ApplyClahe1Ch(sourceChannel, clahe);
             }
 
-            return MergeChannels(channels);
+            for (var i = enhanceCount; i < channelCount; i++)
+            {
+                var passthrough = MatPool.Shared.Rent(src.Width, src.Height, singleChannelType);
+                channels[i] = passthrough;
+                Cv2.ExtractChannel(src, passthrough, i);
+            }
+
+            return MergeChannelsPooled(channels, src.Width, src.Height, src.Type());
         }
         finally
         {
-            DisposeAll(channels);
+            ReturnMat(sourceChannel);
+            ReturnAll(channels);
         }
     }
 
@@ -142,62 +163,139 @@ public class ClaheEnhancementOperator : OperatorBase
         if (!preserveAlpha)
             return EnhanceBgrLuminanceChannel(src, clahe, toColorSpace, fromColorSpace, channelIndex);
 
-        using var bgrSource = new Mat();
-        Cv2.CvtColor(src, bgrSource, ColorConversionCodes.BGRA2BGR);
-        using var alpha = new Mat();
-        Cv2.ExtractChannel(src, alpha, 3);
-        using var enhancedBgr = EnhanceBgrLuminanceChannel(bgrSource, clahe, toColorSpace, fromColorSpace, channelIndex);
-
-        Cv2.Split(enhancedBgr, out var bgrChannels);
+        var bgrType = MatType.MakeType(src.Depth(), 3);
+        var singleType = MatType.MakeType(src.Depth(), 1);
+        Mat? bgrSource = null;
+        Mat? alpha = null;
+        Mat? enhancedBgr = null;
+        var bgrChannels = new Mat?[3];
         try
         {
-            return MergeChannels([bgrChannels[0], bgrChannels[1], bgrChannels[2], alpha]);
+            bgrSource = MatPool.Shared.Rent(src.Width, src.Height, bgrType);
+            Cv2.CvtColor(src, bgrSource, ColorConversionCodes.BGRA2BGR);
+
+            alpha = MatPool.Shared.Rent(src.Width, src.Height, singleType);
+            Cv2.ExtractChannel(src, alpha, 3);
+
+            enhancedBgr = EnhanceBgrLuminanceChannel(bgrSource, clahe, toColorSpace, fromColorSpace, channelIndex);
+            for (var i = 0; i < 3; i++)
+            {
+                var ch = MatPool.Shared.Rent(src.Width, src.Height, singleType);
+                bgrChannels[i] = ch;
+                Cv2.ExtractChannel(enhancedBgr, ch, i);
+            }
+
+            return MergeChannelsPooled([bgrChannels[0]!, bgrChannels[1]!, bgrChannels[2]!, alpha], src.Width, src.Height, src.Type());
         }
         finally
         {
-            DisposeAll(bgrChannels);
+            ReturnAll(bgrChannels);
+            ReturnMat(enhancedBgr);
+            ReturnMat(alpha);
+            ReturnMat(bgrSource);
         }
     }
 
     private static Mat EnhanceBgrLuminanceChannel(
         Mat bgrSrc, CLAHE clahe, ColorConversionCodes toColorSpace, ColorConversionCodes fromColorSpace, int channelIndex)
     {
-        using var converted = new Mat();
-        Cv2.CvtColor(bgrSrc, converted, toColorSpace);
-        Cv2.Split(converted, out var channels);
+        var singleType = MatType.MakeType(bgrSrc.Depth(), 1);
+        Mat? converted = null;
+        Mat? rawChannel = null;
+        Mat? merged = null;
+        Mat? result = null;
+        var channels = new Mat?[3];
         try
         {
-            var enhanced = ApplyClahe1Ch(channels[channelIndex], clahe);
-            channels[channelIndex].Dispose();
-            channels[channelIndex] = enhanced;
+            converted = MatPool.Shared.Rent(bgrSrc.Width, bgrSrc.Height, bgrSrc.Type());
+            Cv2.CvtColor(bgrSrc, converted, toColorSpace);
 
-            using var merged = MergeChannels(channels);
-            var result = new Mat();
-            try { Cv2.CvtColor(merged, result, fromColorSpace); return result; }
-            catch { result.Dispose(); throw; }
+            for (var i = 0; i < 3; i++)
+            {
+                if (i == channelIndex)
+                {
+                    rawChannel = MatPool.Shared.Rent(bgrSrc.Width, bgrSrc.Height, singleType);
+                    Cv2.ExtractChannel(converted, rawChannel, i);
+                    channels[i] = ApplyClahe1Ch(rawChannel, clahe);
+                }
+                else
+                {
+                    var ch = MatPool.Shared.Rent(bgrSrc.Width, bgrSrc.Height, singleType);
+                    channels[i] = ch;
+                    Cv2.ExtractChannel(converted, ch, i);
+                }
+            }
+
+            merged = MergeChannelsPooled(channels, bgrSrc.Width, bgrSrc.Height, bgrSrc.Type());
+            result = MatPool.Shared.Rent(bgrSrc.Width, bgrSrc.Height, bgrSrc.Type());
+            Cv2.CvtColor(merged, result, fromColorSpace);
+
+            var output = result;
+            result = null;
+            return output;
         }
         finally
         {
-            DisposeAll(channels);
+            ReturnMat(result);
+            ReturnMat(merged);
+            ReturnAll(channels);
+            ReturnMat(rawChannel);
+            ReturnMat(converted);
         }
     }
 
     private static Mat ApplyClahe1Ch(Mat singleChannel, CLAHE clahe)
     {
-        var dst = new Mat();
-        try { clahe.Apply(singleChannel, dst); return dst; }
-        catch { dst.Dispose(); throw; }
+        Mat? dst = MatPool.Shared.Rent(singleChannel.Width, singleChannel.Height, singleChannel.Type());
+        try
+        {
+            clahe.Apply(singleChannel, dst);
+            var output = dst;
+            dst = null;
+            return output;
+        }
+        finally
+        {
+            ReturnMat(dst);
+        }
     }
 
-    private static Mat MergeChannels(IReadOnlyList<Mat> channels)
+    private static Mat MergeChannelsPooled(Mat?[] channels, int width, int height, MatType targetType)
     {
-        var merged = new Mat();
-        try { Cv2.Merge(channels is Mat[] array ? array : channels.ToArray(), merged); return merged; }
-        catch { merged.Dispose(); throw; }
+        var nonNullChannels = new Mat[channels.Length];
+        for (var i = 0; i < channels.Length; i++)
+        {
+            nonNullChannels[i] = channels[i] ?? throw new InvalidOperationException("Channel buffer was not initialized.");
+        }
+
+        Mat? merged = MatPool.Shared.Rent(width, height, targetType);
+        try
+        {
+            Cv2.Merge(nonNullChannels, merged);
+            var output = merged;
+            merged = null;
+            return output;
+        }
+        finally
+        {
+            ReturnMat(merged);
+        }
     }
 
-    private static void DisposeAll(Mat[] mats)
+    private static void ReturnMat(Mat? mat)
     {
-        foreach (var mat in mats) mat?.Dispose();
+        if (mat is not null)
+        {
+            MatPool.Shared.Return(mat);
+        }
+    }
+
+    private static void ReturnAll(Mat?[] mats)
+    {
+        for (var i = 0; i < mats.Length; i++)
+        {
+            ReturnMat(mats[i]);
+            mats[i] = null;
+        }
     }
 }
