@@ -657,6 +657,29 @@ public sealed class PhaseClosureCoreTests
         sut.ValidateParameters(duplicateOp).IsValid.Should().BeFalse();
     }
 
+    [Fact]
+    public void DctLsUnwrap_WithIllConditionedHighContrastQualityMap_ShouldNotReturnUnconvergedCorruptedRamp()
+    {
+        // Reproduces high-contrast 1D quality weights 10^(-6 * ((37*x)%127)/126) on a wrapped 0.5*x ramp:
+        // when PCG does not converge within its iteration budget, it must fall back to the exact unweighted DCT solution
+        // instead of silently returning an unconverged phase (~40.87 rad instead of 63.5 rad).
+        const int width = 128;
+        const int height = 1;
+        var wrapped = new float[width];
+        var quality = new double[width];
+        var expected = new double[width];
+        for (var x = 0; x < width; x++)
+        {
+            expected[x] = 0.5 * x;
+            wrapped[x] = PhaseClosureCore.WrapToMinusPiToPi(expected[x]);
+            quality[x] = Math.Pow(10.0, -6.0 * ((37 * x) % 127) / 126.0);
+        }
+
+        var unwrapped = PhaseClosureCore.DctLeastSquaresUnwrapRadians(wrapped, width, height, quality);
+        var endpointSpan = unwrapped[width - 1] - unwrapped[0];
+        endpointSpan.Should().BeApproximately(63.5, 1e-3);
+    }
+
     private static double ComputeMaeAllowingGlobalOffset(
         ReadOnlySpan<float> actual,
         ReadOnlySpan<double> expectedRadians,

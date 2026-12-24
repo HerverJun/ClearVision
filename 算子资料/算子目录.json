@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-24T14:20:45.0937699+08:00",
-  "generationFingerprint": "BA5A68AD823B696A9C36AC5E948BDE775F0A2507E132ED1C1C42DFFCEA91DF5B",
+  "generatedAt": "2026-12-24T14:37:37.3729521+08:00",
+  "generationFingerprint": "D5D0689968C7AB1AE16B22BAF00C19D1EFA322A6AF799DA3B17A44FD391E1911",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -21838,7 +21838,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "D26D2AD9C4D366618615D0D810298111CB1710C7398A24DAE810D800B8EAD06D",
+      "generationFingerprint": "752364727057381B6A694F0298374263C1824FE6E6BEA3EAD2C631577E4C94DD",
       "docPath": "算子资料/算子名片/CodeRecognition.md"
     },
     {
@@ -51424,7 +51424,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PhaseClosureCore",
         "type:ClearVision.Product.Infrastructure.Operators.PhaseClosureImageContractProvider"
       ],
-      "generationFingerprint": "628071BC9CBD6B69E22508C59349896FEEF071FA9FA70E6ABBE755BD42DFEBF3",
+      "generationFingerprint": "F8A3E94CD1DF93A43ADA60B26F096EF07C875490FC79CFE090D275E6B16ECF28",
       "docPath": "算子资料/算子名片/PhaseClosure.md"
     },
     {

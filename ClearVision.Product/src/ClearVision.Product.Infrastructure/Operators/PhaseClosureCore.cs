@@ -2198,7 +2198,8 @@ internal static class PhaseClosureCore
         var ap = new double[total];
         var tol = 1e-7 * Math.Max(1.0, maxRhs);
         var rzOld = 0.0;
-        const int maxIterations = 25;
+        const int maxIterations = 80;
+        var converged = false;
 
         for (var iter = 0; iter < maxIterations; iter++)
         {
@@ -2225,6 +2226,18 @@ internal static class PhaseClosureCore
 
             if (!double.IsFinite(rzNew) || rzNew <= 1e-30)
             {
+                // Only treat early exit as converged when the residual itself is already within tolerance.
+                var residualMax = 0.0;
+                for (var i = 0; i < total; i++)
+                {
+                    var absR = Math.Abs(r[i]);
+                    if (absR > residualMax)
+                    {
+                        residualMax = absR;
+                    }
+                }
+
+                converged = double.IsFinite(residualMax) && residualMax <= tol;
                 break;
             }
 
@@ -2280,8 +2293,15 @@ internal static class PhaseClosureCore
             rzOld = rzNew;
             if (maxResidual <= tol)
             {
+                converged = true;
                 break;
             }
+        }
+
+        if (!converged)
+        {
+            isValid = false;
+            return phi;
         }
 
         for (var i = 0; i < total; i++)

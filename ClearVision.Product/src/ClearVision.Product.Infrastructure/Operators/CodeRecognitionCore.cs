@@ -605,6 +605,14 @@ public static class CodeRecognitionCore
         }
 
         public bool IsTimedOut { get; private set; }
+        public int CurrentCropOffsetX { get; private set; }
+        public int CurrentCropOffsetY { get; private set; }
+
+        public void SetCurrentCropOffset(int offsetX, int offsetY)
+        {
+            CurrentCropOffsetX = offsetX;
+            CurrentCropOffsetY = offsetY;
+        }
 
         public void ThrowIfCanceledOrTimedOut()
         {
@@ -644,7 +652,7 @@ public static class CodeRecognitionCore
             var result = _inner.decode(image);
             if (result is not null)
             {
-                CollectedResults.Add(result);
+                CollectedResults.Add(TranslateResultPoints(result, _guard.CurrentCropOffsetX, _guard.CurrentCropOffsetY));
             }
 
             return result!;
@@ -656,29 +664,74 @@ public static class CodeRecognitionCore
             var result = _inner.decode(image, hints);
             if (result is not null)
             {
-                CollectedResults.Add(result);
+                CollectedResults.Add(TranslateResultPoints(result, _guard.CurrentCropOffsetX, _guard.CurrentCropOffsetY));
             }
 
             return result!;
         }
 
         public void reset() => _inner.reset();
+
+        internal static Result TranslateResultPoints(Result result, int offsetX, int offsetY)
+        {
+            if (offsetX == 0 && offsetY == 0)
+            {
+                return result;
+            }
+
+            var rawPoints = result.ResultPoints;
+            ResultPoint[]? translatedPoints = null;
+            if (rawPoints is not null)
+            {
+                translatedPoints = new ResultPoint[rawPoints.Length];
+                for (var i = 0; i < rawPoints.Length; i++)
+                {
+                    var pt = rawPoints[i];
+                    translatedPoints[i] = pt is null
+                        ? null!
+                        : new ResultPoint(pt.X + offsetX, pt.Y + offsetY);
+                }
+            }
+
+            var translated = new Result(
+                result.Text,
+                result.RawBytes,
+                result.NumBits,
+                translatedPoints,
+                result.BarcodeFormat,
+                result.Timestamp);
+            if (result.ResultMetadata is not null)
+            {
+                translated.putAllMetadata(result.ResultMetadata);
+            }
+
+            return translated;
+        }
     }
 
     private sealed class CancellableLuminanceSource : LuminanceSource
     {
         private readonly LuminanceSource _inner;
         private readonly DecodeExecutionGuard _guard;
+        private readonly int _offsetX;
+        private readonly int _offsetY;
 
-        public CancellableLuminanceSource(LuminanceSource inner, DecodeExecutionGuard guard)
+        public CancellableLuminanceSource(
+            LuminanceSource inner,
+            DecodeExecutionGuard guard,
+            int offsetX = 0,
+            int offsetY = 0)
             : base(inner.Width, inner.Height)
         {
             _inner = inner;
             _guard = guard;
+            _offsetX = offsetX;
+            _offsetY = offsetY;
         }
 
         public override byte[] getRow(int y, byte[] row)
         {
+            _guard.SetCurrentCropOffset(_offsetX, _offsetY);
             _guard.CheckHotPath();
             return _inner.getRow(y, row);
         }
@@ -687,6 +740,7 @@ public static class CodeRecognitionCore
         {
             get
             {
+                _guard.SetCurrentCropOffset(_offsetX, _offsetY);
                 _guard.ThrowIfCanceledOrTimedOut();
                 return _inner.Matrix;
             }
@@ -697,7 +751,11 @@ public static class CodeRecognitionCore
         public override LuminanceSource crop(int left, int top, int width, int height)
         {
             _guard.ThrowIfCanceledOrTimedOut();
-            return new CancellableLuminanceSource(_inner.crop(left, top, width, height), _guard);
+            return new CancellableLuminanceSource(
+                _inner.crop(left, top, width, height),
+                _guard,
+                _offsetX + left,
+                _offsetY + top);
         }
 
         public override bool RotateSupported => _inner.RotateSupported;
@@ -705,13 +763,13 @@ public static class CodeRecognitionCore
         public override LuminanceSource rotateCounterClockwise()
         {
             _guard.ThrowIfCanceledOrTimedOut();
-            return new CancellableLuminanceSource(_inner.rotateCounterClockwise(), _guard);
+            return new CancellableLuminanceSource(_inner.rotateCounterClockwise(), _guard, _offsetX, _offsetY);
         }
 
         public override LuminanceSource rotateCounterClockwise45()
         {
             _guard.ThrowIfCanceledOrTimedOut();
-            return new CancellableLuminanceSource(_inner.rotateCounterClockwise45(), _guard);
+            return new CancellableLuminanceSource(_inner.rotateCounterClockwise45(), _guard, _offsetX, _offsetY);
         }
 
         public override bool InversionSupported => _inner.InversionSupported;
@@ -719,7 +777,7 @@ public static class CodeRecognitionCore
         public override LuminanceSource invert()
         {
             _guard.ThrowIfCanceledOrTimedOut();
-            return new CancellableLuminanceSource(_inner.invert(), _guard);
+            return new CancellableLuminanceSource(_inner.invert(), _guard, _offsetX, _offsetY);
         }
     }
 
