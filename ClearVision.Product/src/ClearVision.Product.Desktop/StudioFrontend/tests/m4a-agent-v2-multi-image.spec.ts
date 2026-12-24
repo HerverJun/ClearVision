@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { flushPromises, mount } from '@vue/test-utils';
 import { syncApiSessionBinding } from '@/lib/apiClient';
+import { bindAndInjectTurnSampleImages } from '@/lib/agentV2Client';
 import { FILE_PICKED_EVENT, IMAGE_FILE_FILTER, PICK_FILE_COMMAND, extractPickedFilePaths } from '@/lib/filePicker';
 import { Capabilities } from '@/lib/permissions';
 import { clearToasts, useToasts } from '@/lib/toast';
@@ -192,6 +193,15 @@ describe('Agent V2 multi-image picking, sending & dual-acquisition apply binding
     await flushPromises();
     expect(store.attachments.map((a) => a.imageId)).toEqual(['img-1', 'img-2', 'img-3', 'img-4']);
     expect(useToasts().items.some((t) => t.tone === 'warning' && t.message.includes('已忽略 1 个'))).toBe(true);
+
+    // 5. 多采集节点缺少完整 nodeSampleBindings 时禁止静默拿同一张 fallbackImageId 填满两路采集
+    await expect(
+      bindAndInjectTurnSampleImages('s-dual', dualAcqFlow, {
+        projectId: 'p-dual',
+        nodeSampleBindings: null,
+        fallbackImageId: 'img-1',
+      })
+    ).rejects.toMatchObject({ code: 'AI_V2_MULTI_SAMPLE_BINDING_INCOMPLETE' });
     wrapper.unmount();
   });
 });

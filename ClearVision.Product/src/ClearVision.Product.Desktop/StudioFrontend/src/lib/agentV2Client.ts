@@ -208,6 +208,14 @@ export async function bindAndInjectTurnSampleImages(
     else needsFallback = true;
   }
 
+  // 防静默自比对门禁：多路未绑定采集节点禁止用单张 fallbackImageId 批量填充，须与 RunFlowOnImage 保持一致
+  if (unboundIds.length >= 2 && needsFallback) {
+    throw new ApiError(
+      '当前多图流程存在未绑定样本图的图像采集节点，请先在 AI 助手中完成一次多图试跑后再应用到工程，避免多个采集节点误用同一张图。',
+      { status: 400, code: 'AI_V2_MULTI_SAMPLE_BINDING_INCOMPLETE' }
+    );
+  }
+
   const fallbackImgId = needsFallback ? (options.fallbackImageId?.trim() || null) : null;
   const uniqueImageIds = Array.from(new Set([
     ...imageIdByNodeId.values(),

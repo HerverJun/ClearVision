@@ -248,11 +248,9 @@ public class WebMessageHandlerTests
     [Fact]
     public async Task FilePickerMessageHandler_ShouldHonorMultiselect_AndEmitFilePathsArray()
     {
-        var client = Substitute.For<IWebMessageClient>();
+        var client = new RecordingWebMessageClient();
         var capturedCommands = new List<PickFileCommand>();
-        var capturedEvents = new List<FilePickedEvent>();
-        client.When(c => c.SendBoundEvent(Arg.Any<FilePickedEvent>(), Arg.Any<WebMessageDeliveryBinding>()))
-            .Do(call => capturedEvents.Add(call.Arg<FilePickedEvent>()));
+        var capturedEvents = client.FilePickedEvents;
 
         var handler = new FilePickerMessageHandler(
             client,
@@ -373,5 +371,18 @@ public class WebMessageHandlerTests
         services.AddLogging();
         configure(services);
         return services.BuildServiceProvider();
+    }
+
+    private sealed class RecordingWebMessageClient : IWebMessageClient
+    {
+        public List<FilePickedEvent> FilePickedEvents { get; } = [];
+        public void SendEvent<T>(T eventData) { }
+        public void SendProgressMessage(string type, object payload) { }
+        public void SendBoundEvent<T>(T eventData, WebMessageDeliveryBinding binding)
+        {
+            if (eventData is FilePickedEvent picked) FilePickedEvents.Add(picked);
+        }
+        public void SendBoundProgressMessage(string type, object payload, WebMessageDeliveryBinding binding) { }
+        public void NotifyInspectionResult(ClearVision.Product.Core.Entities.InspectionResult result, Guid projectId) { }
     }
 }
