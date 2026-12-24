@@ -30,7 +30,7 @@ namespace ClearVision.Product.Desktop.Tests;
 public sealed class StationStabilityFoundationTests
 {
     [Fact]
-    public void StationServiceGraph_ShouldPassStrictDiScopeValidationWithoutCaptiveDependencies()
+    public async Task StationServiceGraph_ShouldPassStrictDiScopeValidationWithoutCaptiveDependencies()
     {
         var root = Path.Combine(Path.GetTempPath(), "ClearVisionStationDiValidationTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -55,7 +55,7 @@ public sealed class StationStabilityFoundationTests
             services.AddSingleton<ICommunicationProfileService, CommunicationProfileService>();
             services.AddSingleton<StationHardwareSettingsService>();
 
-            using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+            await using var provider = services.BuildServiceProvider(new ServiceProviderOptions
             {
                 ValidateScopes = true,
                 ValidateOnBuild = true
