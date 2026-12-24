@@ -1027,6 +1027,174 @@ public class TcpDeviceManagerTests
         second.Response.Should().Be("FRAME-2");
     }
 
+    [Fact]
+    public async Task ReceiveOnly_ServerMode_WhenClientASendsPartialLineAndClientBSendsCompleteLine_ShouldReturnClientBFrame()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var listenPort = GetFreeLoopbackPort();
+        var profile = CreateServerProfile("srv-partial-vs-complete", listenPort);
+        profile.FrameMode = TcpCommunicationProfile.FrameModeLine;
+        profile.LineEnding = TcpCommunicationProfile.LineEndingLf;
+
+        await using var manager = CreateManager(profile);
+        var started = await manager.StartServerAsync("srv-partial-vs-complete", cts.Token);
+        started.Success.Should().BeTrue(started.Message);
+
+        using var clientA = new TcpClient { NoDelay = true };
+        using var clientB = new TcpClient { NoDelay = true };
+        await clientA.ConnectAsync(IPAddress.Loopback, listenPort, cts.Token);
+        await clientB.ConnectAsync(IPAddress.Loopback, listenPort, cts.Token);
+
+        await using var streamA = clientA.GetStream();
+        await using var streamB = clientB.GetStream();
+
+        // Client A sends an incomplete line without newline and stays connected.
+        var partialA = Encoding.UTF8.GetBytes("PARTIAL-A");
+        await streamA.WriteAsync(partialA, cts.Token);
+        await streamA.FlushAsync(cts.Token);
+        await Task.Delay(50, cts.Token);
+
+        // Client B sends a complete newline-terminated frame.
+        var completeB = Encoding.UTF8.GetBytes("COMPLETE-B\n");
+        await streamB.WriteAsync(completeB, cts.Token);
+        await streamB.FlushAsync(cts.Token);
+        await WaitForFramesAsync(manager, "srv-partial-vs-complete", f => f.Direction == "Rx" && f.Text.Contains("COMPLETE-B"), cts.Token);
+
+        var received = await manager.SendAsync(
+            "srv-partial-vs-complete",
+            new TcpDeviceSendRequest(Operation: "ReceiveOnly", ResponseTimeoutMs: 1500, StripDelimiter: true),
+            cts.Token);
+        received.Success.Should().BeTrue(received.Message);
+        received.Response.Should().Be("COMPLETE-B");
+
+        // Now complete Client A's line and verify it is received intact.
+        var tailA = Encoding.UTF8.GetBytes("-END\n");
+        await streamA.WriteAsync(tailA, cts.Token);
+        await streamA.FlushAsync(cts.Token);
+
+        var receivedA = await manager.SendAsync(
+            "srv-partial-vs-complete",
+            new TcpDeviceSendRequest(Operation: "ReceiveOnly", ResponseTimeoutMs: 1500, StripDelimiter: true),
+            cts.Token);
+        receivedA.Success.Should().BeTrue(receivedA.Message);
+        receivedA.Response.Should().Be("PARTIAL-A-END");
+    }
+
+    [Fact]
+    public async Task ReceiveOnly_ServerMode_ConcurrentWithSendAndReceive_ShouldNotStealTargetClientResponse()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var listenPort = GetFreeLoopbackPort();
+        var profile = CreateServerProfile("srv-req-vs-rx", listenPort);
+        profile.FrameMode = TcpCommunicationProfile.FrameModeLine;
+        profile.LineEnding = TcpCommunicationProfile.LineEndingLf;
+
+        await using var manager = CreateManager(profile);
+        var started = await manager.StartServerAsync("srv-req-vs-rx", cts.Token);
+        started.Success.Should().BeTrue(started.Message);
+
+        using var client = new TcpClient { NoDelay = true };
+        await client.ConnectAsync(IPAddress.Loopback, listenPort, cts.Token);
+        await using var stream = client.GetStream();
+
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(3);
+        while (DateTimeOffset.UtcNow < deadline && (await manager.GetStatusAsync("srv-req-vs-rx", cts.Token)).ConnectedClients == 0)
+        {
+            await Task.Delay(20, cts.Token);
+        }
+
+        // Start a client responder that delays slightly so ReceiveOnly overlaps while SendAndReceive awaits the reply.
+        var clientResponder = Task.Run(async () =>
+        {
+            var buf = new byte[128];
+            var read = await stream.ReadAsync(buf, cts.Token);
+            Encoding.UTF8.GetString(buf, 0, read).Should().Be("CMD\n");
+            await Task.Delay(120, cts.Token);
+            var reply = Encoding.UTF8.GetBytes("CMD-REPLY\n");
+            await stream.WriteAsync(reply, cts.Token);
+            await stream.FlushAsync(cts.Token);
+        }, cts.Token);
+
+        var sendAndReceiveTask = manager.SendAsync(
+            "srv-req-vs-rx",
+            new TcpDeviceSendRequest("CMD", Operation: "SendAndReceive", ResponseTimeoutMs: 2500, StripDelimiter: true),
+            cts.Token);
+
+        // Give SendAndReceive a moment to reserve the client's buffer and transmit CMD, then issue overlapping ReceiveOnly.
+        await Task.Delay(40, cts.Token);
+        var receiveOnlyTask = manager.SendAsync(
+            "srv-req-vs-rx",
+            new TcpDeviceSendRequest(Operation: "ReceiveOnly", ResponseTimeoutMs: 250, StripDelimiter: true),
+            cts.Token);
+
+        await clientResponder;
+        var sendResult = await sendAndReceiveTask;
+        var receiveOnlyResult = await receiveOnlyTask;
+
+        sendResult.Success.Should().BeTrue(sendResult.Message);
+        sendResult.Response.Should().Be("CMD-REPLY");
+        receiveOnlyResult.Success.Should().BeFalse("ReceiveOnly must not steal an in-flight SendAndReceive response");
+    }
+
+    [Fact]
+    public async Task ReceiveOnly_ServerMode_WhenBufferOverflowsLimit_ShouldFailInsteadOfReturningMisalignedFrame()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var listenPort = GetFreeLoopbackPort();
+        var profile = CreateServerProfile("srv-overflow", listenPort);
+        profile.FrameMode = TcpCommunicationProfile.FrameModeFixedLength;
+        profile.FixedLength = 3;
+
+        await using var manager = CreateManager(profile);
+        var started = await manager.StartServerAsync("srv-overflow", cts.Token);
+        started.Success.Should().BeTrue(started.Message);
+
+        using (var client = new TcpClient { NoDelay = true })
+        {
+            await client.ConnectAsync(IPAddress.Loopback, listenPort, cts.Token);
+            await using var stream = client.GetStream();
+
+            // Send > 2 MB of repeated 3-byte "ABC" frames without reading, triggering buffer overflow protection.
+            var pattern = new byte[3 * 1024];
+            for (var i = 0; i < pattern.Length; i += 3)
+            {
+                pattern[i] = (byte)'A';
+                pattern[i + 1] = (byte)'B';
+                pattern[i + 2] = (byte)'C';
+            }
+
+            var totalSent = 0;
+            try
+            {
+                while (totalSent <= (2 * 1024 * 1024) + (32 * 1024))
+                {
+                    await stream.WriteAsync(pattern, cts.Token);
+                    totalSent += pattern.Length;
+                }
+
+                await stream.FlushAsync(cts.Token);
+            }
+            catch (IOException)
+            {
+                // Server disconnects the overflowing client immediately to preserve framing integrity.
+            }
+        }
+
+        // Wait briefly for server read loop to disconnect and archive the overflow fault.
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+        while (DateTimeOffset.UtcNow < deadline && (await manager.GetStatusAsync("srv-overflow", cts.Token)).ConnectedClients > 0)
+        {
+            await Task.Delay(25, cts.Token);
+        }
+
+        var result = await manager.SendAsync(
+            "srv-overflow",
+            new TcpDeviceSendRequest(Operation: "ReceiveOnly", ResponseTimeoutMs: 2000),
+            cts.Token);
+        result.Success.Should().BeFalse("overflowed buffer must report framing desync instead of returning shifted bytes like 'BCA'");
+        result.Message.Should().Contain("2MB");
+    }
+
     private static TcpDeviceManager CreateManager(params TcpCommunicationProfile[] profiles)
     {
         var config = new AppConfig();

@@ -652,6 +652,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
 
         var requestLockAcquired = false;
         var sendLockAcquired = false;
+        var exclusiveRxReserved = false;
         try
         {
             if (options.Operation == TcpOperationMode.SendAndReceive)
@@ -669,8 +670,12 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             await client.SendLock.WaitAsync(timeoutCts.Token);
             sendLockAcquired = true;
 
-            // 仅清理本次目标客户端自己的残余接收缓冲，绝不丢弃其他在线客户端的数据
-            if (options.Operation == TcpOperationMode.SendAndReceive) client.RxBuffer.Clear();
+            // 仅独占并清理本次目标客户端自己的残余接收缓冲，防止并发 ReceiveOnly 抢读本次请求响应，且不影响其他在线客户端的数据
+            if (options.Operation == TcpOperationMode.SendAndReceive)
+            {
+                client.RxBuffer.BeginExclusiveRequest();
+                exclusiveRxReserved = true;
+            }
 
             await client.Stream.WriteAsync(payloadBytes, timeoutCts.Token);
             await client.Stream.FlushAsync(timeoutCts.Token);
@@ -714,6 +719,11 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         }
         finally
         {
+            if (exclusiveRxReserved && client.RxBuffer.EndExclusiveRequest())
+            {
+                session.NotifyClientDataAvailable(client.Id);
+            }
+
             if (sendLockAcquired) client.SendLock.Release();
             if (requestLockAcquired) session.RequestLock.Release();
             client.ReleaseReference();
@@ -730,30 +740,12 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         timeoutCts.CancelAfter(options.TimeoutMs);
         try
         {
-            while (true)
-            {
-                var ready = await session.WaitForBufferWithDataAsync(timeoutCts.Token);
-                if (ready == null)
-                    return TcpDeviceSendResult.Fail("TCP Server 监听已停止。", BuildServerStatus(profile, session));
+            var rawBytes = await session.ReadNextReceiveOnlyFrameAsync(options, timeoutCts.Token);
+            if (rawBytes == null)
+                return TcpDeviceSendResult.Fail("TCP Server 监听已停止。", BuildServerStatus(profile, session));
 
-                var (clientId, rxBuffer) = ready.Value;
-                try
-                {
-                    var rawBytes = await rxBuffer.ReadFrameAsync(options, timeoutCts.Token);
-                    if (rawBytes.Length == 0)
-                    {
-                        // 该客户端在缓冲为空时断开，继续等待其他客户端数据直至超时
-                        continue;
-                    }
-
-                    var responseText = DecodeFrameText(ApplyStripDelimiter(rawBytes, options), options);
-                    return TcpDeviceSendResult.Ok("Server 接收成功。", responseText, rawBytes.Length, BuildServerStatus(profile, session));
-                }
-                finally
-                {
-                    session.CleanupArchivedBufferIfEmpty(clientId, rxBuffer);
-                }
-            }
+            var responseText = DecodeFrameText(ApplyStripDelimiter(rawBytes, options), options);
+            return TcpDeviceSendResult.Ok("Server 接收成功。", responseText, rawBytes.Length, BuildServerStatus(profile, session));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (OperationCanceledException) { return TcpDeviceSendResult.Fail("TCP Server 接收超时。", BuildServerStatus(profile, session)); }
@@ -837,7 +829,10 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 var count = await client.Stream.ReadAsync(readBuffer.AsMemory(0, readBuffer.Length), session.Cancellation);
                 if (count <= 0) break;
 
-                HandleServerClientChunk(session, client, readBuffer, count, logBuffer, logOptions);
+                if (!HandleServerClientChunk(session, client, readBuffer, count, logBuffer, logOptions))
+                {
+                    break;
+                }
             }
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException || session.Cancellation.IsCancellationRequested)
@@ -852,7 +847,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         finally
         {
             client.RxBuffer.MarkCompleted();
-            if (client.RxBuffer.HasBufferedBytes)
+            if (client.RxBuffer.HasPendingDataOrFault)
             {
                 session.ArchiveUnreadBuffer(client.Id, client.RxBuffer);
             }
@@ -868,7 +863,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         }
     }
 
-    private void HandleServerClientChunk(
+    private bool HandleServerClientChunk(
         ServerSession session,
         ServerClientSession client,
         byte[] readBuffer,
@@ -877,10 +872,19 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         EffectiveRequestOptions logOptions)
     {
         var chunk = readBuffer.AsSpan(0, count);
-        client.RxBuffer.Append(chunk);
+        if (!client.RxBuffer.Append(chunk))
+        {
+            _logger.LogWarning("TCP server receive buffer overflow for profile {ProfileId} client {RemoteEndpoint}; disconnecting client to preserve framing integrity.",
+                session.Profile.Id, client.RemoteEndpoint);
+            session.NotifyClientDataAvailable(client.Id);
+            TouchActiveServerStatus(session.Profile, session, c => c with { LastError = "接收缓冲区超过 2MB 上限导致帧失步，已断开客户端连接。" });
+            return false;
+        }
+
         session.NotifyClientDataAvailable(client.Id);
         RecordServerRxLogFrames(session.Profile, client.RemoteEndpoint, chunk, logBuffer, logOptions);
         TouchActiveServerStatus(session.Profile, session, c => c with { LastReceivedAtUtc = DateTimeOffset.UtcNow, LastError = string.Empty });
+        return true;
     }
 
     private void RecordServerRxLogFrames(
@@ -899,11 +903,17 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         foreach (var b in chunk) logBuffer.Add(b);
         if (logOptions.ReceiveMode == TcpReceiveMode.FixedLength && logOptions.FixedLength > 0)
         {
-            while (logBuffer.Count >= logOptions.FixedLength)
+            var frameCount = logBuffer.Count / logOptions.FixedLength;
+            if (frameCount > 0)
             {
-                var frame = logBuffer.GetRange(0, logOptions.FixedLength).ToArray();
-                logBuffer.RemoveRange(0, logOptions.FixedLength);
-                AddFrame(profile, "Rx", frame, remoteEndpoint, logOptions);
+                var startFrame = Math.Max(0, frameCount - MaxFramesPerProfile);
+                for (var f = startFrame; f < frameCount; f++)
+                {
+                    var frame = logBuffer.GetRange(f * logOptions.FixedLength, logOptions.FixedLength).ToArray();
+                    AddFrame(profile, "Rx", frame, remoteEndpoint, logOptions);
+                }
+
+                logBuffer.RemoveRange(0, frameCount * logOptions.FixedLength);
             }
 
             return;
@@ -1541,6 +1551,8 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         private readonly List<byte> _bytes = new(256);
         private TaskCompletionSource<bool> _signal = CreateSignal();
         private bool _completed;
+        private bool _overflowed;
+        private bool _exclusiveRequestActive;
 
         private static TaskCompletionSource<bool> CreateSignal() =>
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1550,34 +1562,79 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             get { lock (_sync) return _bytes.Count > 0; }
         }
 
+        public bool HasPendingDataOrFault
+        {
+            get { lock (_sync) return _bytes.Count > 0 || _overflowed; }
+        }
+
         public bool IsCompleted
         {
             get { lock (_sync) return _completed; }
         }
 
-        public void Append(ReadOnlySpan<byte> chunk)
+        public bool IsExclusiveRequestActive
         {
-            if (chunk.IsEmpty) return;
+            get { lock (_sync) return _exclusiveRequestActive; }
+        }
+
+        public void BeginExclusiveRequest()
+        {
             TaskCompletionSource<bool> toSignal;
             lock (_sync)
             {
-                if (_completed) return;
-                foreach (var b in chunk) _bytes.Add(b);
-                if (_bytes.Count > MaxRetainedBytes)
+                _exclusiveRequestActive = true;
+                _bytes.Clear();
+                _overflowed = false;
+                toSignal = _signal;
+                _signal = CreateSignal();
+            }
+
+            toSignal.TrySetResult(false);
+        }
+
+        public bool EndExclusiveRequest()
+        {
+            lock (_sync)
+            {
+                _exclusiveRequestActive = false;
+                return _bytes.Count > 0 || _overflowed;
+            }
+        }
+
+        public bool Append(ReadOnlySpan<byte> chunk)
+        {
+            if (chunk.IsEmpty) return true;
+            TaskCompletionSource<bool> toSignal;
+            var accepted = true;
+            lock (_sync)
+            {
+                if (_completed || _overflowed) return false;
+                if ((long)_bytes.Count + chunk.Length > MaxRetainedBytes)
                 {
-                    _bytes.RemoveRange(0, _bytes.Count - MaxRetainedBytes);
+                    _bytes.Clear();
+                    _overflowed = true;
+                    accepted = false;
+                }
+                else
+                {
+                    foreach (var b in chunk) _bytes.Add(b);
                 }
 
                 toSignal = _signal;
                 _signal = CreateSignal();
             }
 
-            toSignal.TrySetResult(true);
+            toSignal.TrySetResult(accepted);
+            return accepted;
         }
 
         public void Clear()
         {
-            lock (_sync) _bytes.Clear();
+            lock (_sync)
+            {
+                _bytes.Clear();
+                _overflowed = false;
+            }
         }
 
         public void MarkCompleted()
@@ -1594,6 +1651,92 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             toSignal.TrySetResult(false);
         }
 
+        public bool TryDequeueReadyFrame(EffectiveRequestOptions options, out byte[] frame, out string? protocolError)
+        {
+            frame = Array.Empty<byte>();
+            protocolError = null;
+            lock (_sync)
+            {
+                if (_exclusiveRequestActive)
+                {
+                    return false;
+                }
+
+                if (_overflowed)
+                {
+                    _overflowed = false;
+                    _bytes.Clear();
+                    protocolError = $"接收缓冲区超过 {MaxRetainedBytes} 字节（2MB）上限导致帧失步，已断开并重置客户端缓冲。";
+                    return true;
+                }
+
+                if (options.ReceiveMode == TcpReceiveMode.FixedLength)
+                {
+                    if (options.FixedLength is < 1 or > MaxFrameBytes)
+                    {
+                        protocolError = $"定长帧长度 {options.FixedLength} 超出允许范围（1-{MaxFrameBytes}）。";
+                        return true;
+                    }
+
+                    if (_bytes.Count >= options.FixedLength)
+                    {
+                        frame = _bytes.GetRange(0, options.FixedLength).ToArray();
+                        _bytes.RemoveRange(0, options.FixedLength);
+                        return true;
+                    }
+
+                    if (_completed && _bytes.Count > 0)
+                    {
+                        var partialCount = _bytes.Count;
+                        _bytes.Clear();
+                        protocolError = $"对端连接提前关闭，未收齐定长帧（期望 {options.FixedLength} 字节，实际仅收到 {partialCount} 字节）。";
+                        return true;
+                    }
+
+                    return false;
+                }
+
+                if (options.ReceiveMode is TcpReceiveMode.Delimiter or TcpReceiveMode.Line &&
+                    options.DelimiterBytes.Length > 0)
+                {
+                    var idx = IndexOfBytes(_bytes, options.DelimiterBytes);
+                    if (idx >= 0)
+                    {
+                        var frameLen = idx + options.DelimiterBytes.Length;
+                        if (frameLen > MaxFrameBytes)
+                        {
+                            _bytes.RemoveRange(0, frameLen);
+                            protocolError = $"接收帧超过 {MaxFrameBytes} 字节（1MB）上限。";
+                            return true;
+                        }
+
+                        frame = _bytes.GetRange(0, frameLen).ToArray();
+                        _bytes.RemoveRange(0, frameLen);
+                        return true;
+                    }
+
+                    if (_bytes.Count > MaxFrameBytes)
+                    {
+                        _bytes.Clear();
+                        protocolError = $"接收帧超过 {MaxFrameBytes} 字节（1MB）上限，缓冲已清空以防止帧失步。";
+                        return true;
+                    }
+
+                    if (_completed && _bytes.Count > 0)
+                    {
+                        var partialCount = _bytes.Count;
+                        _bytes.Clear();
+                        protocolError = $"对端连接提前关闭，未收到帧结束符（已收到 {partialCount} 字节不完整数据）。";
+                        return true;
+                    }
+
+                    return false;
+                }
+
+                return false;
+            }
+        }
+
         public async Task<byte[]> ReadFrameAsync(EffectiveRequestOptions options, CancellationToken cancellationToken)
         {
             return options.ReceiveMode switch
@@ -1604,9 +1747,17 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 _ => await ReadRawAsync(
                     options.DelimiterBytes.Length > 0 ? options.DelimiterBytes : null,
                     DefaultRawIdleGapMs,
-                    cancellationToken)
+                    cancellationToken,
+                    stopIfExclusiveReserved: false)
             };
         }
+
+        public Task<byte[]> ReadRawForReceiveOnlyAsync(EffectiveRequestOptions options, CancellationToken cancellationToken) =>
+            ReadRawAsync(
+                options.DelimiterBytes.Length > 0 ? options.DelimiterBytes : null,
+                DefaultRawIdleGapMs,
+                cancellationToken,
+                stopIfExclusiveReserved: true);
 
         private async Task<byte[]> ReadFixedLengthAsync(int length, CancellationToken cancellationToken)
         {
@@ -1618,6 +1769,13 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 Task<bool> waitTask;
                 lock (_sync)
                 {
+                    if (_overflowed)
+                    {
+                        _overflowed = false;
+                        _bytes.Clear();
+                        throw new TcpFrameProtocolException($"接收缓冲区超过 {MaxRetainedBytes} 字节（2MB）上限导致帧失步，已断开并重置客户端缓冲。");
+                    }
+
                     if (_bytes.Count >= length)
                     {
                         var frame = _bytes.GetRange(0, length).ToArray();
@@ -1647,6 +1805,13 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 Task<bool> waitTask;
                 lock (_sync)
                 {
+                    if (_overflowed)
+                    {
+                        _overflowed = false;
+                        _bytes.Clear();
+                        throw new TcpFrameProtocolException($"接收缓冲区超过 {MaxRetainedBytes} 字节（2MB）上限导致帧失步，已断开并重置客户端缓冲。");
+                    }
+
                     var idx = IndexOfBytes(_bytes, delimiter);
                     if (idx >= 0)
                     {
@@ -1683,7 +1848,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             }
         }
 
-        private async Task<byte[]> ReadRawAsync(byte[]? endMarker, int idleGapMs, CancellationToken cancellationToken)
+        private async Task<byte[]> ReadRawAsync(byte[]? endMarker, int idleGapMs, CancellationToken cancellationToken, bool stopIfExclusiveReserved)
         {
             using var frame = new MemoryStream(DefaultReadBufferSize);
 
@@ -1693,6 +1858,18 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 Task<bool> waitTask;
                 lock (_sync)
                 {
+                    if (stopIfExclusiveReserved && _exclusiveRequestActive)
+                    {
+                        return Array.Empty<byte>();
+                    }
+
+                    if (_overflowed)
+                    {
+                        _overflowed = false;
+                        _bytes.Clear();
+                        throw new TcpFrameProtocolException($"接收缓冲区超过 {MaxRetainedBytes} 字节（2MB）上限导致帧失步，已断开并重置客户端缓冲。");
+                    }
+
                     if (_bytes.Count > 0)
                     {
                         var take = Math.Min(_bytes.Count, MaxFrameBytes + 1);
@@ -1724,6 +1901,18 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 var drained = false;
                 lock (_sync)
                 {
+                    if (stopIfExclusiveReserved && _exclusiveRequestActive)
+                    {
+                        break;
+                    }
+
+                    if (_overflowed)
+                    {
+                        _overflowed = false;
+                        _bytes.Clear();
+                        throw new TcpFrameProtocolException($"接收缓冲区超过 {MaxRetainedBytes} 字节（2MB）上限导致帧失步，已断开并重置客户端缓冲。");
+                    }
+
                     if (_bytes.Count > 0)
                     {
                         if (frame.Length + _bytes.Count > MaxFrameBytes)
@@ -1936,7 +2125,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
 
         public void ArchiveUnreadBuffer(string clientId, ServerClientRxBuffer rxBuffer)
         {
-            if (!IsListening || !rxBuffer.HasBufferedBytes) return;
+            if (!IsListening || !rxBuffer.HasPendingDataOrFault) return;
             lock (_disconnectedSync)
             {
                 if (!IsListening) return;
@@ -1960,7 +2149,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
 
         public void CleanupArchivedBufferIfEmpty(string clientId, ServerClientRxBuffer rxBuffer)
         {
-            if (!rxBuffer.IsCompleted || rxBuffer.HasBufferedBytes) return;
+            if (!rxBuffer.IsCompleted || rxBuffer.HasPendingDataOrFault) return;
             lock (_disconnectedSync)
             {
                 if (_disconnectedUnread.TryGetValue(clientId, out var node) && ReferenceEquals(node.Value.Buffer, rxBuffer))
@@ -1971,8 +2160,11 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             }
         }
 
-        public async Task<(string ClientId, ServerClientRxBuffer Buffer)?> WaitForBufferWithDataAsync(CancellationToken cancellationToken)
+        public async Task<byte[]?> ReadNextReceiveOnlyFrameAsync(EffectiveRequestOptions options, CancellationToken cancellationToken)
         {
+            var isFramed = options.ReceiveMode == TcpReceiveMode.FixedLength ||
+                (options.ReceiveMode is TcpReceiveMode.Delimiter or TcpReceiveMode.Line && options.DelimiterBytes.Length > 0);
+
             while (true)
             {
                 if (!IsListening)
@@ -1980,26 +2172,36 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                     return null;
                 }
 
-                // 优先尝试按到达顺序消费通知队列中仍有数据的客户端（含已断开但仍有未读缓冲的客户端）
-                while (_readyClientIds.Reader.TryRead(out var readyId))
+                if (isFramed)
                 {
-                    if (TryGetReadableBuffer(readyId, out var queuedBuffer))
+                    if (TryDequeueAnyReadyFrame(options, out var frame, out var protocolError))
                     {
-                        return (readyId, queuedBuffer!);
+                        if (protocolError != null)
+                        {
+                            throw new TcpFrameProtocolException(protocolError);
+                        }
+
+                        return frame;
                     }
                 }
-
-                // 兜底检查已断连但尚未消费完的缓冲（按 FIFO 顺序），再检查当前在线客户端
-                if (TryGetFirstArchivedReadableBuffer(out var archivedReady))
+                else
                 {
-                    return archivedReady;
-                }
-
-                foreach (var candidate in _clients.Values)
-                {
-                    if (candidate.RxBuffer.HasBufferedBytes)
+                    if (TrySelectRawBuffer(out var rawClientId, out var rawBuffer))
                     {
-                        return (candidate.Id, candidate.RxBuffer);
+                        try
+                        {
+                            var rawBytes = await rawBuffer!.ReadRawForReceiveOnlyAsync(options, cancellationToken);
+                            if (rawBytes.Length > 0)
+                            {
+                                return rawBytes;
+                            }
+                        }
+                        finally
+                        {
+                            CleanupArchivedBufferIfEmpty(rawClientId!, rawBuffer!);
+                        }
+
+                        continue;
                     }
                 }
 
@@ -2010,37 +2212,120 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             }
         }
 
-        private bool TryGetFirstArchivedReadableBuffer(out (string ClientId, ServerClientRxBuffer Buffer) entry)
+        private bool TryDequeueAnyReadyFrame(EffectiveRequestOptions options, out byte[] frame, out string? protocolError)
         {
-            lock (_disconnectedSync)
+            frame = Array.Empty<byte>();
+            protocolError = null;
+            var checkedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // 1. 优先按到达顺序检查通知队列中的客户端，仅当凑齐完整帧（或存在溢出/断连残包错误）时出队，避免在线半包阻塞其他已就绪客户端
+            while (_readyClientIds.Reader.TryRead(out var readyId))
             {
-                var node = _disconnectedOrder.First;
-                while (node != null)
+                if (!checkedIds.Add(readyId)) continue;
+                if (TryResolveBufferById(readyId, out var queuedBuffer) &&
+                    TryConsumeFramedFromBuffer(readyId, queuedBuffer!, options, out frame, out protocolError))
                 {
-                    var next = node.Next;
-                    if (node.Value.Buffer.HasBufferedBytes)
-                    {
-                        entry = node.Value;
-                        return true;
-                    }
-
-                    if (node.Value.Buffer.IsCompleted)
-                    {
-                        _disconnectedOrder.Remove(node);
-                        _disconnectedUnread.Remove(node.Value.ClientId);
-                    }
-
-                    node = next;
+                    return true;
                 }
             }
 
-            entry = default;
+            // 2. 兜底按 FIFO 顺序检查已断连未读缓冲
+            foreach (var archived in SnapshotArchivedBuffers())
+            {
+                if (!checkedIds.Add(archived.ClientId)) continue;
+                if (TryConsumeFramedFromBuffer(archived.ClientId, archived.Buffer, options, out frame, out protocolError))
+                {
+                    return true;
+                }
+            }
+
+            // 3. 兜底检查所有在线客户端
+            foreach (var candidate in _clients.Values)
+            {
+                if (!checkedIds.Add(candidate.Id)) continue;
+                if (TryConsumeFramedFromBuffer(candidate.Id, candidate.RxBuffer, options, out frame, out protocolError))
+                {
+                    return true;
+                }
+            }
+
             return false;
         }
 
-        private bool TryGetReadableBuffer(string clientId, out ServerClientRxBuffer? buffer)
+        private bool TryConsumeFramedFromBuffer(
+            string clientId,
+            ServerClientRxBuffer buffer,
+            EffectiveRequestOptions options,
+            out byte[] frame,
+            out string? protocolError)
         {
-            if (_clients.TryGetValue(clientId, out var liveClient) && liveClient.RxBuffer.HasBufferedBytes)
+            if (buffer.TryDequeueReadyFrame(options, out frame, out protocolError))
+            {
+                CleanupArchivedBufferIfEmpty(clientId, buffer);
+                return true;
+            }
+
+            CleanupArchivedBufferIfEmpty(clientId, buffer);
+            return false;
+        }
+
+        private bool TrySelectRawBuffer(out string? clientId, out ServerClientRxBuffer? buffer)
+        {
+            while (_readyClientIds.Reader.TryRead(out var readyId))
+            {
+                if (TryResolveBufferById(readyId, out var candidate) &&
+                    !candidate!.IsExclusiveRequestActive &&
+                    candidate.HasPendingDataOrFault)
+                {
+                    clientId = readyId;
+                    buffer = candidate;
+                    return true;
+                }
+            }
+
+            foreach (var archived in SnapshotArchivedBuffers())
+            {
+                if (!archived.Buffer.IsExclusiveRequestActive && archived.Buffer.HasPendingDataOrFault)
+                {
+                    clientId = archived.ClientId;
+                    buffer = archived.Buffer;
+                    return true;
+                }
+
+                CleanupArchivedBufferIfEmpty(archived.ClientId, archived.Buffer);
+            }
+
+            foreach (var candidate in _clients.Values)
+            {
+                if (!candidate.RxBuffer.IsExclusiveRequestActive && candidate.RxBuffer.HasPendingDataOrFault)
+                {
+                    clientId = candidate.Id;
+                    buffer = candidate.RxBuffer;
+                    return true;
+                }
+            }
+
+            clientId = null;
+            buffer = null;
+            return false;
+        }
+
+        private (string ClientId, ServerClientRxBuffer Buffer)[] SnapshotArchivedBuffers()
+        {
+            lock (_disconnectedSync)
+            {
+                if (_disconnectedOrder.Count == 0)
+                {
+                    return Array.Empty<(string, ServerClientRxBuffer)>();
+                }
+
+                return _disconnectedOrder.ToArray();
+            }
+        }
+
+        private bool TryResolveBufferById(string clientId, out ServerClientRxBuffer? buffer)
+        {
+            if (_clients.TryGetValue(clientId, out var liveClient))
             {
                 buffer = liveClient.RxBuffer;
                 return true;
@@ -2050,17 +2335,8 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             {
                 if (_disconnectedUnread.TryGetValue(clientId, out var node))
                 {
-                    if (node.Value.Buffer.HasBufferedBytes)
-                    {
-                        buffer = node.Value.Buffer;
-                        return true;
-                    }
-
-                    if (node.Value.Buffer.IsCompleted)
-                    {
-                        _disconnectedOrder.Remove(node);
-                        _disconnectedUnread.Remove(clientId);
-                    }
+                    buffer = node.Value.Buffer;
+                    return true;
                 }
             }
 
