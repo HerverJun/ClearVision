@@ -467,11 +467,11 @@ public sealed class AgentV2VisionTools
         }, JsonOptions);
     }
 
-    [Description("在后台无副作用沙盒中拿本会话已选样本图执行当前流程，返回每个节点的执行状态、耗时与关键数值输出（如 BlobCount、DiffRate、各目标尺寸），并自动把最终可视化标注图/输出图回传给你亲自查看。单图流程传 sampleImageId（留空用默认图）；双图/多图流程（含多个 ImageAcquisition 或多图像端口算子）务必通过 nodeImageBindingsJson 为各节点或节点.端口分别绑定本会话已选图片的 imageId（严禁传本地磁盘路径）。")]
+    [Description("在后台无副作用沙盒中拿本会话已选样本图执行当前流程，返回每个节点的执行状态、耗时与关键数值输出（如 BlobCount、DiffRate、各目标尺寸），并自动把最终可视化标注图/输出图回传给你亲自查看。单图流程传 sampleImageId（留空用默认图）；双图/多图流程务必搭建多个 ImageAcquisition 节点分别连入目标输入端口，并通过 nodeImageBindingsJson 为各 ImageAcquisition 节点绑定本会话已选图片的 imageId（严禁传本地磁盘路径）。")]
     public async Task<string> RunFlowOnImage(
         [Description("可选：单图流程或未单独绑定节点时回退使用的本会话样本图 imageId（不接受磁盘路径）；留空则自动使用本会话默认样本图")]
         string? sampleImageId = null,
-        [Description("可选：多图流程的节点/端口样本图绑定 JSON 对象，键为节点别名（如 'acq_base'）或 '节点别名.端口名'（如 'diff.BaseImage'），值为本会话已注册样本图的 imageId。示例: {\"acq_base\":\"upload_aaa\",\"acq_compare\":\"upload_bbb\"}")]
+        [Description("可选：多图流程的 ImageAcquisition 节点样本图绑定 JSON 对象，键为 ImageAcquisition 节点别名（如 'acq_base'），值为本会话已注册样本图的 imageId。示例: {\"acq_base\":\"upload_aaa\",\"acq_compare\":\"upload_bbb\"}")]
         string? nodeImageBindingsJson = null,
         [Description("可选：只运行到指定节点别名即停止")]
         string? stopAtNodeRef = null,
@@ -578,37 +578,29 @@ public sealed class AgentV2VisionTools
                 }
 
                 var resolvedTargetType = OperatorTypeAliasResolver.Resolve(targetOp.Type);
-                if (resolvedTargetType == OperatorType.ImageAcquisition)
+                if (resolvedTargetType != OperatorType.ImageAcquisition)
                 {
-                    if (!string.Equals(portName, "Image", StringComparison.OrdinalIgnoreCase))
+                    var nodeAlias = _sessionState.GetNodeAlias(targetOp.Id);
+                    var targetDesc = string.Equals(portName, "Image", StringComparison.OrdinalIgnoreCase)
+                        ? nodeAlias
+                        : $"{nodeAlias}.{portName}";
+                    return JsonSerializer.Serialize(new
                     {
-                        return JsonSerializer.Serialize(new
-                        {
-                            success = false,
-                            error = $"图像采集节点 '{_sessionState.GetNodeAlias(targetOp.Id)}' 仅支持绑定到节点别名或 Image 端口，不支持端口 '{portName}'。"
-                        }, JsonOptions);
-                    }
-                    portName = "Image";
-                    boundAcquisitionNodeIds.Add(targetOp.Id);
+                        success = false,
+                        error = $"节点 '{nodeAlias}' ({targetOp.Type}) 不是 ImageAcquisition 采集节点，不支持在 nodeImageBindingsJson 中直接绑定样本图到 '{targetDesc}'（仅沙盒内存注入无法随流程持久化到工程）。请为该输入额外添加一个 ImageAcquisition 节点并连接到 '{nodeAlias}.{portName}'，再在 nodeImageBindingsJson 中绑定该 ImageAcquisition 节点。"
+                    }, JsonOptions);
                 }
-                else
+
+                if (!string.Equals(portName, "Image", StringComparison.OrdinalIgnoreCase))
                 {
-                    var matchedPort = targetOp.InputPorts.FirstOrDefault(
-                        p => string.Equals(p.Name, portName, StringComparison.OrdinalIgnoreCase) &&
-                             p.DataType == PortDataType.Image);
-                    if (matchedPort == null)
+                    return JsonSerializer.Serialize(new
                     {
-                        var validImagePorts = string.Join(", ", targetOp.InputPorts
-                            .Where(p => p.DataType == PortDataType.Image)
-                            .Select(p => p.Name));
-                        return JsonSerializer.Serialize(new
-                        {
-                            success = false,
-                            error = $"节点 '{_sessionState.GetNodeAlias(targetOp.Id)}' ({targetOp.Type}) 不存在图像输入端口 '{portName}'，可用图像输入端口: [{validImagePorts}]。"
-                        }, JsonOptions);
-                    }
-                    portName = matchedPort.Name;
+                        success = false,
+                        error = $"图像采集节点 '{_sessionState.GetNodeAlias(targetOp.Id)}' 仅支持绑定到节点别名或 Image 端口，不支持端口 '{portName}'。"
+                    }, JsonOptions);
                 }
+                portName = "Image";
+                boundAcquisitionNodeIds.Add(targetOp.Id);
 
                 if (!_sessionState.TryResolveSessionSampleImage(rawImageId, out var boundArtifact, out var bindErr) ||
                     boundArtifact == null)
@@ -682,11 +674,10 @@ public sealed class AgentV2VisionTools
                 if (missingRequiredImagePorts.Count >= 2)
                 {
                     var alias = _sessionState.GetNodeAlias(op.Id);
-                    var example = string.Join(", ", missingRequiredImagePorts.Select((p, idx) => $"\"{alias}.{p}\":\"<imageId{idx + 1}>\""));
                     return JsonSerializer.Serialize(new
                     {
                         success = false,
-                        error = $"节点 '{alias}' ({op.Type}) 有多个未连线的必填图像输入端口 ([{string.Join(", ", missingRequiredImagePorts)}])。请搭建多个 ImageAcquisition 节点分别连入，或在 nodeImageBindingsJson 中显式绑定各端口（例如 {{{example}}}）。"
+                        error = $"节点 '{alias}' ({op.Type}) 有多个未连线的必填图像输入端口 ([{string.Join(", ", missingRequiredImagePorts)}])。请为每个图像输入分别添加 ImageAcquisition 节点并连入对应端口，再在 nodeImageBindingsJson 中为各 ImageAcquisition 节点绑定样本图。"
                     }, JsonOptions);
                 }
             }

@@ -2813,8 +2813,17 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         OperatorFlow flow,
         Operator op,
         IDictionary<Guid, Dictionary<string, object>> operatorOutputs,
-        FlowInputPreparationIndex? inputPreparationIndex = null,
-        IReadOnlyDictionary<Guid, Dictionary<string, object>>? operatorInitialInputs = null)
+        FlowInputPreparationIndex? inputPreparationIndex = null)
+    {
+        return PrepareOperatorInputs(flow, op, operatorOutputs, inputPreparationIndex, operatorInitialInputs: null);
+    }
+
+    private Dictionary<string, object> PrepareOperatorInputs(
+        OperatorFlow flow,
+        Operator op,
+        IDictionary<Guid, Dictionary<string, object>> operatorOutputs,
+        FlowInputPreparationIndex? inputPreparationIndex,
+        IReadOnlyDictionary<Guid, Dictionary<string, object>>? operatorInitialInputs)
     {
         var inputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         inputPreparationIndex ??= BuildFlowInputPreparationIndex(flow);

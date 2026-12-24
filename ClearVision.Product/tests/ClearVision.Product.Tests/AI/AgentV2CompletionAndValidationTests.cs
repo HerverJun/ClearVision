@@ -1690,6 +1690,14 @@ public sealed class AgentV2CompletionAndValidationTests
                 mDraft.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
             }
 
+            // 禁止直接绑定非采集算子端口（如 match.Template），防止沙盒跑通后应用到工程丢失持久化输入
+            using (var directPortBind = JsonDocument.Parse(await matchTools.RunFlowOnImage(
+                nodeImageBindingsJson: """{"acq_scene":"img_scene","match.Template":"img_tpl"}""")))
+            {
+                directPortBind.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+                directPortBind.RootElement.GetProperty("error").GetString().Should().Contain("ImageAcquisition");
+            }
+
             using (var mRun = JsonDocument.Parse(await matchTools.RunFlowOnImage(
                 nodeImageBindingsJson: """{"acq_scene":"img_scene","acq_tpl":"img_tpl"}""")))
             {

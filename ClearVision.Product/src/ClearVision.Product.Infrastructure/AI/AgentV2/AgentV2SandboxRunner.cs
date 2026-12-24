@@ -178,11 +178,6 @@ public sealed class AgentV2SandboxRunner
             ExecutionSideEffect.FileRead |
             ExecutionSideEffect.StateWrite;
 
-        var boundTemplateNodes = activeBindings
-            .Where(b => string.Equals(b.PortName, "Template", StringComparison.OrdinalIgnoreCase))
-            .Select(b => b.NodeId)
-            .ToHashSet();
-
         foreach (var op in clonedFlow.Operators)
         {
             if (!op.IsEnabled)
@@ -198,9 +193,9 @@ public sealed class AgentV2SandboxRunner
                 continue;
             }
 
-            // 支持在线 Template 端口输入的匹配算子：若已通过连线或沙盒绑定提供 Template 图像，清空残留的离线 TemplatePath 避免触发 FileRead
+            // 支持在线 Template 端口输入的匹配算子：若已通过上游连线提供 Template 图像，清空残留的离线 TemplatePath 避免触发 FileRead
             if (OptionalTemplatePortOperators.Contains(resolvedType) &&
-                (boundTemplateNodes.Contains(op.Id) || HasConnectedInputPort(clonedFlow, op, "Template")))
+                HasConnectedInputPort(clonedFlow, op, "Template"))
             {
                 SetParamIfExists(op, "TemplatePath", string.Empty);
             }
