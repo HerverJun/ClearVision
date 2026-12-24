@@ -1872,12 +1872,13 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             {
                 if (!normalizedInputs.TryAdd(kvp.Key, kvp.Value))
                 {
+                    ReleaseInputImageWrappers(inputs);
                     return new OperatorExecutionResult
                     {
                         OperatorId = @operator.Id,
                         OperatorName = @operator.Name,
                         IsSuccess = false,
-                        ErrorMessage = $"IMAGE_INPUT_KEY_CONFLICT: 输入字典包含大小写冲突键 '{kvp.Key}'。"
+                        ErrorMessage = $"IMAGE_INPUT_KEY_CONFLICT: Ambiguous duplicate input keys (输入字典包含大小写冲突键): '{kvp.Key}'。"
                     };
                 }
             }
@@ -1888,6 +1889,23 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             executor,
             normalizedInputs,
             cancellationToken);
+    }
+
+    private static void ReleaseInputImageWrappers(Dictionary<string, object>? inputs)
+    {
+        if (inputs == null || inputs.Count == 0)
+        {
+            return;
+        }
+
+        var released = new HashSet<ImageWrapper>(ReferenceEqualityComparer.Instance);
+        foreach (var value in inputs.Values)
+        {
+            if (value is ImageWrapper wrapper && released.Add(wrapper))
+            {
+                wrapper.Release();
+            }
+        }
     }
 
     public FlowValidationResult ValidateFlow(OperatorFlow flow)
