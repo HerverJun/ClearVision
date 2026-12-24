@@ -139,10 +139,10 @@ function shortHash(value?: string | null): string {
     show-column-toggle
   >
     <template #toolbar-left>
-      <div class="text-sm font-semibold text-fg">
-        追溯记录列表
-        <span class="ml-1.5 text-xs font-normal text-fg-subtle tabular-nums">
-          （共 {{ totalCount.toLocaleString() }} 条，当前显示第 {{ rangeStart }}–{{ rangeEnd }} 条）
+      <div class="flex items-baseline gap-2">
+        <span class="text-sm font-semibold text-fg">追溯记录</span>
+        <span class="font-mono text-xs text-fg-subtle tabular-nums">
+          {{ totalCount.toLocaleString() }} 条
         </span>
       </div>
     </template>
@@ -165,23 +165,19 @@ function shortHash(value?: string | null): string {
     </template>
 
     <template #cell-source="{ row }">
-      <div class="flex items-center gap-1.5">
+      <div class="flex items-center gap-2">
         <span
-          class="rounded border px-1.5 py-0.5 text-xs font-medium shrink-0"
-          :class="
-            row.source === 'project'
-              ? 'border-info/30 bg-info-soft text-info-soft-fg'
-              : 'border-brand/30 bg-brand-soft text-brand'
-          "
-        >
-          {{ row.source === 'project' ? '工程' : '工站' }}
-        </span>
+          class="size-1.5 shrink-0 rounded-full"
+          :class="row.source === 'project' ? 'bg-info' : 'bg-brand'"
+          :title="row.source === 'project' ? '工程来源' : '工站来源'"
+          aria-hidden="true"
+        />
         <span class="font-mono text-xs text-fg truncate max-w-[170px]" :title="row.id">
           {{ row.source === 'project' ? row.id.slice(0, 12) : row.stationId }}
         </span>
       </div>
-      <div v-if="row.source === 'station' && row.lineName" class="mt-0.5 text-xs text-fg-subtle">
-        产线：{{ row.lineName }}
+      <div v-if="row.source === 'station' && row.lineName" class="mt-0.5 pl-3.5 text-xs text-fg-subtle">
+        {{ row.lineName }}
       </div>
     </template>
 
@@ -264,8 +260,8 @@ function shortHash(value?: string | null): string {
         class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-toolbar/40 px-4 py-2.5 text-[13px]"
         data-testid="results-pagination"
       >
-        <span class="text-fg-subtle tabular-nums">
-          第 {{ pageIndex + 1 }} / {{ totalPages }} 页（服务端分页 · 表头点击可对当前页排序）
+        <span class="text-xs text-fg-subtle tabular-nums">
+          第 {{ pageIndex + 1 }} / {{ totalPages }} 页 · 显示 {{ rangeStart }}–{{ rangeEnd }}
         </span>
 
         <div class="flex items-center gap-1.5">
