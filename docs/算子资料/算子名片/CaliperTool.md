@@ -131,7 +131,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`66B04B8EA4EB96E65118D48E0D0869F336B472E969CE8623DE01AABD41EF9D34`
+- 组合指纹 (Generation Fingerprint)：`78EE644FF2042C71B1DA80113A8EA88F4DC0E05E72CE18B6AAFD7B971ABC0AA5`
 - `type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine`
 - `type:ClearVision.Product.Infrastructure.Operators.CaliperToolCore`
 - `type:ClearVision.Product.Infrastructure.Operators.CaliperToolImageContractProvider`
@@ -189,4 +189,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.3.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

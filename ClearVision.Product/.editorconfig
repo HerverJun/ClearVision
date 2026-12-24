@@ -191,3 +191,7 @@ indent_size = 2
 # 解决方案文件设置
 [*.sln]
 indent_style = tab
+
+# 算子实现与核心解析层严禁文化区敏感转换/格式化（防止 de-DE 等逗号小数区域引发数据错误）
+[src/ClearVision.Product.Infrastructure/Operators/**.cs]
+dotnet_diagnostic.CA1305.severity = error

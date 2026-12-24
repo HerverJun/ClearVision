@@ -38,6 +38,7 @@
 ## 核心 API 调用链 / Core API Call Chain
 - `AffineTransformCore / Cv2.WarpAffine`
 - `Cv2.WarpAffine`
+- `Cv2.CheckRange`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -95,7 +96,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`E333B4B638E22C016D06A84E6BA10BB2E6DAF154D4770E469B0E80B129BE3584`
+- 组合指纹 (Generation Fingerprint)：`F8D86CAEA4E745E9F73D297C09B45D6C48C459E819C63757BFF09EA0958AA36B`
 - `type:ClearVision.Product.Infrastructure.Operators.AffineTransformCore`
 - `type:ClearVision.Product.Infrastructure.Operators.AffineTransformImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
@@ -117,7 +118,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：基于定位基准点的工件平面刚性或仿射姿态摆正（平移、旋转、缩放与剪切校正）
@@ -135,4 +136,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

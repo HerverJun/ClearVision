@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2026-07-15.operator-quality-four-axis.v1",
-  "generatedAtUtc": "2026-12-24T12:42:18.7179714+08:00",
+  "generatedAtUtc": "2026-12-24T13:27:50.3636459+08:00",
   "claimBoundary": "Four independent evidence axes. Unknown, compatibility-only and synthetic/public-dataset evidence never imply Release Ready or Field Verified.",
   "summary": {
     "total": 157,

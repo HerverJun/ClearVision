@@ -104,7 +104,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`760522248E5E9C97BE6141670E3927F83F040BD15237F4539F58A318CAD1E9DE`
+- 组合指纹 (Generation Fingerprint)：`CF3E934E872CC6D0B99CBD1404523F0C247723F6F8AB801C478C58A36CFFCDCB`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.StegerSubpixelEdgeDetector`
 - `type:ClearVision.Product.Infrastructure.Operators.DevernaySubpixelEdgeEngine`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
@@ -146,4 +146,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

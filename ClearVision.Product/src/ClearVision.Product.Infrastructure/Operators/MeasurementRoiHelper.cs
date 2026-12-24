@@ -37,6 +37,10 @@ internal static class MeasurementRoiHelper
             return fallback;
         }
 
-        return int.TryParse(raw.ToString(), out var value) ? value : fallback;
+        return int.TryParse(
+            Convert.ToString(raw, System.Globalization.CultureInfo.InvariantCulture)?.Trim(),
+            System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var value) ? value : fallback;
     }
 }

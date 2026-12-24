@@ -119,7 +119,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A33A4CD3D2FB1736D442CEB604D73DCB49BE09BF1419749C09C653691F72E10F`
+- 组合指纹 (Generation Fingerprint)：`680F96D3540DA69C7A58E1EB48B04742E3053CF695BA95831E130CBA87A25AEA`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
@@ -188,4 +188,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

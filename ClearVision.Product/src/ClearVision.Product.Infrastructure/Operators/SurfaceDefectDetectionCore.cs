@@ -87,7 +87,7 @@ internal static class SurfaceDefectDetectionCore
                 value = (double)dec;
                 return double.IsFinite(value);
             case string s:
-                if (double.TryParse(s.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed))
+                if (double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
                 {
                     value = parsed;
                     return double.IsFinite(parsed);
@@ -102,7 +102,7 @@ internal static class SurfaceDefectDetectionCore
                 value = jd;
                 return double.IsFinite(jd);
             case JsonElement je when je.ValueKind == JsonValueKind.String &&
-                                     double.TryParse(je.GetString()?.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var jsd):
+                                     double.TryParse(je.GetString()?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var jsd):
                 value = jsd;
                 return double.IsFinite(jsd);
             default:

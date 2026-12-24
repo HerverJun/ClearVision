@@ -100,7 +100,7 @@ internal static class PortRuntimeValueValidator
             byte or sbyte or short or ushort or int or uint or long or ulong or decimal => true,
             float f => float.IsFinite(f),
             double d => double.IsFinite(d),
-            string s => double.TryParse(s.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed) &&
+            string s => double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
                         double.IsFinite(parsed),
             JsonElement je => IsJsonFloat(je),
             _ => false
@@ -113,7 +113,7 @@ internal static class PortRuntimeValueValidator
         {
             JsonValueKind.Number => element.TryGetDouble(out var d) && double.IsFinite(d),
             JsonValueKind.String => element.GetString() is { } s &&
-                                    double.TryParse(s.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed) &&
+                                    double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
                                     double.IsFinite(parsed),
             _ => false
         };

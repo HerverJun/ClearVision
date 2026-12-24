@@ -123,7 +123,20 @@ public class GeometricToleranceOperator : OperatorBase
 
             var output = GeometricToleranceCore.BuildOutputPayload(evaluation);
 
-            if (inputs != null && inputs.TryGetValue("Image", out var rawImage) && rawImage != null)
+            var hasImageInput = TryLookupInputCaseInsensitive(
+                inputs,
+                "Image",
+                out _,
+                out var rawImage,
+                out var hasImageConflict,
+                out var imageConflictKeys);
+            if (hasImageConflict)
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    $"IMAGE_INPUT_KEY_CONFLICT: Optional Image input contains ambiguous case-variant keys ({imageConflictKeys})."));
+            }
+
+            if (hasImageInput && rawImage != null)
             {
                 if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
                 {
@@ -154,11 +167,18 @@ public class GeometricToleranceOperator : OperatorBase
 
                 cancellationToken.ThrowIfCancellationRequested();
 
+                TryLookupInputCaseInsensitive(inputs, "DatumB", out _, out var datumBRaw, out var hasDatumBConflict, out var datumBConflictKeys);
+                if (hasDatumBConflict)
+                {
+                    return Task.FromResult(OperatorExecutionOutput.Failure(
+                        $"DatumB input contains ambiguous case-variant keys ({datumBConflictKeys})."));
+                }
+
                 var overlayPlan = GeometricToleranceCore.BuildOverlayPlan(
                     evaluation,
                     src.Width,
                     src.Height,
-                    inputs.GetValueOrDefault("DatumB"));
+                    datumBRaw);
 
                 resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
                 DrawOverlayPlan(resultImage, overlayPlan);

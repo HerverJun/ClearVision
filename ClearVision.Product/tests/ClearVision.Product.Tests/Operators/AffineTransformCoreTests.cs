@@ -340,6 +340,14 @@ public class AffineTransformCoreTests
         var imageContract = metadata.ImageInputContracts.Should().ContainSingle().Subject;
         imageContract.SupportedDepths.Should().Contain(["CV_8U", "CV_16U", "CV_16S", "CV_32F", "CV_64F"]);
         imageContract.SupportedChannels.Should().Equal(1, 3, 4);
+
+        var floatingVariants = imageContract.Variants
+            .Where(v => v.Admission == ImageContractAdmission.Allowed && v.Depth is "CV_32F" or "CV_64F")
+            .ToArray();
+        floatingVariants.Should().HaveCount(6);
+        floatingVariants.Should().OnlyContain(v =>
+            v.InputValuePolicy == ImageContractInputValuePolicy.RejectNonFinite &&
+            v.FailureCode == "IMAGE_NONFINITE_INPUT");
     }
 
     private static Operator CreateOperator(params (string Name, object Value)[] parameters)

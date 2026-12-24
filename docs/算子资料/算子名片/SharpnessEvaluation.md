@@ -185,7 +185,7 @@
 | `Image` | ALL(OutputImagePolicy != None) | `SHARPNESS_IMAGE_POLICY` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`10A50AB2319004A4BEF9DA3B77A3BABC9FDCA918C0BEF6F976E7A861C63903E3`
+- 组合指纹 (Generation Fingerprint)：`4DBB51C9BEEE2695CC1F505C08CD27B29F40195B795925EA79B7D579BC146689`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasurementRoiHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper`
@@ -227,4 +227,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

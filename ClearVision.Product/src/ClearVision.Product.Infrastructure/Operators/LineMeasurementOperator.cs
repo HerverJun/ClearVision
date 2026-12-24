@@ -221,7 +221,7 @@ public class LineMeasurementOperator : OperatorBase
             }
 
             var sigmaAngle = firstLine.Diagnostics.TryGetValue("SigmaAngleDegrees", out var sigmaValue)
-                ? Convert.ToDouble(sigmaValue)
+                ? Convert.ToDouble(sigmaValue, System.Globalization.CultureInfo.InvariantCulture)
                 : double.NaN;
             var covariance = firstLine.Diagnostics.TryGetValue("Covariance", out var covarianceValue) && covarianceValue is IReadOnlyList<double> covarianceValues
                 ? covarianceValues
@@ -236,11 +236,11 @@ public class LineMeasurementOperator : OperatorBase
             {
                 evidenceFlags.Add("UncalibratedCovariance");
             }
-            if (firstLine.Diagnostics.TryGetValue("OutlierCount", out var outlierValue) && Convert.ToInt32(outlierValue) > 0)
+            if (firstLine.Diagnostics.TryGetValue("OutlierCount", out var outlierValue) && Convert.ToInt32(outlierValue, System.Globalization.CultureInfo.InvariantCulture) > 0)
             {
                 evidenceFlags.Add("OutliersPresent");
             }
-            if (firstLine.Diagnostics.TryGetValue("EdgeAmbiguityCount", out var ambiguityValue) && Convert.ToInt32(ambiguityValue) > 0)
+            if (firstLine.Diagnostics.TryGetValue("EdgeAmbiguityCount", out var ambiguityValue) && Convert.ToInt32(ambiguityValue, System.Globalization.CultureInfo.InvariantCulture) > 0)
             {
                 evidenceFlags.Add("Ambiguous");
             }

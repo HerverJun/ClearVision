@@ -150,7 +150,7 @@
 | `Triggered` | - | `FRAME_CHANGE_TRIGGER_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`19A50788EC85582EF01C0A78D5943CB03BF0E337E1589EADA1A9276883D0C3CA`
+- 组合指纹 (Generation Fingerprint)：`E140CBC4D51F38D2F7E0ED4317B47A0512BCFBA727E9EA08B489CB512052A572`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.FrameChangeTriggerCore`
 - `type:ClearVision.Product.Infrastructure.Operators.FrameChangeTriggerCoreEngine`

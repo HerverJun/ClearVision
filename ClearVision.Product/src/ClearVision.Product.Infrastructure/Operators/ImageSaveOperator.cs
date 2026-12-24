@@ -259,7 +259,7 @@ public class ImageSaveOperator : OperatorBase
             MatType.CV_32S => "CV_32S",
             MatType.CV_32F => "CV_32F",
             MatType.CV_64F => "CV_64F",
-            _ => depth.ToString()
+            _ => depth.ToString(System.Globalization.CultureInfo.InvariantCulture)
         };
     }
 

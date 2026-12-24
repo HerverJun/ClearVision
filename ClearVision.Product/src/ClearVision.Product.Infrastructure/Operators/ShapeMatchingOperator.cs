@@ -347,8 +347,8 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
                     if (matchResults.Count > 0)
                     {
                         additionalData["Position"] = new Position(
-                            Convert.ToDouble(matchResults[0]["ReferenceX"]),
-                            Convert.ToDouble(matchResults[0]["ReferenceY"]));
+                            Convert.ToDouble(matchResults[0]["ReferenceX"], System.Globalization.CultureInfo.InvariantCulture),
+                            Convert.ToDouble(matchResults[0]["ReferenceY"], System.Globalization.CultureInfo.InvariantCulture));
                     }
 
                     if (matchResults.Count == 0)

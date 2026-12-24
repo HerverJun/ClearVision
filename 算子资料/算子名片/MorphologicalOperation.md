@@ -98,7 +98,7 @@
 | `Image` | - | `MORPHOLOGICAL_OPERATION_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`67303D1993E7003573970296CF31100098EA2C76C7A0033A3ED6A5491D5832E7`
+- 组合指纹 (Generation Fingerprint)：`1D461CA683967F2071D4D7A6C6A496310D0404D689C31A5D8E8B86DA931921E0`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.MorphologicalOperationCore`
 - `type:ClearVision.Product.Infrastructure.Operators.MorphologicalOperationImageContractProvider`
@@ -140,4 +140,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

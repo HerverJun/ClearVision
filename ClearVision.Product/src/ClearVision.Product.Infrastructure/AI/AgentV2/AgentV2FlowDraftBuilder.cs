@@ -830,7 +830,7 @@ public sealed class AgentV2FlowDraftBuilder
                         return true;
                     }
                     if (raw.ValueKind == JsonValueKind.String &&
-                        double.TryParse(raw.GetString(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsedDbl))
+                        double.TryParse(raw.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedDbl))
                     {
                         if (!double.IsFinite(parsedDbl))
                         {

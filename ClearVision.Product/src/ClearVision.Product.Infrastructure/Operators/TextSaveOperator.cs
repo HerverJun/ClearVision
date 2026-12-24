@@ -166,8 +166,8 @@ public class TextSaveOperator : OperatorBase
     private static string ResolvePath(string template)
     {
         var resolved = template
-            .Replace("{date}", DateTime.Now.ToString("yyyyMMdd"), StringComparison.OrdinalIgnoreCase)
-            .Replace("{time}", DateTime.Now.ToString("HHmmss"), StringComparison.OrdinalIgnoreCase);
+            .Replace("{date}", DateTime.Now.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
+            .Replace("{time}", DateTime.Now.ToString("HHmmss", System.Globalization.CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
         return Path.GetFullPath(resolved);
     }
 
@@ -186,7 +186,7 @@ public class TextSaveOperator : OperatorBase
                 object payload = addTimestamp
                     ? new Dictionary<string, object?>
                     {
-                        ["Timestamp"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                        ["Timestamp"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
                         ["Data"] = data ?? new { Text = text }
                     }
                     : (data ?? new { Text = text });

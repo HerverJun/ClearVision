@@ -316,8 +316,8 @@ public class CircleMeasurementOperator : OperatorBase
 
             if (hasFeature)
             {
-                var radius = Convert.ToDouble(additionalData["Radius"]);
-                var sigma = Convert.ToDouble(additionalData["UncertaintyPx"]);
+                var radius = Convert.ToDouble(additionalData["Radius"], System.Globalization.CultureInfo.InvariantCulture);
+                var sigma = Convert.ToDouble(additionalData["UncertaintyPx"], System.Globalization.CultureInfo.InvariantCulture);
                 var covariance = caliperFitV2Result != null ? ExtractRefinementCovariance(caliperFitV2Result.Diagnostics) : Array.Empty<double>();
                 var refinementLoss = caliperFitV2Result != null
                     ? (CircleMeasurementCore.TryReadStrictStringParam(@operator, "RefinementLoss", "Legacy", out var rawRefinementLoss)
@@ -790,7 +790,7 @@ public class CircleMeasurementOperator : OperatorBase
 
         if (circleResults[0].TryGetValue("ResidualRmse", out var rmse) && rmse != null)
         {
-            var value = Convert.ToDouble(rmse);
+            var value = Convert.ToDouble(rmse, System.Globalization.CultureInfo.InvariantCulture);
             if (double.IsFinite(value) && value >= 0.0)
             {
                 return value;
@@ -841,7 +841,7 @@ public class CircleMeasurementOperator : OperatorBase
             {
                 if (circleResults[index].TryGetValue("ResidualRmse", out var rmse) && rmse != null)
                 {
-                    var value = Convert.ToDouble(rmse);
+                    var value = Convert.ToDouble(rmse, System.Globalization.CultureInfo.InvariantCulture);
                     return double.IsFinite(value) ? value : double.PositiveInfinity;
                 }
 
@@ -851,7 +851,7 @@ public class CircleMeasurementOperator : OperatorBase
             {
                 if (circleResults[index].TryGetValue("Circularity", out var circularity) && circularity != null)
                 {
-                    return Convert.ToDouble(circularity);
+                    return Convert.ToDouble(circularity, System.Globalization.CultureInfo.InvariantCulture);
                 }
 
                 return 0.0;
@@ -1353,7 +1353,11 @@ public class CircleMeasurementOperator : OperatorBase
     {
         return diagnostics
             .Where(diagnostic => diagnostic.Code.StartsWith("refinement.covariance.", StringComparison.Ordinal) && diagnostic.Value.HasValue)
-            .OrderBy(diagnostic => int.TryParse(diagnostic.Code["refinement.covariance.".Length..], out var index) ? index : int.MaxValue)
+            .OrderBy(diagnostic => int.TryParse(
+                diagnostic.Code["refinement.covariance.".Length..],
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var index) ? index : int.MaxValue)
             .Select(diagnostic => diagnostic.Value!.Value)
             .ToArray();
     }
