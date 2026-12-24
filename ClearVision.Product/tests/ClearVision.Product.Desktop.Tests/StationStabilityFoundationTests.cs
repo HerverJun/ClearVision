@@ -39,6 +39,10 @@ public sealed class StationStabilityFoundationTests
             var services = new ServiceCollection();
             services.AddLogging();
             services.AddVisionRuntimeCoreServices();
+            // ExecutionAdmissionService / OperatorPreviewService in AddVisionRuntimeCoreServices depend on IProjectRepository,
+            // which is registered as Scoped in Studio and unused by Station. Registering a Scoped substitute keeps strict
+            // ValidateOnBuild + ValidateScopes checking intact so any captive dependency in Station singletons still fails.
+            services.AddScoped(_ => NSubstitute.Substitute.For<IProjectRepository>());
             services.AddSingleton<RuntimePackageValidator>();
             services.AddSingleton<RuntimePackageLoader>();
             services.AddSingleton<RuntimeResultNormalizer>();

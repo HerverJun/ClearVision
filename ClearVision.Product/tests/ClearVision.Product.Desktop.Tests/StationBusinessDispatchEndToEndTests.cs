@@ -325,8 +325,45 @@ public sealed class StationBusinessDispatchEndToEndTests
 
     private static ProjectDto CreateMinimalDecisionProject(string name)
     {
-        var operatorId = Guid.NewGuid();
-        var portId = Guid.NewGuid();
+        var factory = new OperatorFactory();
+        var metadata = factory.GetMetadata(OperatorType.ResultJudgment)
+            ?? throw new InvalidOperationException("Missing operator metadata for ResultJudgment.");
+        var operatorDto = new OperatorDto
+        {
+            Id = Guid.NewGuid(),
+            Name = metadata.DisplayName,
+            Type = metadata.Type,
+            InputPorts = metadata.InputPorts.Select(port => new PortDto
+            {
+                Id = Guid.NewGuid(),
+                Name = port.Name,
+                Direction = PortDirection.Input,
+                DataType = port.DataType,
+                IsRequired = port.IsRequired
+            }).ToList(),
+            OutputPorts = metadata.OutputPorts.Select(port => new PortDto
+            {
+                Id = Guid.NewGuid(),
+                Name = port.Name,
+                Direction = PortDirection.Output,
+                DataType = port.DataType
+            }).ToList(),
+            Parameters = metadata.Parameters.Select(parameter => new ParameterDto
+            {
+                Id = Guid.NewGuid(),
+                Name = parameter.Name,
+                DisplayName = parameter.DisplayName,
+                Description = parameter.Description,
+                DataType = parameter.DataType,
+                Value = parameter.DefaultValue,
+                DefaultValue = parameter.DefaultValue,
+                MinValue = parameter.MinValue,
+                MaxValue = parameter.MaxValue,
+                IsRequired = parameter.IsRequired,
+                Options = parameter.Options
+            }).ToList()
+        };
+
         return new ProjectDto
         {
             Id = Guid.NewGuid(),
@@ -335,39 +372,9 @@ public sealed class StationBusinessDispatchEndToEndTests
             {
                 Id = Guid.NewGuid(),
                 Name = "e2e-flow",
-                DecisionConfiguration = new DecisionConfiguration
-                {
-                    FinalDecisionBinding = new FinalDecisionBinding
-                    {
-                        SourceOperatorId = operatorId,
-                        SourceOutputPortId = portId,
-                        SourceOutputName = "JudgmentResult",
-                        DataType = DecisionValueType.String,
-                        Rule = DecisionInterpretationRule.StringMap,
-                        OkValue = "OK",
-                        NgValue = "NG"
-                    }
-                },
-                Operators =
-                [
-                    new OperatorDto
-                    {
-                        Id = operatorId,
-                        Name = "ResultJudgment",
-                        Type = OperatorType.ResultJudgment,
-                        OutputPorts =
-                        [
-                            new PortDto
-                            {
-                                Id = portId,
-                                Name = "JudgmentResult",
-                                Direction = PortDirection.Output,
-                                DataType = PortDataType.String
-                            }
-                        ]
-                    }
-                ]
-            }
+                Operators = [operatorDto],
+                Connections = []
+            }.WithStringDecisionBinding()
         };
     }
 

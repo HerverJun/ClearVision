@@ -67,9 +67,9 @@ public static class StationResultMapper
             }
 
             var formatted = FormatValue(value);
-            var entryBytes = System.Text.Encoding.UTF8.GetByteCount(key)
-                + (formatted == null ? 4 : System.Text.Encoding.UTF8.GetByteCount(formatted))
-                + 8; // quotes, colon, comma overhead
+            var keyBytes = JsonSerializer.SerializeToUtf8Bytes(key).Length;
+            var valueBytes = formatted == null ? 4 : JsonSerializer.SerializeToUtf8Bytes(formatted).Length;
+            var entryBytes = keyBytes + valueBytes + 2; // colon + comma overhead
             if (preview.Count > 0 && estimatedBytes + entryBytes > MaxPreviewTotalBytes)
             {
                 break;
