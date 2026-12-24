@@ -87,23 +87,41 @@ export function resolveTurnAttachmentSelection(
   return { selected, primary };
 }
 
+export type AgentV2QuickPromptIcon = 'count' | 'circle' | 'compare' | 'tune';
+
 export interface AgentV2QuickPrompt {
   label: string;
+  suggestion: string;
   text: string;
+  icon: AgentV2QuickPromptIcon;
+  requiresProject?: boolean;
 }
 
 export const QUICK_PROMPTS: readonly AgentV2QuickPrompt[] = Object.freeze([
   {
     label: '计数并滤除噪点',
+    suggestion: '统计图中零件数量，滤除噪点并复核标注图',
     text: '请分析这张样本图，搭建一套稳定的视觉检测流程统计图中目标零件的数量，先试跑看结果图，如有误检或漏检请调整参数并复跑确认。',
+    icon: 'count',
   },
   {
     label: '检测圆形并测量尺寸',
+    suggestion: '检测圆形目标，输出数量与圆心尺寸参数',
     text: '请在样本图上检测圆形目标并输出数量与关键位置/尺寸参数，搭好流程后实际试跑并查看标注图验证效果。',
+    icon: 'circle',
+  },
+  {
+    label: '双图对比查缺陷',
+    suggestion: '对比参考图与待测图，排查差异与缺陷区域',
+    text: '请对比我上传的参考图与待测图，搭建图像对齐或差分检测流程，定位差异与异常区域，试跑后把标注叠加图发给我复核。',
+    icon: 'compare',
   },
   {
     label: '基于当前画布调优',
+    suggestion: '基于当前画布流程试跑诊断并优化参数',
     text: '请先读取当前画布上的已有流程，在这张样本图上试跑并查看结果图，诊断存在的问题并优化参数。',
+    icon: 'tune',
+    requiresProject: true,
   },
 ]);
 
