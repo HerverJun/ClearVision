@@ -29,8 +29,8 @@ describe('UI brand batch 1: unified snowflake logo, login stage & projects empty
 
   it('renders unified 6-fold snowflake ClearVisionLogo with cinnabar core', () => {
     const wrapper = mount(ClearVisionLogo, { props: { class: 'size-8' } });
-    expect(wrapper.findAll('g')).toHaveLength(6);
-    expect(wrapper.find('polygon').exists()).toBe(true);
+    expect(wrapper.findAll('[data-logo-arm]')).toHaveLength(6);
+    expect(wrapper.findAll('polygon')).toHaveLength(2);
     expect(wrapper.find('circle').classes()).toContain('fill-action');
   });
 
