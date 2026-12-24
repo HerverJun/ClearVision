@@ -10,7 +10,10 @@ import {
 } from 'reka-ui';
 import { AlertTriangle, FlaskConical, Loader2, PackageCheck, ShieldAlert, X } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
-import type { StationConfirmActionRequest } from '@/types/stations';
+import {
+  getStationRuntimeStateLabel,
+  type StationConfirmActionRequest,
+} from '@/types/stations';
 
 const props = defineProps<{
   open: boolean;
@@ -29,9 +32,9 @@ const meta = computed(() => {
     case 'StopRuntime':
       return {
         title: '确认停止工站运行',
-        subtitle: '高风险生产控制指令（StopRuntime）',
+        subtitle: '高风险生产控制指令',
         impact: '可能中断当前工站检测节拍，并使正在执行的流程进入停止状态。请确认现场产线允许停机。',
-        channelNote: '通过 POST /stations/{id}/commands 下发 StopRuntime 指令。',
+        channelNote: '指令将立即下发并记录服务端审计日志。',
         confirmLabel: '确认停止运行',
         variant: 'danger' as const,
         tone: 'ng' as const,
@@ -39,9 +42,9 @@ const meta = computed(() => {
     case 'DeployProduction':
       return {
         title: '确认部署正式运行包',
-        subtitle: '生产配置变更（正式包）',
-        impact: '向目标工站下发正式运行包，工站轮询拉取并激活后将替换当前检测配置。',
-        channelNote: '通过正式部署入口 POST /stations/{id}/deploy-package 下发（仅允许 Production 包）。',
+        subtitle: '生产配置变更',
+        impact: '向目标工站下发正式运行包，工站拉取并激活后将替换当前检测配置。',
+        channelNote: '仅允许正式生产包通过此入口部署。',
         confirmLabel: '确认部署正式包',
         variant: 'primary' as const,
         tone: 'action' as const,
@@ -49,22 +52,22 @@ const meta = computed(() => {
     case 'DeployTest':
       return {
         title: '确认下发测试运行包',
-        subtitle: '调试/验收专用（测试包）',
-        impact: '将选定的测试包通过远程指令下发至目标工站，仅用于调试或验收，请勿在生产节拍中误操作。',
-        channelNote: '通过远程指令通道 POST /stations/{id}/commands (DeployPackage) 下发，不经由正式部署入口。',
+        subtitle: '仅限联调与验收',
+        impact: '将选定的测试包下发至目标工站，仅用于调试或验收，请勿在正式生产节拍中误操作。',
+        channelNote: '测试包将通过远程调试通道下发，不会替换正式部署记录。',
         confirmLabel: '确认下发测试包',
-        variant: 'danger' as const,
+        variant: 'secondary' as const,
         tone: 'warn' as const,
       };
     case 'CreateAndDeployTest':
     default:
       return {
         title: '确认生成并下发测试包',
-        subtitle: '生成烟雾测试包并下发（测试包）',
-        impact: '将先生成新的测试运行包，再通过远程指令通道下发至目标工站，仅适用于联调或部署验收。',
-        channelNote: '依次调用 POST /station-packages/test 与 POST /stations/{id}/commands (DeployPackage)。',
-        confirmLabel: '生成并下发测试包',
-        variant: 'danger' as const,
+        subtitle: '仅限联调与验收',
+        impact: '将即时生成新的测试运行包并下发至目标工站，仅适用于联调或部署验收。',
+        channelNote: '操作过程将全程留存服务端审计记录。',
+        confirmLabel: '生成并下发',
+        variant: 'secondary' as const,
         tone: 'warn' as const,
       };
   }
@@ -79,7 +82,7 @@ const stationDisplayName = computed(() => {
 const stationStateLabel = computed(() => {
   if (!props.request) return '--';
   const online = props.request.isOnline ? '在线' : '离线';
-  const runtime = props.request.station.runtimeState || props.request.station.state || 'Unknown';
+  const runtime = getStationRuntimeStateLabel(props.request.station.runtimeState || props.request.station.state);
   return `${online} · ${runtime}`;
 });
 
@@ -87,14 +90,14 @@ const packageSummary = computed(() => {
   const req = props.request;
   if (!req) return { label: '--', kindLabel: '--', isTest: false };
   if (req.kind === 'CreateAndDeployTest') {
-    return { label: '将即时生成新测试包（ClearVision Test Package）', kindLabel: '测试包 (Test)', isTest: true };
+    return { label: '将即时生成新测试包', kindLabel: '测试包', isTest: true };
   }
   if (req.targetPackage) {
     const pkg = req.targetPackage;
     const isTest = pkg.packageKind === 'Test';
     return {
-      label: `${pkg.packageName || pkg.packageId} (${pkg.packageVersion || 'v0'}) · ${pkg.packageId}`,
-      kindLabel: isTest ? '测试包 (Test)' : '正式包 (Production)',
+      label: `${pkg.packageName || pkg.packageId} (v${pkg.packageVersion || '0'})`,
+      kindLabel: isTest ? '测试包' : '正式包',
       isTest,
     };
   }
@@ -116,7 +119,7 @@ function handleOpenChange(nextOpen: boolean): void {
     <DialogPortal>
       <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(480px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(460px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
         data-testid="station-command-confirm-dialog"
       >
         <div class="flex items-start justify-between gap-3">
@@ -144,7 +147,7 @@ function handleOpenChange(nextOpen: boolean): void {
             type="button"
             aria-label="关闭"
             :disabled="busy"
-            class="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
+            class="grid size-7 place-items-center rounded-md text-fg-subtle transition-colors hover:bg-toolbar hover:text-fg cursor-pointer disabled:opacity-40"
             @click="handleOpenChange(false)"
           >
             <X class="size-4" />
@@ -152,7 +155,7 @@ function handleOpenChange(nextOpen: boolean): void {
         </div>
 
         <div v-if="request" class="mt-4 grid gap-3">
-          <dl class="grid gap-1.5 rounded-md border border-border bg-toolbar px-3 py-2.5 text-xs">
+          <dl class="grid gap-1.5 rounded-lg border border-border bg-toolbar/70 px-3 py-2.5 text-xs">
             <div class="flex items-center justify-between gap-2">
               <dt class="shrink-0 text-fg-subtle">目标工站</dt>
               <dd class="truncate font-semibold text-fg" data-testid="confirm-station-name">
@@ -173,7 +176,7 @@ function handleOpenChange(nextOpen: boolean): void {
             </div>
             <div class="flex items-start justify-between gap-2">
               <dt class="shrink-0 text-fg-subtle">目标运行包</dt>
-              <dd class="text-right font-mono text-xs text-fg break-all" data-testid="confirm-package-label">
+              <dd class="text-right text-xs text-fg break-all" data-testid="confirm-package-label">
                 {{ packageSummary.label }}
               </dd>
             </div>
@@ -181,7 +184,7 @@ function handleOpenChange(nextOpen: boolean): void {
               <dt class="shrink-0 text-fg-subtle">包类型</dt>
               <dd>
                 <span
-                  class="inline-flex rounded border px-1.5 py-0.5 text-xs font-semibold"
+                  class="inline-flex rounded border px-1.5 py-0.5 text-[11px] font-semibold"
                   :class="
                     packageSummary.isTest
                       ? 'border-warn/35 bg-warn-soft text-warn-soft-fg'
@@ -196,7 +199,7 @@ function handleOpenChange(nextOpen: boolean): void {
           </dl>
 
           <div
-            class="flex items-start gap-2 rounded-md border px-3 py-2 text-xs leading-relaxed"
+            class="flex items-start gap-2 rounded-lg border px-3 py-2 text-xs leading-relaxed"
             :class="
               meta.tone === 'ng'
                 ? 'border-ng/30 bg-ng-soft text-ng-soft-fg'
@@ -206,17 +209,13 @@ function handleOpenChange(nextOpen: boolean): void {
             <AlertTriangle class="mt-0.5 size-3.5 shrink-0" />
             <div class="grid gap-1">
               <span>{{ meta.impact }}</span>
-              <span class="text-xs opacity-85">{{ meta.channelNote }}</span>
+              <span class="opacity-85">{{ meta.channelNote }}</span>
             </div>
           </div>
 
-          <p class="text-xs text-fg-subtle">
-            该操作将由服务端审计记录操作人、时间戳与命令 ID。确认后立即派发。
-          </p>
-
           <div
             v-if="errorMessage"
-            class="flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
+            class="flex items-start gap-2 rounded-lg border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
             role="alert"
             data-testid="station-confirm-error"
           >

@@ -2,6 +2,9 @@
 import { ShieldCheck } from 'lucide-vue-next';
 import {
   formatRelativeTime,
+  getStationAuditActionLabel,
+  getStationCommandStatusLabel,
+  getStationCommandTypeLabel,
   type StationAuditRecord,
   type StationCommandRecord,
   type StationLogRecord,
@@ -25,6 +28,13 @@ function commandStatusClass(status: string): string {
   return 'border-border bg-toolbar text-fg-muted';
 }
 
+function commandBarClass(status: string): string {
+  const s = status.toLowerCase();
+  if (s === 'succeeded') return 'bg-ok';
+  if (s === 'failed' || s === 'rejected' || s === 'timedout' || s === 'cancelled') return 'bg-ng';
+  return 'bg-info';
+}
+
 function logLevelClass(level: string): string {
   const l = level.toUpperCase();
   if (l === 'FATAL' || l === 'ERROR') return 'border-ng/30 bg-ng-soft text-ng-soft-fg';
@@ -42,34 +52,34 @@ function formatTime(iso: string | null | undefined): string {
 <template>
   <!-- 指令回执时间线 -->
   <section v-if="mode === 'commands'" class="grid gap-2.5" data-testid="station-commands-timeline">
-    <div v-if="commands.length === 0" class="rounded-lg border border-dashed border-border bg-surface py-12 text-center text-xs text-fg-subtle">
+    <div v-if="commands.length === 0" class="rounded-xl border border-dashed border-border bg-surface py-12 text-center text-xs text-fg-subtle">
       暂无远程指令回执记录。
     </div>
     <article
       v-for="cmd in commands"
       :key="cmd.commandId"
-      class="rounded-lg border border-border bg-surface p-3 text-xs"
+      class="rounded-xl border border-border bg-surface p-3.5 text-xs"
     >
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <span class="font-semibold text-fg">{{ cmd.commandType }}</span>
-            <span class="rounded border px-1.5 py-0.25 text-xs font-semibold" :class="commandStatusClass(cmd.status)">
-              {{ cmd.status }} · {{ cmd.progressPercent }}%
+            <span class="font-semibold text-fg">{{ getStationCommandTypeLabel(cmd.commandType) }}</span>
+            <span class="rounded border px-1.5 py-0.5 text-[11px] font-semibold" :class="commandStatusClass(cmd.status)">
+              {{ getStationCommandStatusLabel(cmd.status) }} · {{ cmd.progressPercent }}%
             </span>
           </div>
-          <div class="mt-0.5 truncate font-mono text-xs text-fg-subtle">
+          <div class="mt-0.5 truncate font-mono text-[11px] text-fg-subtle">
             {{ cmd.commandId }} <span v-if="cmd.issuedBy">· 操作人 {{ cmd.issuedBy }}</span>
           </div>
         </div>
-        <span class="shrink-0 font-mono text-xs text-fg-subtle" :title="formatTime(cmd.completedAtUtc || cmd.createdAtUtc)">
+        <span class="shrink-0 font-mono text-[11px] text-fg-subtle" :title="formatTime(cmd.completedAtUtc || cmd.createdAtUtc)">
           {{ formatRelativeTime(cmd.completedAtUtc || cmd.startedAtUtc || cmd.createdAtUtc, nowMs) }}
         </span>
       </div>
-      <div class="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-2">
+      <div class="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-surface-2">
         <div
-          class="h-full rounded-full transition-all"
-          :class="cmd.status.toLowerCase() === 'failed' ? 'bg-ng' : 'bg-info'"
+          class="h-full rounded-full transition-all duration-300"
+          :class="commandBarClass(cmd.status)"
           :style="{ width: `${Math.max(0, Math.min(100, cmd.progressPercent))}%` }"
         />
       </div>
@@ -81,29 +91,29 @@ function formatTime(iso: string | null | undefined): string {
   </section>
 
   <!-- 日志与审计 -->
-  <div v-else class="grid gap-4" data-testid="station-logs-audit-panel">
-    <section class="rounded-lg border border-border bg-surface p-3.5">
-      <div class="mb-2.5 flex items-center justify-between">
+  <div v-else class="grid gap-3.5" data-testid="station-logs-audit-panel">
+    <section class="overflow-hidden rounded-xl border border-border bg-surface">
+      <div class="flex items-center justify-between border-b border-border/70 px-3.5 py-2.5">
         <h4 class="text-xs font-semibold text-fg">告警 / 错误日志</h4>
-        <span class="font-mono text-xs text-fg-subtle">{{ logs.length }} 条</span>
+        <span class="font-mono text-[11px] text-fg-subtle">{{ logs.length }} 条</span>
       </div>
-      <div v-if="logs.length === 0" class="rounded border border-dashed border-border py-6 text-center text-xs text-fg-subtle">
-        暂无 WARN / ERROR 级别日志。
+      <div v-if="logs.length === 0" class="py-6 text-center text-xs text-fg-subtle">
+        暂无告警或错误级别日志。
       </div>
-      <div v-else class="grid max-h-64 gap-2 overflow-y-auto">
+      <div v-else class="max-h-64 divide-y divide-border/60 overflow-y-auto">
         <article
           v-for="log in logs.slice(0, 30)"
           :key="`${log.stationId}:${log.sequenceId}:${log.messageId}`"
-          class="rounded border border-border bg-toolbar p-2.5 text-xs"
+          class="px-3.5 py-2.5 text-xs"
         >
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 min-w-0">
-              <span class="rounded border px-1.5 py-0.25 text-xs font-semibold" :class="logLevelClass(log.level)">
+            <div class="flex min-w-0 items-center gap-1.5">
+              <span class="rounded border px-1.5 py-0.5 text-[11px] font-semibold" :class="logLevelClass(log.level)">
                 {{ log.level || 'LOG' }}
               </span>
               <span class="truncate font-mono text-fg-muted">{{ log.source || '--' }}</span>
             </div>
-            <span class="shrink-0 font-mono text-xs text-fg-subtle" :title="formatTime(log.timestampUtc)">
+            <span class="shrink-0 font-mono text-[11px] text-fg-subtle" :title="formatTime(log.timestampUtc)">
               {{ formatRelativeTime(log.timestampUtc, nowMs) }}
             </span>
           </div>
@@ -112,40 +122,40 @@ function formatTime(iso: string | null | undefined): string {
       </div>
     </section>
 
-    <section class="rounded-lg border border-border bg-surface p-3.5">
-      <div class="mb-2.5 flex items-center justify-between">
+    <section class="overflow-hidden rounded-xl border border-border bg-surface">
+      <div class="flex items-center justify-between border-b border-border/70 px-3.5 py-2.5">
         <div class="flex items-center gap-1.5 text-xs font-semibold text-fg">
           <ShieldCheck class="size-3.5 text-info" />
           <span>操作审计记录</span>
         </div>
-        <span class="font-mono text-xs text-fg-subtle">{{ audits.length }} 条</span>
+        <span class="font-mono text-[11px] text-fg-subtle">{{ audits.length }} 条</span>
       </div>
-      <div v-if="audits.length === 0" class="rounded border border-dashed border-border py-6 text-center text-xs text-fg-subtle">
+      <div v-if="audits.length === 0" class="py-6 text-center text-xs text-fg-subtle">
         暂无该工位的操作审计记录。
       </div>
-      <div v-else class="grid max-h-64 gap-2 overflow-y-auto">
+      <div v-else class="max-h-64 divide-y divide-border/60 overflow-y-auto">
         <article
           v-for="audit in audits.slice(0, 30)"
           :key="audit.auditId"
-          class="rounded border border-border bg-toolbar p-2.5 text-xs"
+          class="px-3.5 py-2.5 text-xs"
         >
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 min-w-0">
-              <span class="font-semibold text-fg">{{ audit.action }}</span>
-              <span v-if="audit.result" class="rounded border border-border bg-surface px-1.5 py-0.25 text-xs text-fg-muted">
-                {{ audit.result }}
+            <div class="flex min-w-0 items-center gap-1.5">
+              <span class="font-semibold text-fg">{{ getStationAuditActionLabel(audit.action) }}</span>
+              <span v-if="audit.result" class="rounded border border-border bg-toolbar px-1.5 py-0.5 text-[11px] text-fg-muted">
+                {{ getStationCommandStatusLabel(audit.result) }}
               </span>
             </div>
-            <span class="shrink-0 font-mono text-xs text-fg-subtle" :title="formatTime(audit.createdAtUtc)">
+            <span class="shrink-0 font-mono text-[11px] text-fg-subtle" :title="formatTime(audit.createdAtUtc)">
               {{ formatRelativeTime(audit.createdAtUtc, nowMs) }}
             </span>
           </div>
-          <div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs text-fg-subtle">
+          <div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[11px] text-fg-subtle">
             <span>操作人: {{ audit.userName || '--' }}</span>
-            <span v-if="audit.commandId">命令: {{ audit.commandId }}</span>
-            <span v-if="audit.clientIp">IP: {{ audit.clientIp }}</span>
+            <span v-if="audit.commandId">指令: {{ audit.commandId }}</span>
+            <span v-if="audit.clientIp">来源: {{ audit.clientIp }}</span>
           </div>
-          <p v-if="audit.payloadSummary" class="mt-1 truncate font-mono text-xs text-fg-muted" :title="audit.payloadSummary">
+          <p v-if="audit.payloadSummary" class="mt-1 truncate font-mono text-[11px] text-fg-muted" :title="audit.payloadSummary">
             {{ audit.payloadSummary }}
           </p>
         </article>

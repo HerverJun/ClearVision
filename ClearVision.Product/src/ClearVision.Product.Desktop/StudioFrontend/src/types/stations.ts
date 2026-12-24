@@ -14,6 +14,7 @@ export type StationCommandStatus =
 export type StationPackageKind = 'Production' | 'Test';
 export type StationStreamStatus = 'idle' | 'connecting' | 'streaming' | 'reconnecting' | 'error';
 export type StationFleetFilter = 'all' | 'online' | 'offline';
+export type StationCardSeverity = 'offline' | 'critical' | 'warning' | 'running' | 'idle';
 export type HighRiskStationActionKind = 'StopRuntime' | 'DeployProduction' | 'DeployTest' | 'CreateAndDeployTest';
 
 export interface StationSummary {
@@ -206,9 +207,128 @@ export function computeStationOnline(
   nowMs: number,
   offlineThresholdSeconds: number
 ): boolean {
-  if (!station || station.isEnabled === false) return false;
+  if (!station || station.isEnabled === false || station.isOnline === false) return false;
   const lastSeen = station.lastSeenAtUtc ? Date.parse(station.lastSeenAtUtc) : Number.NaN;
   return Number.isFinite(lastSeen) ? nowMs - lastSeen <= Math.max(1, offlineThresholdSeconds) * 1000 : Boolean(station.isOnline);
+}
+
+const RUNTIME_STATE_LABELS: Readonly<Record<string, string>> = {
+  running: '运行中',
+  idle: '空闲',
+  paused: '已暂停',
+  loadingpackage: '加载包中',
+  faulted: '故障',
+  stopping: '停止中',
+  unknown: '未知',
+};
+
+const ONLINE_STATE_LABELS: Readonly<Record<string, string>> = {
+  online: '正常',
+  warning: '告警',
+  degraded: '降级',
+  critical: '严重异常',
+  offline: '离线',
+  unknown: '未知',
+};
+
+const COMMAND_TYPE_LABELS: Readonly<Record<string, string>> = {
+  ping: '探测连接',
+  startruntime: '启动运行',
+  stopruntime: '停止运行',
+  reloadpackage: '重载运行包',
+  deploypackage: '部署运行包',
+  applysiteprofile: '下发站点配置',
+  collectlogs: '采集诊断日志',
+};
+
+const COMMAND_STATUS_LABELS: Readonly<Record<string, string>> = {
+  created: '待拉取',
+  delivered: '已送达',
+  accepted: '已受理',
+  rejected: '已拒绝',
+  running: '执行中',
+  succeeded: '已成功',
+  failed: '执行失败',
+  timedout: '已超时',
+  cancelled: '已取消',
+  canceled: '已取消',
+};
+
+const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
+  ...COMMAND_TYPE_LABELS,
+  commandcompleted: '指令执行完成',
+  commandtransitionrejected: '指令状态冲突',
+  updateidentity: '更新工位信息',
+};
+
+export function getStationRuntimeStateLabel(runtimeState: string | null | undefined): string {
+  const raw = String(runtimeState ?? '').trim();
+  return RUNTIME_STATE_LABELS[raw.toLowerCase()] ?? (raw || '未知');
+}
+
+export function getStationOnlineStateLabel(onlineState: string | null | undefined): string {
+  const raw = String(onlineState ?? '').trim();
+  return ONLINE_STATE_LABELS[raw.toLowerCase()] ?? (raw || '未知');
+}
+
+export function getStationCommandTypeLabel(commandType: string | null | undefined): string {
+  const raw = String(commandType ?? '').trim();
+  return COMMAND_TYPE_LABELS[raw.toLowerCase()] ?? (raw || '未知指令');
+}
+
+export function getStationCommandStatusLabel(status: string | null | undefined): string {
+  const raw = String(status ?? '').trim();
+  return COMMAND_STATUS_LABELS[raw.toLowerCase()] ?? (raw || '未知');
+}
+
+export function getStationAuditActionLabel(action: string | null | undefined): string {
+  const raw = String(action ?? '').trim();
+  return AUDIT_ACTION_LABELS[raw.toLowerCase()] ?? (raw || '操作记录');
+}
+
+export function isStationAlert(
+  station: Pick<StationStatus, 'runtimeState' | 'onlineState'>,
+  isOnline: boolean
+): boolean {
+  if (!isOnline) return true;
+  const runtime = String(station.runtimeState ?? '').trim().toLowerCase();
+  const onlineState = String(station.onlineState ?? '').trim().toLowerCase();
+  return runtime === 'faulted' || onlineState === 'warning' || onlineState === 'degraded' || onlineState === 'critical';
+}
+
+export function getStationCardSeverity(
+  station: Pick<StationStatus, 'runtimeState' | 'onlineState'>,
+  isOnline: boolean
+): StationCardSeverity {
+  if (!isOnline) return 'offline';
+  const runtime = String(station.runtimeState ?? '').trim().toLowerCase();
+  const onlineState = String(station.onlineState ?? '').trim().toLowerCase();
+  if (runtime === 'faulted' || onlineState === 'critical') return 'critical';
+  if (onlineState === 'warning' || onlineState === 'degraded' || runtime === 'paused' || runtime === 'loadingpackage' || runtime === 'stopping') {
+    return 'warning';
+  }
+  return runtime === 'running' ? 'running' : 'idle';
+}
+
+export function getStationAlertHint(
+  station: Pick<StationStatus, 'runtimeState' | 'onlineState' | 'diskFreeMb' | 'diskTotalMb' | 'spoolPendingCount' | 'lastDiagnosticCode'>,
+  isOnline: boolean
+): string | null {
+  if (!isOnline) return null;
+  const runtime = String(station.runtimeState ?? '').trim().toLowerCase();
+  const onlineState = String(station.onlineState ?? '').trim().toLowerCase();
+  if (runtime === 'faulted') return station.lastDiagnosticCode ? `运行故障 · ${station.lastDiagnosticCode}` : '运行态故障';
+  if (station.diskTotalMb && station.diskTotalMb > 0) {
+    const ratio = (station.diskFreeMb ?? 0) / station.diskTotalMb;
+    if (ratio < 0.05) return '磁盘空间严重不足（< 5%）';
+    if (ratio < 0.1) return '磁盘剩余不足 10%';
+  }
+  if ((station.spoolPendingCount ?? 0) > 1000) {
+    return `待传队列积压 ${station.spoolPendingCount!.toLocaleString()} 条`;
+  }
+  if (onlineState === 'critical') return station.lastDiagnosticCode ? `严重异常 · ${station.lastDiagnosticCode}` : '健康状态严重异常';
+  if (onlineState === 'warning' || onlineState === 'degraded') return station.lastDiagnosticCode ? `状态告警 · ${station.lastDiagnosticCode}` : '健康状态告警';
+  return null;
 }
 
 export function formatRelativeTime(iso: string | null | undefined, nowMs: number): string {

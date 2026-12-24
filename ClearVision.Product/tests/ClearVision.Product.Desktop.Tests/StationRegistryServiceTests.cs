@@ -871,6 +871,111 @@ public sealed class StationRegistryServiceTests
         summary.OfflineStations.Should().Be(1);
         station.Should().NotBeNull();
         station!.IsOnline.Should().BeFalse();
+        station.OnlineState.Should().Be(StationOnlineState.Offline);
+    }
+
+    [Fact]
+    public void RecordCreatedCommand_ShouldMakePendingCommandVisibleAndPublishSseEvent()
+    {
+        var registry = CreateRegistry();
+        var received = new List<StoredStationRegistryEvent>();
+        using var sub = registry.Subscribe(received.Add);
+
+        registry.PollCommand("station-cmd");
+        registry.RecordCreatedCommand(new StationCommandDto
+        {
+            CommandId = "cmd-pending-1",
+            StationId = "station-cmd",
+            CommandType = StationCommandType.Ping,
+            Status = StationCommandStatus.Created,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+
+        var commands = registry.GetRecentCommands("station-cmd", 10);
+        commands.Should().ContainSingle(c => c.CommandId == "cmd-pending-1" && c.Status == StationCommandStatus.Created);
+        received.Should().ContainSingle(evt => evt.EventType == "stationCommandUpdated");
+    }
+
+    [Fact]
+    public void PollCommand_ShouldReconcileExpiredCachedCommandAndPublishTimeoutEvent()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"cv-station-expire-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            var dbPath = Path.Combine(tempRoot, "clearvision.db");
+            var services = new ServiceCollection();
+            services.AddDbContext<VisionDbContext>(options => options.UseSqlite($"Data Source={dbPath}"));
+            using var provider = services.BuildServiceProvider();
+            using (var scope = provider.CreateScope())
+            {
+                scope.ServiceProvider.GetRequiredService<VisionDbContext>().Database.EnsureCreated();
+            }
+
+            var store = new StationCentralStore(
+                provider.GetRequiredService<IServiceScopeFactory>(),
+                NullLogger<StationCentralStore>.Instance);
+            var registry = new StationRegistryService(
+                Options.Create(new StationIngressOptions()),
+                NullLogger<StationRegistryService>.Instance,
+                store);
+
+            var command = store.CreateCommand("station-expire", StationCommandType.Ping, "{}", "admin", TimeSpan.FromMilliseconds(10));
+            registry.RecordCreatedCommand(command);
+            var received = new List<StoredStationRegistryEvent>();
+            using var sub = registry.Subscribe(received.Add);
+
+            Thread.Sleep(50);
+            var polled = registry.PollCommand("station-expire");
+
+            polled.Should().BeNull();
+            registry.GetRecentCommands("station-expire", 10)
+                .Should().ContainSingle(c => c.CommandId == command.CommandId && c.Status == StationCommandStatus.TimedOut);
+            var timeoutEvent = received.Should().ContainSingle(evt => evt.EventType == "stationCommandUpdated").Subject;
+            var timeoutDto = timeoutEvent.Data.Should().BeOfType<StationCommandDto>().Subject;
+            timeoutDto.CommandId.Should().Be(command.CommandId);
+            timeoutDto.Status.Should().Be(StationCommandStatus.TimedOut);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public void GetRecentCommands_ShouldPreservePersistedHistoryAfterNewCommandCached()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"cv-station-history-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            var dbPath = Path.Combine(tempRoot, "clearvision.db");
+            var services = new ServiceCollection();
+            services.AddDbContext<VisionDbContext>(options => options.UseSqlite($"Data Source={dbPath}"));
+            using var provider = services.BuildServiceProvider();
+            using (var scope = provider.CreateScope())
+            {
+                scope.ServiceProvider.GetRequiredService<VisionDbContext>().Database.EnsureCreated();
+            }
+
+            var store = CreateCentralStore(provider);
+            var historical = store.CreateCommand("station-history", StationCommandType.ReloadPackage, "{}", "admin", TimeSpan.FromMinutes(10));
+
+            // 模拟服务重启：新 Registry 内存为空，随后下发一条新指令并缓存
+            var restartedRegistry = new StationRegistryService(
+                Options.Create(new StationIngressOptions()),
+                NullLogger<StationRegistryService>.Instance,
+                store);
+            var latest = store.CreateCommand("station-history", StationCommandType.Ping, "{}", "admin", TimeSpan.FromMinutes(10));
+            restartedRegistry.RecordCreatedCommand(latest);
+
+            var commands = restartedRegistry.GetRecentCommands("station-history", 50);
+            commands.Select(c => c.CommandId).Should().Contain([historical.CommandId, latest.CommandId]);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch (IOException) { }
+        }
     }
 
     [Fact]

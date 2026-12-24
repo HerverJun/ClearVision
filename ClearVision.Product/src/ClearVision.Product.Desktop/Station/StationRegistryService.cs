@@ -396,23 +396,56 @@ public sealed class StationRegistryService
         }
     }
 
-    public StationCommandDto? PollCommand(string stationId)
+    public void RecordCreatedCommand(StationCommandDto command)
     {
-        var command = _centralStore?.PollCommand(stationId);
-        if (command == null)
+        ArgumentNullException.ThrowIfNull(command);
+        if (string.IsNullOrWhiteSpace(command.StationId) || string.IsNullOrWhiteSpace(command.CommandId))
         {
-            return null;
+            return;
         }
 
         StoredStationRegistryEvent storedEvent;
         lock (_syncRoot)
         {
-            var entry = GetOrCreateEntryLocked(stationId);
+            var entry = GetOrCreateEntryLocked(command.StationId);
             UpsertCommandLocked(entry, command);
             storedEvent = CreateEventLocked("stationCommandUpdated", command);
         }
 
         PublishEvents([storedEvent]);
+    }
+
+    public StationCommandDto? PollCommand(string stationId)
+    {
+        if (_centralStore == null)
+        {
+            return null;
+        }
+
+        var command = _centralStore.PollCommand(stationId, out var expiredCommands);
+        if (command == null && expiredCommands.Count == 0)
+        {
+            return null;
+        }
+
+        List<StoredStationRegistryEvent> events = [];
+        lock (_syncRoot)
+        {
+            var entry = GetOrCreateEntryLocked(stationId);
+            foreach (var expired in expiredCommands)
+            {
+                UpsertCommandLocked(entry, expired);
+                events.Add(CreateEventLocked("stationCommandUpdated", expired));
+            }
+
+            if (command != null)
+            {
+                UpsertCommandLocked(entry, command);
+                events.Add(CreateEventLocked("stationCommandUpdated", command));
+            }
+        }
+
+        PublishEvents(events);
         return command;
     }
 
@@ -506,6 +539,7 @@ public sealed class StationRegistryService
             foreach (var entry in _entries.Values.Where(entry => string.Equals(entry.ConnectionId, connectionId, StringComparison.Ordinal)).ToList())
             {
                 entry.ConnectionId = null;
+                entry.OnlineState = StationOnlineState.Offline;
                 events.Add(CreateEventLocked("stationUpserted", ToStatusViewModelLocked(entry, now)));
             }
 
@@ -750,18 +784,48 @@ public sealed class StationRegistryService
 
     public IReadOnlyList<StationCommandDto> GetRecentCommands(string stationId, int take)
     {
+        var limit = Math.Max(1, take);
+        var persisted = _centralStore?.GetCommands(stationId, limit) ?? Array.Empty<StationCommandDto>();
+        List<StationCommandDto> memory;
         lock (_syncRoot)
         {
-            if (!_entries.TryGetValue(stationId, out var entry))
-            {
-                return _centralStore?.GetCommands(stationId, take) ?? Array.Empty<StationCommandDto>();
-            }
-
-            var memory = entry.RecentCommands
-                .Take(Math.Max(1, take))
-                .ToList();
-            return memory.Count > 0 ? memory : (_centralStore?.GetCommands(stationId, take) ?? memory);
+            memory = _entries.TryGetValue(stationId, out var entry)
+                ? entry.RecentCommands.Take(limit).ToList()
+                : [];
         }
+
+        if (persisted.Count == 0)
+        {
+            return memory;
+        }
+
+        if (memory.Count == 0)
+        {
+            return persisted;
+        }
+
+        var merged = new Dictionary<string, StationCommandDto>(StringComparer.OrdinalIgnoreCase);
+        foreach (var cmd in persisted)
+        {
+            if (!string.IsNullOrWhiteSpace(cmd.CommandId))
+            {
+                merged[cmd.CommandId] = cmd;
+            }
+        }
+
+        foreach (var cmd in memory)
+        {
+            if (!string.IsNullOrWhiteSpace(cmd.CommandId) && !merged.ContainsKey(cmd.CommandId))
+            {
+                merged[cmd.CommandId] = cmd;
+            }
+        }
+
+        return merged.Values
+            .OrderByDescending(cmd => cmd.CreatedAtUtc)
+            .ThenBy(cmd => cmd.CommandId, StringComparer.Ordinal)
+            .Take(limit)
+            .ToList();
     }
 
     public StationSseSnapshotViewModel GetSseSnapshot()

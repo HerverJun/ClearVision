@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { normalizeCanonicalOutcome, normalizeCanonicalStatistics } from '@/engine/features/inspection/canonicalOutcome.mjs';
-import { apiClient, ApiError, captureApiSessionSnapshot, describeApiError, type RequestOptions } from '@/lib/apiClient';
+import { apiClient, ApiError, captureApiSessionSnapshot, describeApiError, isStaleSessionError, type RequestOptions } from '@/lib/apiClient';
 import { createSseClient, type SseClientHandle } from '@/lib/sseClient';
 import type {
   StationAuditRecord, StationCommandRecord, StationCommandType, StationDetail,
@@ -165,6 +165,7 @@ export const useStationsStore = defineStore('stations', () => {
   const selectedAudits = ref<StationAuditRecord[]>([]);
   const packages = ref<StationPackageManifest[]>([]);
   const loadingFleet = ref(false), loadingDetail = ref(false), loadingPackages = ref(false), commandBusy = ref(false);
+  const detailError = ref<string | null>(null);
   const streamStatus = ref<StationStreamStatus>('idle');
   const lastStreamError = ref<string | null>(null), lastEventId = ref<string | null>(null);
   const sensitiveReadEnabled = ref(false);
@@ -223,7 +224,7 @@ export const useStationsStore = defineStore('stations', () => {
       if (nextSummary) { summary.value = nextSummary; offlineThresholdSeconds.value = nextSummary.offlineThresholdSeconds; }
       return;
     }
-    if (eventName === 'heartbeat') { nowMs.value = Date.now(); return; }
+    // 服务端心跳以 SSE 注释行 (:keepalive) 下发；本地 5s 定时器负责推进相对时间。
     if (eventName === 'stationCommandUpdated') {
       if (sensitiveReadEnabled.value) mergeSelectedCommand(normalizeCommand(c.command ?? c, asStr(c.stationId)));
       return;
@@ -266,6 +267,7 @@ export const useStationsStore = defineStore('stations', () => {
   }
 
   function clearSelectedBuffers(includeCore: boolean): void {
+    detailError.value = null;
     if (includeCore) { selectedDetail.value = null; selectedHealth.value = []; selectedResults.value = []; }
     selectedLogs.value = []; selectedCommands.value = []; selectedAudits.value = [];
   }
@@ -286,8 +288,9 @@ export const useStationsStore = defineStore('stations', () => {
 
     const encoded = encodeURIComponent(stationId);
     loadingDetail.value = true;
+    detailError.value = null;
     try {
-      const [detailRaw, healthRaw, resultsRaw, logsRaw, commandsRaw, auditsRaw] = await Promise.all([
+      const [detailRes, healthRes, resultsRes, logsRes, commandsRes, auditsRes] = await Promise.allSettled([
         apiClient.get<RawObj>(`/stations/${encoded}`),
         apiClient.get<RawObj[]>(`/stations/${encoded}/health?take=50`),
         apiClient.get<RawObj[]>(`/stations/${encoded}/results?take=50`),
@@ -296,16 +299,64 @@ export const useStationsStore = defineStore('stations', () => {
         canReadSensitive ? apiClient.get<RawObj[]>(`/stations/audit?stationId=${encoded}&take=50`) : Promise.resolve(null),
       ]);
       if (selectedStationId.value !== stationId) return;
-      const detail = normalizeDetail(detailRaw);
-      selectedDetail.value = detail;
-      upsertStationStatus(detail);
-      selectedHealth.value = Array.isArray(healthRaw) && healthRaw.length > 0 ? healthRaw.map(normalizeHealth) : detail.recentHealth;
-      selectedResults.value = Array.isArray(resultsRaw) && resultsRaw.length > 0 ? resultsRaw.map(normalizeResult) : detail.recentResults;
+      const settled = [detailRes, healthRes, resultsRes, logsRes, commandsRes, auditsRes];
+      if (settled.some((res) => res.status === 'rejected' && isStaleSessionError(res.reason))) return;
+
+      const failedLabels: string[] = [];
+      let detail: StationDetail | null = null;
+      if (detailRes.status === 'fulfilled') {
+        detail = normalizeDetail(detailRes.value);
+        selectedDetail.value = detail;
+        upsertStationStatus(detail);
+      } else {
+        failedLabels.push('基础详情');
+      }
+
+      if (healthRes.status === 'fulfilled') {
+        selectedHealth.value = Array.isArray(healthRes.value) && healthRes.value.length > 0
+          ? healthRes.value.map(normalizeHealth)
+          : (detail?.recentHealth ?? selectedHealth.value);
+      } else {
+        if (detail && selectedHealth.value.length === 0) selectedHealth.value = detail.recentHealth;
+        failedLabels.push('健康采样');
+      }
+
+      if (resultsRes.status === 'fulfilled') {
+        selectedResults.value = Array.isArray(resultsRes.value) && resultsRes.value.length > 0
+          ? resultsRes.value.map(normalizeResult)
+          : (detail?.recentResults ?? selectedResults.value);
+      } else {
+        if (detail && selectedResults.value.length === 0) selectedResults.value = detail.recentResults;
+        failedLabels.push('检测结果');
+      }
+
       if (canReadSensitive) {
-        selectedLogs.value = Array.isArray(logsRaw) ? logsRaw.map(normalizeLog) : detail.recentLogs;
-        const incomingCmds = Array.isArray(commandsRaw) ? commandsRaw.map((item) => normalizeCommand(item, stationId)) : detail.recentCommands;
-        for (const cmd of [...incomingCmds].reverse()) mergeSelectedCommand(cmd);
-        selectedAudits.value = Array.isArray(auditsRaw) ? auditsRaw.map(normalizeAudit) : [];
+        if (logsRes.status === 'fulfilled') {
+          selectedLogs.value = Array.isArray(logsRes.value) ? logsRes.value.map(normalizeLog) : (detail?.recentLogs ?? []);
+        } else {
+          if (detail && selectedLogs.value.length === 0) selectedLogs.value = detail.recentLogs;
+          failedLabels.push('告警日志');
+        }
+        if (commandsRes.status === 'fulfilled') {
+          const incomingCmds = Array.isArray(commandsRes.value)
+            ? commandsRes.value.map((item) => normalizeCommand(item, stationId))
+            : (detail?.recentCommands ?? []);
+          for (const cmd of [...incomingCmds].reverse()) mergeSelectedCommand(cmd);
+        } else {
+          failedLabels.push('指令回执');
+        }
+        if (auditsRes.status === 'fulfilled') {
+          selectedAudits.value = Array.isArray(auditsRes.value) ? auditsRes.value.map(normalizeAudit) : [];
+        } else {
+          failedLabels.push('操作审计');
+        }
+      }
+
+      if (failedLabels.length > 0) {
+        detailError.value = `部分数据暂未加载成功：${failedLabels.join('、')}`;
+        if (!detail && detailRes.status === 'rejected') {
+          throw detailRes.reason;
+        }
       }
     } finally {
       if (selectedStationId.value === stationId) loadingDetail.value = false;
@@ -406,7 +457,7 @@ export const useStationsStore = defineStore('stations', () => {
     stations, summary, offlineThresholdSeconds, nowMs,
     selectedStationId, selectedDetail, selectedHealth, selectedResults, selectedLogs, selectedCommands, selectedAudits,
     packages, productionPackages, testPackages, selectedStation, onlineCount, offlineCount,
-    loadingFleet, loadingDetail, loadingPackages, commandBusy, streamStatus, lastStreamError, lastEventId, sensitiveReadEnabled,
+    loadingFleet, loadingDetail, loadingPackages, commandBusy, detailError, streamStatus, lastStreamError, lastEventId, sensitiveReadEnabled,
     isStationOnline, loadFleet, selectStation, connectEvents, stopStream,
     loadPackages, createTestPackage, sendCommand, deployProductionPackage, deployTestPackage, createAndDeployTestPackage, reset,
   };
