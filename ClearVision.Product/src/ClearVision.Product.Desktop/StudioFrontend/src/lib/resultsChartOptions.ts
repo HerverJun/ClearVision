@@ -329,7 +329,8 @@ export function buildTrendChartOption(
           symbol: ['none', 'none'],
           label: {
             show: true,
-            position: 'insideEndTop',
+            position: 'insideStartTop',
+            distance: [2, 2],
             formatter: '95%',
             color: palette.fgSubtle,
             fontSize: 10,

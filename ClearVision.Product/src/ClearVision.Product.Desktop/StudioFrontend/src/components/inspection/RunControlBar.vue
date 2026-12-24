@@ -116,15 +116,15 @@ const runtimeBadge = computed(() => {
 const streamBadge = computed(() => {
   switch (props.streamState) {
     case 'connected':
-      return { label: 'SSE 已连接', cls: 'text-ok-soft-fg' };
+      return { label: '实时同步', cls: 'text-ok-soft-fg', dot: 'bg-ok' };
     case 'connecting':
-      return { label: 'SSE 连接中', cls: 'text-info-soft-fg' };
+      return { label: '连接中', cls: 'text-info-soft-fg', dot: 'bg-info animate-pulse' };
     case 'reconnecting':
-      return { label: 'SSE 重连中', cls: 'text-warn-soft-fg' };
+      return { label: '重连中', cls: 'text-warn-soft-fg', dot: 'bg-warn animate-pulse' };
     case 'error':
-      return { label: 'SSE 异常', cls: 'text-ng-soft-fg' };
+      return { label: '通道异常', cls: 'text-ng-soft-fg', dot: 'bg-ng' };
     default:
-      return { label: 'SSE 未连接', cls: 'text-fg-subtle' };
+      return { label: '未同步', cls: 'text-fg-subtle', dot: 'bg-fg-subtle/60' };
   }
 });
 
@@ -304,11 +304,12 @@ function handleFileChange(event: Event): void {
         </span>
 
         <span
-          class="hidden md:inline-flex items-center gap-1 font-mono text-xs"
+          class="hidden md:inline-flex items-center gap-1.5 text-xs font-medium"
           :class="streamBadge.cls"
           :title="streamError || streamBadge.label"
           data-testid="inspection-stream-badge"
         >
+          <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
           {{ streamBadge.label }}
         </span>
 

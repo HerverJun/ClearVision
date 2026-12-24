@@ -31,14 +31,14 @@ export function resolveUnavailabilityBanner(
   if (state === 'no-models') {
     return {
       title: '尚未配置可用 AI 模型',
-      detail: '请先前往「设置 → AI 模型」添加并启用支持 OpenAI 兼容协议的视觉模型。',
+      detail: '请先前往「设置 → AI 模型」添加并启用视觉模型。',
       showSettingsAction: true,
     };
   }
   if (state === 'no-v2-models') {
     return {
-      title: '当前没有兼容 Agent V2 的模型',
-      detail: 'Agent V2 需要 OpenAI 兼容协议模型（Responses 或 Chat Completions），请前往 AI 模型设置启用兼容模型。',
+      title: '未启用兼容的视觉模型',
+      detail: '请前往「设置 → AI 模型」启用支持图像理解的兼容模型。',
       showSettingsAction: true,
     };
   }
