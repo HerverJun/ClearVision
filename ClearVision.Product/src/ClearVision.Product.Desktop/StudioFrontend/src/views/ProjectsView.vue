@@ -22,6 +22,7 @@ import DeleteProjectDialog from '@/components/projects/DeleteProjectDialog.vue';
 import ImportProjectDialog from '@/components/projects/ImportProjectDialog.vue';
 import DemoGuideDialog from '@/components/projects/DemoGuideDialog.vue';
 import ExportRuntimePackageDialog from '@/components/projects/ExportRuntimePackageDialog.vue';
+import ProjectsEmptyStage from '@/components/projects/ProjectsEmptyStage.vue';
 import ProjectRowActions from '@/components/projects/ProjectRowActions.vue';
 import TemplateLibraryDialog from '@/components/workspace/TemplateLibraryDialog.vue';
 import type { ProjectDetail, ProjectSummary } from '@/types/studio';
@@ -96,6 +97,13 @@ const exportingProjectId = ref<string | null>(null);
 
 const canEdit = computed(() => !auth.isAuthenticated || auth.canEditProject);
 const canExportRuntime = computed(() => auth.isAdmin);
+const isTrulyEmpty = computed(
+  () => !projectsStore.loadingProjects && projectsStore.projects.length === 0 && !keyword.value.trim()
+);
+
+function handleGotoAi(): void {
+  void router.push({ name: 'ai' });
+}
 
 function parseTimestamp(raw?: string): number {
   if (!raw) return 0;
@@ -203,9 +211,21 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col overflow-hidden bg-bg p-3">
+  <div class="flex h-full flex-col overflow-hidden" :class="!isTrulyEmpty && 'bg-bg p-3'">
+    <ProjectsEmptyStage
+      v-if="isTrulyEmpty"
+      :can-edit="canEdit"
+      :loading="projectsStore.loadingProjects"
+      :load-error="loadError"
+      @create-project="createDialogOpen = true"
+      @goto-ai="handleGotoAi"
+      @open-template="templateDialogOpen = true"
+      @import-project="importDialogOpen = true"
+      @open-guide="demoGuideOpen = true"
+      @refresh="refresh"
+    />
     <!-- Floating Island Project Surface -->
-    <div class="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-surface">
+    <div v-else class="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-surface">
       <!-- Toolbar Row -->
       <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
         <div class="flex flex-wrap items-center gap-2.5 min-w-0">
@@ -380,29 +400,10 @@ onMounted(() => {
           data-testid="projects-empty-state"
         >
           <FolderOpen class="mb-3 size-10 text-fg-subtle/60" />
-          <p class="text-base font-semibold text-fg">
-            {{ keyword.trim() ? '未找到匹配工程' : '还没有工程' }}
-          </p>
+          <p class="text-base font-semibold text-fg">未找到匹配工程</p>
           <p class="mt-1.5 max-w-md text-[13px] text-fg-subtle">
-            {{
-              keyword.trim()
-                ? '尝试修改关键词或清空搜索框。'
-                : canEdit
-                  ? '可立即创建标准工程、生成示例工程，或从 .cvproj.json 文件导入工程。'
-                  : '当前为只读账号，待工程师或管理员创建工程后刷新即可打开查看。'
-            }}
+            尝试修改关键词或清空搜索框。
           </p>
-          <div v-if="!keyword.trim() && canEdit" class="mt-5 flex items-center gap-2.5">
-            <UiButton variant="primary" size="sm" @click="createDialogOpen = true">
-              <FolderPlus class="size-4" /><span>新建工程</span>
-            </UiButton>
-            <UiButton variant="secondary" size="sm" @click="templateDialogOpen = true">
-              <LayoutTemplate class="size-4" /><span>从模板新建</span>
-            </UiButton>
-            <UiButton variant="secondary" size="sm" @click="importDialogOpen = true">
-              <Upload class="size-4" /><span>导入 JSON</span>
-            </UiButton>
-          </div>
         </div>
 
         <!-- Card Grid View (4 columns on 1080P full-screen; bounded FLIP <= 60 items) -->

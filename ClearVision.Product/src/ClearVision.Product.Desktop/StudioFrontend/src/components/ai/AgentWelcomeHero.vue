@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowUpRight, CircleDot, Images, ScanSearch, SlidersHorizontal } from 'lucide-vue-next';
 import type { Component } from 'vue';
+import ClearVisionLogo from '@/components/ui/ClearVisionLogo.vue';
 import type { AgentV2QuickPrompt, AgentV2QuickPromptIcon } from '@/lib/agentV2Format';
 
 defineProps<{
@@ -32,15 +33,8 @@ const ICON_TONE_MAP: Record<AgentV2QuickPromptIcon, string> = {
   <div class="cv-ai-step-enter mx-auto flex w-full max-w-[760px] flex-col pt-3 pb-10">
     <!-- ClearVision Optical Reticle Emblem + Headline -->
     <div class="mb-7 flex flex-col items-center text-center select-none">
-      <div class="mb-4 grid size-11 place-items-center rounded-2xl border border-border/75 bg-surface/85 cv-shadow-card backdrop-blur-sm">
-        <svg viewBox="0 0 28 28" class="size-6" fill="none" aria-hidden="true">
-          <path d="M5 10V7.5A2.5 2.5 0 0 1 7.5 5H10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" class="text-fg-muted" />
-          <path d="M18 5h2.5A2.5 2.5 0 0 1 23 7.5V10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" class="text-fg-muted" />
-          <path d="M23 18v2.5a2.5 2.5 0 0 1-2.5 2.5H18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" class="text-fg-muted" />
-          <path d="M10 23H7.5A2.5 2.5 0 0 1 5 20.5V18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" class="text-fg-muted" />
-          <circle cx="14" cy="14" r="4.5" stroke="currentColor" stroke-width="1.35" class="text-info" />
-          <circle cx="14" cy="14" r="1.8" class="fill-action" />
-        </svg>
+      <div class="mb-4 grid size-12 place-items-center rounded-2xl border border-border/75 bg-surface/85 cv-shadow-card backdrop-blur-sm">
+        <ClearVisionLogo class="size-7" />
       </div>
 
       <h1 class="cv-ai-hero-title text-[28px] text-fg sm:text-[34px] lg:text-[36px]">
