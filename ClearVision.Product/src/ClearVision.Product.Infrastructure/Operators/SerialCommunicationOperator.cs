@@ -408,6 +408,13 @@ public class SerialCommunicationOperator : OperatorBase
 
         if (readOutcome.Status == SerialReadStatus.TimedOutIncompleteDelimiter)
         {
+            if (plan.Operation == SerialOperation.ReceiveOnly && readOutcome.Payload.Length > 0)
+            {
+                // Preserve the incomplete prefix so a subsequent ReceiveOnly assembles the full frame
+                // instead of misinterpreting the remaining suffix as a standalone message.
+                pooled.AppendLeftover(readOutcome.Payload);
+            }
+
             return OperatorExecutionOutput.Failure(
                 $"串口等待接收结束符超时，未收到完整响应帧（已接收 {readOutcome.Payload.Length} 字节）");
         }

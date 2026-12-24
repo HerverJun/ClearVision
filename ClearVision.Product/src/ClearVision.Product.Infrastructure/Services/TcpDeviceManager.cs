@@ -653,6 +653,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         var requestLockAcquired = false;
         var sendLockAcquired = false;
         var exclusiveRxReserved = false;
+        var writeAttempted = false;
         try
         {
             if (options.Operation == TcpOperationMode.SendAndReceive)
@@ -677,6 +678,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 exclusiveRxReserved = true;
             }
 
+            writeAttempted = true;
             await client.Stream.WriteAsync(payloadBytes, timeoutCts.Token);
             await client.Stream.FlushAsync(timeoutCts.Token);
             AddFrame(profile, "Tx", payloadBytes, client.RemoteEndpoint, options);
@@ -697,10 +699,20 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            if (writeAttempted && options.Operation == TcpOperationMode.SendAndReceive)
+            {
+                await RetireServerClientAfterDesyncAsync(profile, session, client);
+            }
+
             throw;
         }
         catch (OperationCanceledException)
         {
+            if (writeAttempted && options.Operation == TcpOperationMode.SendAndReceive)
+            {
+                await RetireServerClientAfterDesyncAsync(profile, session, client);
+            }
+
             var msg = options.Operation == TcpOperationMode.SendAndReceive ? "Server 等待客户端响应超时。" : "发送超时。";
             return TcpDeviceSendResult.Fail(msg, BuildServerStatus(profile, session));
         }
@@ -719,7 +731,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         }
         finally
         {
-            if (exclusiveRxReserved && client.RxBuffer.EndExclusiveRequest())
+            if (exclusiveRxReserved && client.RxBuffer.EndExclusiveRequest() && client.IsConnected)
             {
                 session.NotifyClientDataAvailable(client.Id);
             }
@@ -727,6 +739,22 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             if (sendLockAcquired) client.SendLock.Release();
             if (requestLockAcquired) session.RequestLock.Release();
             client.ReleaseReference();
+        }
+    }
+
+    private async Task RetireServerClientAfterDesyncAsync(
+        TcpCommunicationProfile profile,
+        ServerSession session,
+        ServerClientSession client)
+    {
+        client.RxBuffer.Clear();
+        client.RxBuffer.MarkCompleted();
+        session.RemoveClient(client.Id);
+        await client.DisposeAsync();
+        if (!session.Cancellation.IsCancellationRequested &&
+            _servers.TryGetValue(profile.Id, out var current) && ReferenceEquals(current, session))
+        {
+            BuildServerStatus(profile, session);
         }
     }
 

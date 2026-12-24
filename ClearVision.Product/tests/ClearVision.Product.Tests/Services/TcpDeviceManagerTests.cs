@@ -1195,6 +1195,48 @@ public class TcpDeviceManagerTests
         result.Message.Should().Contain("2MB");
     }
 
+    [Fact]
+    public async Task SendAndReceive_ServerMode_WhenTimeoutAfterWrite_ShouldRetireClientToPreventDelayedResponseContamination()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var listenPort = GetFreeLoopbackPort();
+        var profile = CreateServerProfile("srv-timeout-retire", listenPort);
+        profile.FrameMode = TcpCommunicationProfile.FrameModeLine;
+        profile.LineEnding = TcpCommunicationProfile.LineEndingLf;
+
+        await using var manager = CreateManager(profile);
+        var started = await manager.StartServerAsync("srv-timeout-retire", cts.Token);
+        started.Success.Should().BeTrue(started.Message);
+
+        using var slowClient = new TcpClient { NoDelay = true };
+        await slowClient.ConnectAsync(IPAddress.Loopback, listenPort, cts.Token);
+        await using var slowStream = slowClient.GetStream();
+
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(3);
+        while (DateTimeOffset.UtcNow < deadline && (await manager.GetStatusAsync("srv-timeout-retire", cts.Token)).ConnectedClients == 0)
+        {
+            await Task.Delay(20, cts.Token);
+        }
+
+        // First request times out after transmission; server must retire the slow client so its delayed reply cannot contaminate later requests.
+        var first = await manager.SendAsync(
+            "srv-timeout-retire",
+            new TcpDeviceSendRequest("REQ-A", Operation: "SendAndReceive", ResponseTimeoutMs: 120, StripDelimiter: true),
+            cts.Token);
+        first.Success.Should().BeFalse();
+
+        var statusAfterTimeout = await manager.GetStatusAsync("srv-timeout-retire", cts.Token);
+        statusAfterTimeout.ConnectedClients.Should().Be(0, "server must retire the desynchronized client after a post-write SendAndReceive timeout");
+
+        // Next SendAndReceive without a newly connected client must fail rather than reusing the timed-out client.
+        var second = await manager.SendAsync(
+            "srv-timeout-retire",
+            new TcpDeviceSendRequest("REQ-B", Operation: "SendAndReceive", ResponseTimeoutMs: 300, StripDelimiter: true),
+            cts.Token);
+        second.Success.Should().BeFalse();
+        second.Message.Should().Contain("没有已连接客户端");
+    }
+
     private static TcpDeviceManager CreateManager(params TcpCommunicationProfile[] profiles)
     {
         var config = new AppConfig();

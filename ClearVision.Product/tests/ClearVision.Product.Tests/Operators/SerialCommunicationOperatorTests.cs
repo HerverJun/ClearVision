@@ -725,6 +725,95 @@ public class SerialCommunicationOperatorTests
         createdConnections[1].Settings.BaudRate.Should().Be(115200);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ReceiveOnly_WhenIncompleteDelimiterTimesOut_ShouldPreservePartialBytesForNextReceive()
+    {
+        var port = new StagedSerialPortConnection();
+        port.EnqueueChunk(Encoding.ASCII.GetBytes("ABC"));
+        var sut = CreateWithConnection(port, portName: "COM_PARTIAL_RECV");
+
+        var op = CreateOperator(
+            ("Operation", "ReceiveOnly"),
+            ("FrameDelimiter", "\\n"),
+            ("TimeoutMs", 150),
+            ("ResponseWaitMs", 100),
+            ("InterCharacterTimeoutMs", 0));
+
+        var first = await sut.ExecuteAsync(op);
+        first.IsSuccess.Should().BeFalse("incomplete prefix without delimiter must fail on timeout");
+        first.ErrorMessage.Should().Contain("未收到完整响应帧");
+
+        // Now deliver the remaining suffix; next ReceiveOnly must assemble the full "ABCDEF\n" instead of returning truncated "DEF\n".
+        port.EnqueueChunk(Encoding.ASCII.GetBytes("DEF\n"));
+        var second = await sut.ExecuteAsync(op);
+        second.IsSuccess.Should().BeTrue(second.ErrorMessage);
+        second.OutputData!["Response"].Should().Be("ABCDEF\n");
+    }
+
+    private sealed class StagedSerialPortConnection : SerialCommunicationOperator.ISerialPortConnection
+    {
+        private readonly object _sync = new();
+        private readonly Queue<byte> _rx = new();
+        private bool _opened;
+        private bool _disposed;
+
+        public void EnqueueChunk(byte[] bytes)
+        {
+            lock (_sync)
+            {
+                foreach (var b in bytes)
+                {
+                    _rx.Enqueue(b);
+                }
+            }
+        }
+
+        public bool IsOpen => _opened && !_disposed;
+
+        public int BytesToRead
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _rx.Count;
+                }
+            }
+        }
+
+        public Task OpenAsync(CancellationToken cancellationToken)
+        {
+            _opened = true;
+            return Task.CompletedTask;
+        }
+
+        public Task WriteAsync(byte[] bytes, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<int> ReadAsync(byte[] buffer, CancellationToken cancellationToken)
+        {
+            lock (_sync)
+            {
+                var count = Math.Min(buffer.Length, _rx.Count);
+                for (var i = 0; i < count; i++)
+                {
+                    buffer[i] = _rx.Dequeue();
+                }
+
+                return Task.FromResult(count);
+            }
+        }
+
+        public void DiscardInBuffer()
+        {
+            lock (_sync)
+            {
+                _rx.Clear();
+            }
+        }
+
+        public void Dispose() => _disposed = true;
+    }
+
     private static SerialCommunicationOperator CreateWithConnection(
         SerialCommunicationOperator.ISerialPortConnection connection,
         string portName = "COM_SERVER",
