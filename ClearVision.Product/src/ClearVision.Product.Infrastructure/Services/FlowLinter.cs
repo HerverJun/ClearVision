@@ -530,30 +530,62 @@ public class FlowLinter
     }
 
     /// <summary>
-    /// 检查算子上游是否有保护性算子
+    /// 检查算子上游是否有保护性算子（支持穿透纯数据格式化/类型转换/逻辑组合/延时等中间载荷整理节点）
     /// </summary>
     private bool HasGuardianUpstream(OperatorFlow flow, Operator op)
     {
-        var upstreamOps = flow.Connections
-            .Where(c => c.TargetOperatorId == op.Id)
-            .Select(c => flow.Operators.FirstOrDefault(o => o.Id == c.SourceOperatorId))
-            .Where(o => o != null)
-            .ToList();
+        var operatorsById = flow.Operators.ToDictionary(o => o.Id);
+        var queue = new Queue<Guid>();
+        var visited = new HashSet<Guid> { op.Id };
 
-        if (!upstreamOps.Any())
-            return false;
-
-        foreach (var upstream in upstreamOps)
+        foreach (var conn in flow.Connections.Where(c => c.TargetOperatorId == op.Id))
         {
-            if (upstream!.Type == OperatorType.ConditionalBranch ||
-                upstream.Type == OperatorType.ResultJudgment)
+            if (visited.Add(conn.SourceOperatorId))
+            {
+                queue.Enqueue(conn.SourceOperatorId);
+            }
+        }
+
+        while (queue.Count > 0)
+        {
+            var currentId = queue.Dequeue();
+            if (!operatorsById.TryGetValue(currentId, out var upstream) || !upstream.IsEnabled)
+            {
+                continue;
+            }
+
+            var resolvedType = OperatorTypeAliasResolver.Resolve(upstream.Type);
+            if (resolvedType is OperatorType.ConditionalBranch or OperatorType.ResultJudgment)
             {
                 return true;
+            }
+
+            if (IsGuardianPassthroughOperator(resolvedType))
+            {
+                foreach (var conn in flow.Connections.Where(c => c.TargetOperatorId == currentId))
+                {
+                    if (visited.Add(conn.SourceOperatorId))
+                    {
+                        queue.Enqueue(conn.SourceOperatorId);
+                    }
+                }
             }
         }
 
         return false;
     }
+
+    private static bool IsGuardianPassthroughOperator(OperatorType resolvedType) => resolvedType switch
+    {
+        OperatorType.StringFormat => true,
+        OperatorType.TypeConvert => true,
+        OperatorType.MathOperation => true,
+        OperatorType.LogicGate => true,
+        OperatorType.JsonExtractor => true,
+        OperatorType.ArrayIndexer => true,
+        OperatorType.Delay => true,
+        _ => false
+    };
 
     /// <summary>
     /// SAFETY_002: ForEach 子图安全检查

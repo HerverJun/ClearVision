@@ -880,4 +880,44 @@ public sealed class AgentV2DeviceAndTopologyTests
             TryDeleteDir(tempDir);
         }
     }
+
+    [Fact]
+    public void SetFlowDraft_ResultJudgmentThroughStringFormatOrTypeConvertToCommWrite_ShouldBeAllowed()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var (tools, _, _, cameraManager, _) = CreateHarness(tempDir);
+            using var cameraScope = cameraManager;
+
+            var nodesJson = """
+                [
+                  {"alias":"acq","operatorType":"ImageAcquisition"},
+                  {"alias":"blob","operatorType":"BlobAnalysis"},
+                  {"alias":"judge","operatorType":"ResultJudgment"},
+                  {"alias":"fmt","operatorType":"StringFormat","parameters":{"Template":"RES,{0}"}},
+                  {"alias":"tcp_out","operatorType":"TcpCommunication","parameters":{"ProfileId":"tcp-mes-1","Operation":"SendOnly"}},
+                  {"alias":"conv","operatorType":"TypeConvert"},
+                  {"alias":"plc_out","operatorType":"ModbusCommunication","parameters":{"ProfileId":"plc-mb-1","FunctionCode":"WriteSingle","RegisterAddress":100,"WriteValue":"1"}}
+                ]
+                """;
+            var connsJson = """
+                [
+                  {"sourceNode":"acq","sourcePort":"Image","targetNode":"blob","targetPort":"Image"},
+                  {"sourceNode":"blob","sourcePort":"BlobCount","targetNode":"judge","targetPort":"Value"},
+                  {"sourceNode":"judge","sourcePort":"JudgmentValue","targetNode":"fmt","targetPort":"Arg1"},
+                  {"sourceNode":"fmt","sourcePort":"Result","targetNode":"tcp_out","targetPort":"Data"},
+                  {"sourceNode":"judge","sourcePort":"JudgmentValue","targetNode":"conv","targetPort":"Input"},
+                  {"sourceNode":"conv","sourcePort":"Output","targetNode":"plc_out","targetPort":"Data"}
+                ]
+                """;
+
+            using var doc = JsonDocument.Parse(tools.SetFlowDraft(nodesJson, connsJson));
+            doc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue(doc.RootElement.GetRawText());
+        }
+        finally
+        {
+            TryDeleteDir(tempDir);
+        }
+    }
 }
