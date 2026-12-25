@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { ChevronDown, ChevronRight, LayoutPanelLeft, RotateCcw } from 'lucide-vue-next';
 import {
   createDefaultStationUiProfile,
   hasCustomStationUiProfile,
+  parseHighlightedOutputs,
   type StationCardVisibility,
   type StationUiCardOverridesDto,
   type StationUiPreset,
   type StationUiProfileDto,
   type StationUiToolbarPolicyDto,
-} from '@/lib/templateFlowConverter';
+} from '@/lib/stationUiProfile';
 
 const props = defineProps<{
   modelValue: StationUiProfileDto;
@@ -51,7 +52,21 @@ const activePresetMeta = computed(
 
 const isCustomized = computed(() => hasCustomStationUiProfile(props.modelValue));
 
-const highlightedOutputsText = computed(() => (props.modelValue.highlightedOutputs ?? []).join(', '));
+const highlightedOutputsDraft = ref((props.modelValue.highlightedOutputs ?? []).join(', '));
+
+watch(
+  () => props.modelValue.highlightedOutputs,
+  (externalList) => {
+    const incoming = externalList ?? [];
+    const currentParsed = parseHighlightedOutputs(highlightedOutputsDraft.value);
+    const same =
+      incoming.length === currentParsed.length &&
+      incoming.every((value, idx) => value === currentParsed[idx]);
+    if (!same) {
+      highlightedOutputsDraft.value = incoming.join(', ');
+    }
+  }
+);
 
 function cloneProfile(): StationUiProfileDto {
   return {
@@ -93,17 +108,19 @@ function getToolbarSelectValue(key: keyof StationUiToolbarPolicyDto): string {
 function handleHighlightedOutputsInput(event: Event): void {
   if (props.disabled) return;
   const raw = (event.target as HTMLInputElement).value;
-  const items = raw
-    .split(/[,，;\n]/)
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
+  highlightedOutputsDraft.value = raw;
   const next = cloneProfile();
-  next.highlightedOutputs = items;
+  next.highlightedOutputs = parseHighlightedOutputs(raw);
   emit('update:modelValue', next);
+}
+
+function handleHighlightedOutputsBlur(): void {
+  highlightedOutputsDraft.value = parseHighlightedOutputs(highlightedOutputsDraft.value).join(', ');
 }
 
 function resetToDefault(): void {
   if (props.disabled) return;
+  highlightedOutputsDraft.value = '';
   emit('update:modelValue', createDefaultStationUiProfile());
 }
 </script>
@@ -224,7 +241,7 @@ function resetToDefault(): void {
           </label>
           <input
             id="station-ui-highlighted-outputs"
-            :value="highlightedOutputsText"
+            :value="highlightedOutputsDraft"
             type="text"
             autocomplete="off"
             :disabled="disabled"
@@ -232,6 +249,7 @@ function resetToDefault(): void {
             data-testid="station-ui-highlighted-outputs-input"
             class="h-8 w-full rounded-md border border-border bg-surface px-2.5 font-mono text-xs text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
             @input="handleHighlightedOutputsInput"
+            @blur="handleHighlightedOutputsBlur"
           />
         </div>
       </div>

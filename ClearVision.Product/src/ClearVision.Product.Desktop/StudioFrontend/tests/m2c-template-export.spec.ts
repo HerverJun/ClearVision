@@ -236,6 +236,8 @@ describe('M2C-A: 流程模板转换、单次建工程与工站运行包导出', 
     hwSelect.value = 'allow';
     hwSelect.dispatchEvent(new Event('change', { bubbles: true }));
     await nextTick();
+    await setInput('station-ui-highlighted-outputs-input', 'WidthMm, ');
+    expect(byTestId<HTMLInputElement>('station-ui-highlighted-outputs-input')?.value).toBe('WidthMm, ');
     await setInput('station-ui-highlighted-outputs-input', 'WidthMm, Barcode');
     await submitForm('export-runtime-package-form');
 

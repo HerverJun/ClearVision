@@ -21,13 +21,15 @@ import {
 import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import {
-  createDefaultStationUiProfile,
   exportRuntimePackage,
   extractRuntimeValidationIssues,
   type ExportRuntimePackageResponse,
   type RuntimePackageValidationIssueDto,
-  type StationUiProfileDto,
 } from '@/lib/templateFlowConverter';
+import {
+  createDefaultStationUiProfile,
+  type StationUiProfileDto,
+} from '@/lib/stationUiProfile';
 import StationUiProfileEditor from '@/components/projects/StationUiProfileEditor.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import type { ProjectFlowData } from '@/types/studio';

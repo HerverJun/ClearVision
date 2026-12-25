@@ -1055,6 +1055,7 @@ public sealed class MainForm : Form
     {
         var snapshot = _runtimeHost.GetSnapshot();
         return _loadedPackage != null &&
+               _capabilities.CanEditGlobalVariables &&
                definition.ManualWriteAllowed &&
                snapshot.State is not (RuntimeHostState.Running or RuntimeHostState.Stopping);
     }
