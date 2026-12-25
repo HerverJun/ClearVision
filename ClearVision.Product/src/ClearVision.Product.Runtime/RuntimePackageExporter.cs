@@ -215,6 +215,7 @@ public sealed class RuntimePackageExporter
                 Assets = packagedProjectAssets.Manifest
             };
             var parameterSchema = BuildRuntimeParameterSchema(packageId, flowHash, packagedFlow);
+            var deviceRequirements = RuntimeDevicePreflightEvaluator.ExtractRequirements(packagedFlow, packageId, flowHash);
             RuntimeProjectVariableConflictValidator.ThrowIfAnySiteProfileConflicts(
                 project.GlobalVariables,
                 parameterSchema,
@@ -264,6 +265,7 @@ public sealed class RuntimePackageExporter
             await WriteFieldSchemaDraftsAsync(
                 packageRoot,
                 bundledAssets,
+                deviceRequirements,
                 parameterSchema,
                 defaultSiteProfile,
                 project.GlobalVariables,
@@ -2157,6 +2159,7 @@ public sealed class RuntimePackageExporter
     private static async Task WriteFieldSchemaDraftsAsync(
         string packageRoot,
         IReadOnlyList<RuntimeBundledAsset> bundledAssets,
+        RuntimeStationProfileRequirements deviceRequirements,
         RuntimeParameterSchema parameterSchema,
         RuntimeSiteProfile defaultSiteProfile,
         ProjectGlobalVariableSchema globalVariables,
@@ -2166,12 +2169,7 @@ public sealed class RuntimePackageExporter
         var fieldRoot = Path.Combine(packageRoot, "field");
         var drafts = new Dictionary<string, object>
         {
-            ["station-profile.json"] = new
-            {
-                stationId = "",
-                lineName = "",
-                notes = "Reserved for field deployment. Station MVP may ignore this file."
-            },
+            ["station-profile.json"] = deviceRequirements,
             ["trigger-profile.json"] = new
             {
                 mode = "Manual",

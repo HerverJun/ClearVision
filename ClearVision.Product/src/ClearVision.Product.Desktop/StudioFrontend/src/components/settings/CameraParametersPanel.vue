@@ -147,6 +147,17 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
             <span>启用该相机绑定</span>
           </label>
         </div>
+        <label class="flex flex-col gap-1 sm:col-span-2">
+          <span class="text-xs font-medium text-fg-muted">用途 / 工位说明</span>
+          <input
+            v-model="draft.description"
+            type="text"
+            placeholder="如：工位1顶视外观检测相机"
+            :disabled="!canEdit"
+            data-testid="input-camera-description"
+            class="h-9 rounded-md border border-border bg-toolbar px-2.5 text-[13px] text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
+          />
+        </label>
       </div>
 
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">

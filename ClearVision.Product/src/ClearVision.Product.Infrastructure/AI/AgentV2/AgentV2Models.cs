@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using OpenCvSharp;
@@ -70,7 +71,8 @@ public sealed record AgentV2SandboxRunRecord(
     IReadOnlyList<string> SkippedSideEffectNodes,
     IReadOnlyList<AgentV2NodeRunSummary> Nodes,
     IReadOnlyList<AgentV2ImageArtifact> Images,
-    IReadOnlyDictionary<Guid, string>? NodeSampleImageIds = null);
+    IReadOnlyDictionary<Guid, string>? NodeSampleImageIds = null,
+    IReadOnlyList<AgentV2CommunicationSimulationRecord>? CommunicationSimulations = null);
 
 /// <summary>
 /// 单个节点的精简运行摘要。
@@ -826,3 +828,36 @@ public sealed record AgentV2FlowRollbackSnapshot(
     bool HasUnappliedDraft,
     int ParameterChangesCount,
     int RunHistoryCount);
+
+/// <summary>
+/// 原子化增量拓扑编辑请求（支持 camelCase JSON 反序列化）。
+/// </summary>
+public sealed class FlowTopologyEditInput
+{
+    [JsonPropertyName("addNodes")]
+    public List<DraftNodeInput>? AddNodes { get; set; }
+
+    [JsonPropertyName("removeNodes")]
+    public List<string>? RemoveNodes { get; set; }
+
+    [JsonPropertyName("addConnections")]
+    public List<DraftConnectionInput>? AddConnections { get; set; }
+
+    [JsonPropertyName("removeConnections")]
+    public List<DraftConnectionInput>? RemoveConnections { get; set; }
+
+    [JsonPropertyName("updateParameters")]
+    public Dictionary<string, Dictionary<string, JsonElement>>? UpdateParameters { get; set; }
+}
+
+/// <summary>
+/// 原子化增量拓扑编辑结果。
+/// </summary>
+public sealed record FlowTopologyEditResult(
+    bool Success,
+    OperatorFlow? Flow,
+    IReadOnlyList<string> Errors,
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<string> AddedAliases,
+    IReadOnlyList<string> RemovedAliases,
+    IReadOnlyList<AgentV2ParameterChange> ParameterChanges);

@@ -70,6 +70,7 @@ public class TcpCommunicationOperator : OperatorBase
     private static readonly string[] ValidReceiveEndModes = ["Profile", "Raw", "Line", "Delimiter", "FixedLength"];
 
     private readonly ITcpDeviceManager _tcpDeviceManager;
+    private readonly IExecutionResourceProfileResolver? _profileResolver;
 
     public override OperatorType OperatorType => OperatorType.TcpCommunication;
 
@@ -77,6 +78,17 @@ public class TcpCommunicationOperator : OperatorBase
         : base(logger)
     {
         _tcpDeviceManager = tcpDeviceManager ?? throw new ArgumentNullException(nameof(tcpDeviceManager));
+        _profileResolver = null;
+    }
+
+    public TcpCommunicationOperator(
+        ILogger<TcpCommunicationOperator> logger,
+        ITcpDeviceManager tcpDeviceManager,
+        IExecutionResourceProfileResolver executionResourceProfileResolver)
+        : base(logger)
+    {
+        _tcpDeviceManager = tcpDeviceManager ?? throw new ArgumentNullException(nameof(tcpDeviceManager));
+        _profileResolver = executionResourceProfileResolver ?? throw new ArgumentNullException(nameof(executionResourceProfileResolver));
     }
 
     protected override async Task<OperatorExecutionOutput> ExecuteCoreAsync(
@@ -89,6 +101,13 @@ public class TcpCommunicationOperator : OperatorBase
 
         if (!TryParseParameters(@operator, out var parsed, out var paramError))
             return OperatorExecutionOutput.Failure(paramError);
+
+        if (_profileResolver != null)
+        {
+            var resolution = _profileResolver.ResolveTcp(parsed.ProfileId, parsed.Operation);
+            if (!resolution.Resolved || resolution.Resource == null)
+                return OperatorExecutionOutput.Failure($"{resolution.Code}: {resolution.Message}");
+        }
 
         var isHex = parsed.DataFormat == "Hex";
         var payload = parsed.Operation == "ReceiveOnly"
@@ -128,10 +147,20 @@ public class TcpCommunicationOperator : OperatorBase
         });
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator) =>
-        TryParseParameters(@operator, out _, out var error)
-            ? ValidationResult.Valid()
-            : ValidationResult.Invalid(error);
+    public override ValidationResult ValidateParameters(Operator @operator)
+    {
+        if (!TryParseParameters(@operator, out var parsed, out var error))
+            return ValidationResult.Invalid(error);
+
+        if (_profileResolver != null)
+        {
+            var resolution = _profileResolver.ResolveTcp(parsed.ProfileId, parsed.Operation);
+            if (!resolution.Resolved || resolution.Resource == null)
+                return ValidationResult.Invalid($"{resolution.Code}: {resolution.Message}");
+        }
+
+        return ValidationResult.Valid();
+    }
 
     private static string ResolvePayload(Dictionary<string, object>? inputs, string sendData, bool isHex)
     {

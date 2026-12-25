@@ -270,6 +270,7 @@ public sealed partial class HardwareSettingsDialog
         AddSectionHeader(form, "编码与分帧");
         AddFourColumnPair(form, "编码", _tcpEncodingCombo, "分帧模式", _tcpFrameModeCombo);
         AddFourColumnPair(form, "行结束符", _tcpLineEndingCombo, "固定字节数", _tcpFixedLengthInput);
+        AddFourColumnPair(form, "自定义分隔符", _tcpDelimiterTextBox, "分隔符处理", _tcpStripDelimiterCheckBox);
         AddFourColumnPair(form, "超时 (ms)", _tcpTimeoutInput);
 
         AddSectionHeader(form, "连接行为与备注");
@@ -295,6 +296,7 @@ public sealed partial class HardwareSettingsDialog
                 _tcpIdTextBox, _tcpNameTextBox, _tcpEnabledCheckBox, _tcpModeCombo,
                 _tcpRemoteHostTextBox, _tcpRemotePortInput, _tcpLocalHostTextBox, _tcpLocalPortInput,
                 _tcpEncodingCombo, _tcpFrameModeCombo, _tcpLineEndingCombo, _tcpFixedLengthInput,
+                _tcpDelimiterTextBox, _tcpStripDelimiterCheckBox,
                 _tcpTimeoutInput, _tcpKeepAliveCheckBox, _tcpReconnectCheckBox,
                 _tcpConnectOnStartupCheckBox, _tcpDescriptionTextBox);
 
@@ -323,6 +325,8 @@ public sealed partial class HardwareSettingsDialog
             StationTheme.SetSelectValue(_tcpFrameModeCombo, profile.FrameMode);
             StationTheme.SetSelectValue(_tcpLineEndingCombo, profile.LineEnding);
             SetNumericValue(_tcpFixedLengthInput, profile.FixedLength);
+            _tcpDelimiterTextBox.Text = profile.Delimiter;
+            _tcpStripDelimiterCheckBox.Checked = profile.StripDelimiter;
             SetNumericValue(_tcpTimeoutInput, profile.TimeoutMs);
             _tcpKeepAliveCheckBox.Checked = profile.KeepAlive;
             _tcpReconnectCheckBox.Checked = profile.Reconnect;
@@ -353,6 +357,8 @@ public sealed partial class HardwareSettingsDialog
         profile.FrameMode = TcpCommunicationProfile.NormalizeFrameMode(StationTheme.GetSelectText(_tcpFrameModeCombo));
         profile.LineEnding = TcpCommunicationProfile.NormalizeLineEnding(StationTheme.GetSelectText(_tcpLineEndingCombo));
         profile.FixedLength = (int)_tcpFixedLengthInput.Value;
+        profile.Delimiter = _tcpDelimiterTextBox.Text ?? string.Empty;
+        profile.StripDelimiter = _tcpStripDelimiterCheckBox.Checked;
         profile.TimeoutMs = (int)_tcpTimeoutInput.Value;
         profile.KeepAlive = _tcpKeepAliveCheckBox.Checked;
         profile.Reconnect = _tcpReconnectCheckBox.Checked;
@@ -375,6 +381,9 @@ public sealed partial class HardwareSettingsDialog
         var frameMode = StationTheme.GetSelectText(_tcpFrameModeCombo);
         _tcpLineEndingCombo.Enabled = string.Equals(frameMode, TcpCommunicationProfile.FrameModeLine, StringComparison.OrdinalIgnoreCase);
         _tcpFixedLengthInput.Enabled = string.Equals(frameMode, TcpCommunicationProfile.FrameModeFixedLength, StringComparison.OrdinalIgnoreCase);
+        var isDelimiter = string.Equals(frameMode, TcpCommunicationProfile.FrameModeDelimiter, StringComparison.OrdinalIgnoreCase);
+        _tcpDelimiterTextBox.Enabled = isDelimiter;
+        _tcpStripDelimiterCheckBox.Enabled = isDelimiter;
     }
 
     private void AddTcpProfile()
@@ -527,6 +536,10 @@ public sealed partial class HardwareSettingsDialog
     private sealed class PlcBindingRow
     {
         public string Address { get; set; } = string.Empty;
+        [Browsable(false)]
+        public string Name { get; set; } = string.Empty;
+        [Browsable(false)]
+        public string Description { get; set; } = string.Empty;
         public string DataType { get; set; } = "Word";
         public bool CanRead { get; set; } = true;
         public bool CanWrite { get; set; }
@@ -541,6 +554,8 @@ public sealed partial class HardwareSettingsDialog
             return new PlcBindingRow
             {
                 Address = binding.Address,
+                Name = binding.Name ?? string.Empty,
+                Description = binding.Description ?? string.Empty,
                 DataType = PlcDataTypes.First(t => t.Equals(normalizedType, StringComparison.OrdinalIgnoreCase)),
                 CanRead = binding.CanRead,
                 CanWrite = binding.CanWrite,
@@ -552,6 +567,8 @@ public sealed partial class HardwareSettingsDialog
         public PlcExecutionResourceBinding ToEntity() => new()
         {
             Address = (Address ?? string.Empty).Trim(),
+            Name = (Name ?? string.Empty).Trim(),
+            Description = (Description ?? string.Empty).Trim(),
             DataType = PlcExecutionResourceBinding.NormalizeDataType(DataType),
             CanRead = CanRead,
             CanWrite = CanWrite,

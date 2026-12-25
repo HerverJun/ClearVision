@@ -9,7 +9,7 @@ import { createAgentV2ImagePool } from '@/lib/agentV2ImagePool';
 import { appendTimelineEvent } from '@/lib/agentV2Timeline';
 import {
   cloneAgentFlowData, computeCanvasFlowHash, createAgentV2Turn,
-  getTurnBoundImageIds, pickTurnAttachments, resolveTurnAttachmentSelection,
+  getTurnBoundImageIds, pickTurnAttachments, preservePrimaryCameraBindingInFlow, resolveTurnAttachmentSelection,
 } from '@/lib/agentV2Format';
 import { ApiError, apiClient, describeApiError, isNotFoundError, isStaleSessionError } from '@/lib/apiClient';
 import { readPersistenceRevision, toUpdateFlowRequest } from '@/lib/utils';
@@ -470,7 +470,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     return revision;
   }
 
-  async function applyTurnFlow(turnId: string): Promise<AppliedAiTurnRecord> {
+  async function applyTurnFlow(turnId: string, options: { preserveCameraFromFlow?: ProjectFlowData | null } = {}): Promise<AppliedAiTurnRecord> {
     const turn = turns.value.find((item) => item.id === turnId && item.role === 'assistant');
     if (!turn?.flow || !Array.isArray(turn.flow.operators) || turn.flow.operators.length === 0) {
       throw new ApiError('当前轮次没有可应用的有效流程草稿', { status: 400, code: 'AI_V2_EMPTY_FLOW' });
@@ -485,7 +485,9 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       const targetRevision = workspace.persistenceRevision;
       const syncSessionId = sessionId.value;
       const expectedTurnSequence = latestTurnSequence.value > 0 ? latestTurnSequence.value : null;
-      let flowToApply = cloneAgentFlowData(turn.flow);
+      let flowToApply = options.preserveCameraFromFlow
+        ? preservePrimaryCameraBindingInFlow(options.preserveCameraFromFlow, turn.flow)
+        : cloneAgentFlowData(turn.flow);
       let boundSamplePath: string | null = null;
       const preferredImageId = turn.imageId ?? turn.imageIds?.[0] ?? activeAttachmentId.value ?? null;
       if (syncSessionId) {

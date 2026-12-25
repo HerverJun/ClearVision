@@ -23,10 +23,10 @@ import {
   resolveFilePickerFilter, unwrapBridgePayload, type PendingFilePickRequest,
 } from '@/lib/filePicker';
 import {
-  buildCommunicationProfileSelectOptions, filterCommunicationProfileOptions, hasSliderRange,
-  isCommunicationProfileKind, parseCameraBindings, parseCommunicationProfileOptions,
-  toBooleanValue, toNumericValue, withSavedCameraBindingFallback,
-  type CameraBindingOption, type NormalizedParameter,
+  buildCommunicationProfileSelectOptions, buildPlcAddressSelectOptions, filterCommunicationProfileOptions,
+  getNodePlcProfileId, hasSliderRange, isCommunicationProfileKind, isIntegerDataType,
+  parseCameraBindings, parseCommunicationProfileOptions, toBooleanValue, toNumericValue,
+  withSavedCameraBindingFallback, type CameraBindingOption, type NormalizedParameter,
 } from '@/lib/parameterPanelModel';
 import type { CommunicationProfileOptionsSnapshot } from '@/types/communicationProfiles';
 import type { FlowOperatorNode } from '@/types/studio';
@@ -83,6 +83,9 @@ const stringValue = computed(() => String(props.param.value ?? ''));
 const boolValue = computed(() => toBooleanValue(props.param.value));
 const isCameraBinding = computed(() => props.param.kind === 'cameraBinding');
 const isCommunicationProfile = computed(() => isCommunicationProfileKind(props.param.kind));
+const isPlcAddress = computed(() => props.param.kind === 'plcAddress');
+const isNumericPlcAddress = computed(() => isPlcAddress.value && isIntegerDataType(props.param.dataType));
+const needsProfileOptions = computed(() => isCommunicationProfile.value || isPlcAddress.value);
 const usesExternalCamera = computed(() => props.cameraBindings !== undefined);
 const usesExternalProfileOptions = computed(() => props.communicationProfileOptions !== undefined);
 const rawCameraList = computed(() => (usesExternalCamera.value ? props.cameraBindings! : localCameraBindings.value));
@@ -94,6 +97,15 @@ const filteredProfileList = computed(() =>
     ? filterCommunicationProfileOptions(props.param.kind, props.node.type, rawProfileSnapshot.value)
     : []
 );
+const selectedPlcProfileId = computed(() =>
+  isPlcAddress.value ? getNodePlcProfileId(props.node, props.allParams) : ''
+);
+const plcAddressOptions = computed(() =>
+  isPlcAddress.value
+    ? buildPlcAddressSelectOptions(props.node.type, selectedPlcProfileId.value, rawProfileSnapshot.value, props.param.value)
+    : []
+);
+const usePlcAddressSelect = computed(() => isPlcAddress.value && plcAddressOptions.value.length > 0);
 
 const selectOptions = computed(() => {
   if (isCameraBinding.value) {
@@ -110,15 +122,21 @@ const selectOptions = computed(() => {
       props.param.value
     );
   }
+  if (usePlcAddressSelect.value) return plcAddressOptions.value;
   return props.param.options;
 });
 const selectedOptionLabel = computed(() => {
   const matched = selectOptions.value.find((opt) => opt.value === stringValue.value);
-  return matched ? matched.label : isCameraBinding.value || isCommunicationProfile.value ? '' : stringValue.value;
+  return matched
+    ? matched.label
+    : isCameraBinding.value || isCommunicationProfile.value || usePlcAddressSelect.value
+      ? ''
+      : stringValue.value;
 });
 const selectPlaceholder = computed(() => {
   if (isCameraBinding.value) return cameraLoading.value ? '正在加载已绑定相机...' : '请选择已绑定相机...';
   if (isCommunicationProfile.value) return profileLoading.value ? '正在加载通讯 Profile...' : '请选择通讯 Profile...';
+  if (usePlcAddressSelect.value) return '请选择 PLC 点位...';
   return '请选择...';
 });
 const showNoCameraHint = computed(
@@ -136,6 +154,14 @@ function emitPatch(patch: Record<string, unknown>): void {
   if (!isControlDisabled.value) emit('update-parameters', { nodeId: props.node.id, patch });
 }
 const emitSingle = (value: unknown): void => emitPatch({ [props.param.name]: value });
+function handleSelectUpdate(value: unknown): void {
+  if (isNumericPlcAddress.value) {
+    const parsed = Number.parseInt(String(value ?? ''), 10);
+    emitSingle(Number.isFinite(parsed) ? parsed : value);
+    return;
+  }
+  emitSingle(value);
+}
 function invalidatePendingPick(): void { pickSeq += 1; pendingPick.value = null; }
 
 function handlePickFile(): void {
@@ -254,10 +280,10 @@ watch(
 );
 
 watch(
-  () => [isCommunicationProfile.value, props.param.dependency.visible, usesExternalProfileOptions.value, props.node.id] as const,
-  ([isProfile, visible, external]) => {
-    if (isProfile && visible && !external) void loadCommunicationProfileOptions();
-    else if (!isProfile || !visible) { profileLoadSeq += 1; profileLoading.value = false; profileError.value = ''; }
+  () => [needsProfileOptions.value, props.param.dependency.visible, usesExternalProfileOptions.value, props.node.id] as const,
+  ([needsOpts, visible, external]) => {
+    if (needsOpts && visible && !external) void loadCommunicationProfileOptions();
+    else if (!needsOpts || !visible) { profileLoadSeq += 1; profileLoading.value = false; profileError.value = ''; }
   },
   { immediate: true }
 );
@@ -374,12 +400,12 @@ watch(
       <span class="text-xs" :class="boolValue ? 'text-action font-medium' : 'text-fg-subtle'">{{ boolValue ? '是' : '否' }}</span>
     </div>
 
-    <!-- Enum, CameraBinding & Communication Profile -->
+    <!-- Enum, CameraBinding, Communication Profile & PLC Address -->
     <div
-      v-else-if="param.kind === 'enum' || param.kind === 'cameraBinding' || isCommunicationProfile"
+      v-else-if="param.kind === 'enum' || param.kind === 'cameraBinding' || isCommunicationProfile || usePlcAddressSelect"
       class="space-y-1"
     >
-      <SelectRoot :model-value="stringValue || undefined" :disabled="isControlDisabled" @update:model-value="(val) => emitSingle(val)">
+      <SelectRoot :model-value="stringValue || undefined" :disabled="isControlDisabled" @update:model-value="handleSelectUpdate">
         <SelectTrigger
           :disabled="isControlDisabled"
           :data-testid="`param-select-${param.name}`"
@@ -433,13 +459,13 @@ watch(
       </p>
     </div>
 
-    <!-- Int / Double -->
-    <div v-else-if="param.kind === 'int' || param.kind === 'double'" class="space-y-1.5">
+    <!-- Int / Double (or numeric PLC Address fallback) -->
+    <div v-else-if="param.kind === 'int' || param.kind === 'double' || isNumericPlcAddress" class="space-y-1.5">
       <NumberFieldRoot
         :model-value="toNumericValue(param)"
         :min="param.min" :max="param.max" :step="param.step" :disabled="isControlDisabled"
         class="flex h-9 w-full items-center overflow-hidden rounded-md border border-border bg-toolbar data-[disabled]:opacity-60 focus-within:border-action focus-within:bg-surface focus-within:ring-2 focus-within:ring-action/15 transition-colors"
-        @update:model-value="(val) => { if (typeof val === 'number' && Number.isFinite(val)) emitSingle(param.kind === 'int' ? Math.round(val) : val); }"
+        @update:model-value="(val) => { if (typeof val === 'number' && Number.isFinite(val)) emitSingle(param.kind === 'int' || isNumericPlcAddress ? Math.round(val) : val); }"
       >
         <NumberFieldDecrement class="flex h-full w-8.5 shrink-0 items-center justify-center border-r border-border text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-40 cursor-pointer transition-colors">
           <Minus class="size-3.5" />

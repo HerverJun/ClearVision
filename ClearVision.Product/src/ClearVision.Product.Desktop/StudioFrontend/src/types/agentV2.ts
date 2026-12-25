@@ -87,6 +87,26 @@ export interface AgentV2NodeRunSummary {
   outputs: Record<string, unknown>;
 }
 
+export type AgentV2CommunicationSimMode = 'DryRun' | 'VirtualLive' | 'SkippedBranch' | 'Blocked';
+
+export interface AgentV2CommunicationSimulationRecord {
+  nodeAlias: string;
+  nodeName: string;
+  operatorType: string;
+  mode: AgentV2CommunicationSimMode;
+  direction: 'Read' | 'Write' | 'ReadWrite' | 'Trigger' | string;
+  profileId: string;
+  protocol: string;
+  target: string;
+  operation: string;
+  isSuccess: boolean;
+  resolvedValue?: string | null;
+  encodedPreview?: string | null;
+  responsePreview?: string | null;
+  errorMessage?: string | null;
+  note?: string | null;
+}
+
 export interface AgentV2SandboxRun {
   runIndex: number;
   isSuccess: boolean;
@@ -96,7 +116,10 @@ export interface AgentV2SandboxRun {
   nodeSampleImageIds?: Record<string, string>;
   nodes: AgentV2NodeRunSummary[];
   images: AgentV2ImageArtifact[];
+  communicationSimulations?: AgentV2CommunicationSimulationRecord[];
 }
+
+export type AgentV2SandboxRunRecord = AgentV2SandboxRun;
 
 export interface AgentV2ParameterChange {
   stepIndex: number;
@@ -207,6 +230,7 @@ export type AgentV2TimelineItem =
       detail: string;
       runIndex?: number;
       run?: AgentV2SandboxRun;
+      communicationSimulations?: AgentV2CommunicationSimulationRecord[];
       imageIds: string[];
       status: AgentV2TimelineStatus;
       ts: string;

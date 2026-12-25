@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Cable,
   Cpu,
+  FlaskConical,
   Network,
   Plus,
   RefreshCw,
@@ -175,6 +176,18 @@ function handleAddTcpProfile(): void {
   conflictMessage.value = '';
   validationErrors.value = [];
   store.addTcpProfile();
+}
+
+function handleAddVirtualTcpPreset(): void {
+  conflictMessage.value = '';
+  validationErrors.value = [];
+  const created = store.addVirtualTcpPreset();
+  if (created) {
+    pushToast('已添加虚拟 TCP 预设（lab-tcp）到草稿，请点击顶部「保存配置」生效', 'info');
+  } else {
+    store.selectTcpProfile('lab-tcp');
+    pushToast('虚拟 TCP 预设（lab-tcp）已存在', 'info');
+  }
 }
 
 function handleUpdateSelectedTcp(patch: Partial<TcpCommunicationProfile>): void {
@@ -356,18 +369,31 @@ onBeforeUnmount(() => {
       data-testid="tcp-profiles-section"
     >
       <aside class="flex flex-col overflow-hidden rounded-lg border border-border bg-surface cv-shadow-card">
-        <div class="flex items-center justify-between border-b border-border bg-toolbar px-3.5 py-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-1.5 border-b border-border bg-toolbar px-3 py-2.5">
           <span class="text-xs font-semibold text-fg">TCP Profile ({{ store.draft.tcpProfiles.length }})</span>
-          <UiButton
-            variant="secondary"
-            size="xs"
-            :disabled="!canEdit"
-            data-testid="btn-add-tcp-profile"
-            @click="handleAddTcpProfile"
-          >
-            <Plus class="size-3" />
-            <span>新增</span>
-          </UiButton>
+          <div class="flex items-center gap-1">
+            <UiButton
+              variant="ghost"
+              size="xs"
+              :disabled="!canEdit"
+              title="添加本地回环虚拟 TCP 联调预设（lab-tcp -> 127.0.0.1:19000）"
+              data-testid="btn-add-virtual-tcp-preset"
+              @click="handleAddVirtualTcpPreset"
+            >
+              <FlaskConical class="size-3" />
+              <span>虚拟预设</span>
+            </UiButton>
+            <UiButton
+              variant="secondary"
+              size="xs"
+              :disabled="!canEdit"
+              data-testid="btn-add-tcp-profile"
+              @click="handleAddTcpProfile"
+            >
+              <Plus class="size-3" />
+              <span>新增</span>
+            </UiButton>
+          </div>
         </div>
 
         <div

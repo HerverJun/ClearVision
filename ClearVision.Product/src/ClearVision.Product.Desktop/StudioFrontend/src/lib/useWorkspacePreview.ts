@@ -1,5 +1,9 @@
 import { ref, computed, type ComputedRef, type Ref } from 'vue';
 import {
+  isEmptyParameterValue,
+  normalizeAcquisitionSourceType,
+} from '@/engine/shared/parameterDependencyRules.js';
+import {
   getOperatorPreviewCostPolicy,
   isUpstreamChainAutoPreviewSafe,
   type OperatorPreviewCostPolicy,
@@ -31,6 +35,124 @@ import type {
 
 export const AUTO_PREVIEW_DEBOUNCE_MS = 350;
 export type PreviewImageSourceKind = 'output' | 'input-fallback' | 'summary-only';
+
+export interface PreviewCameraSourceInfo {
+  nodeId: string;
+  cameraBindingId: string | null;
+}
+
+type FlowLike = {
+  operators?: Record<string, unknown>[];
+  connections?: Record<string, unknown>[];
+};
+
+function readOperatorParamValue(parameters: unknown, ...candidateNames: string[]): unknown {
+  if (!Array.isArray(parameters)) return undefined;
+  const normalized = candidateNames.map((name) => name.toLowerCase());
+  for (const param of parameters) {
+    if (!param || typeof param !== 'object') continue;
+    const record = param as Record<string, unknown>;
+    const name = String(record.name ?? record.Name ?? '').toLowerCase();
+    if (normalized.includes(name)) {
+      return record.value ?? record.Value ?? record.defaultValue ?? record.DefaultValue;
+    }
+  }
+  return undefined;
+}
+
+function readCameraBindingId(parameters: unknown): string | null {
+  const raw = readOperatorParamValue(
+    parameters,
+    'CameraId',
+    'cameraId',
+    'CameraBindingId',
+    'cameraBindingId'
+  );
+  if (isEmptyParameterValue(raw)) return null;
+  const text = String(raw).trim();
+  return text || null;
+}
+
+function isCameraAcquisitionOperator(op: Record<string, unknown>): boolean {
+  const type = String(op.type ?? op.Type ?? '').trim();
+  if (type !== 'ImageAcquisition') return false;
+  const parameters = op.parameters ?? op.Parameters;
+  const sourceTypeRaw = readOperatorParamValue(parameters, 'SourceType', 'sourceType');
+  if (!isEmptyParameterValue(sourceTypeRaw)) {
+    return normalizeAcquisitionSourceType(sourceTypeRaw) === 'camera';
+  }
+  return Boolean(readCameraBindingId(parameters));
+}
+
+/**
+ * 从 targetNodeId 沿 connections 反向追溯（含自身），定位唯一的启用中相机采集根节点。
+ * 对齐后端 PrepareCapturedFramePreviewFlow 校验（启用、ImageAcquisition 相机源、无上游连接）。
+ */
+export function resolvePreviewCameraSource(
+  flow: FlowLike | null | undefined,
+  targetNodeId: string | null | undefined
+): PreviewCameraSourceInfo | null {
+  const normalizedTargetId = String(targetNodeId ?? '').trim();
+  const operators = Array.isArray(flow?.operators) ? flow.operators : [];
+  if (!normalizedTargetId || operators.length === 0) return null;
+
+  const opById = new Map<string, Record<string, unknown>>();
+  for (const op of operators) {
+    const id = String(op?.id ?? op?.Id ?? '').trim();
+    if (id) opById.set(id, op);
+  }
+  if (!opById.has(normalizedTargetId)) return null;
+
+  const incomingByTarget = new Map<string, string[]>();
+  const connections = Array.isArray(flow?.connections) ? flow.connections : [];
+  for (const conn of connections) {
+    const src = String(conn?.sourceOperatorId ?? conn?.SourceOperatorId ?? conn?.source ?? '').trim();
+    const tgt = String(conn?.targetOperatorId ?? conn?.TargetOperatorId ?? conn?.target ?? '').trim();
+    if (!src || !tgt) continue;
+    const list = incomingByTarget.get(tgt);
+    if (list) list.push(src);
+    else incomingByTarget.set(tgt, [src]);
+  }
+
+  const visited = new Set<string>();
+  const queue = [normalizedTargetId];
+  const matches: PreviewCameraSourceInfo[] = [];
+
+  while (queue.length > 0) {
+    const currentId = queue.shift()!;
+    if (visited.has(currentId)) continue;
+    visited.add(currentId);
+
+    const op = opById.get(currentId);
+    const sources = incomingByTarget.get(currentId);
+    const hasIncoming = Boolean(sources && sources.length > 0);
+    if (op) {
+      const isEnabled = op.isEnabled ?? op.IsEnabled;
+      const disabled = isEnabled === false || op.disabled === true;
+      if (!disabled && !hasIncoming && isCameraAcquisitionOperator(op)) {
+        matches.push({
+          nodeId: currentId,
+          cameraBindingId: readCameraBindingId(op.parameters ?? op.Parameters),
+        });
+      }
+    }
+
+    if (sources) {
+      for (const srcId of sources) {
+        if (!visited.has(srcId)) queue.push(srcId);
+      }
+    }
+  }
+
+  return matches.length === 1 ? matches[0]! : null;
+}
+
+export function resolvePreviewCameraSourceNodeId(
+  flow: FlowLike | null | undefined,
+  targetNodeId: string | null | undefined
+): string | null {
+  return resolvePreviewCameraSource(flow, targetNodeId)?.nodeId ?? null;
+}
 
 export interface UseWorkspacePreviewOptions {
   currentProject: Ref<ProjectDetail | null>;
@@ -262,6 +384,9 @@ export function useWorkspacePreview(opts: UseWorkspacePreviewOptions) {
     const policy = getPreviewPolicyFor(targetNode);
     const parameters = extractPreviewParameters(targetNode);
     const normalizedFlow = liveFlow ? toUpdateFlowRequest(liveFlow) : undefined;
+    const cameraSourceNodeId = requestInputImage
+      ? resolvePreviewCameraSourceNodeId(liveFlow, nodeId)
+      : null;
     const draftAuthority = createDraftExecutionAuthority(opts.persistenceRevision.value);
 
     const isStillCurrent = (): boolean =>
@@ -281,6 +406,7 @@ export function useWorkspacePreview(opts: UseWorkspacePreviewOptions) {
           flowRevision: requestFlowRevision,
           flowData: normalizedFlow,
           inputImageBase64: requestInputImage ?? undefined,
+          ...(cameraSourceNodeId ? { inputImageSourceNodeId: cameraSourceNodeId } : {}),
           parameters,
           timeoutMs: policy.timeoutMs,
         },

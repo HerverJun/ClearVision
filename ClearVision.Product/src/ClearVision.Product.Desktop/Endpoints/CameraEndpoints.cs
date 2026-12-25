@@ -94,6 +94,7 @@ public static class CameraEndpoints
                 {
                     binding.Id,
                     binding.DisplayName,
+                    binding.Description,
                     DeviceId = serialNumber,
                     binding.SerialNumber,
                     binding.IpAddress,
@@ -442,6 +443,7 @@ public static class CameraEndpoints
         {
             Id = binding.Id,
             DisplayName = binding.DisplayName,
+            Description = binding.Description,
             SerialNumber = binding.SerialNumber,
             IpAddress = binding.IpAddress,
             Manufacturer = binding.Manufacturer,

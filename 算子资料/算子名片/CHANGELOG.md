@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-24 15:50:35 +08:00`
+> 生成时间 / Generated At: `2026-12-25 15:18:24 +08:00`
 > 算子总数 / Total Operators: **157**
 
 ## 当前版本快照 / Current Snapshot
@@ -1575,6 +1575,7 @@
 ### OperatorType.ImageAcquisition / 图像采集
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-25T15:18:24.7881571+08:00` | `F76A5D7811C6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `F94DE9C4B2A5` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `35EA90AD0184` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-22T18:05:31.7475100+08:00` | `068CA78169DA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2129,6 +2130,7 @@
 ### OperatorType.MitsubishiMcCommunication / 三菱MC通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-25T15:18:24.7881571+08:00` | `B61DAB8A1BAD` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `6EFEF696B1BA` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `2968175580A3` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-13T23:24:13.0645499+08:00` | `E460C63A0AA5` | `operator-runtime-metadata-v2` |
@@ -2251,6 +2253,7 @@
 ### OperatorType.OcrRecognition / OCR 识别
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-25T15:18:24.7881571+08:00` | `BE72E7CF51D3` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `DF9C800BAE0D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `F736AD73A03C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-22T18:05:31.7475100+08:00` | `AA7E08F6CF19` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2267,6 +2270,7 @@
 ### OperatorType.OmronFinsCommunication / 欧姆龙FINS通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-25T15:18:24.7881571+08:00` | `C71E41226052` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `36AA7EBB7708` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `436AABF10A0E` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-13T23:24:13.0645499+08:00` | `3A9DAA1BEC3F` | `operator-runtime-metadata-v2` |
@@ -3183,6 +3187,7 @@
 ### OperatorType.SiemensS7Communication / 西门子S7通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-25T15:18:24.7881571+08:00` | `174DEC37E369` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `02323C74B8C1` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `C6CB5FF46354` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-13T23:24:13.0645499+08:00` | `FCC3CAF9C0C4` | `operator-runtime-metadata-v2` |
@@ -3352,6 +3357,7 @@
 ### OperatorType.TcpCommunication / TCP通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-25T15:18:24.7881571+08:00` | `05D7FCDCBE13` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `DD195B07D79B` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-13T23:24:13.0645499+08:00` | `72406A18F0EA` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-07T22:02:09.7986765+08:00` | `B242B1DA29CD` | `operator-runtime-metadata-v2` |

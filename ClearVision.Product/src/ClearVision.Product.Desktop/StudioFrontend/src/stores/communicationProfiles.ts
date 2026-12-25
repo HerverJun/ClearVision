@@ -7,6 +7,7 @@ import {
   createDefaultPlcProfile,
   createDefaultSerialProfile,
   createDefaultTcpProfile,
+  isLoopbackHost,
   normalizeCommunicationProfiles,
   type CommunicationProfilesPayload,
   type CommunicationProfilesResponse,
@@ -21,6 +22,7 @@ import {
   type TcpSendRequest,
   type TcpSendResponse,
 } from '@/types/communicationProfiles';
+import { createVirtualPlcLabPresets, createVirtualTcpLabPreset } from '@/lib/virtualLabPresets';
 
 const enc = (id: string): string => encodeURIComponent(id);
 
@@ -222,6 +224,15 @@ export const useCommunicationProfilesStore = defineStore('communicationProfiles'
     syncDirty();
   }
 
+  function addVirtualPlcPresets(): number {
+    const existingIds = new Set(draft.value.plcProfiles.map((p) => p.id.trim().toLowerCase()));
+    const toAdd = createVirtualPlcLabPresets().filter((preset) => !existingIds.has(preset.id.toLowerCase()));
+    if (toAdd.length === 0) return 0;
+    draft.value.plcProfiles.push(...toAdd);
+    syncDirty();
+    return toAdd.length;
+  }
+
   function removePlcProfile(index: number): void {
     const removed = draft.value.plcProfiles[index];
     draft.value.plcProfiles.splice(index, 1);
@@ -262,11 +273,26 @@ export const useCommunicationProfilesStore = defineStore('communicationProfiles'
     return next;
   }
 
+  function addVirtualTcpPreset(): TcpCommunicationProfile | null {
+    const preset = createVirtualTcpLabPreset();
+    const exists = draft.value.tcpProfiles.some((item) => item.id.trim().toLowerCase() === preset.id.toLowerCase());
+    if (exists) return null;
+    draft.value.tcpProfiles = [...draft.value.tcpProfiles, preset];
+    stopTcpPolling();
+    selectedTcpId.value = preset.id;
+    syncDirty();
+    return preset;
+  }
+
   function updateTcpProfile(id: string, patch: Partial<TcpCommunicationProfile>): void {
     const idx = draft.value.tcpProfiles.findIndex((item) => item.id === id);
     if (idx < 0) return;
     const prev = draft.value.tcpProfiles[idx]!;
     const updated = { ...prev, ...patch };
+    const effectiveHost = updated.mode === 'Server' ? updated.localHost : updated.remoteHost;
+    if (updated.allowSandboxLiveTest && !isLoopbackHost(effectiveHost)) {
+      updated.allowSandboxLiveTest = false;
+    }
     const nextList = [...draft.value.tcpProfiles];
     nextList[idx] = updated;
     draft.value.tcpProfiles = nextList;
@@ -475,11 +501,13 @@ export const useCommunicationProfilesStore = defineStore('communicationProfiles'
     isPlcProfileSavedUnchanged,
     isTcpProfileSavedUnchanged,
     addPlcProfile,
+    addVirtualPlcPresets,
     removePlcProfile,
     addPlcBinding,
     removePlcBinding,
     selectTcpProfile,
     addTcpProfile,
+    addVirtualTcpPreset,
     updateTcpProfile,
     removeTcpProfile,
     addSerialProfile,

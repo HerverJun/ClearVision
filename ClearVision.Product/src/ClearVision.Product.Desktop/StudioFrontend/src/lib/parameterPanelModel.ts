@@ -9,6 +9,7 @@ import type {
   CommunicationProfileOption,
   CommunicationProfileOptionsSnapshot,
   ExecutionPlcProtocol,
+  PlcBindingOption,
 } from '@/types/communicationProfiles';
 import type { GlobalVariableConversionMode, GlobalVariableValueType } from '@/types/globalVariables';
 import type { FlowOperatorNode, OperatorMetadata, OperatorParameter, OperatorParameterOption } from '@/types/studio';
@@ -22,6 +23,7 @@ export type ParameterEditorKind =
   | 'string'
   | 'file'
   | 'cameraBinding'
+  | 'plcAddress'
   | CommunicationProfileEditorKind;
 export interface ParameterDependencyInfo {
   visible: boolean; disabled: boolean; required: boolean; ignored: boolean;
@@ -110,6 +112,7 @@ function resolveKind(rec: Dict, rawType: string, options: OperatorParameterOptio
   const resKind = readText(rule?.resourceKind).toLowerCase().replace(/_/g, '');
   if (lower === 'camerabinding' || resKind === 'camerabinding') return 'cameraBinding';
   if (lower === 'plcprofile' || resKind === 'plcprofile') return 'plcProfile';
+  if (lower === 'plcaddress' || resKind === 'plcaddress') return 'plcAddress';
   if (lower === 'tcpprofile' || resKind === 'tcpprofile') return 'tcpProfile';
   if (lower === 'serialprofile' || resKind === 'serialprofile') return 'serialProfile';
   if (options.length > 0 || lower === 'enum' || lower === 'select') return 'enum';
@@ -117,6 +120,11 @@ function resolveKind(rec: Dict, rawType: string, options: OperatorParameterOptio
   if (lower === 'int' || lower === 'int32' || lower === 'int64' || lower === 'integer') return 'int';
   if (lower === 'double' || lower === 'float' || lower === 'single' || lower === 'decimal' || lower === 'number') return 'double';
   return isPathLikeParameter({ ...rec, dataType: rawType }) ? 'file' : 'string';
+}
+
+export function isIntegerDataType(dataType: string): boolean {
+  const lower = dataType.trim().toLowerCase();
+  return lower === 'int' || lower === 'int32' || lower === 'int64' || lower === 'integer';
 }
 
 function mergeNodeAndMetaParams(node: FlowOperatorNode, metadata?: OperatorMetadata) {
@@ -220,7 +228,7 @@ export function buildNormalizedParameters(node: FlowOperatorNode, metadata?: Ope
       value: kind === 'bool' ? toBooleanValue(rawValue) : rawValue,
       min,
       max,
-      step: kind === 'int' ? 1 : max !== undefined && min !== undefined && max - min <= 2 ? 0.05 : 0.1,
+      step: kind === 'int' || (kind === 'plcAddress' && isIntegerDataType(dataType)) ? 1 : max !== undefined && min !== undefined && max - min <= 2 ? 0.05 : 0.1,
       options,
       fileFilter: kind === 'file' ? resolveFilePickerFilter({ ...mergedRec, dataType }, node.type) : undefined,
       dependency: {
@@ -281,17 +289,48 @@ export function resolvePlcProtocolForOperator(nodeType: string): ExecutionPlcPro
 
 export function parseCommunicationProfileOptions(raw: unknown): CommunicationProfileOptionsSnapshot {
   const src = (raw && typeof raw === 'object' ? raw : {}) as Dict;
+  const parseBindings = (rawBindings: unknown): PlcBindingOption[] =>
+    Array.isArray(rawBindings)
+      ? rawBindings
+          .filter((b): b is Dict => Boolean(b && typeof b === 'object'))
+          .map((b) => ({
+            address: readText(b.address ?? b.Address),
+            name: readText(b.name ?? b.Name),
+            description: readText(b.description ?? b.Description),
+            dataType: readText(b.dataType ?? b.DataType) || 'Word',
+            canRead: (b.canRead ?? b.CanRead) !== false,
+            canWrite: Boolean(b.canWrite ?? b.CanWrite),
+            maxElementCount: readNum(b.maxElementCount ?? b.MaxElementCount) ?? 1,
+            allowedFunctionCodes: Array.isArray(b.allowedFunctionCodes ?? b.AllowedFunctionCodes)
+              ? ((b.allowedFunctionCodes ?? b.AllowedFunctionCodes) as unknown[])
+                  .map((fc) => readText(fc))
+                  .filter(Boolean)
+              : [],
+          }))
+          .filter((b) => Boolean(b.address))
+      : [];
+
   const parseList = (list: unknown): CommunicationProfileOption[] =>
     Array.isArray(list)
       ? list
           .filter((item): item is Dict => Boolean(item && typeof item === 'object'))
-          .map((item) => ({
-            id: readText(item.id ?? item.Id),
-            name: readText(item.name ?? item.Name) || readText(item.id ?? item.Id),
-            protocolOrMode: readText(item.protocolOrMode ?? item.ProtocolOrMode),
-            endpointSummary: readText(item.endpointSummary ?? item.EndpointSummary),
-            enabled: (item.enabled ?? item.Enabled) !== false,
-          }))
+          .map((item) => {
+            const rawOps = item.allowedOperations ?? item.AllowedOperations;
+            const rawBindings = item.bindings ?? item.Bindings;
+            return {
+              id: readText(item.id ?? item.Id),
+              name: readText(item.name ?? item.Name) || readText(item.id ?? item.Id),
+              protocolOrMode: readText(item.protocolOrMode ?? item.ProtocolOrMode),
+              endpointSummary: readText(item.endpointSummary ?? item.EndpointSummary),
+              enabled: (item.enabled ?? item.Enabled) !== false,
+              description: readText(item.description ?? item.Description),
+              allowSandboxLiveTest: Boolean(item.allowSandboxLiveTest ?? item.AllowSandboxLiveTest),
+              ...(Array.isArray(rawOps)
+                ? { allowedOperations: rawOps.map((op) => readText(op)).filter(Boolean) }
+                : {}),
+              ...(Array.isArray(rawBindings) ? { bindings: parseBindings(rawBindings) } : {}),
+            };
+          })
           .filter((item) => Boolean(item.id))
       : [];
 
@@ -300,6 +339,46 @@ export function parseCommunicationProfileOptions(raw: unknown): CommunicationPro
     tcpProfiles: parseList(src.tcpProfiles ?? src.TcpProfiles),
     serialProfiles: parseList(src.serialProfiles ?? src.SerialProfiles),
   };
+}
+
+export function getNodePlcProfileId(node: FlowOperatorNode, allParams?: NormalizedParameter[]): string {
+  const fromAll = allParams?.find((p) => normalizeParameterName(p.name) === 'profileid');
+  if (fromAll) return readText(fromAll.value);
+  const rawParams = Array.isArray(node.parameters) ? node.parameters : [];
+  const matched = rawParams.find(
+    (p) => normalizeParameterName(p.name ?? (p as Dict).Name) === 'profileid'
+  );
+  return matched ? readText(matched.value ?? (matched as Dict).Value) : '';
+}
+
+export function formatPlcBindingOptionLabel(binding: PlcBindingOption): string {
+  const perm = binding.canRead && binding.canWrite ? '读/写' : binding.canWrite ? '只写' : '只读';
+  const namePart = binding.name ? ` · ${binding.name}` : '';
+  const descPart = binding.description ? ` (${binding.description})` : '';
+  return `${binding.address}${namePart} [${binding.dataType || 'Word'} · ${perm}]${descPart}`;
+}
+
+export function buildPlcAddressSelectOptions(
+  nodeType: string,
+  profileId: string,
+  snapshot: CommunicationProfileOptionsSnapshot,
+  currentValue?: unknown
+): OperatorParameterOption[] {
+  const trimmedId = profileId.trim();
+  if (!trimmedId) return [];
+  const candidates = filterCommunicationProfileOptions('plcProfile', nodeType, snapshot);
+  const matched = candidates.find((opt) => opt.id.toLowerCase() === trimmedId.toLowerCase());
+  const bindings = matched?.bindings ?? [];
+  if (bindings.length === 0) return [];
+  const mapped: OperatorParameterOption[] = bindings.map((b) => ({
+    value: b.address,
+    label: formatPlcBindingOptionLabel(b),
+  }));
+  const savedAddr = readText(currentValue);
+  if (savedAddr && !mapped.some((opt) => opt.value === savedAddr)) {
+    return [{ value: savedAddr, label: `${savedAddr}（已保存，未在白名单中）` }, ...mapped];
+  }
+  return mapped;
 }
 
 export function filterCommunicationProfileOptions(

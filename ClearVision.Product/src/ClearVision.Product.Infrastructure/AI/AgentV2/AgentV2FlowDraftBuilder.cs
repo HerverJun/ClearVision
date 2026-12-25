@@ -39,16 +39,18 @@ public sealed record AgentV2EffectiveParameterItem(
 /// 精简草稿建图器：复用 IOperatorFactory、OperatorFlow.AddConnection、IOperatorExecutor.ValidateParameters、
 /// OperatorParameterConstraintEvaluator 与 FlowLinter，遇错立即返回精确原因供模型自纠错。
 /// </summary>
-public sealed class AgentV2FlowDraftBuilder
+public sealed partial class AgentV2FlowDraftBuilder
 {
     private readonly IOperatorFactory _operatorFactory;
     private readonly IReadOnlyDictionary<OperatorType, IOperatorExecutor> _executors;
     private readonly FlowLinter _flowLinter;
+    private readonly Func<string, (bool Valid, string? Error)>? _validateCameraBinding;
 
     public AgentV2FlowDraftBuilder(
         IOperatorFactory operatorFactory,
         IEnumerable<IOperatorExecutor>? executors = null,
-        FlowLinter? flowLinter = null)
+        FlowLinter? flowLinter = null,
+        Func<string, (bool Valid, string? Error)>? validateCameraBinding = null)
     {
         _operatorFactory = operatorFactory;
         _executors = executors?
@@ -56,6 +58,7 @@ public sealed class AgentV2FlowDraftBuilder
             .ToDictionary(g => g.Key, g => g.First())
             ?? new Dictionary<OperatorType, IOperatorExecutor>();
         _flowLinter = flowLinter ?? new FlowLinter();
+        _validateCameraBinding = validateCameraBinding;
     }
 
     public DraftBuildResult BuildDraft(
@@ -266,8 +269,10 @@ public sealed class AgentV2FlowDraftBuilder
             return (false, changes, errors, warnings);
         }
 
-        // 原子校验阶段 2：在临时副本上调用算子级 ValidateParameters，防止组合参数冲突导致半成功
-        if (_executors.ContainsKey(op.Type) && !ShouldExemptImageAcquisitionValidation(op, validated))
+        // 原子校验阶段 2：在临时副本上调用算子级 ValidateParameters 与相机绑定校验，防止组合参数冲突导致半成功
+        var needsExecutorOrCameraValidation = _executors.ContainsKey(op.Type) ||
+            (op.Type == OperatorType.ImageAcquisition && _validateCameraBinding != null);
+        if (needsExecutorOrCameraValidation && !ShouldExemptImageAcquisitionValidation(op, validated))
         {
             var cloneOp = CloneOperatorWithOverrides(op, validated);
             ValidateExecutorParameters(cloneOp, alias, errors);
@@ -277,7 +282,7 @@ public sealed class AgentV2FlowDraftBuilder
             }
         }
 
-        // 原子校验阶段 3：在克隆流程上运行静态检查，若参数修改导致已连输出端口失效（STRUCT_006）则拒绝落盘
+        // 原子校验阶段 3：在克隆流程上运行静态检查，若参数修改导致已连输出端口失效（STRUCT_006）或产生无守护写操作（SAFETY_001）则拒绝落盘
         var probeFlow = ExecutionFlowIdentity.CloneFlow(sessionState.CurrentFlow);
         var probeOp = probeFlow.Operators.FirstOrDefault(o => o.Id == nodeId);
         if (probeOp != null)
@@ -289,10 +294,12 @@ public sealed class AgentV2FlowDraftBuilder
 
             var lintErrors = new List<string>();
             RunFlowLint(probeFlow, sessionState.NodeIdToAlias, lintErrors, [], blockOnStructuralErrors: true);
-            var portCompatErrors = lintErrors.Where(e => e.Contains("STRUCT_006", StringComparison.OrdinalIgnoreCase)).ToList();
-            if (portCompatErrors.Count > 0)
+            var blockingPatchErrors = lintErrors.Where(e =>
+                e.Contains("STRUCT_006", StringComparison.OrdinalIgnoreCase) ||
+                e.Contains("SAFETY_001", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (blockingPatchErrors.Count > 0)
             {
-                errors.AddRange(portCompatErrors);
+                errors.AddRange(blockingPatchErrors);
                 return (false, changes, errors, warnings);
             }
         }
@@ -521,33 +528,66 @@ public sealed class AgentV2FlowDraftBuilder
 
     private void ValidateExecutorParameters(Operator op, string alias, List<string> errors)
     {
-        if (!_executors.TryGetValue(op.Type, out var executor))
+        if (_executors.TryGetValue(op.Type, out var executor) && !IsImageAcquisitionWithEmptyFilePath(op))
+        {
+            try
+            {
+                var validation = executor.ValidateParameters(op);
+                if (!validation.IsValid && validation.Errors.Count > 0)
+                {
+                    foreach (var err in validation.Errors)
+                    {
+                        if (!string.IsNullOrWhiteSpace(err))
+                        {
+                            errors.Add($"节点 '{alias}' ({op.Type}) 参数校验失败: {err}");
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"节点 '{alias}' ({op.Type}) 参数校验异常: {ex.Message}");
+            }
+        }
+
+        ValidateCameraBinding(op, alias, errors);
+    }
+
+    private void ValidateCameraBinding(Operator op, string alias, List<string> errors)
+    {
+        if (op.Type != OperatorType.ImageAcquisition || _validateCameraBinding == null)
         {
             return;
         }
 
-        if (IsImageAcquisitionWithEmptyFilePath(op))
+        var rawSourceType = op.Parameters
+            .FirstOrDefault(p => string.Equals(p.Name, "SourceType", StringComparison.OrdinalIgnoreCase))
+            ?.GetValue()?.ToString()?.Trim();
+        var normalizedSourceType = rawSourceType?.Split('|', 2)[0].Trim();
+        if (!string.Equals(normalizedSourceType, "Camera", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
+
+        var cameraId = op.Parameters
+            .FirstOrDefault(p => string.Equals(p.Name, "CameraId", StringComparison.OrdinalIgnoreCase))
+            ?.GetValue()?.ToString()?.Trim()
+            ?? string.Empty;
 
         try
         {
-            var validation = executor.ValidateParameters(op);
-            if (!validation.IsValid && validation.Errors.Count > 0)
+            var (valid, cameraError) = _validateCameraBinding(cameraId);
+            if (!valid)
             {
-                foreach (var err in validation.Errors)
-                {
-                    if (!string.IsNullOrWhiteSpace(err))
-                    {
-                        errors.Add($"节点 '{alias}' ({op.Type}) 参数校验失败: {err}");
-                    }
-                }
+                var detail = string.IsNullOrWhiteSpace(cameraError)
+                    ? $"相机绑定 '{cameraId}' 无效或未启用。"
+                    : cameraError.Trim();
+                errors.Add($"节点 '{alias}' ({op.Type}) 相机绑定校验失败: {detail}");
             }
         }
         catch (Exception ex)
         {
-            errors.Add($"节点 '{alias}' ({op.Type}) 参数校验异常: {ex.Message}");
+            errors.Add($"节点 '{alias}' ({op.Type}) 相机绑定校验异常: {ex.Message}");
         }
     }
 
@@ -669,11 +709,32 @@ public sealed class AgentV2FlowDraftBuilder
                 var suggestion = string.IsNullOrWhiteSpace(issue.Suggestion) ? string.Empty : $"（建议：{issue.Suggestion}）";
                 var formatted = $"[{issue.Code}] {nodePrefix}{issue.Message}{suggestion}";
 
-                if (blockOnStructuralErrors &&
-                    issue.Severity == LintSeverity.Error &&
-                    issue.Code.StartsWith("STRUCT_", StringComparison.OrdinalIgnoreCase))
+                var shouldBlock = false;
+                if (blockOnStructuralErrors && issue.Severity == LintSeverity.Error)
                 {
-                    errors.Add(formatted);
+                    if (issue.Code.StartsWith("STRUCT_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        shouldBlock = true;
+                    }
+                    else if (string.Equals(issue.Code, "SAFETY_001", StringComparison.OrdinalIgnoreCase) &&
+                             issue.OperatorId != Guid.Empty)
+                    {
+                        var targetOp = flow.Operators.FirstOrDefault(o => o.Id == issue.OperatorId);
+                        if (targetOp != null &&
+                            targetOp.IsEnabled &&
+                            (ExecutionSideEffectCatalog.GetCapabilities(targetOp) & ExecutionSideEffect.NetworkWrite) != ExecutionSideEffect.None)
+                        {
+                            shouldBlock = true;
+                        }
+                    }
+                }
+
+                if (shouldBlock)
+                {
+                    if (!errors.Contains(formatted, StringComparer.Ordinal))
+                    {
+                        errors.Add(formatted);
+                    }
                 }
                 else if (!warnings.Contains(formatted, StringComparer.Ordinal))
                 {

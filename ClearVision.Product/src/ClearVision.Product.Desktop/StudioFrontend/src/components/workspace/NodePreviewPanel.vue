@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { getActivePinia } from 'pinia';
 import {
   Play,
   Square,
   ImagePlus,
+  Camera,
   X,
   ChevronDown,
   ChevronRight,
@@ -16,11 +18,15 @@ import {
   PIXEL_PROBE_NO_IMAGE_MESSAGE,
   PIXEL_PROBE_OUTSIDE_MESSAGE,
 } from '@/engine/features/flow-editor/imagePixelProbe.mjs';
+import { apiClient, describeApiError, isStaleSessionError } from '@/lib/apiClient';
+import { Capabilities } from '@/lib/permissions';
 import type { OperatorPreviewCostPolicy } from '@/lib/previewCostPolicy';
+import { resolvePreviewCameraSource } from '@/lib/useWorkspacePreview';
 import { getOperatorTypeDisplayName } from '@/engine/shared/operatorDisplayNames.js';
 import { formatDurationMs } from '@/lib/utils';
-import type { PreviewImageSourceKind } from '@/stores/workspace';
-import type { FlowOperatorNode, NodePreviewResult } from '@/types/studio';
+import { useAuthStore } from '@/stores/auth';
+import { useWorkspaceStore, type PreviewImageSourceKind } from '@/stores/workspace';
+import type { FlowOperatorNode, NodePreviewResult, ProjectFlowData } from '@/types/studio';
 
 const props = withDefaults(
   defineProps<{
@@ -38,6 +44,7 @@ const props = withDefaults(
     inputImageName?: string | null;
     inputImageBase64?: string | null;
     canPreview?: boolean;
+    flow?: ProjectFlowData | null;
   }>(),
   {
     canPreview: true,
@@ -57,8 +64,63 @@ const previewImgRef = ref<HTMLImageElement | null>(null);
 const imageMode = ref<'fit' | 'actual'>('fit');
 const showChain = ref(true);
 const probeText = ref(PIXEL_PROBE_DEFAULT_MESSAGE);
+const capturingFrame = ref(false);
+const captureError = ref<string | null>(null);
 
 const pixelProbe = new ImagePixelProbe();
+const getWorkspace = () => {
+  const pinia = getActivePinia();
+  return pinia ? useWorkspaceStore(pinia) : null;
+};
+const getAuth = () => {
+  const pinia = getActivePinia();
+  return pinia ? useAuthStore(pinia) : null;
+};
+
+const upstreamCameraSource = computed(() => {
+  if (!props.node?.id) return null;
+  let liveFlow = props.flow ?? null;
+  if (!liveFlow) {
+    const workspace = getWorkspace();
+    if (workspace) {
+      void workspace.flowRevision;
+      liveFlow = workspace.getDraftExportSnapshot()?.flow ?? workspace.currentProject?.flow ?? null;
+    }
+  }
+  return resolvePreviewCameraSource(liveFlow, props.node.id);
+});
+
+const canCaptureCamera = computed(() => {
+  if (!props.canPreview || !upstreamCameraSource.value?.cameraBindingId) return false;
+  const auth = getAuth();
+  return !auth?.isAuthenticated || auth.hasCapability(Capabilities.CAMERA_CAPTURE);
+});
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function captureCameraFrameForPreview(): Promise<void> {
+  const cameraBindingId = upstreamCameraSource.value?.cameraBindingId;
+  if (!cameraBindingId || !canCaptureCamera.value || capturingFrame.value) return;
+  capturingFrame.value = true;
+  captureError.value = null;
+  try {
+    const { blob } = await apiClient.postBlob('/cameras/soft-trigger-capture', { cameraBindingId });
+    emit('select-input-image', { base64: await blobToBase64(blob), fileName: `相机抓拍 (${cameraBindingId})` });
+  } catch (err) {
+    if (!isStaleSessionError(err)) captureError.value = describeApiError(err, '相机抓拍失败');
+  } finally {
+    capturingFrame.value = false;
+  }
+}
+
+watch(() => [props.node?.id, props.inputImageBase64], () => { captureError.value = null; });
 
 function triggerFileSelect(): void {
   if (!props.canPreview) return;
@@ -272,6 +334,40 @@ function handleImagePointerLeave(): void {
       >
         <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-info" />
         <span>当前角色为只读浏览模式，节点预览走草稿执行准入，需要工程师或管理员权限。</span>
+      </div>
+
+      <!-- Upstream Camera Source Guidance Banner -->
+      <div
+        v-else-if="upstreamCameraSource && !inputImageBase64"
+        class="space-y-1.5 rounded-md border border-warn/30 bg-warn-soft px-2.5 py-2 text-xs leading-snug text-warn-soft-fg"
+        data-testid="preview-camera-source-notice"
+      >
+        <div class="flex items-start gap-1.5">
+          <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
+          <span>
+            {{
+              canCaptureCamera
+                ? '当前上游为相机采集源，导入测试图或从绑定相机抓拍一帧后即可安全预览下游节点。'
+                : '当前上游为相机采集源，请先导入测试图后再预览下游节点。'
+            }}
+          </span>
+        </div>
+        <div v-if="canCaptureCamera" class="flex items-center gap-2 pl-5">
+          <button
+            type="button"
+            :disabled="capturingFrame || loading"
+            class="inline-flex h-6.5 items-center gap-1 rounded border border-warn/40 bg-surface px-2 text-xs font-medium text-fg hover:border-border-strong hover:bg-surface-2 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition-colors"
+            data-testid="btn-capture-camera-preview"
+            @click="captureCameraFrameForPreview"
+          >
+            <Loader2 v-if="capturingFrame" class="size-3 animate-spin" />
+            <Camera v-else class="size-3 text-action" />
+            <span>{{ capturingFrame ? '抓拍中...' : '从绑定相机抓一帧预览' }}</span>
+          </button>
+        </div>
+        <div v-if="captureError" class="pl-5 text-ng-soft-fg" data-testid="preview-camera-capture-error">
+          {{ captureError }}
+        </div>
       </div>
 
       <!-- High-Cost / Camera Auto-Preview Restriction Banner (from legacy getOperatorPreviewCostPolicy) -->

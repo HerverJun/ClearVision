@@ -158,6 +158,46 @@ public class Sprint4_FlowLinterTests
     }
 
     [Fact]
+    public void FlowLinter_SAFETY_001_GuardianThroughPayloadFormattingAndConversion_ShouldPassWhileUnguardedFormatStillFails()
+    {
+        var factory = new OperatorFactory();
+
+        // 1. ResultJudgment -> StringFormat -> TcpCommunication(SendOnly)：应穿透识别上游判定守护
+        var guardedFlow = new OperatorFlow("GuardedTcpFormat");
+        var judge = factory.CreateOperator(OperatorType.ResultJudgment, "结果判定", 0, 0);
+        var fmt = factory.CreateOperator(OperatorType.StringFormat, "报文拼装", 120, 0);
+        var tcp = factory.CreateOperator(OperatorType.TcpCommunication, "TCP发送", 240, 0);
+        guardedFlow.AddOperator(judge);
+        guardedFlow.AddOperator(fmt);
+        guardedFlow.AddOperator(tcp);
+        guardedFlow.AddConnection(new OperatorConnection(
+            judge.Id, judge.OutputPorts.Single(p => p.Name == "JudgmentValue").Id,
+            fmt.Id, fmt.InputPorts.Single(p => p.Name == "Arg1").Id));
+        guardedFlow.AddConnection(new OperatorConnection(
+            fmt.Id, fmt.OutputPorts.Single(p => p.Name == "Result").Id,
+            tcp.Id, tcp.InputPorts.Single(p => p.Name == "Data").Id));
+
+        _linter.Lint(guardedFlow).Issues.Should().NotContain(i => i.Code == "SAFETY_001");
+
+        // 2. 无判定守护的 BlobAnalysis -> StringFormat -> TcpCommunication：仍必须报 SAFETY_001
+        var unguardedFlow = new OperatorFlow("UnguardedTcpFormat");
+        var blob = factory.CreateOperator(OperatorType.BlobAnalysis, "斑点分析", 0, 0);
+        var fmt2 = factory.CreateOperator(OperatorType.StringFormat, "报文拼装", 120, 0);
+        var tcp2 = factory.CreateOperator(OperatorType.TcpCommunication, "TCP发送", 240, 0);
+        unguardedFlow.AddOperator(blob);
+        unguardedFlow.AddOperator(fmt2);
+        unguardedFlow.AddOperator(tcp2);
+        unguardedFlow.AddConnection(new OperatorConnection(
+            blob.Id, blob.OutputPorts.Single(p => p.Name == "BlobCount").Id,
+            fmt2.Id, fmt2.InputPorts.Single(p => p.Name == "Arg1").Id));
+        unguardedFlow.AddConnection(new OperatorConnection(
+            fmt2.Id, fmt2.OutputPorts.Single(p => p.Name == "Result").Id,
+            tcp2.Id, tcp2.InputPorts.Single(p => p.Name == "Data").Id));
+
+        _linter.Lint(unguardedFlow).Issues.Should().Contain(i => i.Code == "SAFETY_001" && i.OperatorId == tcp2.Id);
+    }
+
+    [Fact]
     public void FlowLinter_SAFETY_002_ForEachParallelWithCommOp_ReturnsWarning()
     {
         var flow = new OperatorFlow("TestFlow");

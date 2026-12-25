@@ -5,13 +5,16 @@ import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiSelect from '@/components/ui/UiSelect.vue';
 import {
+  isLoopbackHost,
   TCP_ENCODINGS,
   TCP_FRAME_MODES,
   TCP_LINE_ENDINGS,
+  TCP_OPERATIONS,
   type TcpCommunicationProfile,
   type TcpEncoding,
   type TcpFrameMode,
   type TcpLineEnding,
+  type TcpOperation,
   type TcpProfileMode,
 } from '@/types/communicationProfiles';
 
@@ -27,9 +30,28 @@ const emit = defineEmits<{
 }>();
 
 const isServer = computed(() => props.profile.mode === 'Server');
+const effectiveHost = computed(() => (isServer.value ? props.profile.localHost : props.profile.remoteHost));
+const loopbackAllowed = computed(() => isLoopbackHost(effectiveHost.value));
+const isAllOperationsAllowed = computed(
+  () => props.profile.allowedOperations.length === 0 || props.profile.allowedOperations.length === TCP_OPERATIONS.length
+);
 const encodingOptions = TCP_ENCODINGS.map((item) => ({ value: item, label: item }));
 const frameModeOptions = TCP_FRAME_MODES.map((item) => ({ value: item, label: item }));
 const lineEndingOptions = TCP_LINE_ENDINGS.map((item) => ({ value: item, label: item }));
+const TCP_OPERATION_LABELS: Readonly<Record<TcpOperation, string>> = {
+  SendAndReceive: '发送并接收',
+  SendOnly: '仅发送',
+  ReceiveOnly: '仅接收',
+};
+
+function toggleOperation(op: TcpOperation): void {
+  if (!props.canUpdateProfiles) return;
+  const current = props.profile.allowedOperations;
+  const next = current.includes(op)
+    ? current.filter((item) => item !== op)
+    : TCP_OPERATIONS.filter((item) => item === op || current.includes(item));
+  emit('update', { allowedOperations: next });
+}
 
 function onNumberInput(
   field: 'remotePort' | 'localPort' | 'timeoutMs' | 'fixedLength',
@@ -270,7 +292,7 @@ async function copyProfileId(): Promise<void> {
         </div>
       </div>
 
-      <!-- Framing & Encoding (FrameMode = Raw / Line / FixedLength; HEX belongs solely to Encoding) -->
+      <!-- Framing & Encoding (FrameMode = Raw / Line / Delimiter / FixedLength; HEX belongs solely to Encoding) -->
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div class="space-y-1">
           <span class="block text-xs font-medium text-fg-muted">报文编码</span>
@@ -322,6 +344,103 @@ async function copyProfileId(): Promise<void> {
             @input="onNumberInput('fixedLength', $event)"
           />
         </label>
+
+        <label class="space-y-1 sm:col-span-2">
+          <span class="block text-xs font-medium text-fg-muted">自定义分隔符（仅 Delimiter 生效）</span>
+          <input
+            type="text"
+            :value="profile.delimiter"
+            :disabled="!canUpdateProfiles || profile.frameMode !== 'Delimiter'"
+            placeholder="例如 \\r\\n 或 ;"
+            data-testid="input-tcp-delimiter"
+            class="h-9 w-full rounded-md border border-border bg-toolbar px-2.5 font-mono text-[13px] text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
+            @input="emit('update', { delimiter: ($event.target as HTMLInputElement).value })"
+          />
+        </label>
+
+        <div class="flex items-end pb-2 sm:col-span-2">
+          <label
+            class="inline-flex items-center gap-1.5 text-xs select-none"
+            :class="!canUpdateProfiles || profile.frameMode !== 'Delimiter' ? 'cursor-not-allowed text-fg-subtle' : 'cursor-pointer text-fg'"
+          >
+            <input
+              type="checkbox"
+              :checked="profile.stripDelimiter"
+              :disabled="!canUpdateProfiles || profile.frameMode !== 'Delimiter'"
+              class="size-3.5 accent-action"
+              data-testid="checkbox-tcp-strip-delimiter"
+              @change="emit('update', { stripDelimiter: ($event.target as HTMLInputElement).checked })"
+            />
+            <span>接收时剥离分隔符 (stripDelimiter)</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Permissions & AI Sandbox Controls -->
+      <div class="space-y-3 rounded-md border border-border bg-toolbar/40 p-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-3 text-xs">
+            <span class="font-medium text-fg-muted">允许操作权限</span>
+            <label
+              v-for="op in TCP_OPERATIONS"
+              :key="op"
+              class="inline-flex items-center gap-1.5 select-none"
+              :class="canUpdateProfiles ? 'cursor-pointer text-fg' : 'cursor-not-allowed text-fg-subtle'"
+            >
+              <input
+                type="checkbox"
+                :checked="profile.allowedOperations.includes(op)"
+                :disabled="!canUpdateProfiles"
+                class="size-3.5 accent-action"
+                :data-testid="`checkbox-tcp-op-${op}`"
+                @change="toggleOperation(op)"
+              />
+              <span>{{ TCP_OPERATION_LABELS[op] }}</span>
+            </label>
+          </div>
+          <span
+            class="rounded border border-border bg-surface px-1.5 py-0.5 text-[11px] text-fg-muted"
+            data-testid="tcp-allowed-ops-badge"
+          >
+            {{ isAllOperationsAllowed ? '全部允许（全不选或全选等效）' : `仅允许 ${profile.allowedOperations.length} 项` }}
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label class="space-y-1">
+            <span class="block text-xs font-medium text-fg-muted">沙盒模拟回包 (sampleResponse)</span>
+            <input
+              type="text"
+              :value="profile.sampleResponse"
+              :disabled="!canUpdateProfiles"
+              placeholder="例如：ACK\\r\\n"
+              data-testid="input-tcp-sample-response"
+              class="h-9 w-full rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
+              @input="emit('update', { sampleResponse: ($event.target as HTMLInputElement).value })"
+            />
+          </label>
+          <div class="flex items-end pb-2">
+            <label
+              class="inline-flex items-center gap-1.5 text-xs select-none"
+              :class="!canUpdateProfiles || !loopbackAllowed ? 'cursor-not-allowed text-fg-subtle' : 'cursor-pointer text-fg'"
+              :title="
+                loopbackAllowed
+                  ? '允许 AI 沙盒对该本地回环 TCP 通道发起联调收发'
+                  : '仅支持本机回环地址（127.0.0.1 / localhost / ::1）启用沙盒虚拟联调'
+              "
+            >
+              <input
+                type="checkbox"
+                :checked="profile.allowSandboxLiveTest"
+                :disabled="!canUpdateProfiles || !loopbackAllowed"
+                class="size-3.5 accent-action"
+                data-testid="checkbox-tcp-sandbox"
+                @change="emit('update', { allowSandboxLiveTest: ($event.target as HTMLInputElement).checked })"
+              />
+              <span>允许 AI 沙盒虚拟联调（仅本机回环）</span>
+            </label>
+          </div>
+        </div>
       </div>
 
       <label class="block space-y-1">

@@ -43,12 +43,26 @@ public sealed record CommunicationProfilesSaveResult(
     IReadOnlyList<TcpCommunicationProfile> TcpProfiles,
     IReadOnlyList<SerialExecutionResourceProfile> SerialProfiles);
 
+public sealed record PlcBindingOption(
+    string Address,
+    string Name,
+    string Description,
+    string DataType,
+    bool CanRead,
+    bool CanWrite,
+    int MaxElementCount,
+    IReadOnlyList<string> AllowedFunctionCodes);
+
 public sealed record CommunicationProfileOption(
     string Id,
     string Name,
     string ProtocolOrMode,
     string EndpointSummary,
-    bool Enabled);
+    bool Enabled,
+    string Description = "",
+    bool AllowSandboxLiveTest = false,
+    IReadOnlyList<string>? AllowedOperations = null,
+    IReadOnlyList<PlcBindingOption>? Bindings = null);
 
 public sealed record CommunicationProfileOptionsSnapshot(
     IReadOnlyList<CommunicationProfileOption> PlcProfiles,

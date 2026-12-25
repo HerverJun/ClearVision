@@ -55,6 +55,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [InputPort("Data", "数据", PortDataType.Any, IsRequired = false, Description = "写操作时可选的上游动态数据输入（按 JudgmentValue > Value > Data 优先级覆盖静态写入值）。")]
 [OutputPort("Response", "响应", PortDataType.String, Description = "从欧姆龙 PLC 读取并按授权类型解码后的标量/数组/字符串文本，或写入成功回显的文本值。")]
 [OutputPort("Status", "状态", PortDataType.Boolean, Description = "本次欧姆龙 FINS/TCP 读写或轮询等待是否成功完成。")]
+[OutputPort("Value", "解析值", PortDataType.Any, Description = "读取操作解码后的强类型标量/数组/字符串，或写入操作回显的值。")]
 [OperatorParam("ProfileId", "PLC Profile", "string", DefaultValue = "", Description = "服务端预授权的欧姆龙 FINS PLC Profile 标识（必填，决定连接参数、节点地址与数据类型绑定）。")]
 [OperatorParam("Address", "PLC地址", "string", DefaultValue = "DM100", Description = "欧姆龙 FINS 存储区地址（如 DM100、CIO10.00、WR20、HR0），须在 Profile 白名单内。")]
 [OperatorParam("Length", "读取长度", "int", DefaultValue = 1, Min = 1, Max = 999, Description = "Read 模式下连续读取的字或位元素长度（范围 1~999，受服务端 Profile 最大元素配额限制）。")]

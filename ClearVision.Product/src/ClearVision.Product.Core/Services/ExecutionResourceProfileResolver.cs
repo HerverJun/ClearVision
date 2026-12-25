@@ -17,6 +17,11 @@ public interface IExecutionResourceProfileResolver
 
     ExecutionResourceProfileResolution<ResolvedTcpExecutionResource> ResolveTcp(string profileId);
 
+    ExecutionResourceProfileResolution<ResolvedTcpExecutionResource> ResolveTcp(
+        string profileId,
+        string? requestedOperation) =>
+        ResolveTcp(profileId);
+
     ExecutionResourceProfileResolution<ResolvedPlcExecutionResource> ResolvePlc(
         string profileId,
         PlcExecutionResourceRequest request);
@@ -107,7 +112,10 @@ public sealed record ResolvedPlcExecutionResource(
     int MaxElementCount,
     string ByteOrder = "Default",
     string HeartbeatAddress = "",
-    int HeartbeatIntervalMs = 0);
+    int HeartbeatIntervalMs = 0,
+    bool AllowSandboxLiveTest = false,
+    string BindingName = "",
+    string BindingDescription = "");
 
 /// <summary>
 /// Safe fallback for manually constructed operators without server configuration.
@@ -136,6 +144,11 @@ public sealed class DenyAllExecutionResourceProfileResolver : IExecutionResource
         ExecutionResourceProfileResolution<ResolvedTcpExecutionResource>.Reject(
             "RESOURCE_CONFIGURATION_UNAVAILABLE",
             "Authoritative TCP resource configuration is unavailable.");
+
+    public ExecutionResourceProfileResolution<ResolvedTcpExecutionResource> ResolveTcp(
+        string profileId,
+        string? requestedOperation) =>
+        ResolveTcp(profileId);
 
     public ExecutionResourceProfileResolution<ResolvedPlcExecutionResource> ResolvePlc(
         string profileId,

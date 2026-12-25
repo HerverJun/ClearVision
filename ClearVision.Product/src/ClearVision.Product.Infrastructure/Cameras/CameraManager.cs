@@ -407,6 +407,7 @@ public class CameraManager : ICameraManager, IDisposable
                 {
                     Id = binding.Id,
                     DisplayName = binding.DisplayName,
+                    Description = binding.Description,
                     SerialNumber = binding.SerialNumber,
                     IpAddress = binding.IpAddress,
                     Manufacturer = binding.Manufacturer,

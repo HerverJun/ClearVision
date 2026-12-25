@@ -3,13 +3,19 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import { AlertTriangle, Plus, RefreshCw, Settings } from 'lucide-vue-next';
 import webMessageBridge from '@/engine/core/messaging/webMessageBridge.js';
+import AgentAttachmentBar from '@/components/ai/AgentAttachmentBar.vue';
 import AgentComposer from '@/components/ai/AgentComposer.vue';
 import AgentLightbox from '@/components/ai/AgentLightbox.vue';
 import AgentMessageCard from '@/components/ai/AgentMessageCard.vue';
 import AgentWelcomeHero from '@/components/ai/AgentWelcomeHero.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiConfirmDialog from '@/components/ui/UiConfirmDialog.vue';
-import { QUICK_PROMPTS, flowHasCameraSource, getTurnBoundImageIds, resolveUnavailabilityBanner } from '@/lib/agentV2Format';
+import UiDialog from '@/components/ui/UiDialog.vue';
+import {
+  analyzeFlowHardwareDiff, buildApplyHardwareGuardPrompt,
+  useAgentCameraCaptureBridge, useFlowApplyHardwareGuard,
+} from '@/lib/agentV2ApplyGuard';
+import { QUICK_PROMPTS, getTurnBoundImageIds, resolveUnavailabilityBanner } from '@/lib/agentV2Format';
 import { describeApiError, isPersistenceConflictError } from '@/lib/apiClient';
 import {
   FILE_PICKED_EVENT, IMAGE_FILE_FILTER, PICK_FILE_COMMAND,
@@ -36,26 +42,51 @@ const attachmentBusy = computed(() => pendingAttachmentOps.value > 0);
 const lightboxOpen = ref(false);
 const lightboxImage = ref<AgentV2LightboxImage | null>(null);
 const { state: confirmState, requestConfirm, resolve: resolveConfirm } = useConfirmDialog();
+const { state: applyGuard, requestChoice: requestApplyGuard, resolve: resolveApplyGuard } = useFlowApplyHardwareGuard();
 
 let pickCounter = 0;
 let pendingPickParamName: string | null = null;
 let offFilePicked: (() => void) | null = null;
 
 const isWelcomeStage = computed(() => aiStore.turns.length === 0);
-
 const projectBadgeText = computed(() => {
   const project = workspaceStore.currentProject;
   if (!project) return '未打开工程（应用时自动创建）';
-  const rev = workspaceStore.persistenceRevision;
-  return rev !== null ? `${project.name} · Rev ${rev}` : project.name;
+  return workspaceStore.persistenceRevision !== null ? `${project.name} · Rev ${workspaceStore.persistenceRevision}` : project.name;
 });
-
 const isForbidden = computed(() => aiStore.availabilityState === 'forbidden');
 const unavailabilityBanner = computed(() => resolveUnavailabilityBanner(aiStore.availabilityState, aiStore.modelsError));
-
 const canSend = computed(
   () => !isForbidden.value && Boolean(inputText.value.trim()) && !aiStore.streaming && !attachmentBusy.value && Boolean(aiStore.selectedModelId)
 );
+const attachmentControlDisabled = computed(() => isForbidden.value || aiStore.streaming || attachmentBusy.value);
+const { showCameraCapture, refreshCameraBindings } = useAgentCameraCaptureBridge({
+  isDisabled: attachmentControlDisabled,
+  runUpload: (task, fallback) => runAttachmentBatch([task], fallback),
+  uploadFile: (file) => aiStore.uploadAttachmentFile(file),
+});
+const composerBindings = computed(() => ({
+  isForbidden: isForbidden.value,
+  streaming: aiStore.streaming,
+  attachmentBusy: attachmentBusy.value,
+  canSend: canSend.value,
+  models: aiStore.models,
+  modelsLoading: aiStore.modelsLoading,
+  modelsLoaded: aiStore.modelsLoaded,
+  supportedModelsCount: aiStore.supportedModels.length,
+  attachments: aiStore.attachments,
+  activeAttachment: aiStore.activeAttachment,
+  quickPrompts: QUICK_PROMPTS,
+  onSend: handleSend,
+  onCancel: () => { void aiStore.cancelStream(); },
+  onPickImage: handlePickImageClick,
+  onFileChange: handleFileInputChange,
+  onPaste: handlePaste,
+  onSelectAttachment: (imageId: string) => { aiStore.activeAttachmentId = imageId; },
+  onRemoveAttachment: handleRemoveAttachment,
+  onPreviewAttachment: openLightbox,
+  onSelectPrompt: handleSelectPrompt,
+}));
 
 const latestAssistantTurnId = computed(() => {
   for (let i = aiStore.turns.length - 1; i >= 0; i -= 1) {
@@ -71,15 +102,9 @@ const isSupportedImageFile = (file: File): boolean =>
 function scrollToBottom(force = false): void {
   void nextTick(() => {
     const el = messagesContainerRef.value;
-    if (!el) return;
-    const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (force || distanceToBottom <= 160) {
-      if (typeof el.scrollTo === 'function') {
-        el.scrollTo({ top: el.scrollHeight, behavior: force ? 'auto' : 'smooth' });
-      } else {
-        el.scrollTop = el.scrollHeight;
-      }
-    }
+    if (!el || (!force && el.scrollHeight - el.scrollTop - el.clientHeight > 160)) return;
+    if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: force ? 'auto' : 'smooth' });
+    else el.scrollTop = el.scrollHeight;
   });
 }
 
@@ -97,6 +122,7 @@ watch(
 
 onMounted(() => {
   void aiStore.loadModels();
+  refreshCameraBindings();
   offFilePicked = webMessageBridge.on(FILE_PICKED_EVENT, (event) => {
     const payload = unwrapBridgePayload(event);
     const paramName = String(payload.ParameterName ?? payload.parameterName ?? '').trim();
@@ -113,25 +139,14 @@ onMounted(() => {
   });
 });
 
-onBeforeUnmount(() => {
-  offFilePicked?.();
-  offFilePicked = null;
-  pendingPickParamName = null;
-});
+onBeforeUnmount(() => { offFilePicked?.(); offFilePicked = null; pendingPickParamName = null; });
 
-function gotoAiSettings(): void {
-  void router.push({ path: '/settings', query: { tab: 'ai' } });
-}
-
-function gotoCanvas(projectId: string | null): void {
+const gotoAiSettings = () => { void router.push({ path: '/settings', query: { tab: 'ai' } }); };
+const gotoCanvas = (projectId: string | null) => {
   const targetId = projectId || workspaceStore.currentProject?.id;
   void router.push(targetId ? { name: 'workspace', params: { id: targetId } } : { name: 'projects' });
-}
-
-function openLightbox(image: AgentV2LightboxImage): void {
-  lightboxImage.value = image;
-  lightboxOpen.value = true;
-}
+};
+const openLightbox = (image: AgentV2LightboxImage) => { lightboxImage.value = image; lightboxOpen.value = true; };
 
 async function runAttachmentBatch(
   tasks: Array<() => Promise<{ fileName: string; width: number; height: number }>>,
@@ -164,14 +179,10 @@ async function runAttachmentBatch(
 }
 
 function handlePickImageClick(): void {
-  if (isForbidden.value || aiStore.streaming || attachmentBusy.value) return;
+  if (attachmentControlDisabled.value) return;
   if (isWebView2HostAvailable(webMessageBridge.mockMode) && authStore.canEditProject) {
     pendingPickParamName = `aiV2SampleImage-${++pickCounter}`;
-    void webMessageBridge.sendMessage(PICK_FILE_COMMAND, {
-      parameterName: pendingPickParamName,
-      filter: IMAGE_FILE_FILTER,
-      multiselect: true,
-    });
+    void webMessageBridge.sendMessage(PICK_FILE_COMMAND, { parameterName: pendingPickParamName, filter: IMAGE_FILE_FILTER, multiselect: true });
     return;
   }
   composerRef.value?.openFileInput();
@@ -186,44 +197,31 @@ function handleSelectPrompt(text: string): void {
 function uploadSelectedImageFiles(files: File[], invalidNotice: string, errorFallback: string): void {
   if (files.length === 0) return;
   const validFiles = files.filter(isSupportedImageFile);
-  if (validFiles.length === 0) {
-    pushToast(invalidNotice, 'warning');
-    return;
-  }
-  if (validFiles.length < files.length) {
-    pushToast(`已忽略 ${files.length - validFiles.length} 个不支持的非图片文件`, 'warning');
-  }
-  void runAttachmentBatch(
-    validFiles.map((file) => () => aiStore.uploadAttachmentFile(file)),
-    errorFallback
-  );
+  if (validFiles.length === 0) { pushToast(invalidNotice, 'warning'); return; }
+  if (validFiles.length < files.length) pushToast(`已忽略 ${files.length - validFiles.length} 个不支持的非图片文件`, 'warning');
+  void runAttachmentBatch(validFiles.map((file) => () => aiStore.uploadAttachmentFile(file)), errorFallback);
 }
 
 function handleFileInputChange(event: Event): void {
-  if (isForbidden.value || aiStore.streaming || attachmentBusy.value) return;
-  const files = Array.from((event.target as HTMLInputElement | null)?.files ?? []);
-  uploadSelectedImageFiles(files, '仅支持 PNG/JPG/BMP/WEBP 图片文件作为样本图', '上传样本图失败');
+  if (attachmentControlDisabled.value) return;
+  uploadSelectedImageFiles(Array.from((event.target as HTMLInputElement | null)?.files ?? []), '仅支持 PNG/JPG/BMP/WEBP 图片文件作为样本图', '上传样本图失败');
 }
 
 async function handlePaste(event: ClipboardEvent): Promise<void> {
-  if (isForbidden.value || aiStore.streaming || attachmentBusy.value) return;
+  if (attachmentControlDisabled.value) return;
   const imageFiles = Array.from(event.clipboardData?.items ?? [])
     .filter((item) => item.type.startsWith('image/'))
     .map((item) => item.getAsFile())
     .filter((file): file is File => Boolean(file));
   if (imageFiles.length === 0) return;
   event.preventDefault();
-  await runAttachmentBatch(
-    imageFiles.map((file) => () => aiStore.uploadAttachmentFile(file)),
-    '粘贴样本图失败'
-  );
+  await runAttachmentBatch(imageFiles.map((file) => () => aiStore.uploadAttachmentFile(file)), '粘贴样本图失败');
 }
 
 function handleDrop(event: DragEvent): void {
   dragActive.value = false;
-  if (isForbidden.value || aiStore.streaming || attachmentBusy.value) return;
-  const files = Array.from(event.dataTransfer?.files ?? []);
-  uploadSelectedImageFiles(files, '仅支持拖入 PNG/JPG/BMP/WEBP 图片文件作为样本图', '上传样本图失败');
+  if (attachmentControlDisabled.value) return;
+  uploadSelectedImageFiles(Array.from(event.dataTransfer?.files ?? []), '仅支持拖入 PNG/JPG/BMP/WEBP 图片文件作为样本图', '上传样本图失败');
 }
 
 async function handleRemoveAttachment(imageId: string): Promise<void> {
@@ -301,25 +299,32 @@ async function confirmOverwriteUnsavedWorkspace(actionLabel: string): Promise<bo
 async function handleApplyFlow(turnId: string): Promise<void> {
   const turn = aiStore.turns.find((item) => item.id === turnId);
   const currentProject = workspaceStore.currentProject;
-  if (turn?.sourceProjectId && currentProject && turn.sourceProjectId !== currentProject.id) {
-    const cameraWarning = flowHasCameraSource(currentProject.flow)
-      ? '注意：目标工程当前使用相机采集源（Camera），应用此草稿可能覆盖原相机绑定配置。'
-      : '';
-    const confirmed = await requestConfirm({
-      title: '跨工程覆盖确认',
-      message: `该 AI 草稿生成于另一工程，继续应用将覆盖当前打开的工程「${currentProject.name}」的流程，是否继续？`,
-      detail: cameraWarning,
-      tone: 'warning',
-      confirmLabel: '确认应用',
-    });
-    if (!confirmed) return;
+  let preserveCamera = false;
+  if (currentProject && turn?.flow) {
+    const isCrossProject = Boolean(turn.sourceProjectId && turn.sourceProjectId !== currentProject.id);
+    const diff = analyzeFlowHardwareDiff(currentProject.flow, turn.flow);
+    const guardPrompt = buildApplyHardwareGuardPrompt({ projectName: currentProject.name, isCrossProject, diff });
+    if (guardPrompt) {
+      if (guardPrompt.canPreserveCamera) {
+        const choice = await requestApplyGuard(guardPrompt);
+        if (choice === 'cancel') return;
+        preserveCamera = choice === 'preserve-camera';
+      } else {
+        const confirmed = await requestConfirm({ ...guardPrompt, tone: 'warning' });
+        if (!confirmed) return;
+      }
+    }
   }
   if (!(await confirmOverwriteUnsavedWorkspace('应用 AI 流程'))) return;
   try {
-    const rec = await aiStore.applyTurnFlow(turnId);
+    const rec = await aiStore.applyTurnFlow(
+      turnId,
+      preserveCamera && currentProject ? { preserveCameraFromFlow: currentProject.flow } : {}
+    );
     const revText = rec.appliedRevision !== null ? `（Rev ${rec.appliedRevision}）` : '';
+    const cameraHint = preserveCamera ? '，已保留原相机绑定' : '';
     const sampleHint = rec.boundSamplePath ? '，已自动绑定参考样本图' : '';
-    pushToast(`流程已应用到工程${revText}${sampleHint}，支持一次撤销`, 'success');
+    pushToast(`流程已应用到工程${revText}${cameraHint}${sampleHint}，支持一次撤销`, 'success');
   } catch (error) {
     const msg = describeApiError(error, '应用流程失败');
     const cleanMsg = msg.replace(/[。！!，,]+$/, '');
@@ -460,32 +465,21 @@ async function handleUndoFlow(turnId: string): Promise<void> {
           @select-prompt="handleSelectPrompt"
         >
           <template #composer>
-            <AgentComposer
-              ref="composerRef"
-              v-model="inputText"
-              v-model:selected-model-id="aiStore.selectedModelId"
-              mode="hero"
-              :is-forbidden="isForbidden"
-              :streaming="aiStore.streaming"
-              :attachment-busy="attachmentBusy"
-              :can-send="canSend"
-              :models="aiStore.models"
-              :models-loading="aiStore.modelsLoading"
-              :models-loaded="aiStore.modelsLoaded"
-              :supported-models-count="aiStore.supportedModels.length"
-              :attachments="aiStore.attachments"
-              :active-attachment="aiStore.activeAttachment"
-              :quick-prompts="QUICK_PROMPTS"
-              @send="handleSend"
-              @cancel="aiStore.cancelStream()"
-              @pick-image="handlePickImageClick"
-              @file-change="handleFileInputChange"
-              @paste="handlePaste"
-              @select-attachment="aiStore.activeAttachmentId = $event"
-              @remove-attachment="handleRemoveAttachment"
-              @preview-attachment="openLightbox"
-              @select-prompt="handleSelectPrompt"
-            />
+            <div class="mx-auto w-full max-w-[760px] space-y-2">
+              <AgentAttachmentBar
+                v-if="!aiStore.activeAttachment && showCameraCapture"
+                :attachments="aiStore.attachments"
+                :active-attachment="null"
+                :disabled="attachmentControlDisabled"
+              />
+              <AgentComposer
+                ref="composerRef"
+                v-model="inputText"
+                v-model:selected-model-id="aiStore.selectedModelId"
+                mode="hero"
+                v-bind="composerBindings"
+              />
+            </div>
           </template>
         </AgentWelcomeHero>
       </div>
@@ -520,32 +514,21 @@ async function handleUndoFlow(turnId: string): Promise<void> {
       v-if="!isWelcomeStage"
       class="relative z-10 shrink-0 bg-gradient-to-t from-bg via-bg/95 to-transparent px-5 pt-2 pb-3"
     >
-      <AgentComposer
-        ref="composerRef"
-        v-model="inputText"
-        v-model:selected-model-id="aiStore.selectedModelId"
-        mode="docked"
-        :is-forbidden="isForbidden"
-        :streaming="aiStore.streaming"
-        :attachment-busy="attachmentBusy"
-        :can-send="canSend"
-        :models="aiStore.models"
-        :models-loading="aiStore.modelsLoading"
-        :models-loaded="aiStore.modelsLoaded"
-        :supported-models-count="aiStore.supportedModels.length"
-        :attachments="aiStore.attachments"
-        :active-attachment="aiStore.activeAttachment"
-        :quick-prompts="QUICK_PROMPTS"
-        @send="handleSend"
-        @cancel="aiStore.cancelStream()"
-        @pick-image="handlePickImageClick"
-        @file-change="handleFileInputChange"
-        @paste="handlePaste"
-        @select-attachment="aiStore.activeAttachmentId = $event"
-        @remove-attachment="handleRemoveAttachment"
-        @preview-attachment="openLightbox"
-        @select-prompt="handleSelectPrompt"
-      />
+      <div class="mx-auto w-full max-w-[960px] space-y-2">
+        <AgentAttachmentBar
+          v-if="!aiStore.activeAttachment && showCameraCapture"
+          :attachments="aiStore.attachments"
+          :active-attachment="null"
+          :disabled="attachmentControlDisabled"
+        />
+        <AgentComposer
+          ref="composerRef"
+          v-model="inputText"
+          v-model:selected-model-id="aiStore.selectedModelId"
+          mode="docked"
+          v-bind="composerBindings"
+        />
+      </div>
     </footer>
 
     <div v-if="dragActive" class="pointer-events-none fixed inset-0 z-[150] grid place-items-center bg-bg/75 backdrop-blur-[1px]">
@@ -568,5 +551,29 @@ async function handleUndoFlow(turnId: string): Promise<void> {
       @confirm="resolveConfirm(true)"
       @cancel="resolveConfirm(false)"
     />
+    <UiDialog
+      :open="applyGuard.open"
+      :title="applyGuard.title"
+      size="sm"
+      test-id="ai-hardware-guard-dialog"
+      @update:open="(open) => { if (!open) resolveApplyGuard('cancel'); }"
+    >
+      <div class="flex items-start gap-3">
+        <div class="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg border border-warn/30 bg-warn-soft text-warn" aria-hidden="true">
+          <AlertTriangle class="size-4.5" />
+        </div>
+        <div class="min-w-0 flex-1 space-y-1.5">
+          <p class="whitespace-pre-line text-[13px] leading-relaxed text-fg">{{ applyGuard.message }}</p>
+          <p v-if="applyGuard.detail" class="whitespace-pre-line rounded-md border border-border bg-toolbar/70 px-2.5 py-1.5 text-xs leading-relaxed text-fg-muted">
+            {{ applyGuard.detail }}
+          </p>
+        </div>
+      </div>
+      <template #footer>
+        <UiButton variant="ghost" size="sm" data-testid="btn-apply-guard-cancel" @click="resolveApplyGuard('cancel')">取消</UiButton>
+        <UiButton variant="secondary" size="sm" data-testid="btn-apply-guard-overwrite" @click="resolveApplyGuard('overwrite')">按草稿覆盖应用</UiButton>
+        <UiButton variant="primary" size="sm" data-testid="btn-apply-guard-preserve-camera" @click="resolveApplyGuard('preserve-camera')">保留原相机绑定并应用</UiButton>
+      </template>
+    </UiDialog>
   </div>
 </template>

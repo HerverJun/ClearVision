@@ -24,8 +24,9 @@ export type ModbusFunctionCode =
 
 export type TcpProfileMode = 'Client' | 'Server';
 export type TcpEncoding = 'UTF8' | 'ASCII' | 'GBK' | 'HEX';
-export type TcpFrameMode = 'Raw' | 'Line' | 'FixedLength';
+export type TcpFrameMode = 'Raw' | 'Line' | 'Delimiter' | 'FixedLength';
 export type TcpLineEnding = 'None' | 'CR' | 'LF' | 'CRLF';
+export type TcpOperation = 'SendAndReceive' | 'SendOnly' | 'ReceiveOnly';
 
 export type SerialStopBitsOption = 'One' | 'OnePointFive' | 'Two';
 export type SerialParityOption = 'None' | 'Odd' | 'Even';
@@ -58,8 +59,9 @@ export const MODBUS_FUNCTION_CODES: readonly ModbusFunctionCode[] = [
 ];
 
 export const TCP_ENCODINGS: readonly TcpEncoding[] = ['UTF8', 'ASCII', 'GBK', 'HEX'];
-export const TCP_FRAME_MODES: readonly TcpFrameMode[] = ['Raw', 'Line', 'FixedLength'];
+export const TCP_FRAME_MODES: readonly TcpFrameMode[] = ['Raw', 'Line', 'Delimiter', 'FixedLength'];
 export const TCP_LINE_ENDINGS: readonly TcpLineEnding[] = ['None', 'CR', 'LF', 'CRLF'];
+export const TCP_OPERATIONS: readonly TcpOperation[] = ['SendAndReceive', 'SendOnly', 'ReceiveOnly'];
 
 export const SERIAL_STOP_BITS_OPTIONS: readonly SerialStopBitsOption[] = ['One', 'OnePointFive', 'Two'];
 export const SERIAL_PARITY_OPTIONS: readonly SerialParityOption[] = ['None', 'Odd', 'Even'];
@@ -67,6 +69,8 @@ export const SERIAL_BAUD_RATES: readonly number[] = [9600, 19200, 38400, 57600, 
 
 export interface PlcExecutionResourceBinding {
   address: string;
+  name: string;
+  description: string;
   dataType: PlcDataType;
   canRead: boolean;
   canWrite: boolean;
@@ -88,6 +92,8 @@ export interface PlcExecutionResourceProfile {
   byteOrder: PlcByteOrder;
   heartbeatAddress: string;
   heartbeatIntervalMs: number;
+  description: string;
+  allowSandboxLiveTest: boolean;
   bindings: PlcExecutionResourceBinding[];
 }
 
@@ -102,12 +108,17 @@ export interface TcpCommunicationProfile {
   localPort: number;
   encoding: TcpEncoding;
   frameMode: TcpFrameMode;
+  delimiter: string;
+  stripDelimiter: boolean;
   fixedLength: number;
   lineEnding: TcpLineEnding;
   timeoutMs: number;
   keepAlive: boolean;
   reconnect: boolean;
   connectOnStartup: boolean;
+  allowedOperations: TcpOperation[];
+  sampleResponse: string;
+  allowSandboxLiveTest: boolean;
   description: string;
 }
 
@@ -146,12 +157,27 @@ export interface CommunicationProfilesResponse {
   errors?: CommunicationValidationError[];
 }
 
+export interface PlcBindingOption {
+  address: string;
+  name: string;
+  description: string;
+  dataType: string;
+  canRead: boolean;
+  canWrite: boolean;
+  maxElementCount: number;
+  allowedFunctionCodes: string[];
+}
+
 export interface CommunicationProfileOption {
   id: string;
   name: string;
   protocolOrMode: string;
   endpointSummary: string;
   enabled: boolean;
+  description?: string;
+  allowSandboxLiveTest?: boolean;
+  allowedOperations?: string[];
+  bindings?: PlcBindingOption[];
 }
 
 export interface CommunicationProfileOptionsSnapshot {
@@ -242,6 +268,20 @@ export function isModbusWriteFunction(code: string): boolean {
   return upper === 'WRITESINGLE' || upper === 'WRITEMULTIPLE';
 }
 
+export function isLoopbackHost(host: string | null | undefined): boolean {
+  let trimmed = String(host ?? '').trim().toLowerCase();
+  if (!trimmed) return false;
+  if (trimmed === 'localhost') return true;
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  if (trimmed === '::1' || trimmed === '0:0:0:0:0:0:0:1') return true;
+  const v4 = trimmed.startsWith('::ffff:') ? trimmed.slice(7) : trimmed;
+  const parts = v4.split('.');
+  if (parts.length !== 4 || parts[0] !== '127') return false;
+  return parts.every((seg) => /^\d{1,3}$/.test(seg) && Number(seg) <= 255);
+}
+
 function parseFiniteNumber(value: unknown, fallback: number): number {
   if (value === null || value === undefined || value === '') return fallback;
   const parsed = Number(value);
@@ -319,8 +359,20 @@ function normalizeTcpEncoding(raw: unknown): TcpEncoding {
 function normalizeTcpFrameMode(raw: unknown): TcpFrameMode {
   const value = String(raw ?? '').trim().replace(/-/g, '').toUpperCase();
   if (value === 'LINE') return 'Line';
+  if (value === 'DELIMITER') return 'Delimiter';
   if (value === 'FIXEDLENGTH') return 'FixedLength';
   return 'Raw';
+}
+
+function normalizeTcpOperations(raw: unknown): TcpOperation[] {
+  if (!Array.isArray(raw)) return [];
+  const out: TcpOperation[] = [];
+  for (const item of raw) {
+    const candidate = String(item ?? '').trim().toLowerCase();
+    const matched = TCP_OPERATIONS.find((op) => op.toLowerCase() === candidate);
+    if (matched && !out.includes(matched)) out.push(matched);
+  }
+  return out;
 }
 
 function normalizeTcpLineEnding(raw: unknown): TcpLineEnding {
@@ -345,6 +397,8 @@ export function createDefaultPlcBinding(protocol: ExecutionPlcProtocol): PlcExec
   const isModbus = protocol === 'MODBUS_TCP';
   return {
     address: isModbus ? '0' : protocol === 'S7' ? 'DB1.DBW0' : protocol === 'MC' ? 'D100' : 'DM100',
+    name: '',
+    description: '',
     dataType: 'Word',
     canRead: true,
     canWrite: false,
@@ -368,6 +422,8 @@ export function createDefaultPlcProfile(index: number): PlcExecutionResourceProf
     byteOrder: 'Default',
     heartbeatAddress: '',
     heartbeatIntervalMs: 0,
+    description: '',
+    allowSandboxLiveTest: false,
     bindings: [createDefaultPlcBinding('MODBUS_TCP')],
   };
 }
@@ -387,12 +443,17 @@ export function normalizeTcpProfile(raw?: Partial<TcpCommunicationProfile> | nul
     localPort: normalizePort(src.localPort, 9001),
     encoding: normalizeTcpEncoding(src.encoding),
     frameMode: normalizeTcpFrameMode(src.frameMode),
+    delimiter: typeof src.delimiter === 'string' ? src.delimiter : '\\r\\n',
+    stripDelimiter: src.stripDelimiter !== false,
     fixedLength: fixedRaw > 0 ? Math.trunc(fixedRaw) : 0,
     lineEnding: normalizeTcpLineEnding(src.lineEnding),
     timeoutMs: normalizeTimeout(src.timeoutMs),
     keepAlive: src.keepAlive !== false,
     reconnect: src.reconnect !== false,
     connectOnStartup: Boolean(src.connectOnStartup),
+    allowedOperations: normalizeTcpOperations(src.allowedOperations),
+    sampleResponse: String(src.sampleResponse ?? '').trim(),
+    allowSandboxLiveTest: Boolean(src.allowSandboxLiveTest),
     description: String(src.description ?? '').trim(),
   };
 }
@@ -410,12 +471,17 @@ export function createDefaultTcpProfile(existingCount: number): TcpCommunication
     localPort: 9001,
     encoding: 'UTF8',
     frameMode: 'Raw',
+    delimiter: '\\r\\n',
+    stripDelimiter: true,
     fixedLength: 0,
     lineEnding: 'None',
     timeoutMs: 5000,
     keepAlive: true,
     reconnect: true,
     connectOnStartup: false,
+    allowedOperations: [],
+    sampleResponse: '',
+    allowSandboxLiveTest: false,
     description: '',
   });
 }
@@ -459,10 +525,14 @@ export function normalizeCommunicationProfiles(raw: unknown): CommunicationProfi
         byteOrder: normalizeByteOrder(item.byteOrder),
         heartbeatAddress: String(item.heartbeatAddress ?? '').trim(),
         heartbeatIntervalMs: Math.max(0, Math.trunc(parseFiniteNumber(item.heartbeatIntervalMs, 0))),
+        description: String(item.description ?? '').trim(),
+        allowSandboxLiveTest: Boolean(item.allowSandboxLiveTest),
         bindings: rawBindings
           .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
           .map((b) => ({
             address: String(b.address ?? '').trim(),
+            name: String(b.name ?? '').trim(),
+            description: String(b.description ?? '').trim(),
             dataType: normalizePlcDataType(b.dataType),
             canRead: b.canRead !== false,
             canWrite: Boolean(b.canWrite),

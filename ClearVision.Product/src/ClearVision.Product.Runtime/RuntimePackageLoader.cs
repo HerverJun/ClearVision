@@ -76,6 +76,10 @@ public sealed class RuntimePackageLoader
             var stationUiProfile = (await ReadJsonAsync<StationUiProfile>(
                     ResolveOptionalFieldPath(normalizedRoot, manifest.FieldExtensions.StationUiProfile, "field/station-ui.json"),
                     cancellationToken))?.Normalize();
+            var deviceRequirements = await TryReadDeviceRequirementsAsync(
+                ResolveOptionalFieldPath(normalizedRoot, manifest.FieldExtensions.StationProfile, "field/station-profile.json"),
+                manifest,
+                cancellationToken);
             ProjectGlobalVariableSchemaValidator.ThrowIfInvalid(globalVariables, flow.ToEntity());
             parameterSchema = NormalizeParameterSchema(parameterSchema, manifest);
             defaultSiteProfile = NormalizeDefaultSiteProfile(defaultSiteProfile, manifest);
@@ -92,7 +96,8 @@ public sealed class RuntimePackageLoader
                 ParameterSchema = parameterSchema,
                 DefaultSiteProfile = defaultSiteProfile,
                 GlobalVariables = globalVariables,
-                StationUiProfile = stationUiProfile
+                StationUiProfile = stationUiProfile,
+                DeviceRequirements = deviceRequirements
             };
 
             var validation = await _validator.ValidateAsync(package, cancellationToken);
@@ -168,6 +173,98 @@ public sealed class RuntimePackageLoader
 
         await using var stream = File.OpenRead(path);
         return await JsonSerializer.DeserializeAsync<T>(stream, RuntimeJson.SerializerOptions, cancellationToken);
+    }
+
+    private async Task<RuntimeStationProfileRequirements?> TryReadDeviceRequirementsAsync(
+        string path,
+        RuntimePackageManifest manifest,
+        CancellationToken cancellationToken)
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
+            using var document = JsonDocument.Parse(bytes);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !HasDeviceRequirementsSchema(document.RootElement))
+            {
+                return null;
+            }
+
+            var requirements = JsonSerializer.Deserialize<RuntimeStationProfileRequirements>(
+                bytes,
+                RuntimeJson.SerializerOptions);
+            if (requirements == null)
+            {
+                return null;
+            }
+
+            return NormalizeDeviceRequirements(requirements, manifest);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to parse device requirements from {StationProfilePath}; falling back to flow extraction.",
+                path);
+            return null;
+        }
+    }
+
+    private static bool HasDeviceRequirementsSchema(JsonElement root)
+    {
+        foreach (var property in root.EnumerateObject())
+        {
+            if (property.Name.Equals("schemaVersion", StringComparison.OrdinalIgnoreCase) ||
+                property.Name.Equals("requiredCameras", StringComparison.OrdinalIgnoreCase) ||
+                property.Name.Equals("requiredPlcProfiles", StringComparison.OrdinalIgnoreCase) ||
+                property.Name.Equals("requiredTcpProfiles", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static RuntimeStationProfileRequirements NormalizeDeviceRequirements(
+        RuntimeStationProfileRequirements requirements,
+        RuntimePackageManifest manifest)
+    {
+        requirements.SchemaVersion = requirements.SchemaVersion <= 0 ? 1 : requirements.SchemaVersion;
+        if (string.IsNullOrWhiteSpace(requirements.PackageId))
+        {
+            requirements.PackageId = manifest.PackageId;
+        }
+
+        if (string.IsNullOrWhiteSpace(requirements.FlowHash))
+        {
+            requirements.FlowHash = manifest.FlowHash;
+        }
+
+        requirements.RequiredCameras ??= [];
+        requirements.RequiredPlcProfiles ??= [];
+        requirements.RequiredTcpProfiles ??= [];
+        foreach (var camera in requirements.RequiredCameras)
+        {
+            camera.NodeNames ??= [];
+        }
+
+        foreach (var plc in requirements.RequiredPlcProfiles)
+        {
+            plc.RequiredBindings ??= [];
+        }
+
+        foreach (var tcp in requirements.RequiredTcpProfiles)
+        {
+            tcp.RequiredOperations ??= [];
+        }
+
+        return requirements;
     }
 
     private static OperatorFlowDto CloneFlow(OperatorFlowDto flow)

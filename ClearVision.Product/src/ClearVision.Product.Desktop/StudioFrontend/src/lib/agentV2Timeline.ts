@@ -1,4 +1,5 @@
 import type {
+  AgentV2CommunicationSimulationRecord,
   AgentV2ImageArtifact,
   AgentV2SseEvent,
   AgentV2TimelineItem,
@@ -72,6 +73,14 @@ function settleRunningItems(items: AgentV2TimelineItem[], nextStatus: 'done' | '
       item.status = nextStatus;
     }
   }
+}
+
+export function formatCommunicationSimSummary(sims?: AgentV2CommunicationSimulationRecord[]): string {
+  if (!Array.isArray(sims) || sims.length === 0) return '';
+  const hasVirtual = sims.some((s) => s.mode === 'VirtualLive');
+  const hasNonVirtual = sims.some((s) => s.mode !== 'VirtualLive');
+  const label = hasVirtual && !hasNonVirtual ? '虚拟设备联调' : hasVirtual ? '通讯预演/联调' : '通讯预演';
+  return `含 ${sims.length} 条${label}`;
 }
 
 function pushUniqueId(ids: string[], id: string): void {
@@ -282,6 +291,10 @@ export function appendTimelineEvent(turn: AgentV2Turn, event: AgentV2SseEvent, t
     case 'sandbox_run_completed': {
       const run = event.run;
       if (!run) return;
+      const commSims = Array.isArray(run.communicationSimulations) && run.communicationSimulations.length > 0
+        ? run.communicationSimulations
+        : undefined;
+      const commSummary = formatCommunicationSimSummary(commSims);
       const target = findLastMatching(
         items,
         (it): it is Extract<AgentV2TimelineItem, { kind: 'sandbox_run' }> =>
@@ -292,6 +305,8 @@ export function appendTimelineEvent(turn: AgentV2Turn, event: AgentV2SseEvent, t
         target.run = run;
         target.runIndex = run.runIndex;
         target.title = `沙盒试跑 #${run.runIndex}`;
+        if (commSummary) target.detail = commSummary;
+        target.communicationSimulations = commSims;
         target.status = run.isSuccess ? 'done' : 'error';
         target.ts = ts;
       } else {
@@ -300,9 +315,10 @@ export function appendTimelineEvent(turn: AgentV2Turn, event: AgentV2SseEvent, t
           id: nextTimelineId('run'),
           kind: 'sandbox_run',
           title: `沙盒试跑 #${run.runIndex}`,
-          detail: '',
+          detail: commSummary,
           runIndex: run.runIndex,
           run,
+          communicationSimulations: commSims,
           imageIds: [],
           status: run.isSuccess ? 'done' : 'error',
           ts,
@@ -437,13 +453,17 @@ function buildFallbackProcessItems(turn: AgentV2Turn): AgentV2TimelineItem[] {
     const imgIds = turn.images
       .filter((im) => im.runIndex === run.runIndex && im.sentToModel && !isRawInputImage(im))
       .map((im) => im.imageId);
+    const commSims = Array.isArray(run.communicationSimulations) && run.communicationSimulations.length > 0
+      ? run.communicationSimulations
+      : undefined;
     fallback.push({
       id: `legacy_run_${run.runIndex}`,
       kind: 'sandbox_run',
       title: `沙盒试跑 #${run.runIndex}`,
-      detail: '',
+      detail: formatCommunicationSimSummary(commSims),
       runIndex: run.runIndex,
       run,
+      communicationSimulations: commSims,
       imageIds: imgIds,
       status: run.isSuccess ? 'done' : 'error',
       ts: '',
