@@ -730,9 +730,10 @@ public sealed class AgentV2VisionTools
             enqueueVisualObservation: true,
             cancellationToken);
 
+        var outputImageCount = record.Images.Count(i => i.Role != AgentV2ImageRole.Input);
         Notify(new AgentV2ProgressEvent(
             "sandbox_run_completed",
-            $"沙盒执行 #{record.RunIndex}: {(record.IsSuccess ? "成功" : "失败")} ({record.ExecutionTimeMs}ms)，产出 {record.Images.Count} 张图像",
+            $"沙盒执行 #{record.RunIndex}: {(record.IsSuccess ? "成功" : "失败")} ({record.ExecutionTimeMs}ms)，产出 {outputImageCount} 张过程/结果图像",
             record));
 
         var isPartialRun = stopAtId.HasValue;

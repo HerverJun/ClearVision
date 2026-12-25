@@ -1,4 +1,5 @@
 import type {
+  AgentV2ImageArtifact,
   AgentV2SseEvent,
   AgentV2TimelineItem,
   AgentV2Turn,
@@ -77,6 +78,25 @@ function pushUniqueId(ids: string[], id: string): void {
   if (id && !ids.includes(id)) {
     ids.push(id);
   }
+}
+
+function isRawInputImage(img: Pick<AgentV2ImageArtifact, 'role' | 'operatorType' | 'sourceKey'>): boolean {
+  const role = String(img.role ?? '').trim().toLowerCase();
+  const opType = String(img.operatorType ?? '').trim().toLowerCase();
+  const sourceKey = String(img.sourceKey ?? '').trim().toLowerCase();
+  return role === 'input' || opType === 'imageacquisition' || sourceKey === 'originalimage';
+}
+
+function matchesInspectTarget(
+  item: Extract<AgentV2TimelineItem, { kind: 'inspect_image' }>,
+  img: AgentV2ImageArtifact
+): boolean {
+  const needles = [img.nodeAlias, img.nodeName]
+    .map((s) => String(s ?? '').trim().toLowerCase())
+    .filter(Boolean);
+  if (needles.length === 0) return false;
+  const haystack = `${item.detail} ${item.title}`.toLowerCase();
+  return needles.some((needle) => haystack.includes(needle));
 }
 
 function findLastMatching<T extends AgentV2TimelineItem>(
@@ -262,7 +282,6 @@ export function appendTimelineEvent(turn: AgentV2Turn, event: AgentV2SseEvent, t
     case 'sandbox_run_completed': {
       const run = event.run;
       if (!run) return;
-      const imageIds = (run.images ?? []).map((img) => img.imageId).filter(Boolean);
       const target = findLastMatching(
         items,
         (it): it is Extract<AgentV2TimelineItem, { kind: 'sandbox_run' }> =>
@@ -274,7 +293,6 @@ export function appendTimelineEvent(turn: AgentV2Turn, event: AgentV2SseEvent, t
         target.runIndex = run.runIndex;
         target.title = `沙盒试跑 #${run.runIndex}`;
         target.status = run.isSuccess ? 'done' : 'error';
-        for (const id of imageIds) pushUniqueId(target.imageIds, id);
         target.ts = ts;
       } else {
         settleRunningItems(items);
@@ -285,7 +303,7 @@ export function appendTimelineEvent(turn: AgentV2Turn, event: AgentV2SseEvent, t
           detail: '',
           runIndex: run.runIndex,
           run,
-          imageIds,
+          imageIds: [],
           status: run.isSuccess ? 'done' : 'error',
           ts,
         });
@@ -296,20 +314,45 @@ export function appendTimelineEvent(turn: AgentV2Turn, event: AgentV2SseEvent, t
     case 'vision_image_sent': {
       const img = event.image;
       if (!img?.imageId) return;
-      // 优先归并到最近的 inspect_image（刚主动查中间图）
-      const recentInspect = findLastMatching(
-        items,
-        (it): it is Extract<AgentV2TimelineItem, { kind: 'inspect_image' }> => it.kind === 'inspect_image',
-        (it) => it.kind === 'sandbox_run' || it.kind === 'text' || it.kind === 'reasoning'
-      );
-      if (recentInspect) {
-        pushUniqueId(recentInspect.imageIds, img.imageId);
-        recentInspect.status = 'done';
-        recentInspect.ts = ts;
+
+      // 仅在最近一次 sandbox_run（或 text/reasoning）之后收集尚未挂图的 inspect_image，
+      // 防止早期试跑已完成的历史 inspect_image 在无间隔文本时吞掉新一轮试跑的结果图
+      const pendingInspects: Array<Extract<AgentV2TimelineItem, { kind: 'inspect_image' }>> = [];
+      let hasEmptyCurrentSandboxRun = false;
+      for (let i = items.length - 1; i >= 0; i -= 1) {
+        const cur = items[i]!;
+        if (cur.kind === 'text' || cur.kind === 'reasoning' || cur.kind === 'param_patch') break;
+        if (cur.kind === 'sandbox_run') {
+          if ((cur.runIndex === img.runIndex || cur.runIndex === undefined) && cur.imageIds.length === 0) {
+            hasEmptyCurrentSandboxRun = true;
+          }
+          break;
+        }
+        if (cur.kind === 'inspect_image' && cur.imageIds.length === 0) {
+          pendingInspects.push(cur);
+        }
+      }
+      pendingInspects.reverse();
+
+      // 1. 优先精准匹配尚未挂图的同节点 inspect_image（支持单轮连续多次 InspectNodeImage）
+      const namedInspect = pendingInspects.find((it) => matchesInspectTarget(it, img));
+      if (namedInspect) {
+        pushUniqueId(namedInspect.imageIds, img.imageId);
+        namedInspect.status = 'done';
+        namedInspect.ts = ts;
         return;
       }
 
-      // 其次归并到对应 runIndex 的 sandbox_run
+      // 2. 若当前试跑并无待挂图的 sandbox_run，则归并到首个待挂图 inspect_image（兼容简写/省略节点名）
+      if (!hasEmptyCurrentSandboxRun && pendingInspects.length > 0) {
+        const fallbackInspect = pendingInspects[0]!;
+        pushUniqueId(fallbackInspect.imageIds, img.imageId);
+        fallbackInspect.status = 'done';
+        fallbackInspect.ts = ts;
+        return;
+      }
+
+      // 3. 归并到对应 runIndex 的 sandbox_run（RunFlowOnImage 自动回传的关键结果图）
       const matchedRun = findLastMatching(
         items,
         (it): it is Extract<AgentV2TimelineItem, { kind: 'sandbox_run' }> =>
@@ -320,7 +363,7 @@ export function appendTimelineEvent(turn: AgentV2Turn, event: AgentV2SseEvent, t
         return;
       }
 
-      // 兜底：独立展示看图节点
+      // 4. 兜底：独立展示看图节点
       settleRunningItems(items);
       items.push({
         id: nextTimelineId('inspect'),
@@ -391,7 +434,9 @@ function buildFallbackProcessItems(turn: AgentV2Turn): AgentV2TimelineItem[] {
     });
   }
   for (const run of turn.runs) {
-    const imgIds = turn.images.filter((im) => im.runIndex === run.runIndex).map((im) => im.imageId);
+    const imgIds = turn.images
+      .filter((im) => im.runIndex === run.runIndex && im.sentToModel && !isRawInputImage(im))
+      .map((im) => im.imageId);
     fallback.push({
       id: `legacy_run_${run.runIndex}`,
       kind: 'sandbox_run',
@@ -408,9 +453,10 @@ function buildFallbackProcessItems(turn: AgentV2Turn): AgentV2TimelineItem[] {
 }
 
 function pickLatestKeyImages(images: AgentV2TurnImage[]): AgentV2TurnImage[] {
-  if (images.length === 0) return [];
-  const maxRun = Math.max(...images.map((im) => im.runIndex ?? 0));
-  const candidates = images.filter((im) => (im.runIndex ?? 0) === maxRun);
+  const reviewed = images.filter((im) => im.sentToModel && !isRawInputImage(im));
+  if (reviewed.length === 0) return [];
+  const maxRun = Math.max(...reviewed.map((im) => im.runIndex ?? 0));
+  const candidates = reviewed.filter((im) => (im.runIndex ?? 0) === maxRun);
   const score = (im: AgentV2TurnImage): number => {
     const role = String(im.role ?? '').toLowerCase();
     return (role === 'renderedoverlay' ? 4 : role === 'actualoutput' ? 2 : 0) + (im.sentToModel ? 2 : 0);
