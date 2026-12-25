@@ -68,10 +68,18 @@ describe('M3-1 Inspection store contract', () => {
     expect(sent.confirmationId && sent.auditId).toBeTruthy();
 
     fetchMock.mockResolvedValueOnce(jsonRes({
-      code: 'ADMISSION_DECISION_REQUIRED', error: '请配置最终判定', action: 'ConfigureFinalDecision', violations: ['missing'],
+      code: 'ADMISSION_DECISION_REQUIRED', error: '请配置最终判定', action: 'ConfigureFinalDecision',
+      violations: [
+        { operatorName: 'Flow', code: 'DECISION_BINDING_REQUIRED', reason: 'Final decision binding is required.' },
+        'missing',
+      ],
     }, 400));
     await expect(store.executeSingle({ projectId: 'p1' })).rejects.toBeInstanceOf(ApiError);
-    expect(store.configureFinalDecisionPrompt).toMatchObject({ required: true, code: 'ADMISSION_DECISION_REQUIRED' });
+    expect(store.configureFinalDecisionPrompt).toMatchObject({
+      required: true,
+      code: 'ADMISSION_DECISION_REQUIRED',
+      violations: ['[Flow] Final decision binding is required.', 'missing'],
+    });
   });
 
   it('loads runtime state and starts/stops realtime inspection in camera & flow modes', async () => {

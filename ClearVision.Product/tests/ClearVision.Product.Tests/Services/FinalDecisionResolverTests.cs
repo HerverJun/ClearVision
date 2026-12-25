@@ -397,6 +397,42 @@ public sealed class FinalDecisionResolverTests
             .Should().ContainSingle(issue => issue.Code == "DECISION_SOURCE_TYPE_MISMATCH");
     }
 
+    [Fact]
+    public void ValidateAndResolve_DualModalVotingJudgmentValue_AllowsCustomStringMapAndExposesDefaultContract()
+    {
+        var flow = new OperatorFlow("dual-modal-custom-string-map");
+        var voting = new Operator(Guid.NewGuid(), "DualModal", OperatorType.DualModalVoting, 0, 0);
+        voting.AddOutputPort("JudgmentValue", PortDataType.String);
+        flow.AddOperator(voting);
+        var port = voting.OutputPorts.Single();
+
+        var candidates = FinalDecisionConfigurationCatalog.GetEligibleOutputs(flow);
+        var candidate = candidates.Should().ContainSingle(c => c.OperatorId == voting.Id && c.OutputName == "JudgmentValue").Subject;
+        candidate.Rule.Should().Be(DecisionInterpretationRule.StringMap);
+        candidate.DefaultOkValue.Should().Be("1");
+        candidate.DefaultNgValue.Should().Be("0");
+        candidate.RequiredOkValue.Should().BeNull();
+        candidate.RequiredNgValue.Should().BeNull();
+
+        flow.DecisionConfiguration = new DecisionConfiguration
+        {
+            FinalDecisionBinding = new FinalDecisionBinding
+            {
+                SourceOperatorId = voting.Id,
+                SourceOutputPortId = port.Id,
+                SourceOutputName = port.Name,
+                DataType = DecisionValueType.String,
+                Rule = DecisionInterpretationRule.StringMap,
+                OkValue = "PASS",
+                NgValue = "FAIL"
+            }
+        };
+
+        FinalDecisionResolver.Validate(flow).Should().BeEmpty();
+        FinalDecisionResolver.Resolve(flow, ResultFor(voting, "JudgmentValue", "PASS")).Decision.Should().Be(DecisionOutcome.Ok);
+        FinalDecisionResolver.Resolve(flow, ResultFor(voting, "JudgmentValue", "FAIL")).Decision.Should().Be(DecisionOutcome.Ng);
+    }
+
     private static FlowExecutionResult ResultFor(Operator source, string outputName, object value) =>
         new()
         {

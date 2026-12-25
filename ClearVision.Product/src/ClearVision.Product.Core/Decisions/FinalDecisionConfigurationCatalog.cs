@@ -137,7 +137,7 @@ public static class FinalDecisionConfigurationCatalog
         Add(contracts, OperatorType.DetectionSequenceJudge, PortDataType.Integer, "Count", "RowCount");
         AddBoolean(contracts, OperatorType.DualModalVoting, true, "IsOk");
         Add(contracts, OperatorType.DualModalVoting, PortDataType.Float, "Confidence");
-        AddFixedStringMap(contracts, OperatorType.DualModalVoting, "JudgmentValue", "1", "0");
+        AddDefaultStringMap(contracts, OperatorType.DualModalVoting, "JudgmentValue", "1", "0");
         AddBoolean(contracts, OperatorType.AnomalyDetection, false, "IsAnomaly");
         Add(contracts, OperatorType.AnomalyDetection, PortDataType.Float, "AnomalyScore");
         Add(contracts, OperatorType.AnomalyDetection, PortDataType.Integer, "PatchCount");
@@ -238,6 +238,20 @@ public static class FinalDecisionConfigurationCatalog
                 DefaultTrueMeansOk: defaultTrueMeansOk));
         }
     }
+
+    private static void AddDefaultStringMap(
+        Dictionary<string, FinalDecisionSourceContract> contracts,
+        OperatorType operatorType,
+        string outputName,
+        string defaultOkValue,
+        string defaultNgValue) =>
+        AddContract(contracts, new FinalDecisionSourceContract(
+            operatorType,
+            outputName,
+            PortDataType.String,
+            DecisionInterpretationRule.StringMap,
+            DefaultOkValue: defaultOkValue,
+            DefaultNgValue: defaultNgValue));
 
     private static void AddFixedStringMap(
         Dictionary<string, FinalDecisionSourceContract> contracts,

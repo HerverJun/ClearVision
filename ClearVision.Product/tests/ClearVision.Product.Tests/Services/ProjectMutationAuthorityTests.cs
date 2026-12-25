@@ -4,7 +4,9 @@ using System.Text;
 using System.Text.Json;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
+using ClearVision.Product.Core.Decisions;
 using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.Services;
@@ -370,6 +372,126 @@ public sealed class ProjectMutationAuthorityTests
         {
             ResetAndDelete(root);
         }
+    }
+
+    [Fact]
+    public async Task MutateAsync_WhenFlowExplicitlyClearsDecisionConfiguration_ShouldNotResurrectPreviousBinding()
+    {
+        var root = CreateTempPath();
+        try
+        {
+            ProjectSaveCoordinator.ResetStaticStateForTests();
+            var project = new Project("template-clear-decision");
+            var existingFlow = CreateFlowWithDecision("before-template", trueMeansOk: true);
+            var flowStorage = new RecordingProjectFlowStorage();
+            flowStorage.Seed(project.Id, SerializeFlow(existingFlow), 0);
+            var repository = CreateRepository(project);
+            var authority = CreateAuthority(repository, flowStorage, root, CreateAllowingRuntime());
+
+            var replacementFlow = new OperatorFlowDto
+            {
+                Name = "template-flow",
+                Operators = [],
+                Connections = [],
+                DecisionConfiguration = null
+            };
+            replacementFlow.HasDecisionConfiguration.Should().BeTrue();
+
+            await authority.MutateAsync(
+                project.Id,
+                0,
+                ProjectMutationPatch.FlowOnly(replacementFlow));
+
+            var persisted = JsonSerializer.Deserialize<OperatorFlowDto>(flowStorage.FlowJson!, JsonOptions)!;
+            persisted.Name.Should().Be("template-flow");
+            persisted.DecisionConfiguration.Should().BeNull();
+            project.Flow.DecisionConfiguration.Should().BeNull();
+        }
+        finally
+        {
+            ResetAndDelete(root);
+        }
+    }
+
+    [Fact]
+    public async Task MutateAsync_WhenFlowOmitsDecisionConfiguration_ShouldPreserveExistingBinding()
+    {
+        var root = CreateTempPath();
+        try
+        {
+            ProjectSaveCoordinator.ResetStaticStateForTests();
+            var project = new Project("partial-flow-preserve-decision");
+            var existingFlow = CreateFlowWithDecision("before-partial", trueMeansOk: false);
+            var flowStorage = new RecordingProjectFlowStorage();
+            flowStorage.Seed(project.Id, SerializeFlow(existingFlow), 0);
+            var repository = CreateRepository(project);
+            var authority = CreateAuthority(repository, flowStorage, root, CreateAllowingRuntime());
+
+            var partialFlow = new OperatorFlowDto
+            {
+                Name = "renamed-flow",
+                Operators = existingFlow.Operators,
+                Connections = existingFlow.Connections
+            };
+            partialFlow.HasDecisionConfiguration.Should().BeFalse();
+
+            await authority.MutateAsync(
+                project.Id,
+                0,
+                ProjectMutationPatch.FlowOnly(partialFlow));
+
+            var persisted = JsonSerializer.Deserialize<OperatorFlowDto>(flowStorage.FlowJson!, JsonOptions)!;
+            persisted.Name.Should().Be("renamed-flow");
+            persisted.DecisionConfiguration.Should().NotBeNull();
+            persisted.DecisionConfiguration!.FinalDecisionBinding.Should().NotBeNull();
+            persisted.DecisionConfiguration.FinalDecisionBinding!.TrueMeansOk.Should().BeFalse();
+        }
+        finally
+        {
+            ResetAndDelete(root);
+        }
+    }
+
+    private static OperatorFlowDto CreateFlowWithDecision(string name, bool trueMeansOk)
+    {
+        var opId = Guid.NewGuid();
+        var portId = Guid.NewGuid();
+        return new OperatorFlowDto
+        {
+            Name = name,
+            Operators =
+            [
+                new OperatorDto
+                {
+                    Id = opId,
+                    Name = "Judge",
+                    Type = OperatorType.ResultJudgment,
+                    OutputPorts =
+                    [
+                        new PortDto
+                        {
+                            Id = portId,
+                            Name = "IsOk",
+                            Direction = PortDirection.Output,
+                            DataType = PortDataType.Boolean
+                        }
+                    ]
+                }
+            ],
+            Connections = [],
+            DecisionConfiguration = new DecisionConfiguration
+            {
+                FinalDecisionBinding = new FinalDecisionBinding
+                {
+                    SourceOperatorId = opId,
+                    SourceOutputPortId = portId,
+                    SourceOutputName = "IsOk",
+                    DataType = DecisionValueType.Boolean,
+                    Rule = DecisionInterpretationRule.Boolean,
+                    TrueMeansOk = trueMeansOk
+                }
+            }
+        };
     }
 
     private static async Task<MutationOutcome> CaptureAsync(Func<Task<ProjectMutationResult>> mutation)

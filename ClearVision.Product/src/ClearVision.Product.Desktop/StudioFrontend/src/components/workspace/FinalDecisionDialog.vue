@@ -7,8 +7,8 @@ import UiButton from '@/components/ui/UiButton.vue';
 import type { OperatorMetadata, ProjectFlowData } from '@/types/studio';
 import {
   buildDecisionConfigurationDto, buildValidateDecisionRequest, createBindingFromCandidate,
-  extractDecisionOutputCandidates, getDecisionCandidateKey, normalizeDecisionConfiguration,
-  normalizeValidateDecisionResponse,
+  extractDecisionOutputCandidates, getDecisionCandidateKey, getDefaultRuleForValueType,
+  normalizeDecisionConfiguration, normalizeValidateDecisionResponse,
   type DecisionComparator, type DecisionConfigurationDto, type DecisionOutputCandidate,
   type DecisionRuleKind, type DecisionValidationIssue, type FinalDecisionBindingDto,
   type MissingDecisionPolicy, type ValidateDecisionConfigurationResponse,
@@ -86,6 +86,7 @@ const validating = ref(false);
 const validationResult = ref<ValidateDecisionConfigurationResponse | null>(null);
 const requestError = ref('');
 let validationSeq = 0;
+let prefetchSeq = 0;
 
 const localCandidates = computed(() => extractDecisionOutputCandidates(props.flow, props.operatorMap));
 const candidates = computed(() => (serverCandidates.value !== null ? serverCandidates.value : localCandidates.value));
@@ -96,9 +97,20 @@ const matchedCandidate = computed<DecisionOutputCandidate | null>(() => {
   const targetKey = getDecisionCandidateKey(b.sourceOperatorId, b.sourceOutputPortId, b.sourceOutputName);
   const byKey = candidates.value.find((c) => getDecisionCandidateKey(c.operatorId, c.outputPortId, c.outputName) === targetKey);
   if (byKey) return byKey;
+  if (b.sourceOutputPortId) return null;
   const opLower = b.sourceOperatorId.toLowerCase();
   const outLower = (b.sourceOutputName ?? '').toLowerCase();
   return candidates.value.find((c) => c.operatorId.toLowerCase() === opLower && c.outputName.toLowerCase() === outLower) ?? null;
+});
+
+const allowedRuleOptions = computed<ReadonlyArray<{ value: DecisionRuleKind; label: string }>>(() => {
+  const b = bindingDraft.value;
+  if (!b) return RULE_OPTIONS;
+  const expectedRule = matchedCandidate.value?.rule ?? getDefaultRuleForValueType(b.dataType);
+  const allowed = RULE_OPTIONS.filter((opt) => opt.value === expectedRule);
+  if (allowed.some((opt) => opt.value === b.rule)) return allowed;
+  const current = RULE_OPTIONS.find((opt) => opt.value === b.rule);
+  return current ? [...allowed, { value: current.value, label: `${current.label}（不兼容）` }] : allowed;
 });
 
 const selectedCandidateKey = computed(() =>
@@ -148,6 +160,26 @@ function syncFromProps(): void {
   requestError.value = '';
   validating.value = false;
   validationSeq += 1;
+  prefetchSeq += 1;
+}
+
+async function prefetchEligibleOutputs(): Promise<void> {
+  if (!props.flow || !Array.isArray(props.flow.operators) || props.flow.operators.length === 0) {
+    serverCandidates.value = [];
+    return;
+  }
+  const seq = ++prefetchSeq;
+  const activeValidation = validationSeq;
+  try {
+    const payload = buildValidateDecisionRequest(props.flow, currentConfiguration.value);
+    const raw = await apiClient.post<unknown>('/inspection/decision-configuration/validate', payload);
+    if (seq !== prefetchSeq || activeValidation !== validationSeq || !props.open) return;
+    const normalized = normalizeValidateDecisionResponse(raw);
+    if (normalized.eligibleOutputs !== null) serverCandidates.value = normalized.eligibleOutputs;
+  } catch (err) {
+    if (seq !== prefetchSeq) return;
+    if (isStaleSessionError(err)) emit('update:open', false);
+  }
 }
 
 watch(
@@ -155,8 +187,10 @@ watch(
   (isOpen) => {
     if (isOpen) {
       syncFromProps();
+      void prefetchEligibleOutputs();
     } else {
       validationSeq += 1;
+      prefetchSeq += 1;
       validating.value = false;
     }
   },
@@ -357,11 +391,11 @@ async function handleApply(): Promise<void> {
                 <span class="font-mono text-xs text-fg-subtle">输出类型：{{ bindingDraft.dataType }}</span>
               </div>
               <select
-                id="decision-rule-select" :value="bindingDraft.rule" :disabled="readOnly || validating"
+                id="decision-rule-select" :value="bindingDraft.rule" :disabled="readOnly || validating || allowedRuleOptions.length <= 1"
                 data-testid="decision-rule-select" :class="SELECT_SM_CLASS"
                 @change="handleRuleChange(($event.target as HTMLSelectElement).value as DecisionRuleKind)"
               >
-                <option v-for="opt in RULE_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+                <option v-for="opt in allowedRuleOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
               </select>
             </div>
 

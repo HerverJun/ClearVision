@@ -98,8 +98,9 @@ public sealed class ProjectMutationAuthority
         var flowChanged = false;
         if (patch.Flow.IsSpecified)
         {
-            var explicitFlow = CloneFlow(
-                patch.Flow.Value ?? throw new InvalidOperationException("PMU006: flow patch cannot be null."));
+            var incomingFlow = patch.Flow.Value ?? throw new InvalidOperationException("PMU006: flow patch cannot be null.");
+            var hasExplicitDecisionConfiguration = incomingFlow.HasDecisionConfiguration;
+            var explicitFlow = CloneFlow(incomingFlow);
             explicitFlow.Id = project.Id;
             if (string.IsNullOrWhiteSpace(explicitFlow.Name))
             {
@@ -108,8 +109,11 @@ public sealed class ProjectMutationAuthority
                     : (!string.IsNullOrWhiteSpace(project.Flow?.Name) ? project.Flow.Name : "MainFlow");
             }
 
-            explicitFlow.DecisionConfiguration ??=
-                authoritativeFlow?.DecisionConfiguration ?? project.Flow?.DecisionConfiguration;
+            if (!hasExplicitDecisionConfiguration && explicitFlow.DecisionConfiguration == null)
+            {
+                explicitFlow.DecisionConfiguration =
+                    authoritativeFlow?.DecisionConfiguration ?? project.Flow?.DecisionConfiguration;
+            }
             nextFlow = prepareExplicitFlow == null
                 ? explicitFlow
                 : prepareExplicitFlow(explicitFlow, nextSchema);

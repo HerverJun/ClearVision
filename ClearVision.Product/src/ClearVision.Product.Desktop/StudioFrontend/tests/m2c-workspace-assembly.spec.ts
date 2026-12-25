@@ -2,13 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { defineComponent, h, nextTick, ref } from 'vue';
+import { defineComponent, h, nextTick, ref, watch } from 'vue';
 import { syncApiSessionBinding } from '@/lib/apiClient';
 import { Capabilities } from '@/lib/permissions';
 import { STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
 import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
 import WorkspaceView from '@/views/WorkspaceView.vue';
+import FinalDecisionDialog from '@/components/workspace/FinalDecisionDialog.vue';
 import TemplateLibraryDialog from '@/components/workspace/TemplateLibraryDialog.vue';
 import ParameterRecommendBar from '@/components/workspace/ParameterRecommendBar.vue';
 import WireSequenceAssistBar from '@/components/workspace/WireSequenceAssistBar.vue';
@@ -40,7 +41,12 @@ const NPOINT_NODE: FlowOperatorNode = {
   id: 'op-npt', name: 'N点标定', type: 'NPointCalibration', x: 240, y: 260, isEnabled: true,
   inputPorts: [], outputPorts: [], parameters: [{ name: 'PointPairs', value: '[]' }],
 };
-const INITIAL_FLOW: ProjectFlowData = { name: 'MainFlow', operators: [UPSTREAM_NODE, JUDGE_NODE, THRESHOLD_NODE], connections: [] };
+const INITIAL_FLOW: ProjectFlowData = {
+  name: 'MainFlow',
+  operators: [UPSTREAM_NODE, JUDGE_NODE, THRESHOLD_NODE],
+  connections: [],
+  decisionConfiguration: { finalDecisionBinding: null, missingDecisionPolicy: 'Invalid' },
+};
 const TEMPLATE_FLOW: ProjectFlowData = {
   name: 'TemplateFlow',
   operators: [{ id: 'tpl-op-1', name: '模板节点', type: 'Thresholding', x: 140, y: 140, isEnabled: true, parameters: [] }],
@@ -55,7 +61,12 @@ describe('M2C-B: WorkspaceView 总装接线与参数回写契约', () => {
     name: 'FlowCanvasHost',
     props: { flow: { type: Object, default: null }, operatorMap: { type: Object, default: null }, readOnly: Boolean },
     setup(props, { expose }) {
-      expose({ serializeFlow: serializeSpy, patchNodeParameters: patchSpy, fitToView: vi.fn(), addOperator: vi.fn(), setDecisionConfiguration: vi.fn(), setGlobalVariableSchema: vi.fn() });
+      const syncedFlow = ref<ProjectFlowData | null>(null);
+      watch(() => props.flow, (next) => { syncedFlow.value = (next as ProjectFlowData | null) ?? null; });
+      expose({
+        serializeFlow: () => syncedFlow.value ?? serializeSpy(),
+        patchNodeParameters: patchSpy, fitToView: vi.fn(), addOperator: vi.fn(), setDecisionConfiguration: vi.fn(), setGlobalVariableSchema: vi.fn(),
+      });
       return () => h('div', { 'data-testid': 'flow-canvas-stub', 'data-op-count': props.flow?.operators?.length ?? 0 });
     },
   });
@@ -94,12 +105,12 @@ describe('M2C-B: WorkspaceView 总装接线与参数回写契约', () => {
     document.body.innerHTML = '';
   });
 
-  async function mountWorkspace() {
+  async function mountWorkspace(path = '/projects/p-asm/workspace') {
     const host = document.createElement('div');
     host.id = 'studio-topbar-actions';
     document.body.appendChild(host);
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/projects/:id/workspace', name: 'workspace', component: WorkspaceView }] });
-    await router.push('/projects/p-asm/workspace');
+    await router.push(path);
     await router.isReady();
     const wrapper = mount({ template: '<router-view />' }, {
       attachTo: document.body,
@@ -110,7 +121,7 @@ describe('M2C-B: WorkspaceView 总装接线与参数回写契约', () => {
     return wrapper;
   }
 
-  it('套用模板无确认弹窗、更新画布 flow 且显式标脏 workspace.dirty === true', async () => {
+  it('套用模板无确认弹窗、更新画布 flow 且显式标脏并同步清空旧 decisionConfiguration', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm');
     const wrapper = await mountWorkspace();
     const workspace = useWorkspaceStore();
@@ -125,7 +136,18 @@ describe('M2C-B: WorkspaceView 总装接线与参数回写契约', () => {
     expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
     expect(workspace.dirty).toBe(true);
     expect(workspace.selectedNode).toBeNull();
-    expect(wrapper.findComponent(FlowCanvasHostStub).props('flow')).toEqual(TEMPLATE_FLOW);
+    expect(workspace.currentProject?.flow?.decisionConfiguration).toBeNull();
+    expect(wrapper.findComponent(FlowCanvasHostStub).props('flow')).toEqual({ ...TEMPLATE_FLOW, decisionConfiguration: null });
+    wrapper.unmount();
+  });
+
+  it('携带 ?dialog=finalDecision 进入工作台时等待画布同步后再打开弹窗，不覆盖为空画布', async () => {
+    serializeSpy.mockReturnValue({ operators: [], connections: [], decisionConfiguration: null });
+    const wrapper = await mountWorkspace('/projects/p-asm/workspace?dialog=finalDecision');
+    const dialog = wrapper.findComponent(FinalDecisionDialog);
+    expect(dialog.props('open')).toBe(true);
+    expect(dialog.props('flow')?.operators).toHaveLength(3);
+    expect(dialog.props('decisionConfiguration')).toEqual(INITIAL_FLOW.decisionConfiguration);
     wrapper.unmount();
   });
 

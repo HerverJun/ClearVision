@@ -919,6 +919,13 @@ public sealed class ProjectSaveCoordinator
         await InjectFailureAsync(ProjectSaveFailurePoint.BeforeProjectApply, manifest);
         if (project.PersistenceRevision == manifest.FromRevision)
         {
+            OperatorFlow? stagedFlow = null;
+            if (manifest.Participants.Contains(ProjectSaveParticipant.Flow))
+            {
+                var stagedFlowJson = await File.ReadAllTextAsync(Path.Combine(saveDirectory, FlowFileName), Encoding.UTF8);
+                TryDeserializeFlowEntity(stagedFlowJson, out stagedFlow);
+            }
+
             var originalName = project.Name;
             var originalDescription = project.Description;
             var originalGlobalVariables = project.GlobalVariables;
@@ -928,10 +935,20 @@ public sealed class ProjectSaveCoordinator
                 project.UpdateInfo(projectCandidate.Name, projectCandidate.Description);
                 project.UpdateGlobalVariables(projectCandidate.GlobalVariables);
                 project.SetPersistenceRevision(manifest.ToRevision);
+                if (stagedFlow != null)
+                {
+                    project.StageFlowDatabaseSync(stagedFlow);
+                }
+
                 await _projectRepository.UpdateAsync(project);
+                if (project.HasPendingFlowDatabaseSync)
+                {
+                    project.ApplyPendingFlowSyncInMemory();
+                }
             }
             catch
             {
+                project.ClearPendingFlowDatabaseSync();
                 project.UpdateInfo(originalName, originalDescription);
                 project.UpdateGlobalVariables(originalGlobalVariables);
                 project.SetPersistenceRevision(originalRevision);
@@ -1475,6 +1492,32 @@ public sealed class ProjectSaveCoordinator
     private static T DeserializeFile<T>(string path) =>
         JsonSerializer.Deserialize<T>(File.ReadAllText(path, Encoding.UTF8), JsonOptions)
         ?? throw new InvalidOperationException($"Unable to deserialize '{path}'.");
+
+    private static bool TryDeserializeFlowEntity(string flowJson, out OperatorFlow? flow)
+    {
+        flow = null;
+        if (string.IsNullOrWhiteSpace(flowJson))
+        {
+            return false;
+        }
+
+        try
+        {
+            var dto = JsonSerializer.Deserialize<OperatorFlowDto>(flowJson, JsonOptions);
+            if (dto == null)
+            {
+                return false;
+            }
+
+            dto.Name ??= string.Empty;
+            flow = dto.ToEntity();
+            return true;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
+        {
+            return false;
+        }
+    }
 
     private static string ComputeSha256(byte[] bytes)
     {

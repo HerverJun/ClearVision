@@ -85,6 +85,16 @@ public class Operator : Entity
     /// </summary>
     public Guid ProjectId { get; private set; }
 
+    public void AssignProject(Guid projectId)
+    {
+        if (projectId == Guid.Empty)
+        {
+            throw new ArgumentException("项目ID不能为空", nameof(projectId));
+        }
+
+        ProjectId = projectId;
+    }
+
     [JsonConstructor]
     private Operator()
     {

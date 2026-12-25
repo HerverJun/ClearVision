@@ -197,15 +197,36 @@ export function estimateBase64ByteLength(rawBase64: string): number {
   return Math.max(0, Math.floor((payload.length * 3) / 4) - (payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0));
 }
 
+function formatAdmissionViolation(raw: unknown): string | null {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return trimmed || null;
+  }
+  if (!raw || typeof raw !== 'object') {
+    return raw === null || raw === undefined ? null : String(raw);
+  }
+  const rec = raw as Record<string, unknown>;
+  const reason = readStr(rec, 'reason', 'Reason', 'message', 'Message');
+  const code = readStr(rec, 'code', 'Code');
+  const operatorName = readStr(rec, 'operatorName', 'OperatorName');
+  const prefix = operatorName ? `[${operatorName}] ` : '';
+  if (reason) return `${prefix}${reason}`;
+  if (code) return `${prefix}${code}`;
+  return null;
+}
+
 export function extractConfigureFinalDecisionPrompt(error: unknown): FinalDecisionActionPrompt | null {
   if (!(error instanceof ApiError) || error.status !== 400) return null;
   const payload = asRec(error.payload);
   if ((readStr(payload, 'action', 'Action') ?? '') !== 'ConfigureFinalDecision') return null;
   const rawViolations = payload.violations ?? payload.Violations;
+  const violations = Array.isArray(rawViolations)
+    ? rawViolations.map(formatAdmissionViolation).filter((item): item is string => Boolean(item))
+    : [];
   return {
     required: true,
     code: readStr(payload, 'code', 'Code') ?? error.code,
     message: readStr(payload, 'error', 'Error') ?? error.message ?? '请在流程的「最终判定」中设置 OK / NG 条件后再运行',
-    violations: Array.isArray(rawViolations) ? rawViolations.map((v) => String(v)) : [],
+    violations,
   };
 }

@@ -83,6 +83,29 @@ describe('M2C-A: 流程模板转换、单次建工程与工站运行包导出', 
     expect(p2.find((p) => p.name === 'Confidence')?.value).toBe(0.25);
     expect(p2.find((p) => p.name === 'EnableInternalNms')?.value).toBe(true);
     expect((op3.inputPorts as Array<Record<string, unknown>>).some((p) => p.name === 'ExtraInput')).toBe(true);
+    expect(flow.decisionConfiguration).toBeNull();
+
+    const remapped = convertTemplateToCanvasFlow(
+      {
+        operators: [{ tempId: 'op_1', operatorType: 'ImageAcquisition', displayName: '采集' }],
+        connections: [],
+        decisionConfiguration: {
+          finalDecisionBinding: { sourceOperatorId: 'op_1', sourceOutputName: 'image', dataType: 'Boolean', rule: 'Boolean', trueMeansOk: true },
+          missingDecisionPolicy: 'Invalid',
+        },
+      },
+      OP_METADATA,
+      () => `r-${++seq}`
+    );
+    const remappedOp = remapped.operators[0] as Record<string, unknown>;
+    const remappedPort = (remappedOp.outputPorts as Array<Record<string, unknown>>)[0];
+    expect(remapped.decisionConfiguration).toEqual({
+      finalDecisionBinding: {
+        sourceOperatorId: remappedOp.id, sourceOutputPortId: remappedPort.id, sourceOutputName: 'Image',
+        dataType: 'Boolean', rule: 'Boolean', trueMeansOk: true,
+      },
+      missingDecisionPolicy: 'Invalid',
+    });
 
     const passthrough = convertTemplateToCanvasFlow(CUSTOM_TEMPLATE, OP_METADATA);
     expect(passthrough).toEqual(CANVAS_FLOW);

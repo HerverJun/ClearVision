@@ -4,6 +4,7 @@
 
 namespace ClearVision.Product.Application.DTOs;
 
+using System.Text.Json.Serialization;
 using ClearVision.Product.Core.Decisions;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -35,7 +36,20 @@ public class OperatorFlowDto
     /// </summary>
     public List<OperatorConnectionDto> Connections { get; set; } = new();
 
-    public DecisionConfiguration? DecisionConfiguration { get; set; }
+    private DecisionConfiguration? _decisionConfiguration;
+
+    public DecisionConfiguration? DecisionConfiguration
+    {
+        get => _decisionConfiguration;
+        set
+        {
+            _decisionConfiguration = value;
+            HasDecisionConfiguration = true;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasDecisionConfiguration { get; private set; }
 
     /// <summary>
     /// 转换为实体对象
@@ -127,7 +141,20 @@ public class UpdateFlowRequest
 
     public long? ExpectedPersistenceRevision { get; set; }
 
-    public DecisionConfiguration? DecisionConfiguration { get; set; }
+    private DecisionConfiguration? _decisionConfiguration;
+
+    public DecisionConfiguration? DecisionConfiguration
+    {
+        get => _decisionConfiguration;
+        set
+        {
+            _decisionConfiguration = value;
+            HasDecisionConfiguration = true;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasDecisionConfiguration { get; private set; }
 
     public List<OperatorDto> Operators { get; set; } = new();
     public List<OperatorConnectionDto> Connections { get; set; } = new();

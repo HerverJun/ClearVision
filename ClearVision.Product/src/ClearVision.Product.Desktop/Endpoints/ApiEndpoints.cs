@@ -570,15 +570,22 @@ public static class ApiEndpoints
     {
         app.MapPost("/api/inspection/decision-configuration/validate", (OperatorFlowDto request) =>
         {
-            var flow = request.ToEntity();
-            var issues = FinalDecisionResolver.Validate(flow);
-            var candidates = FinalDecisionConfigurationCatalog.GetEligibleOutputs(flow);
-            return Results.Ok(new
+            try
             {
-                IsValid = issues.Count == 0,
-                Issues = issues,
-                EligibleOutputs = candidates
-            });
+                var flow = BuildDecisionValidationFlow(request);
+                var issues = FinalDecisionResolver.Validate(flow);
+                var candidates = FinalDecisionConfigurationCatalog.GetEligibleOutputs(flow);
+                return Results.Ok(new
+                {
+                    IsValid = issues.Count == 0,
+                    Issues = issues,
+                    EligibleOutputs = candidates
+                });
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+            {
+                return Results.BadRequest(new { Error = ex.Message });
+            }
         });
 
         // 执行检测
@@ -1838,6 +1845,72 @@ public static class ApiEndpoints
 
     private static string GetImageResponseContentType(byte[] imageData) =>
         InspectionImageFormatDetector.GuessContentType(imageData);
+
+    private static OperatorFlow BuildDecisionValidationFlow(OperatorFlowDto? request)
+    {
+        if (request == null)
+        {
+            throw new InvalidOperationException("DECISION_FLOW_REQUIRED: Request body is required.");
+        }
+
+        var flow = new OperatorFlow(string.IsNullOrWhiteSpace(request.Name) ? "ValidationFlow" : request.Name)
+        {
+            DecisionConfiguration = request.DecisionConfiguration
+        };
+
+        var seenIds = new HashSet<Guid>();
+        foreach (var op in request.Operators ?? new List<OperatorDto>())
+        {
+            if (op == null)
+            {
+                throw new InvalidOperationException("Operator entry cannot be null.");
+            }
+
+            if (op.Id == Guid.Empty)
+            {
+                throw new InvalidOperationException("Operator id cannot be empty.");
+            }
+
+            if (!seenIds.Add(op.Id))
+            {
+                throw new InvalidOperationException($"Duplicate operator id '{op.Id}'.");
+            }
+
+            var canonicalType = OperatorTypeAliasResolver.Resolve(op.Type);
+            var operatorName = string.IsNullOrWhiteSpace(op.Name) ? canonicalType.ToString() : op.Name;
+            var operatorEntity = new Operator(op.Id, operatorName, canonicalType, op.X, op.Y);
+            if (!op.IsEnabled)
+            {
+                operatorEntity.Disable();
+            }
+
+            foreach (var port in op.InputPorts ?? new List<PortDto>())
+            {
+                if (port == null || string.IsNullOrWhiteSpace(port.Name))
+                {
+                    continue;
+                }
+
+                operatorEntity.LoadInputPort(port.Id, port.Name, port.DataType, port.IsRequired);
+            }
+
+            foreach (var port in op.OutputPorts ?? new List<PortDto>())
+            {
+                if (port == null || string.IsNullOrWhiteSpace(port.Name))
+                {
+                    continue;
+                }
+
+                operatorEntity.LoadOutputPort(port.Id, port.Name, port.DataType);
+            }
+
+            flow.AddOperator(operatorEntity);
+        }
+
+        // 决策配置校验与候选端口提取仅依赖算子与输出端口定义，故意跳过 Connections，
+        // 避免画布草稿阶段存在悬空或不完备连线时阻断最终判定配置弹窗。
+        return flow;
+    }
 
     private static bool TryDecodeImageUpload(
         string? dataBase64,

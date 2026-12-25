@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import { AlertTriangle } from 'lucide-vue-next';
@@ -153,7 +153,12 @@ function handleApplyDecisionConfiguration(config: DecisionConfigurationDto | nul
 
 function handleApplyTemplateFlow(payload: { template: FlowTemplateDto; flow: ProjectFlowData }): void {
   const clonedFlow = structuredClone(payload.flow);
+  const nextDecisionConfig = Object.prototype.hasOwnProperty.call(clonedFlow, 'decisionConfiguration')
+    ? (clonedFlow.decisionConfiguration ?? null)
+    : null;
+  clonedFlow.decisionConfiguration = nextDecisionConfig;
   canvasFlow.value = clonedFlow;
+  workspace.setDecisionConfiguration(nextDecisionConfig);
   workspace.resetPreviewSession();
   workspace.setSelectedNode(null);
   const removedBindings = cleanBindingsForTemplateFlow(clonedFlow);
@@ -192,6 +197,8 @@ async function loadProject(id: string): Promise<void> {
     if (seq !== loadSequence || !detail) return;
     canvasFlow.value = detail.flow ? structuredClone(detail.flow) : { operators: [], connections: [] };
     if (route.query.dialog === 'finalDecision') {
+      await nextTick();
+      if (seq !== loadSequence || !workspace.currentProject) return;
       openSnapshotDialog('finalDecision');
       void router.replace({ name: 'workspace', params: { id } });
     }

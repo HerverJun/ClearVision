@@ -119,23 +119,35 @@ describe('M2-A Slice 4: FinalDecisionDialog & decision configuration contracts',
     });
   });
 
-  it('blocks apply on validate failure, emits DTO on success, and keeps missingDecisionPolicy when cleared', async () => {
-    const postedUrls: string[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      postedUrls.push(String(input));
+  it('prefetches eligibleOutputs on open, locks rule to contract, blocks apply on error, and keeps policy on clear', async () => {
+    const postedBodies: Array<{ decisionConfiguration: DecisionConfigurationDto | null }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { decisionConfiguration: DecisionConfigurationDto | null };
+      postedBodies.push(body);
       const b = body.decisionConfiguration?.finalDecisionBinding;
+      const eligibleOutputs = [
+        { operatorId: OP_BLOB, operatorName: 'Blob 分析', outputPortId: PORT_COUNT, outputName: 'BlobCount', dataType: 'Integer', rule: 'NumericComparison' },
+        { operatorId: OP_JUDGE, operatorName: '结果判定', outputPortId: PORT_IS_OK, outputName: 'IsOk', dataType: 'Boolean', rule: 'Boolean', defaultTrueMeansOk: false },
+      ];
       if (b?.rule === 'NumericComparison' && (!b.comparator || b.threshold === null || b.threshold === undefined)) {
-        return jsonRes({ isValid: false, issues: [{ code: 'DECISION_NUMERIC_COMPARISON_REQUIRED', message: 'Comparator and threshold required.' }] });
+        return jsonRes({ isValid: false, issues: [{ code: 'DECISION_NUMERIC_COMPARISON_REQUIRED', message: 'Comparator and threshold required.' }], eligibleOutputs });
       }
-      return jsonRes({ isValid: true, issues: [] });
+      return jsonRes({ isValid: true, issues: [], eligibleOutputs });
     }));
 
     const wrapper = mount(FinalDecisionDialog, {
       attachTo: document.body,
       props: { open: true, projectId: 'proj-1', decisionConfiguration: null, flow: createSampleFlow(), operatorMap: createOperatorMap() },
     });
-    await nextTick();
+    await flushPromises();
+    expect(postedBodies).toHaveLength(1);
+    expect(byTestId('decision-validation-status')).toBeNull();
+    const optionTexts = Array.from(byTestId<HTMLSelectElement>('decision-source-select')!.options).map((o) => o.textContent?.trim());
+    expect(optionTexts.some((t) => t?.includes('JudgmentResult'))).toBe(false);
+
+    await setControl('decision-source-select', getDecisionCandidateKey(OP_JUDGE, PORT_IS_OK, 'IsOk'));
+    expect(byTestId<HTMLSelectElement>('decision-boolean-select')!.value).toBe('false');
+    expect(byTestId<HTMLSelectElement>('decision-rule-select')!.disabled).toBe(true);
 
     await setControl('decision-source-select', getDecisionCandidateKey(OP_BLOB, PORT_COUNT, 'BlobCount'));
     await setControl('decision-missing-policy-select', 'Invalid');
@@ -148,10 +160,6 @@ describe('M2-A Slice 4: FinalDecisionDialog & decision configuration contracts',
     await setControl('decision-threshold-input', '3', 'input');
     byTestId<HTMLButtonElement>('decision-apply-btn')!.click();
     await flushPromises();
-    expect(postedUrls).toEqual([
-      'http://localhost:5000/api/inspection/decision-configuration/validate',
-      'http://localhost:5000/api/inspection/decision-configuration/validate',
-    ]);
     expect(wrapper.emitted('apply')?.[0]).toEqual([{
       finalDecisionBinding: { sourceOperatorId: OP_BLOB, sourceOutputPortId: PORT_COUNT, sourceOutputName: 'BlobCount', dataType: 'Integer', rule: 'NumericComparison', comparator: 'GreaterThanOrEqual', threshold: 3 },
       missingDecisionPolicy: 'Invalid',
@@ -161,9 +169,13 @@ describe('M2-A Slice 4: FinalDecisionDialog & decision configuration contracts',
     await wrapper.setProps({ open: false });
     await wrapper.setProps({
       open: true,
-      decisionConfiguration: { finalDecisionBinding: { sourceOperatorId: OP_JUDGE, sourceOutputPortId: PORT_IS_OK, sourceOutputName: 'IsOk', dataType: 'Boolean', rule: 'Boolean', trueMeansOk: true }, missingDecisionPolicy: 'NotApplicable' },
+      decisionConfiguration: { finalDecisionBinding: { sourceOperatorId: OP_JUDGE, sourceOutputPortId: '99999999-aaaa-aaaa-aaaa-aaaaaaaaaaaa', sourceOutputName: 'IsOk', dataType: 'Boolean', rule: 'Boolean', trueMeansOk: true }, missingDecisionPolicy: 'NotApplicable' },
     });
-    await nextTick();
+    await flushPromises();
+    expect(byTestId('decision-orphaned-notice')).not.toBeNull();
+    expect(byTestId<HTMLSelectElement>('decision-source-select')!.value).toBe('');
+    await setControl('decision-source-select', getDecisionCandidateKey(OP_JUDGE, PORT_IS_OK, 'IsOk'));
+    expect(byTestId('decision-orphaned-notice')).toBeNull();
     byTestId<HTMLButtonElement>('decision-clear-btn')!.click();
     await nextTick();
     byTestId<HTMLButtonElement>('decision-apply-btn')!.click();
@@ -173,6 +185,7 @@ describe('M2-A Slice 4: FinalDecisionDialog & decision configuration contracts',
   });
 
   it('disables editing controls and apply button in readOnly mode', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ isValid: true, issues: [], eligibleOutputs: null })));
     const wrapper = mount(FinalDecisionDialog, {
       attachTo: document.body,
       props: {
@@ -180,7 +193,7 @@ describe('M2-A Slice 4: FinalDecisionDialog & decision configuration contracts',
         decisionConfiguration: { finalDecisionBinding: { sourceOperatorId: OP_JUDGE, sourceOutputPortId: PORT_RESULT, sourceOutputName: 'JudgmentResult', dataType: 'String', rule: 'StringMap', okValue: 'OK', ngValue: 'NG' }, missingDecisionPolicy: 'Undetermined' },
       },
     });
-    await nextTick();
+    await flushPromises();
     expect(byTestId('decision-readonly-badge')).not.toBeNull();
     for (const id of ['decision-source-select', 'decision-rule-select', 'decision-ok-value-input', 'decision-missing-policy-select', 'decision-clear-btn', 'decision-apply-btn']) {
       expect((byTestId<HTMLButtonElement>(id))!.disabled).toBe(true);
