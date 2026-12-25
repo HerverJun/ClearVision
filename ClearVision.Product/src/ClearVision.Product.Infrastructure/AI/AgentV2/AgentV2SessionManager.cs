@@ -4,6 +4,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using ClearVision.Product.Core.Cameras;
+using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Infrastructure.Services;
@@ -507,6 +509,9 @@ public sealed class AgentV2SessionManager
                 var executionService = scope.ServiceProvider.GetRequiredService<IFlowExecutionService>();
                 var executors = scope.ServiceProvider.GetServices<IOperatorExecutor>();
                 var flowLinter = scope.ServiceProvider.GetService<FlowLinter>();
+                var commProfileService = scope.ServiceProvider.GetService<ICommunicationProfileService>();
+                var cameraManager = scope.ServiceProvider.GetService<ICameraManager>();
+                var deviceCatalog = new AgentV2DeviceCatalogProvider(commProfileService, cameraManager);
 
                 managed.State.ActiveProgressSink = ev =>
                 {
@@ -596,7 +601,11 @@ public sealed class AgentV2SessionManager
                 var clampedMaxIterations = Math.Clamp(maxToolIterations, 1, AgentV2ChatClientFactory.MaxAllowedToolIterations);
                 var tracker = new AgentV2TurnExecutionTracker(clampedMaxIterations);
                 activeTracker = tracker;
-                var draftBuilder = new AgentV2FlowDraftBuilder(_operatorFactory, executors, flowLinter);
+                var draftBuilder = new AgentV2FlowDraftBuilder(
+                    _operatorFactory,
+                    executors,
+                    flowLinter,
+                    deviceCatalog.ValidateCameraBinding);
 
                 // 4. 确保 ChatClientAgent 与 AgentSession 就绪（同工程同模型复用，切工程或切模型重置）
                 var (agent, modelSwitched) = await managed.EnsureAgentAsync(
@@ -606,7 +615,8 @@ public sealed class AgentV2SessionManager
                     draftBuilder,
                     clampedMaxIterations,
                     tracker,
-                    linkedCts.Token);
+                    linkedCts.Token,
+                    deviceCatalog);
 
                 var messageContents = new List<AIContent>();
                 var hadConversationResetNotice = managed.ConsumeConversationResetNotice();
@@ -1409,7 +1419,8 @@ public sealed class AgentV2SessionManager
             AgentV2FlowDraftBuilder draftBuilder,
             int maxToolIterations,
             AgentV2TurnExecutionTracker tracker,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            AgentV2DeviceCatalogProvider? deviceCatalogProvider = null)
         {
             var fingerprint = $"{modelConfig.Id}|{modelConfig.Model}|{modelConfig.BaseUrl}|{AiModelConfig.NormalizeWireApi(modelConfig.WireApi)}|{modelConfig.UpdatedAt:O}";
             var modelSwitched = !string.IsNullOrEmpty(_boundModelFingerprint) &&
@@ -1427,7 +1438,12 @@ public sealed class AgentV2SessionManager
                 tracker: tracker);
 
             var sandboxRunner = new AgentV2SandboxRunner(executionService);
-            var tools = new AgentV2VisionTools(operatorFactory, draftBuilder, sandboxRunner, State);
+            var tools = new AgentV2VisionTools(
+                operatorFactory,
+                draftBuilder,
+                sandboxRunner,
+                State,
+                deviceCatalogProvider: deviceCatalogProvider);
 
             Agent = new ChatClientAgent(
                 chatClient,

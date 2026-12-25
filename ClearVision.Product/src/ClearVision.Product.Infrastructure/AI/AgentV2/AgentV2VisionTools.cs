@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
 using Microsoft.Extensions.AI;
@@ -8,11 +9,18 @@ using Microsoft.Extensions.AI;
 namespace ClearVision.Product.Infrastructure.AI.AgentV2;
 
 /// <summary>
-/// 视觉工具集（共 7 个精简工具，注册名为 PascalCase 方法名）：
+/// 视觉工具集（共 9 个精简工具，注册名为 PascalCase 方法名）：
 /// 通过 AIFunctionFactory.Create 直接暴露给 Microsoft.Agents.AI ChatClientAgent。
 /// </summary>
 public sealed class AgentV2VisionTools
 {
+    private const ExecutionSideEffect IoNodeSideEffects =
+        ExecutionSideEffect.DeviceRead |
+        ExecutionSideEffect.DeviceWrite |
+        ExecutionSideEffect.NetworkRead |
+        ExecutionSideEffect.NetworkWrite |
+        ExecutionSideEffect.FileWrite;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -24,19 +32,22 @@ public sealed class AgentV2VisionTools
     private readonly AgentV2SandboxRunner _sandboxRunner;
     private readonly AgentV2SessionState _sessionState;
     private readonly Action<AgentV2ProgressEvent>? _onProgress;
+    private readonly AgentV2DeviceCatalogProvider? _deviceCatalogProvider;
 
     public AgentV2VisionTools(
         IOperatorFactory operatorFactory,
         AgentV2FlowDraftBuilder draftBuilder,
         AgentV2SandboxRunner sandboxRunner,
         AgentV2SessionState sessionState,
-        Action<AgentV2ProgressEvent>? onProgress = null)
+        Action<AgentV2ProgressEvent>? onProgress = null,
+        AgentV2DeviceCatalogProvider? deviceCatalogProvider = null)
     {
         _operatorFactory = operatorFactory;
         _draftBuilder = draftBuilder;
         _sandboxRunner = sandboxRunner;
         _sessionState = sessionState;
         _onProgress = onProgress;
+        _deviceCatalogProvider = deviceCatalogProvider;
     }
 
     public IList<AITool> CreateAITools()
@@ -45,12 +56,41 @@ public sealed class AgentV2VisionTools
         [
             AIFunctionFactory.Create(SearchOperators),
             AIFunctionFactory.Create(GetOperatorSpec),
+            AIFunctionFactory.Create(ListConfiguredDevices),
             AIFunctionFactory.Create(GetCurrentFlow),
             AIFunctionFactory.Create(SetFlowDraft),
+            AIFunctionFactory.Create(EditFlowTopology),
             AIFunctionFactory.Create(PatchNodeParameters),
             AIFunctionFactory.Create(RunFlowOnImage),
             AIFunctionFactory.Create(InspectNodeImage)
         ];
+    }
+
+    [Description("查询当前系统已启用的工业设备脱敏目录（相机绑定、PLC Profile 及授权点位、TCP Profile 及允许方向）。严禁暴露物理序列号或内网 IP/端口。涉及相机/PLC/TCP 编排前务必先调用本工具。")]
+    public async Task<string> ListConfiguredDevices(
+        [Description("可选设备类型过滤：all（全部，默认）、camera（相机）、plc（PLC Profile）、tcp（TCP Profile）")]
+        string? deviceType = "all",
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedLabel = string.IsNullOrWhiteSpace(deviceType) ? "all" : deviceType.Trim().ToLowerInvariant();
+        Notify(new AgentV2ProgressEvent(
+            "tool_call",
+            $"list_configured_devices(deviceType={normalizedLabel})",
+            new { tool = "ListConfiguredDevices", label = "查询已配置工业设备目录", detail = normalizedLabel }));
+
+        if (_deviceCatalogProvider == null)
+        {
+            return JsonSerializer.Serialize(new AgentV2DeviceCatalogSnapshot(
+                Success: true,
+                DeviceType: normalizedLabel,
+                Cameras: Array.Empty<AgentV2CameraSummary>(),
+                PlcProfiles: Array.Empty<AgentV2PlcProfileSummary>(),
+                TcpProfiles: Array.Empty<AgentV2TcpProfileSummary>(),
+                Message: "当前运行环境未注入设备目录服务，无法查询已配置的相机/PLC/TCP 设备；如需编排工业设备，请先前往「全局设置」配置并启用后再使用。"), JsonOptions);
+        }
+
+        var snapshot = await _deviceCatalogProvider.GetConfiguredDevicesAsync(deviceType, cancellationToken);
+        return JsonSerializer.Serialize(snapshot, JsonOptions);
     }
 
     private void Notify(AgentV2ProgressEvent ev)
@@ -92,6 +132,31 @@ public sealed class AgentV2VisionTools
             op => op.InputPorts.Concat(op.OutputPorts).ToDictionary(p => p.Id, p => p.Name));
         var lastRun = _sessionState.RunHistory.LastOrDefault();
 
+        object? decisionConfigurationSummary = null;
+        if (flow.DecisionConfiguration?.FinalDecisionBinding is { } finalBinding)
+        {
+            string? resolvedDecisionPort = null;
+            if (finalBinding.SourceOutputPortId.HasValue &&
+                portNames.TryGetValue(finalBinding.SourceOperatorId, out var decisionPorts) &&
+                decisionPorts.TryGetValue(finalBinding.SourceOutputPortId.Value, out var matchedPortName))
+            {
+                resolvedDecisionPort = matchedPortName;
+            }
+            else if (!string.IsNullOrWhiteSpace(finalBinding.SourceOutputName))
+            {
+                resolvedDecisionPort = finalBinding.SourceOutputName.Trim();
+            }
+
+            decisionConfigurationSummary = new
+            {
+                sourceNode = finalBinding.SourceOperatorId != Guid.Empty
+                    ? _sessionState.GetNodeAlias(finalBinding.SourceOperatorId)
+                    : null,
+                sourcePort = resolvedDecisionPort,
+                missingDecisionPolicy = flow.DecisionConfiguration.MissingDecisionPolicy.ToString()
+            };
+        }
+
         return JsonSerializer.Serialize(new
         {
             hasFlow = true,
@@ -109,6 +174,7 @@ public sealed class AgentV2VisionTools
                     errorMessage = lastRun.ErrorMessage
                 },
             hasDecisionConfiguration = flow.DecisionConfiguration != null,
+            decisionConfiguration = decisionConfigurationSummary,
             operatorCount = flow.Operators.Count,
             connectionCount = flow.Connections.Count,
             availableSampleImages = sampleImages,
@@ -119,6 +185,7 @@ public sealed class AgentV2VisionTools
                 name = op.Name,
                 operatorType = op.Type.ToString(),
                 isEnabled = op.IsEnabled,
+                isIoNode = IsIoNode(op),
                 hasMetadata = op.Metadata is { Count: > 0 },
                 parameters = op.Parameters.ToDictionary(p => p.Name, p => p.GetValue())
             }),
@@ -250,11 +317,14 @@ public sealed class AgentV2VisionTools
         }, JsonOptions);
     }
 
-    private static object BuildOperatorSpecDto(OperatorMetadata meta)
+    private object BuildOperatorSpecDto(OperatorMetadata meta)
     {
         var constraintsByParam = meta.ParameterConstraints
             .GroupBy(c => c.Parameter, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+        var defaultOperator = CreateDefaultOperatorForSpec(meta);
+        var sideEffects = FormatSideEffects(ExecutionSideEffectCatalog.GetCapabilities(defaultOperator));
 
         return new
         {
@@ -262,6 +332,7 @@ public sealed class AgentV2VisionTools
             operatorType = meta.Type.ToString(),
             displayName = meta.DisplayName,
             description = meta.Description,
+            sideEffects,
             inputPorts = meta.InputPorts.Select(p => new
             {
                 p.Name,
@@ -277,22 +348,87 @@ public sealed class AgentV2VisionTools
                 dataType = p.DataType.ToString(),
                 p.Description
             }),
-            parameters = meta.Parameters.Select(p => new
+            parameters = meta.Parameters.Select(p =>
             {
-                p.Name,
-                p.DisplayName,
-                p.DataType,
-                p.DefaultValue,
-                p.MinValue,
-                p.MaxValue,
-                p.IsRequired,
-                p.Description,
-                options = p.Options?.Select(o => $"{o.Value}({o.Label})").ToArray(),
-                constraints = constraintsByParam.TryGetValue(p.Name, out var cList)
-                    ? cList.Select(FormatConstraintSummary).ToArray()
-                    : null
+                constraintsByParam.TryGetValue(p.Name, out var cList);
+                var resourceKind = cList?
+                    .Select(c => c.ResourceKind)
+                    .FirstOrDefault(rk => !string.IsNullOrWhiteSpace(rk));
+
+                return new OperatorSpecParameterDto
+                {
+                    Name = p.Name,
+                    DisplayName = p.DisplayName,
+                    DataType = p.DataType,
+                    DefaultValue = p.DefaultValue,
+                    MinValue = p.MinValue,
+                    MaxValue = p.MaxValue,
+                    IsRequired = p.IsRequired,
+                    Description = p.Description,
+                    Options = p.Options?.Select(o => $"{o.Value}({o.Label})").ToArray(),
+                    ResourceKind = string.IsNullOrWhiteSpace(resourceKind) ? null : resourceKind.Trim(),
+                    Constraints = cList != null
+                        ? cList.Select(FormatConstraintSummary).ToArray()
+                        : null
+                };
             })
         };
+    }
+
+    private Operator CreateDefaultOperatorForSpec(OperatorMetadata meta)
+    {
+        try
+        {
+            var created = _operatorFactory.CreateOperator(meta.Type, meta.DisplayName, 0, 0);
+            if (created != null)
+            {
+                return created;
+            }
+        }
+        catch
+        {
+            // 测试中使用最小 Mock IOperatorFactory 时可能未配置 CreateOperator，安全回退到默认骨架算子
+        }
+
+        return new Operator(Guid.NewGuid(), meta.DisplayName, meta.Type, 0, 0);
+    }
+
+    private static string[] FormatSideEffects(ExecutionSideEffect capabilities)
+    {
+        if (capabilities == ExecutionSideEffect.None)
+        {
+            return [nameof(ExecutionSideEffect.None)];
+        }
+
+        var flags = new List<string>();
+        foreach (var flag in Enum.GetValues<ExecutionSideEffect>())
+        {
+            if (flag != ExecutionSideEffect.None && capabilities.HasFlag(flag))
+            {
+                flags.Add(flag.ToString());
+            }
+        }
+
+        return flags.Count > 0 ? flags.ToArray() : [nameof(ExecutionSideEffect.None)];
+    }
+
+    private static bool IsIoNode(Operator op)
+        => (ExecutionSideEffectCatalog.GetCapabilities(op) & IoNodeSideEffects) != ExecutionSideEffect.None;
+
+    private sealed class OperatorSpecParameterDto
+    {
+        public required string Name { get; init; }
+        public required string DisplayName { get; init; }
+        public required string DataType { get; init; }
+        public object? DefaultValue { get; init; }
+        public object? MinValue { get; init; }
+        public object? MaxValue { get; init; }
+        public bool IsRequired { get; init; }
+        public string? Description { get; init; }
+        public string[]? Options { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ResourceKind { get; init; }
+        public object[]? Constraints { get; init; }
     }
 
     private static object FormatConstraintSummary(OperatorParameterConstraint c)
@@ -414,6 +550,116 @@ public sealed class AgentV2VisionTools
             draftRevision = _sessionState.DraftBuildRevision,
             operatorCount = result.Flow.Operators.Count,
             connectionCount = result.Flow.Connections.Count,
+            nodes = summary,
+            effectiveParameters = effectiveParams,
+            warnings = result.Warnings
+        }, JsonOptions);
+    }
+
+    [Description("在当前已有流程上执行原子化增量拓扑编辑（增删节点、增删连线、批量修改参数），完整保留未改动节点的原始 GUID、坐标、Metadata 与判定配置。当现有流程已包含相机、PLC 或 TCP 等工业设备节点、仅需调整中间视觉算法时，优先使用本工具替代 SetFlowDraft。")]
+    public string EditFlowTopology(
+        [Description("增量拓扑编辑 JSON 对象，支持字段：addNodes（新增节点数组，同 SetFlowDraft）、removeNodes（待删除节点别名/名称/GUID 数组）、addConnections（新增连线数组）、removeConnections（待移除连线数组）、updateParameters（按节点别名映射的参数字典）。")]
+        string operationsJson)
+    {
+        Notify(new AgentV2ProgressEvent(
+            "tool_call",
+            "edit_flow_topology(...)",
+            new { tool = "EditFlowTopology", label = "局部编辑流程拓扑", detail = "" }));
+
+        FlowTopologyEditInput? input;
+        try
+        {
+            var opts = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true,
+                UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+            };
+            input = JsonSerializer.Deserialize<FlowTopologyEditInput>(operationsJson, opts);
+        }
+        catch (Exception ex)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                success = false,
+                errors = new[] { $"operationsJson 解析失败（仅接受 addNodes/removeNodes/addConnections/removeConnections/updateParameters）: {ex.Message}" }
+            }, JsonOptions);
+        }
+
+        if (input == null)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                success = false,
+                errors = new[] { "operationsJson 不能为空。" }
+            }, JsonOptions);
+        }
+
+        var result = _draftBuilder.EditTopology(_sessionState, input);
+        if (!result.Success || result.Flow == null)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                success = false,
+                errors = result.Errors,
+                warnings = result.Warnings
+            }, JsonOptions);
+        }
+
+        if (result.ParameterChanges.Count > 0)
+        {
+            foreach (var c in result.ParameterChanges)
+            {
+                Notify(new AgentV2ProgressEvent(
+                    "parameter_changed",
+                    $"参数变更: {c.NodeName}({c.NodeAlias}).{c.ParameterName}: {c.OldValue} -> {c.NewValue}",
+                    c));
+            }
+        }
+
+        var summary = result.Flow.GetExecutionOrder().Select(op => new
+        {
+            alias = _sessionState.GetNodeAlias(op.Id),
+            id = op.Id,
+            name = op.Name,
+            operatorType = op.Type.ToString(),
+            parameters = op.Parameters.ToDictionary(p => p.Name, p => p.GetValue())
+        }).ToList();
+
+        var effectiveParams = AgentV2FlowDraftBuilder.BuildEffectiveNonDefaultParameters(result.Flow, _sessionState);
+
+        Notify(new AgentV2ProgressEvent(
+            "flow_draft_updated",
+            $"草稿已局部编辑 (v{_sessionState.DraftBuildRevision})：{result.Flow.Operators.Count} 个算子，{result.Flow.Connections.Count} 条连线（新增 {result.AddedAliases.Count}，移除 {result.RemovedAliases.Count}）",
+            new
+            {
+                draftRevision = _sessionState.DraftBuildRevision,
+                operatorCount = result.Flow.Operators.Count,
+                connectionCount = result.Flow.Connections.Count,
+                addedAliases = result.AddedAliases,
+                removedAliases = result.RemovedAliases,
+                nodes = summary,
+                effectiveParameters = effectiveParams,
+                warnings = result.Warnings
+            }));
+
+        return JsonSerializer.Serialize(new
+        {
+            success = true,
+            draftRevision = _sessionState.DraftBuildRevision,
+            operatorCount = result.Flow.Operators.Count,
+            connectionCount = result.Flow.Connections.Count,
+            addedAliases = result.AddedAliases,
+            removedAliases = result.RemovedAliases,
+            parameterChanges = result.ParameterChanges.Select(c => new
+            {
+                c.StepIndex,
+                c.NodeAlias,
+                c.NodeName,
+                c.ParameterName,
+                c.OldValue,
+                c.NewValue,
+                c.DraftRevision
+            }),
             nodes = summary,
             effectiveParameters = effectiveParams,
             warnings = result.Warnings
