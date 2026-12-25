@@ -138,6 +138,25 @@ describe('M2C-B: WorkspaceView 总装接线与参数回写契约', () => {
     expect(workspace.selectedNode).toBeNull();
     expect(workspace.currentProject?.flow?.decisionConfiguration).toBeNull();
     expect(wrapper.findComponent(FlowCanvasHostStub).props('flow')).toEqual({ ...TEMPLATE_FLOW, decisionConfiguration: null });
+
+    // 模拟后端首次保存因跨工程主键冲突重映射算子 ID 后，画布必须同步权威新 ID，二次保存不再提交旧模板 ID
+    const flowPuts: Array<Record<string, unknown>> = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      if (url.endsWith('/projects/p-asm')) return jsonRes({ id: 'p-asm', name: '总装工程', persistenceRevision: (body.expectedPersistenceRevision as number) + 1 });
+      if (url.endsWith('/projects/p-asm/flow')) {
+        flowPuts.push(body);
+        const remapped = { ...TEMPLATE_FLOW, decisionConfiguration: null, operators: [{ ...(TEMPLATE_FLOW.operators[0] as Record<string, unknown>), id: 'remapped-op-1' }] };
+        return jsonRes({ projectId: 'p-asm', persistenceRevision: (body.expectedPersistenceRevision as number) + 1, flow: remapped, globalVariables: { variables: [], sourceBindings: [], targetBindings: [{ operatorId: 'remapped-op-1' }] } });
+      }
+      return jsonRes({});
+    }));
+    await workspace.saveProject();
+    await nextTick();
+    expect((wrapper.findComponent(FlowCanvasHostStub).props('flow')?.operators?.[0] as Record<string, unknown>)?.id).toBe('remapped-op-1');
+    await workspace.saveProject();
+    expect(((flowPuts[1]?.operators as Array<Record<string, unknown>>)?.[0])?.id).toBe('remapped-op-1');
     wrapper.unmount();
   });
 

@@ -26,6 +26,19 @@ export interface SaveProjectOptions {
 }
 export interface SaveProjectResult { revision: number | null; }
 
+function collectFlowIdentitySignature(flow: ProjectFlowData | null | undefined): string {
+  const ops = Array.isArray(flow?.operators) ? flow.operators : [];
+  const readIds = (list: unknown): string =>
+    Array.isArray(list)
+      ? list.map((item) => String((item as Record<string, unknown>)?.id ?? (item as Record<string, unknown>)?.Id ?? '').toLowerCase()).join(',')
+      : '';
+  return ops.map((raw) => {
+    const op = (raw ?? {}) as Record<string, unknown>;
+    const id = String(op.id ?? op.Id ?? '').toLowerCase();
+    return `${id}[${readIds(op.inputPorts ?? op.InputPorts)}|${readIds(op.outputPorts ?? op.OutputPorts)}|${readIds(op.parameters ?? op.Parameters)}]`;
+  }).join(';');
+}
+
 export const useWorkspaceStore = defineStore('workspace', () => {
   const currentProject = ref<ProjectDetail | null>(null);
   const persistenceRevision = ref<number | null>(null);
@@ -41,6 +54,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   const selectedNode = ref<FlowOperatorNode | null>(null);
   const flowRevision = ref(0);
+  const flowIdentitySyncVersion = ref(0);
 
   let openRequestSequence = 0;
   let flowSnapshotProvider: (() => ProjectFlowData | null) | null = null;
@@ -330,11 +344,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         completedSteps = 2;
         const flowRev = readPersistenceRevision(savedFlowResponse);
         if (flowRev !== null) { nextRevision = flowRev; syncRevision(flowRev); }
-        if (hasGvChange) {
-          savedGlobalVariables =
-            (savedFlowResponse?.globalVariables as Record<string, unknown> | undefined) ??
-            (savedFlowResponse?.GlobalVariables as Record<string, unknown> | undefined) ??
-            project.globalVariables;
+        const responseGv =
+          (savedFlowResponse?.globalVariables as Record<string, unknown> | undefined) ??
+          (savedFlowResponse?.GlobalVariables as Record<string, unknown> | undefined);
+        if (responseGv && typeof responseGv === 'object') {
+          savedGlobalVariables = responseGv;
+          if (currentProject.value?.id === project.id) {
+            savedGlobalVariablesSignature.value = JSON.stringify(responseGv);
+          }
+        } else if (hasGvChange) {
+          savedGlobalVariables = project.globalVariables;
           if (currentProject.value?.id === project.id) {
             savedGlobalVariablesSignature.value = currentGvSig;
           }
@@ -376,12 +395,20 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         ...(savedGlobalVariables && !hasConcurrentEdit ? { globalVariables: savedGlobalVariables } : {}),
       };
       if (isSameProject) {
+        const flowRemapped =
+          !hasConcurrentEdit &&
+          Boolean(liveFlow && mergedFlow) &&
+          collectFlowIdentitySignature(liveFlow) !== collectFlowIdentitySignature(mergedFlow);
         currentProject.value = savedProject;
         persistenceRevision.value = nextRevision;
         if (!hasConcurrentEdit) {
           dirty.value = false;
           pendingLocalDraft.value = null;
           projectDraft.clear(project.id);
+          if (flowRemapped) {
+            selectedNode.value = null;
+            flowIdentitySyncVersion.value += 1;
+          }
         }
       } else {
         projectDraft.clear(project.id);
@@ -412,7 +439,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   return {
     currentProject, persistenceRevision, dirty, saving, saveError, conflictMessage, pendingLocalDraft,
-    operators, loadingOperators, operatorMap, selectedNode, selectedMetadata, flowRevision,
+    operators, loadingOperators, operatorMap, selectedNode, selectedMetadata, flowRevision, flowIdentitySyncVersion,
     selectedPreviewPolicy: preview.selectedPreviewPolicy,
     autoPreviewEnabled: preview.autoPreviewEnabled,
     previewLoading: preview.previewLoading,

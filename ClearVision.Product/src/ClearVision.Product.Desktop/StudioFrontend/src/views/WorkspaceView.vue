@@ -386,6 +386,12 @@ watch(projectId, (nextId, prevId) => {
   if (nextId && nextId !== prevId) void loadProject(nextId);
 });
 
+watch(() => workspace.flowIdentitySyncVersion, () => {
+  if (workspace.currentProject?.flow) {
+    canvasFlow.value = JSON.parse(JSON.stringify(workspace.currentProject.flow)) as ProjectFlowData;
+  }
+});
+
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown);
   window.removeEventListener('cv:workspace-add-operator', handleCommandAddOperator);
