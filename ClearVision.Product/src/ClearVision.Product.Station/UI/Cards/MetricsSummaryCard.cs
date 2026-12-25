@@ -9,7 +9,10 @@ namespace ClearVision.Product.Station.UI.Cards;
 /// </summary>
 internal sealed class MetricsSummaryCard : UserControl
 {
-    private readonly AntdUI.Panel _shell;
+    private readonly StationCardPanel _shell;
+    private readonly TableLayoutPanel _grid;
+    private readonly Panel _productionTile;
+    private readonly Panel _yieldTile;
     private readonly Label _productionValue;
     private readonly Label _productionDetail;
     private readonly Label _yieldValue;
@@ -30,7 +33,7 @@ internal sealed class MetricsSummaryCard : UserControl
         _shell = StationTheme.CreateCard(new Padding(10, 10, 10, 10), autoHeight: true);
         _shell.Dock = DockStyle.Top;
 
-        var grid = new TableLayoutPanel
+        _grid = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
             ColumnCount = 2,
@@ -40,18 +43,39 @@ internal sealed class MetricsSummaryCard : UserControl
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        (_productionValue, _productionDetail) = AddMetricTile(grid, 0, 0, "产量统计", "0", "OK 0 · NG 0");
-        (_yieldValue, _yieldDetail) = AddMetricTile(grid, 1, 0, "良率统计", "--", "尚无有效样本");
-        (_verdictValue, _verdictDetail) = AddMetricTile(grid, 0, 1, "当前判定", "空闲", "等待运行结果");
-        (_timingValue, _timingDetail) = AddMetricTile(grid, 1, 1, "推理耗时", "--", "Avg -- · P95 --");
+        (_productionTile, _productionValue, _productionDetail) = AddMetricTile(_grid, 0, 0, "产量统计", "0", "OK 0 · NG 0");
+        (_yieldTile, _yieldValue, _yieldDetail) = AddMetricTile(_grid, 1, 0, "良率统计", "--", "尚无有效样本");
+        (_, _verdictValue, _verdictDetail) = AddMetricTile(_grid, 0, 1, "当前判定", "空闲", "等待运行结果");
+        (_, _timingValue, _timingDetail) = AddMetricTile(_grid, 1, 1, "推理耗时", "--", "Avg -- · P95 --");
 
-        _shell.Controls.Add(grid);
+        _shell.Controls.Add(_grid);
         Controls.Add(_shell);
+    }
+
+    public void SetYieldVisible(bool visible)
+    {
+        if (_yieldTile.Visible == visible)
+        {
+            return;
+        }
+
+        _grid.SuspendLayout();
+        try
+        {
+            _yieldTile.Visible = visible;
+            _grid.SetColumnSpan(_productionTile, visible ? 1 : 2);
+            _productionTile.Margin = new Padding(0, 0, visible ? 4 : 0, 4);
+        }
+        finally
+        {
+            _grid.ResumeLayout(true);
+            _shell.SyncAutoHeight();
+        }
     }
 
     public void UpdateProduction(InspectionOutcomeStatistics stats)
@@ -99,7 +123,7 @@ internal sealed class MetricsSummaryCard : UserControl
             hasSamples ? $"Avg {averageMs:F1} · P95 {p95Ms:F1}" : "等待形成耗时统计");
     }
 
-    private static (Label Value, Label Detail) AddMetricTile(
+    private static (Panel Tile, Label Value, Label Detail) AddMetricTile(
         TableLayoutPanel grid,
         int col,
         int row,
@@ -165,6 +189,6 @@ internal sealed class MetricsSummaryCard : UserControl
         tile.Controls.Add(stack);
 
         grid.Controls.Add(tile, col, row);
-        return (valueLabel, detailLabel);
+        return (tile, valueLabel, detailLabel);
     }
 }

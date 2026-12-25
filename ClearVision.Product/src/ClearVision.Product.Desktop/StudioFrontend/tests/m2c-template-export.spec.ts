@@ -203,4 +203,52 @@ describe('M2C-A: 流程模板转换、单次建工程与工站运行包导出', 
     expect(byTestId('runtime-export-validation-issues')?.textContent).toContain('models/a.onnx');
     wrapper.unmount();
   });
+
+  it('exports runtime package with custom Station UI preset, card overrides and highlighted outputs', async () => {
+    const postedBodies: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      postedBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return jsonRes({
+        packageRootPath: 'D:\\Exports\\pkg-ui',
+        packageId: 'cvpkg-ui',
+        packageName: '产线工程',
+        flowHash: 'sha256:ui',
+        registeredForStationDeployment: true,
+        stationPackageId: 'cvpkg-ui',
+        stationUiPreset: 'Operator',
+        validationReport: { isValid: true, notes: ['StationUiPreset=Operator'] },
+      });
+    }));
+
+    const wrapper = mount(ExportRuntimePackageDialog, {
+      attachTo: document.body,
+      props: { open: true, projectId: 'proj-1', projectName: '产线工程' },
+    });
+    await nextTick();
+
+    await clickId('station-ui-preset-operator');
+    await clickId('station-ui-advanced-toggle');
+    const logSelect = byTestId<HTMLSelectElement>('station-ui-card-runtimeLog')!;
+    logSelect.value = 'Show';
+    logSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    await nextTick();
+    const hwSelect = byTestId<HTMLSelectElement>('station-ui-toolbar-allowHardwareSettings')!;
+    hwSelect.value = 'allow';
+    hwSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    await nextTick();
+    await setInput('station-ui-highlighted-outputs-input', 'WidthMm, Barcode');
+    await submitForm('export-runtime-package-form');
+
+    expect(postedBodies[0]).toEqual({
+      registerForStationDeployment: true,
+      stationUiProfile: {
+        preset: 'Operator',
+        cards: { runtimeLog: 'Show' },
+        toolbar: { allowHardwareSettings: true },
+        highlightedOutputs: ['WidthMm', 'Barcode'],
+      },
+    });
+    expect(byTestId('runtime-export-station-ui-preset')?.textContent).toContain('Operator');
+    wrapper.unmount();
+  });
 });

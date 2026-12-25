@@ -179,6 +179,8 @@ public sealed class RuntimePackageExporter
             // formatting-only rewrite of flow.json must not create a second
             // identity for the same executable definition.
             var flowHash = ExecutionFlowIdentity.ComputeFlowHash(packagedFlow.ToEntity());
+            var normalizedStationUiProfile = request.StationUiProfile?.Normalize();
+            var includeStationUiProfile = normalizedStationUiProfile?.HasCustomConfiguration() == true;
             var profile = new RuntimeProfile();
             var manifest = new RuntimePackageManifest
             {
@@ -207,7 +209,8 @@ public sealed class RuntimePackageExporter
                     RuntimeParameters = "field/runtime-parameters.json",
                     DefaultSiteProfile = "field/station-profile.default.json",
                     GlobalVariables = "field/global-variables.json",
-                    ProjectAssets = packagedProjectAssets.Manifest == null ? null : "assets"
+                    ProjectAssets = packagedProjectAssets.Manifest == null ? null : "assets",
+                    StationUiProfile = includeStationUiProfile ? "field/station-ui.json" : null
                 },
                 Assets = packagedProjectAssets.Manifest
             };
@@ -241,6 +244,10 @@ public sealed class RuntimePackageExporter
                     $"SpatialAssetCount={packagedProjectAssets.Manifest?.SpatialAssets.Count ?? 0}"
                 ]
             };
+            if (includeStationUiProfile && normalizedStationUiProfile != null)
+            {
+                validationReport.Notes.Add($"StationUiPreset={normalizedStationUiProfile.Preset}");
+            }
 
             var packageBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, RuntimeJson.SerializerOptions);
             var profileBytes = JsonSerializer.SerializeToUtf8Bytes(profile, RuntimeJson.SerializerOptions);
@@ -260,6 +267,7 @@ public sealed class RuntimePackageExporter
                 parameterSchema,
                 defaultSiteProfile,
                 project.GlobalVariables,
+                includeStationUiProfile ? normalizedStationUiProfile : null,
                 cancellationToken);
 
             var readmePath = Path.Combine(packageRoot, "README.runtime.md");
@@ -2152,6 +2160,7 @@ public sealed class RuntimePackageExporter
         RuntimeParameterSchema parameterSchema,
         RuntimeSiteProfile defaultSiteProfile,
         ProjectGlobalVariableSchema globalVariables,
+        StationUiProfile? stationUiProfile,
         CancellationToken cancellationToken)
     {
         var fieldRoot = Path.Combine(packageRoot, "field");
@@ -2184,6 +2193,11 @@ public sealed class RuntimePackageExporter
             ["station-profile.default.json"] = defaultSiteProfile,
             ["global-variables.json"] = globalVariables
         };
+
+        if (stationUiProfile != null)
+        {
+            drafts["station-ui.json"] = stationUiProfile;
+        }
 
         foreach (var (fileName, payload) in drafts)
         {

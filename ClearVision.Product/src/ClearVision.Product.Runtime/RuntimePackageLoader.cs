@@ -73,6 +73,9 @@ public sealed class RuntimePackageLoader
                     ResolveOptionalFieldPath(normalizedRoot, manifest.FieldExtensions.GlobalVariables, "field/global-variables.json"),
                     cancellationToken)
                 ?? new ProjectGlobalVariableSchema();
+            var stationUiProfile = (await ReadJsonAsync<StationUiProfile>(
+                    ResolveOptionalFieldPath(normalizedRoot, manifest.FieldExtensions.StationUiProfile, "field/station-ui.json"),
+                    cancellationToken))?.Normalize();
             ProjectGlobalVariableSchemaValidator.ThrowIfInvalid(globalVariables, flow.ToEntity());
             parameterSchema = NormalizeParameterSchema(parameterSchema, manifest);
             defaultSiteProfile = NormalizeDefaultSiteProfile(defaultSiteProfile, manifest);
@@ -88,7 +91,8 @@ public sealed class RuntimePackageLoader
                 ValidationReport = validationReport,
                 ParameterSchema = parameterSchema,
                 DefaultSiteProfile = defaultSiteProfile,
-                GlobalVariables = globalVariables
+                GlobalVariables = globalVariables,
+                StationUiProfile = stationUiProfile
             };
 
             var validation = await _validator.ValidateAsync(package, cancellationToken);

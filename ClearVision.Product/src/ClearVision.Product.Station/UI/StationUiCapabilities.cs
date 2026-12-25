@@ -19,6 +19,8 @@ public sealed record StationUiCapabilityPlan
 {
     public bool HasPackage { get; init; }
 
+    public StationUiPreset ActivePreset { get; init; } = StationUiPreset.Auto;
+
     public StationInputMode InputMode { get; init; } = StationInputMode.None;
 
     public bool ShowCameraStatus { get; init; }
@@ -41,9 +43,19 @@ public sealed record StationUiCapabilityPlan
 
     public bool ShowPrimaryOutputs { get; init; }
 
-    public bool ShowYieldMetrics { get; init; }
+    public IReadOnlyList<string> HighlightedOutputs { get; init; } = [];
 
-    public bool ShowOfflineInputButtons { get; init; }
+    public bool ShowYieldMetrics { get; init; } = true;
+
+    public bool ShowRecentResults { get; init; } = true;
+
+    public bool ShowRuntimeLog { get; init; } = true;
+
+    public bool ShowOfflineInputButtons { get; init; } = true;
+
+    public bool AllowLocalPackagePicker { get; init; } = true;
+
+    public bool AllowHardwareSettings { get; init; } = true;
 
     public bool HasProjectAssets { get; init; }
 
@@ -58,8 +70,14 @@ public sealed record StationUiCapabilityPlan
     public static StationUiCapabilityPlan Empty { get; } = new()
     {
         HasPackage = false,
+        ActivePreset = StationUiPreset.Auto,
         InputMode = StationInputMode.None,
-        ShowOfflineInputButtons = true
+        ShowYieldMetrics = true,
+        ShowRecentResults = true,
+        ShowRuntimeLog = true,
+        ShowOfflineInputButtons = true,
+        AllowLocalPackagePicker = true,
+        AllowHardwareSettings = true
     };
 }
 
@@ -167,26 +185,68 @@ public static class StationUiCapabilityResolver
         var calibrationCount = package.Manifest.Assets?.CalibrationAssets?.Count ?? 0;
         var spatialCount = package.Manifest.Assets?.SpatialAssets?.Count ?? 0;
 
+        var uiProfile = package.StationUiProfile?.Normalize();
+        var preset = uiProfile?.Preset ?? StationUiPreset.Auto;
+        var cards = uiProfile?.Cards ?? new StationUiCardOverrides();
+        var toolbar = uiProfile?.Toolbar ?? new StationUiToolbarPolicy();
+        var highlightedOutputs = uiProfile?.HighlightedOutputs ?? [];
+
+        var autoCamera = inputMode == StationInputMode.Camera;
+        var autoPlc = plcOperators.Count > 0;
+        var autoParams = tunableParameters > 0;
+        var autoVars = globalVariables.Count > 0;
+        var autoPrimaryOutputs = hasLikelyPrimaryOutputs || highlightedOutputs.Count > 0;
+        var autoOfflineButtons = inputMode != StationInputMode.Camera;
+
+        var presetParams = preset == StationUiPreset.Operator ? false : autoParams;
+        var presetLog = preset != StationUiPreset.Operator;
+        var presetLocalPicker = preset != StationUiPreset.Operator;
+        var presetHardwareSettings = preset != StationUiPreset.Operator;
+        var presetOfflineButtons = preset switch
+        {
+            StationUiPreset.Operator => false,
+            StationUiPreset.Engineer => true,
+            _ => autoOfflineButtons
+        };
+
+        var showGlobalVariables = ApplyCardVisibility(cards.GlobalVariables, autoVars);
+
         return new StationUiCapabilityPlan
         {
             HasPackage = true,
+            ActivePreset = preset,
             InputMode = inputMode,
-            ShowCameraStatus = inputMode == StationInputMode.Camera,
-            ShowPlcStatus = plcOperators.Count > 0,
+            ShowCameraStatus = ApplyCardVisibility(cards.CameraStatus, autoCamera),
+            ShowPlcStatus = ApplyCardVisibility(cards.PlcStatus, autoPlc),
             PlcOperatorCount = plcOperators.Count,
             PlcProtocols = plcProtocols,
-            ShowRuntimeParameters = tunableParameters > 0,
+            ShowRuntimeParameters = ApplyCardVisibility(cards.RuntimeParameters, presetParams),
             TunableParameterCount = tunableParameters,
-            ShowGlobalVariables = globalVariables.Count > 0,
+            ShowGlobalVariables = showGlobalVariables,
             GlobalVariableCount = globalVariables.Count,
-            CanEditGlobalVariables = canEditGlobalVariables,
-            ShowPrimaryOutputs = hasLikelyPrimaryOutputs,
-            ShowYieldMetrics = true,
-            ShowOfflineInputButtons = inputMode != StationInputMode.Camera,
+            CanEditGlobalVariables = showGlobalVariables && canEditGlobalVariables && preset != StationUiPreset.Operator,
+            ShowPrimaryOutputs = ApplyCardVisibility(cards.PrimaryOutputs, autoPrimaryOutputs),
+            HighlightedOutputs = highlightedOutputs,
+            ShowYieldMetrics = ApplyCardVisibility(cards.YieldMetrics, true),
+            ShowRecentResults = ApplyCardVisibility(cards.RecentResults, true),
+            ShowRuntimeLog = ApplyCardVisibility(cards.RuntimeLog, presetLog),
+            ShowOfflineInputButtons = toolbar.AllowOfflineImageTest ?? presetOfflineButtons,
+            AllowLocalPackagePicker = toolbar.AllowLocalPackagePicker ?? presetLocalPicker,
+            AllowHardwareSettings = toolbar.AllowHardwareSettings ?? presetHardwareSettings,
             HasProjectAssets = calibrationCount > 0 || spatialCount > 0 || hasDeepLearning,
             CalibrationAssetCount = calibrationCount,
             SpatialAssetCount = spatialCount,
             HasDeepLearningOperators = hasDeepLearning
+        };
+    }
+
+    private static bool ApplyCardVisibility(StationCardVisibility overrideMode, bool defaultValue)
+    {
+        return overrideMode switch
+        {
+            StationCardVisibility.Show => true,
+            StationCardVisibility.Hide => false,
+            _ => defaultValue
         };
     }
 

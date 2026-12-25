@@ -44,6 +44,7 @@ public sealed class MainForm : Form
 
     // Adaptive dashboard layout & cards
     private readonly TableLayoutPanel _dashboardLayout = new();
+    private readonly TableLayoutPanel _rightSidebar = new();
     private readonly DeviceOverviewCard _overviewCard = new();
     private readonly RuntimeParameterPanel _runtimeParameterPanel = new();
     private readonly ProjectVariableCard _projectVariableCard = new();
@@ -300,28 +301,25 @@ public sealed class MainForm : Form
         _previewStage.Margin = new Padding(0, 0, 12, 0);
 
         // Right sidebar: compact metrics + adaptive primary outputs + recent results + log
-        var rightSidebar = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 4,
-            BackColor = Color.Transparent,
-            Margin = new Padding(0)
-        };
-        rightSidebar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        rightSidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rightSidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rightSidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        rightSidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 162));
+        _rightSidebar.Dock = DockStyle.Fill;
+        _rightSidebar.ColumnCount = 1;
+        _rightSidebar.RowCount = 4;
+        _rightSidebar.BackColor = Color.Transparent;
+        _rightSidebar.Margin = new Padding(0);
+        _rightSidebar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _rightSidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _rightSidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _rightSidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _rightSidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 162));
 
-        rightSidebar.Controls.Add(_metricsCard, 0, 0);
-        rightSidebar.Controls.Add(_primaryOutputsCard, 0, 1);
-        rightSidebar.Controls.Add(_recentResultsCard, 0, 2);
-        rightSidebar.Controls.Add(_runtimeLogCard, 0, 3);
+        _rightSidebar.Controls.Add(_metricsCard, 0, 0);
+        _rightSidebar.Controls.Add(_primaryOutputsCard, 0, 1);
+        _rightSidebar.Controls.Add(_recentResultsCard, 0, 2);
+        _rightSidebar.Controls.Add(_runtimeLogCard, 0, 3);
 
         _dashboardLayout.Controls.Add(leftSidebar, 0, 0);
         _dashboardLayout.Controls.Add(_previewStage, 1, 0);
-        _dashboardLayout.Controls.Add(rightSidebar, 2, 0);
+        _dashboardLayout.Controls.Add(_rightSidebar, 2, 0);
         return _dashboardLayout;
     }
 
@@ -449,11 +447,39 @@ public sealed class MainForm : Form
         _capabilities = nextPlan;
 
         _dashboardLayout.SuspendLayout();
+        _rightSidebar.SuspendLayout();
         try
         {
             _overviewCard.ApplyCapabilities(nextPlan);
             _leftToolsCard.ApplyCapabilities(nextPlan);
+            _metricsCard.SetYieldVisible(nextPlan.ShowYieldMetrics);
+            _primaryOutputsCard.SetHighlightedOutputs(nextPlan.HighlightedOutputs);
             _primaryOutputsCard.Visible = nextPlan.HasPackage && nextPlan.ShowPrimaryOutputs;
+
+            _recentResultsCard.Visible = nextPlan.ShowRecentResults;
+            _runtimeLogCard.Visible = nextPlan.ShowRuntimeLog;
+            _recentResultsCard.Margin = new Padding(0, 0, 0, nextPlan.ShowRuntimeLog ? 10 : 0);
+
+            if (nextPlan.ShowRecentResults && nextPlan.ShowRuntimeLog)
+            {
+                _rightSidebar.RowStyles[2] = new RowStyle(SizeType.Percent, 100);
+                _rightSidebar.RowStyles[3] = new RowStyle(SizeType.Absolute, 162);
+            }
+            else if (nextPlan.ShowRecentResults)
+            {
+                _rightSidebar.RowStyles[2] = new RowStyle(SizeType.Percent, 100);
+                _rightSidebar.RowStyles[3] = new RowStyle(SizeType.Absolute, 0);
+            }
+            else if (nextPlan.ShowRuntimeLog)
+            {
+                _rightSidebar.RowStyles[2] = new RowStyle(SizeType.Absolute, 0);
+                _rightSidebar.RowStyles[3] = new RowStyle(SizeType.Percent, 100);
+            }
+            else
+            {
+                _rightSidebar.RowStyles[2] = new RowStyle(SizeType.Absolute, 0);
+                _rightSidebar.RowStyles[3] = new RowStyle(SizeType.Absolute, 0);
+            }
 
             var targetLeftWidth = nextPlan.ShowLeftToolsSection
                 ? LeftSidebarExpandedWidth
@@ -463,13 +489,21 @@ public sealed class MainForm : Form
                 _dashboardLayout.ColumnStyles[0].Width = targetLeftWidth;
             }
 
-            // Highlight offline image selection when in File/None mode; keep accessible but subdued in Camera mode
-            _chooseImageButton.Ghost = !nextPlan.ShowOfflineInputButtons;
-            _chooseImageButton.BorderWidth = nextPlan.ShowOfflineInputButtons ? 1f : 0f;
+            _loadPackageButton.Visible = nextPlan.AllowLocalPackagePicker;
+            _loadLastGoodButton.Visible = nextPlan.AllowLocalPackagePicker;
+            _hardwareSettingsButton.Visible = nextPlan.AllowHardwareSettings;
+
+            // Show/subdue offline test buttons according to package mode & policy
+            var showOfflineButtons = nextPlan.ShowOfflineInputButtons;
+            _chooseImageButton.Visible = showOfflineButtons;
+            _chooseImageButton.Ghost = false;
+            _chooseImageButton.BorderWidth = 1f;
+            _runSingleButton.Visible = showOfflineButtons || !nextPlan.HasPackage;
             _runFolderButton.Text = nextPlan.InputMode == StationInputMode.Camera ? "启动采集" : "启动系统";
         }
         finally
         {
+            _rightSidebar.ResumeLayout(true);
             _dashboardLayout.ResumeLayout(true);
         }
 
@@ -930,17 +964,17 @@ public sealed class MainForm : Form
         var running = snapshot.State is RuntimeHostState.Running or RuntimeHostState.Stopping;
         var hasLastGood = !string.IsNullOrWhiteSpace(_settingsStore.Current.LastGoodPackagePath);
 
-        _loadPackageButton.Enabled = !running;
-        _loadLastGoodButton.Enabled = !running && hasLastGood;
-        _chooseImageButton.Enabled = !running;
-        _runSingleButton.Enabled = hasPackage && !running;
+        _loadPackageButton.Enabled = !running && _capabilities.AllowLocalPackagePicker;
+        _loadLastGoodButton.Enabled = !running && _capabilities.AllowLocalPackagePicker && hasLastGood;
+        _chooseImageButton.Enabled = !running && _capabilities.ShowOfflineInputButtons;
+        _runSingleButton.Enabled = hasPackage && !running && _capabilities.ShowOfflineInputButtons;
         _runFolderButton.Enabled = hasPackage && !running;
         _stopButton.Enabled = running;
-        _hardwareSettingsButton.Enabled = !running;
-        _runtimeParameterPanel.SetEditingEnabled(hasPackage && !running);
+        _hardwareSettingsButton.Enabled = !running && _capabilities.AllowHardwareSettings;
+        _runtimeParameterPanel.SetEditingEnabled(hasPackage && !running && _capabilities.ShowRuntimeParameters);
 
         var hasSelectedVariable = _projectVariableCard.TryGetSelected(out var selectedVariable, out _);
-        var canWriteVar = hasSelectedVariable && hasPackage && !running && selectedVariable.ManualWriteAllowed;
+        var canWriteVar = hasSelectedVariable && hasPackage && !running && _capabilities.CanEditGlobalVariables && selectedVariable.ManualWriteAllowed;
         _projectVariableCard.UpdateActionButtons(canWriteVar, canWriteVar);
 
         _previewStage.UpdateEmptyActionState(hasPackage, hasLastGood, running, _capabilities.InputMode);

@@ -16,6 +16,8 @@ internal sealed class PrimaryOutputsCard : UserControl
     private readonly Label _countLabel;
     private readonly ModernListView _listView;
     private readonly Label _emptyLabel;
+    private IReadOnlyList<string> _highlightedOutputs = [];
+    private IReadOnlyDictionary<string, object?>? _latestOutputs;
     private string _lastRenderSignature = string.Empty;
 
     public PrimaryOutputsCard()
@@ -94,8 +96,29 @@ internal sealed class PrimaryOutputsCard : UserControl
         Controls.Add(_shell);
     }
 
+    public void SetHighlightedOutputs(IReadOnlyList<string>? highlightedOutputs)
+    {
+        _highlightedOutputs = highlightedOutputs ?? [];
+        _lastRenderSignature = string.Empty;
+        if (_latestOutputs is { Count: > 0 })
+        {
+            UpdateOutputs(_latestOutputs);
+        }
+        else if (_highlightedOutputs.Count > 0)
+        {
+            StationTheme.SetLabelIfChanged(
+                _emptyLabel,
+                $"等待运行 · 关注字段：{string.Join("、", _highlightedOutputs.Take(4))}");
+        }
+        else
+        {
+            StationTheme.SetLabelIfChanged(_emptyLabel, "运行检测后自动展示测量、OCR 或识别主输出");
+        }
+    }
+
     public void ClearOutputs()
     {
+        _latestOutputs = null;
         _lastRenderSignature = string.Empty;
         _listView.Items.Clear();
         _listView.Visible = false;
@@ -110,12 +133,8 @@ internal sealed class PrimaryOutputsCard : UserControl
             return;
         }
 
-        var entries = primaryOutputs
-            .Where(pair => !string.IsNullOrWhiteSpace(pair.Key))
-            .Take(MaxDisplayedEntries)
-            .Select(pair => (Key: pair.Key, Value: FormatValue(pair.Value)))
-            .ToList();
-
+        _latestOutputs = primaryOutputs;
+        var entries = SelectEntries(primaryOutputs);
         if (entries.Count == 0)
         {
             return;
@@ -128,7 +147,10 @@ internal sealed class PrimaryOutputsCard : UserControl
         }
 
         _lastRenderSignature = signature;
-        StationTheme.SetLabelIfChanged(_countLabel, $"{primaryOutputs.Count} 项");
+        var countText = _highlightedOutputs.Count > 0 && entries.Count < primaryOutputs.Count
+            ? $"重点 {entries.Count}/{primaryOutputs.Count}"
+            : $"{primaryOutputs.Count} 项";
+        StationTheme.SetLabelIfChanged(_countLabel, countText);
 
         _listView.BeginUpdate();
         try
@@ -148,6 +170,41 @@ internal sealed class PrimaryOutputsCard : UserControl
 
         _emptyLabel.Visible = false;
         _listView.Visible = true;
+    }
+
+    private List<(string Key, string Value)> SelectEntries(IReadOnlyDictionary<string, object?> primaryOutputs)
+    {
+        if (_highlightedOutputs.Count > 0)
+        {
+            var lookup = new Dictionary<string, KeyValuePair<string, object?>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in primaryOutputs)
+            {
+                if (!string.IsNullOrWhiteSpace(pair.Key) && !lookup.ContainsKey(pair.Key))
+                {
+                    lookup[pair.Key] = pair;
+                }
+            }
+
+            var matched = new List<(string Key, string Value)>();
+            foreach (var key in _highlightedOutputs)
+            {
+                if (lookup.TryGetValue(key, out var found))
+                {
+                    matched.Add((found.Key, FormatValue(found.Value)));
+                }
+            }
+
+            if (matched.Count > 0)
+            {
+                return matched;
+            }
+        }
+
+        return primaryOutputs
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.Key))
+            .Take(MaxDisplayedEntries)
+            .Select(pair => (Key: pair.Key, Value: FormatValue(pair.Value)))
+            .ToList();
     }
 
     private static string FormatValue(object? value)

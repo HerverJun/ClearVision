@@ -32,6 +32,8 @@ public sealed class RuntimePackage
 
     public required ProjectGlobalVariableSchema GlobalVariables { get; init; }
 
+    public StationUiProfile? StationUiProfile { get; init; }
+
     public IRuntimeAssetContext AssetContext { get; internal set; } = RuntimeAssetContext.Empty;
 
     public ExecutionSnapshot? ExecutionSnapshot { get; internal set; }
