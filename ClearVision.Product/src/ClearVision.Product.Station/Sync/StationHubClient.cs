@@ -8,30 +8,56 @@ namespace ClearVision.Product.Station.Sync;
 
 public sealed class StationHubClient : IAsyncDisposable
 {
+    public static readonly TimeSpan DefaultConnectTimeout = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan DefaultInvocationTimeout = TimeSpan.FromSeconds(15);
+
     private readonly StationSyncOptions _options;
     private readonly ILogger<StationHubClient> _logger;
     private readonly SemaphoreSlim _connectionGate = new(1, 1);
+    private readonly object _inFlightGate = new();
     private readonly Func<string, string, IStationHubConnection> _connectionFactory;
+    private readonly TimeSpan _connectTimeout;
+    private readonly TimeSpan _invocationTimeout;
     private IStationHubConnection? _connection;
     private ConnectionSignature? _connectionSignature;
+    private Func<Exception?, Task>? _closedHandler;
+    private Func<Exception?, Task>? _reconnectingHandler;
+    private Func<string?, Task>? _reconnectedHandler;
+    private int _inFlightInvocations;
+    private TaskCompletionSource _allInFlightCompleted = CreateCompletedTcs();
     private long _connectionEpoch;
     private bool _disposed;
 
     public StationHubClient(
         IOptions<StationSyncOptions> options,
         ILogger<StationHubClient> logger)
-        : this(options, logger, null)
+        : this(options, logger, null, null, null)
     {
     }
 
     internal StationHubClient(
         IOptions<StationSyncOptions> options,
         ILogger<StationHubClient> logger,
-        Func<string, string, IStationHubConnection>? connectionFactory)
+        Func<string, string, IStationHubConnection>? connectionFactory,
+        TimeSpan? connectTimeout = null,
+        TimeSpan? invocationTimeout = null)
     {
         _options = options.Value;
         _logger = logger;
         _connectionFactory = connectionFactory ?? BuildSignalRConnection;
+        _connectTimeout = connectTimeout.HasValue && connectTimeout.Value > TimeSpan.Zero
+            ? connectTimeout.Value
+            : DefaultConnectTimeout;
+        _invocationTimeout = invocationTimeout.HasValue && invocationTimeout.Value > TimeSpan.Zero
+            ? invocationTimeout.Value
+            : DefaultInvocationTimeout;
+    }
+
+    private static TaskCompletionSource CreateCompletedTcs()
+    {
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tcs.TrySetResult();
+        return tcs;
     }
 
     public bool IsConnected => _connection?.State == HubConnectionState.Connected;
@@ -212,8 +238,11 @@ public sealed class StationHubClient : IAsyncDisposable
 
     private async Task DisposeConnectionCoreAsync()
     {
+        await WaitForInFlightInvocationsAsync();
+
         if (_connection != null)
         {
+            DetachConnectionEvents(_connection);
             try
             {
                 await _connection.DisposeAsync();
@@ -225,6 +254,42 @@ public sealed class StationHubClient : IAsyncDisposable
 
         _connection = null;
         _connectionSignature = null;
+    }
+
+    private Task WaitForInFlightInvocationsAsync()
+    {
+        lock (_inFlightGate)
+        {
+            return _inFlightInvocations == 0 ? Task.CompletedTask : _allInFlightCompleted.Task;
+        }
+    }
+
+    private void BeginInFlightInvocation()
+    {
+        lock (_inFlightGate)
+        {
+            if (_inFlightInvocations == 0)
+            {
+                _allInFlightCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            _inFlightInvocations++;
+        }
+    }
+
+    private void EndInFlightInvocation()
+    {
+        lock (_inFlightGate)
+        {
+            if (_inFlightInvocations > 0)
+            {
+                _inFlightInvocations--;
+                if (_inFlightInvocations == 0)
+                {
+                    _allInFlightCompleted.TrySetResult();
+                }
+            }
+        }
     }
 
     private async Task<bool> EnsureConnectedCoreAsync(CancellationToken cancellationToken)
@@ -264,7 +329,18 @@ public sealed class StationHubClient : IAsyncDisposable
             return _connection.State == HubConnectionState.Connected;
         }
 
-        await _connection.StartAsync(cancellationToken);
+        using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        connectCts.CancelAfter(_connectTimeout);
+        try
+        {
+            await _connection.StartAsync(connectCts.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && connectCts.IsCancellationRequested)
+        {
+            await DisposeConnectionCoreAsync();
+            throw new TimeoutException($"Timed out connecting to Studio Station hub after {_connectTimeout.TotalSeconds:0.#}s.");
+        }
+
         BumpConnectionEpoch();
         LastConnectedAtUtc = DateTimeOffset.UtcNow;
         LastErrorMessage = string.Empty;
@@ -280,6 +356,8 @@ public sealed class StationHubClient : IAsyncDisposable
                 options =>
                 {
                     options.Transports = HttpTransportType.WebSockets | HttpTransportType.LongPolling;
+                    options.WebSocketConfiguration = webSocketOptions => webSocketOptions.Proxy = null;
+                    options.HttpMessageHandlerFactory = DisableSystemProxy;
                     options.AccessTokenProvider = () => Task.FromResult<string?>(sharedToken);
                     options.Headers[StationSyncContractDefaults.StationTokenHeaderName] = sharedToken;
                     options.Headers["X-Station-Token"] = sharedToken;
@@ -290,9 +368,23 @@ public sealed class StationHubClient : IAsyncDisposable
         return new SignalRStationHubConnection(connection);
     }
 
+    internal static HttpMessageHandler DisableSystemProxy(HttpMessageHandler handler)
+    {
+        if (handler is HttpClientHandler httpClientHandler)
+        {
+            httpClientHandler.UseProxy = false;
+        }
+        else if (handler is SocketsHttpHandler socketsHttpHandler)
+        {
+            socketsHttpHandler.UseProxy = false;
+        }
+
+        return handler;
+    }
+
     private void ConfigureConnectionEvents(IStationHubConnection connection)
     {
-        connection.Closed += error =>
+        _closedHandler = error =>
         {
             if (error != null)
             {
@@ -304,7 +396,7 @@ public sealed class StationHubClient : IAsyncDisposable
             return Task.CompletedTask;
         };
 
-        connection.Reconnecting += error =>
+        _reconnectingHandler = error =>
         {
             if (error != null)
             {
@@ -315,7 +407,7 @@ public sealed class StationHubClient : IAsyncDisposable
             return Task.CompletedTask;
         };
 
-        connection.Reconnected += connectionId =>
+        _reconnectedHandler = connectionId =>
         {
             BumpConnectionEpoch();
             LastConnectedAtUtc = DateTimeOffset.UtcNow;
@@ -323,33 +415,58 @@ public sealed class StationHubClient : IAsyncDisposable
             _logger.LogInformation("Reconnected to Studio Station hub. ConnectionId={ConnectionId}", connectionId);
             return Task.CompletedTask;
         };
+
+        connection.Closed += _closedHandler;
+        connection.Reconnecting += _reconnectingHandler;
+        connection.Reconnected += _reconnectedHandler;
     }
 
-    private async Task<T?> InvokeAsync<T>(string methodName, object payload, CancellationToken cancellationToken)
+    private void DetachConnectionEvents(IStationHubConnection connection)
     {
-        Exception? invocationFailure = null;
+        if (_closedHandler != null)
+        {
+            connection.Closed -= _closedHandler;
+            _closedHandler = null;
+        }
+
+        if (_reconnectingHandler != null)
+        {
+            connection.Reconnecting -= _reconnectingHandler;
+            _reconnectingHandler = null;
+        }
+
+        if (_reconnectedHandler != null)
+        {
+            connection.Reconnected -= _reconnectedHandler;
+            _reconnectedHandler = null;
+        }
+    }
+
+    private async Task<IStationHubConnection?> AcquireConnectionForInvocationAsync(CancellationToken cancellationToken)
+    {
+        if (_disposed)
+        {
+            return null;
+        }
+
         try
         {
             await _connectionGate.WaitAsync(cancellationToken);
         }
         catch (ObjectDisposedException)
         {
-            return default;
+            return null;
         }
 
         try
         {
-            if (!await EnsureConnectedCoreAsync(cancellationToken))
+            if (!await EnsureConnectedCoreAsync(cancellationToken) || _connection == null)
             {
-                return default;
+                return null;
             }
 
-            return await _connection!.InvokeAsync<T>(methodName, payload, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            invocationFailure = ex;
-            return default;
+            BeginInFlightInvocation();
+            return _connection;
         }
         finally
         {
@@ -359,6 +476,44 @@ public sealed class StationHubClient : IAsyncDisposable
             }
             catch (ObjectDisposedException)
             {
+            }
+        }
+    }
+
+    private async Task<T?> InvokeAsync<T>(string methodName, object payload, CancellationToken cancellationToken)
+    {
+        Exception? invocationFailure = null;
+        IStationHubConnection? connection = null;
+        try
+        {
+            connection = await AcquireConnectionForInvocationAsync(cancellationToken);
+            if (connection == null)
+            {
+                return default;
+            }
+
+            using var invokeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            invokeCts.CancelAfter(_invocationTimeout);
+            try
+            {
+                return await connection.InvokeAsync<T>(methodName, payload, invokeCts.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && invokeCts.IsCancellationRequested)
+            {
+                invocationFailure = new TimeoutException($"Studio Station hub invocation '{methodName}' timed out after {_invocationTimeout.TotalSeconds:0.#}s.");
+                return default;
+            }
+        }
+        catch (Exception ex)
+        {
+            invocationFailure = ex;
+            return default;
+        }
+        finally
+        {
+            if (connection != null)
+            {
+                EndInFlightInvocation();
             }
 
             if (invocationFailure != null)
@@ -371,24 +526,27 @@ public sealed class StationHubClient : IAsyncDisposable
     private async Task<bool> InvokeVoidAsync(string methodName, object payload, CancellationToken cancellationToken)
     {
         Exception? invocationFailure = null;
+        IStationHubConnection? connection = null;
         try
         {
-            await _connectionGate.WaitAsync(cancellationToken);
-        }
-        catch (ObjectDisposedException)
-        {
-            return false;
-        }
-
-        try
-        {
-            if (!await EnsureConnectedCoreAsync(cancellationToken))
+            connection = await AcquireConnectionForInvocationAsync(cancellationToken);
+            if (connection == null)
             {
                 return false;
             }
 
-            await _connection!.InvokeAsync(methodName, payload, cancellationToken);
-            return true;
+            using var invokeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            invokeCts.CancelAfter(_invocationTimeout);
+            try
+            {
+                await connection.InvokeAsync(methodName, payload, invokeCts.Token);
+                return true;
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && invokeCts.IsCancellationRequested)
+            {
+                invocationFailure = new TimeoutException($"Studio Station hub invocation '{methodName}' timed out after {_invocationTimeout.TotalSeconds:0.#}s.");
+                return false;
+            }
         }
         catch (Exception ex)
         {
@@ -397,12 +555,9 @@ public sealed class StationHubClient : IAsyncDisposable
         }
         finally
         {
-            try
+            if (connection != null)
             {
-                _connectionGate.Release();
-            }
-            catch (ObjectDisposedException)
-            {
+                EndInFlightInvocation();
             }
 
             if (invocationFailure != null)
@@ -419,7 +574,7 @@ public sealed class StationHubClient : IAsyncDisposable
         LastErrorMessage = ex.Message;
         _logger.LogWarning(ex, "Studio Station hub invocation failed: {MethodName}", methodName);
 
-        if (IsRegistrationOrAuthorizationFailure(ex))
+        if (ex is TimeoutException || IsRegistrationOrAuthorizationFailure(ex))
         {
             await DisconnectAsync(CancellationToken.None);
         }

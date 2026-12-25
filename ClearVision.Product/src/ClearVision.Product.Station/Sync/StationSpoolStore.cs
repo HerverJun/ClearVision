@@ -33,9 +33,11 @@ public sealed class StationSpoolStore
     };
 
     private readonly List<StationResultSummaryDto> _pendingResults = [];
+    private readonly Dictionary<long, long> _estimatedBytesBySequence = [];
     private StationSpoolState _state = new();
     private bool _stateCorruptedOnLoad;
     private int _staleSpoolRecords;
+    private long _estimatedPendingBytes;
     private long _cachedSpoolBytes = -1;
     private DateTime _lastSpoolBytesTime = DateTime.MinValue;
 
@@ -171,7 +173,8 @@ public sealed class StationSpoolStore
             }
 
             _state.NextSequenceId = nextSequenceId;
-            _pendingResults.Add(Clone(summary));
+            var cloned = Clone(summary);
+            AddPendingResultLocked(cloned);
 
             var dropped = TrimOverflowLocked();
             var shouldPersistSummary = _pendingResults.Any(result => result.SequenceId == nextSequenceId);
@@ -220,7 +223,7 @@ public sealed class StationSpoolStore
                 _state.UnavailableFromSequenceId = 0;
             }
 
-            var removed = _pendingResults.RemoveAll(result => result.SequenceId <= ackedSequenceId);
+            var removed = RemovePendingResultsWhereLocked(result => result.SequenceId <= ackedSequenceId);
             _staleSpoolRecords += removed;
             SaveStateLocked();
             CompactSpoolIfNeededLocked();
@@ -289,6 +292,8 @@ public sealed class StationSpoolStore
         {
             _state = LoadState();
             _pendingResults.Clear();
+            _estimatedBytesBySequence.Clear();
+            _estimatedPendingBytes = 0;
 
             if (File.Exists(_spoolFilePath))
             {
@@ -316,7 +321,7 @@ public sealed class StationSpoolStore
                             continue;
                         }
 
-                        _pendingResults.Add(summary);
+                        AddPendingResultLocked(summary);
                     }
                     catch (Exception ex)
                     {
@@ -463,24 +468,21 @@ public sealed class StationSpoolStore
                _pendingResults[0].CreatedAtUtc != default &&
                _pendingResults[0].CreatedAtUtc < cutoffUtc)
         {
-            dropped.Add(_pendingResults[0]);
-            _pendingResults.RemoveAt(0);
+            dropped.Add(RemovePendingResultAtLocked(0));
         }
 
         if (_pendingResults.Count > _maxBufferedResults)
         {
             var overflowCount = _pendingResults.Count - _maxBufferedResults;
-            dropped.AddRange(_pendingResults.Take(overflowCount));
-            _pendingResults.RemoveRange(0, overflowCount);
+            for (var i = 0; i < overflowCount; i++)
+            {
+                dropped.Add(RemovePendingResultAtLocked(0));
+            }
         }
 
-        var estimatedBytes = EstimateSpoolBytes(_pendingResults);
-        while (_pendingResults.Count > 0 && estimatedBytes > _maxSpoolBytes)
+        while (_pendingResults.Count > 0 && _estimatedPendingBytes > _maxSpoolBytes)
         {
-            var removed = _pendingResults[0];
-            dropped.Add(removed);
-            _pendingResults.RemoveAt(0);
-            estimatedBytes -= EstimateSpoolLineBytes(removed);
+            dropped.Add(RemovePendingResultAtLocked(0));
         }
 
         if (dropped.Count == 0)
@@ -514,9 +516,47 @@ public sealed class StationSpoolStore
         return dropped;
     }
 
-    private long EstimateSpoolBytes(IEnumerable<StationResultSummaryDto> results)
+    private void AddPendingResultLocked(StationResultSummaryDto summary)
     {
-        return results.Sum(EstimateSpoolLineBytes);
+        var lineBytes = EstimateSpoolLineBytes(summary);
+        _pendingResults.Add(summary);
+        _estimatedBytesBySequence[summary.SequenceId] = lineBytes;
+        _estimatedPendingBytes += lineBytes;
+    }
+
+    private StationResultSummaryDto RemovePendingResultAtLocked(int index)
+    {
+        var removed = _pendingResults[index];
+        _pendingResults.RemoveAt(index);
+        if (_estimatedBytesBySequence.Remove(removed.SequenceId, out var lineBytes))
+        {
+            _estimatedPendingBytes = Math.Max(0, _estimatedPendingBytes - lineBytes);
+        }
+
+        return removed;
+    }
+
+    private int RemovePendingResultsWhereLocked(Predicate<StationResultSummaryDto> predicate)
+    {
+        var removedCount = 0;
+        for (var i = _pendingResults.Count - 1; i >= 0; i--)
+        {
+            var item = _pendingResults[i];
+            if (!predicate(item))
+            {
+                continue;
+            }
+
+            _pendingResults.RemoveAt(i);
+            if (_estimatedBytesBySequence.Remove(item.SequenceId, out var lineBytes))
+            {
+                _estimatedPendingBytes = Math.Max(0, _estimatedPendingBytes - lineBytes);
+            }
+
+            removedCount++;
+        }
+
+        return removedCount;
     }
 
     private long EstimateSpoolLineBytes(StationResultSummaryDto result)

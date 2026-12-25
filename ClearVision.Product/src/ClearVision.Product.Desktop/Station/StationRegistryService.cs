@@ -305,8 +305,8 @@ public sealed class StationRegistryService
             entry.PlcStatusSummary = snapshot.PlcStatusSummary;
             entry.PackageId = snapshot.CurrentPackageId ?? entry.PackageId;
             entry.CurrentPackageHealth = snapshot.CurrentPackageHealth;
-            entry.LastDiagnosticCode = snapshot.LastErrorCode ?? entry.LastDiagnosticCode;
-            entry.LastDiagnosticMessage = snapshot.LastErrorMessage ?? entry.LastDiagnosticMessage;
+            entry.LastDiagnosticCode = string.IsNullOrWhiteSpace(snapshot.LastErrorCode) ? null : snapshot.LastErrorCode;
+            entry.LastDiagnosticMessage = string.IsNullOrWhiteSpace(snapshot.LastErrorMessage) ? null : snapshot.LastErrorMessage;
             entry.OnlineState = EvaluateOnlineState(snapshot, now, entry);
 
             if (snapshot.SequenceId > entry.LastHealthSequenceId)
@@ -1034,6 +1034,12 @@ public sealed class StationRegistryService
     {
         entry.ConnectionId = connectionId;
         entry.LastSeenAtUtc = now;
+        if (entry.IsEnabled &&
+            !string.IsNullOrWhiteSpace(connectionId) &&
+            entry.OnlineState is StationOnlineState.Offline or StationOnlineState.Unknown)
+        {
+            entry.OnlineState = StationOnlineState.Online;
+        }
     }
 
     private StationStatusViewModel ToStatusViewModelLocked(StationRegistryEntry entry, DateTimeOffset now)
@@ -1306,6 +1312,12 @@ public sealed class StationRegistryService
             DiskTotalMb = snapshot.DiskTotalMb,
             SpoolPendingCount = snapshot.SpoolPendingCount,
             SpoolBytes = snapshot.SpoolBytes,
+            CommandResultSpoolPendingCount = snapshot.CommandResultSpoolPendingCount,
+            CommandResultSpoolBytes = snapshot.CommandResultSpoolBytes,
+            CommandResultSpoolOldestAtUtc = snapshot.CommandResultSpoolOldestAtUtc,
+            CommandResultSpoolTrimmedCount = snapshot.CommandResultSpoolTrimmedCount,
+            CommandResultSpoolGapDetected = snapshot.CommandResultSpoolGapDetected,
+            CommandResultSpoolDegraded = snapshot.CommandResultSpoolDegraded,
             CameraStatusSummary = snapshot.CameraStatusSummary,
             PlcStatusSummary = snapshot.PlcStatusSummary,
             CurrentPackageId = snapshot.CurrentPackageId,

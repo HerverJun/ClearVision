@@ -285,6 +285,127 @@ public static class StationEndpoints
             return Results.File(path, "application/octet-stream", Path.GetFileName(path));
         });
 
+        app.MapPost("/api/station-ingest/stations/{stationId}/diagnostics/logs", async (
+            string stationId,
+            string? commandId,
+            HttpContext context,
+            CancellationToken cancellationToken) =>
+        {
+            var stationAuth = context.RequestServices.GetService<StationIngressAuthService>();
+            string? reason = null;
+            if (stationAuth == null || !stationAuth.TryAuthorize(context, out reason))
+            {
+                return Results.Json(new { error = "StationTokenUnauthorized", message = reason ?? "Unauthorized." }, statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            var safeStationId = SanitizeDiagnosticsSegment(stationId);
+            if (string.IsNullOrWhiteSpace(safeStationId))
+            {
+                return Results.BadRequest(new { error = "InvalidStationId" });
+            }
+
+            const long maxBundleBytes = 32L * 1024L * 1024L;
+            if (context.Request.ContentLength is > maxBundleBytes)
+            {
+                return Results.Json(new { error = "DiagnosticsBundleTooLarge", maxBytes = maxBundleBytes }, statusCode: StatusCodes.Status413PayloadTooLarge);
+            }
+
+            var safeCommandId = SanitizeDiagnosticsSegment(commandId);
+            if (string.IsNullOrWhiteSpace(safeCommandId))
+            {
+                safeCommandId = Guid.NewGuid().ToString("N");
+            }
+
+            var stationDir = Path.Combine(StationSettingsPaths.GetStudioStationDiagnosticsDirectory(), safeStationId);
+            Directory.CreateDirectory(stationDir);
+            var bundleName = $"collectlogs-{safeCommandId}.zip";
+            var finalPath = Path.Combine(stationDir, bundleName);
+            var tempPath = Path.Combine(stationDir, $".{bundleName}.{Guid.NewGuid():N}.tmp");
+
+            try
+            {
+                long totalBytes = 0;
+                var header = new byte[2];
+                var headerBytesRead = 0;
+                var buffer = new byte[81920];
+                await using (var output = File.Create(tempPath))
+                {
+                    int read;
+                    while ((read = await context.Request.Body.ReadAsync(buffer, cancellationToken)) > 0)
+                    {
+                        totalBytes += read;
+                        if (totalBytes > maxBundleBytes)
+                        {
+                            output.Close();
+                            TryDeleteFileSafe(tempPath);
+                            return Results.Json(new { error = "DiagnosticsBundleTooLarge", maxBytes = maxBundleBytes }, statusCode: StatusCodes.Status413PayloadTooLarge);
+                        }
+
+                        if (headerBytesRead < 2)
+                        {
+                            var toCopy = Math.Min(2 - headerBytesRead, read);
+                            Buffer.BlockCopy(buffer, 0, header, headerBytesRead, toCopy);
+                            headerBytesRead += toCopy;
+                        }
+
+                        await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    }
+                }
+
+                if (totalBytes < 4 || header[0] != (byte)'P' || header[1] != (byte)'K')
+                {
+                    TryDeleteFileSafe(tempPath);
+                    return Results.BadRequest(new { error = "InvalidDiagnosticsZipBundle" });
+                }
+
+                File.Move(tempPath, finalPath, overwrite: true);
+                TrimStationDiagnosticsBundles(stationDir, maxRetained: 10);
+
+                var downloadUrl = $"/api/stations/{Uri.EscapeDataString(safeStationId)}/diagnostics/logs/{Uri.EscapeDataString(bundleName)}";
+                return Results.Ok(new
+                {
+                    stationId = safeStationId,
+                    bundleName,
+                    sizeBytes = totalBytes,
+                    downloadUrl
+                });
+            }
+            catch
+            {
+                TryDeleteFileSafe(tempPath);
+                throw;
+            }
+        });
+
+        app.MapGet("/api/stations/{stationId}/diagnostics/logs/{bundleName}", (
+            string stationId,
+            string bundleName,
+            HttpContext context) =>
+        {
+            if (!IsStationAdmin(context))
+            {
+                return Results.Json(new { error = "StationAdminRequired" }, statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            var safeStationId = SanitizeDiagnosticsSegment(stationId);
+            var safeBundleName = SanitizeDiagnosticsFileName(bundleName);
+            if (string.IsNullOrWhiteSpace(safeStationId) || string.IsNullOrWhiteSpace(safeBundleName))
+            {
+                return Results.BadRequest(new { error = "InvalidDiagnosticsPath" });
+            }
+
+            var stationDir = Path.GetFullPath(Path.Combine(StationSettingsPaths.GetStudioStationDiagnosticsDirectory(), safeStationId));
+            var targetPath = Path.GetFullPath(Path.Combine(stationDir, safeBundleName));
+            var normalizedDir = stationDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (!targetPath.StartsWith(normalizedDir, StringComparison.OrdinalIgnoreCase) || !File.Exists(targetPath))
+            {
+                return Results.NotFound(new { error = "DiagnosticsBundleNotFound" });
+            }
+
+            return Results.File(targetPath, "application/zip", safeBundleName);
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireStationAdmin);
+
         app.MapGet("/api/stations/statistics", (
             string? range,
             DateTimeOffset? from,
@@ -577,6 +698,71 @@ public static class StationEndpoints
             context,
             ClearVisionPermissionPolicies.RequireStationAdmin,
             out _);
+    }
+
+    private static string SanitizeDiagnosticsSegment(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.Contains("..", StringComparison.Ordinal) ||
+            trimmed.Contains('/') ||
+            trimmed.Contains('\\'))
+        {
+            return string.Empty;
+        }
+
+        var sanitized = new string(trimmed
+            .Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or '.' ? ch : '_')
+            .ToArray())
+            .Trim('.');
+        return sanitized.Length <= 128 ? sanitized : sanitized[..128];
+    }
+
+    private static string SanitizeDiagnosticsFileName(string? value)
+    {
+        var segment = SanitizeDiagnosticsSegment(value);
+        if (string.IsNullOrWhiteSpace(segment) ||
+            !segment.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Empty;
+        }
+
+        return segment;
+    }
+
+    private static void TrimStationDiagnosticsBundles(string stationDir, int maxRetained)
+    {
+        try
+        {
+            foreach (var file in new DirectoryInfo(stationDir)
+                         .EnumerateFiles("collectlogs-*.zip")
+                         .OrderByDescending(f => f.LastWriteTimeUtc)
+                         .Skip(Math.Max(1, maxRetained)))
+            {
+                TryDeleteFileSafe(file.FullName);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static void TryDeleteFileSafe(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+        }
     }
 
     private static bool CanDownloadStationPackage(HttpContext context)

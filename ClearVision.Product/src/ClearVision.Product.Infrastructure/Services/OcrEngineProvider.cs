@@ -2,6 +2,7 @@
 // OCR 引擎提供器
 // 负责 OCR 引擎初始化、缓存与生命周期管理
 // 作者：蘅芜君
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using PaddleOCRSharp;
 
@@ -14,7 +15,7 @@ public sealed class OcrEngineProvider : IDisposable
 {
     private readonly ILogger<OcrEngineProvider> _logger;
     private readonly object _syncRoot = new();
-    private PaddleOCREngine? _engine;
+    private object? _engine;
     private bool _isDisposed;
 
     public OcrEngineProvider(ILogger<OcrEngineProvider> logger)
@@ -33,7 +34,7 @@ public sealed class OcrEngineProvider : IDisposable
         {
             ThrowIfDisposed();
             var engine = EnsureEngineLocked();
-            return engine.DetectText(imageBytes);
+            return DetectTextCore(engine, imageBytes);
         }
     }
 
@@ -46,14 +47,31 @@ public sealed class OcrEngineProvider : IDisposable
                 return;
             }
 
-            _engine?.Dispose();
-            _engine = null;
+            if (_engine != null)
+            {
+                DisposeEngineCore(_engine);
+                _engine = null;
+            }
+
             _isDisposed = true;
             _logger.LogInformation("[OcrEngineProvider] PaddleOCR engine disposed.");
         }
     }
 
-    private PaddleOCREngine EnsureEngineLocked()
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void DisposeEngineCore(object engine)
+    {
+        ((PaddleOCREngine)engine).Dispose();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static OCRResult DetectTextCore(object engine, byte[] imageBytes)
+    {
+        return ((PaddleOCREngine)engine).DetectText(imageBytes);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private object EnsureEngineLocked()
     {
         if (_engine != null)
         {

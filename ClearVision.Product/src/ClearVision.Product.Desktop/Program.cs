@@ -320,7 +320,10 @@ static class Program
         builder.Services.AddSingleton<StationCentralStore>();
         builder.Services.AddSingleton<StationPackageStore>();
         builder.Services.AddSingleton<VisionDatabaseMaintenanceService>();
-        builder.Services.AddSignalR();
+        builder.Services.AddSignalR(options =>
+        {
+            options.MaximumReceiveMessageSize = 512 * 1024;
+        });
         builder.Services.ConfigureHttpJsonOptions(options =>
         {
             options.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;

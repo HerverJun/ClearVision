@@ -24,6 +24,17 @@ public sealed class StationSyncHostedService : BackgroundService
     private const string ResultBackpressureDiagnosticCode = "StationResultBackpressure";
     private const string ResultSpoolPersistFailedDiagnosticCode = "StationResultSpoolPersistFailed";
     private const int MaxSubGraphDepth = 16;
+    private const int MaxCommandMessageLength = 2048;
+    private const int MaxCommandErrorDetailLength = 8192;
+    private static readonly TimeSpan[] ReconnectBackoffSchedule =
+    [
+        TimeSpan.FromSeconds(1),
+        TimeSpan.FromSeconds(2),
+        TimeSpan.FromSeconds(4),
+        TimeSpan.FromSeconds(8),
+        TimeSpan.FromSeconds(15),
+        TimeSpan.FromSeconds(30)
+    ];
     private static readonly JsonSerializerOptions SubGraphJsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -51,6 +62,7 @@ public sealed class StationSyncHostedService : BackgroundService
     private readonly ICameraManager _cameraManager;
     private readonly IExecutionResourceProfileResolver? _profileResolver;
     private readonly ICommunicationLifecycleCoordinator? _lifecycleCoordinator;
+    private readonly IHttpClientFactory? _httpClientFactory;
     private readonly StationSyncOptions _options;
     private readonly ILogger<StationSyncHostedService> _logger;
     private readonly Channel<StationResultSummaryDto> _resultIngressChannel;
@@ -74,11 +86,16 @@ public sealed class StationSyncHostedService : BackgroundService
     private long _queuedResultSummaries;
     private long _resultBackpressureWaits;
     private long _droppedResultSummaries;
+    private long _acknowledgedDroppedResultSummaries;
     private long _overwrittenSnapshots;
+    private int _consecutiveConnectFailures;
+    private Task? _activeCommandTask;
     private DateTimeOffset? _lastCpuSampleAtUtc;
     private TimeSpan _lastTotalProcessorTime;
     private double? _lastCpuUsagePercent;
     private string? _lastSyncBlockReason;
+
+    internal Task ActiveCommandTask => Volatile.Read(ref _activeCommandTask) ?? Task.CompletedTask;
 
     public StationSyncHostedService(
         RuntimeHost runtimeHost,
@@ -96,7 +113,8 @@ public sealed class StationSyncHostedService : BackgroundService
         IOptions<StationSyncOptions> options,
         ILogger<StationSyncHostedService> logger,
         IExecutionResourceProfileResolver? profileResolver = null,
-        ICommunicationLifecycleCoordinator? lifecycleCoordinator = null)
+        ICommunicationLifecycleCoordinator? lifecycleCoordinator = null,
+        IHttpClientFactory? httpClientFactory = null)
     {
         _runtimeHost = runtimeHost;
         _identityResolver = identityResolver;
@@ -112,6 +130,7 @@ public sealed class StationSyncHostedService : BackgroundService
         _cameraManager = cameraManager;
         _profileResolver = profileResolver;
         _lifecycleCoordinator = lifecycleCoordinator;
+        _httpClientFactory = httpClientFactory;
         _options = options.Value;
         _logger = logger;
         _resultIngressChannel = Channel.CreateBounded<StationResultSummaryDto>(
@@ -148,16 +167,22 @@ public sealed class StationSyncHostedService : BackgroundService
             while (!stoppingToken.IsCancellationRequested)
             {
                 var didWork = false;
+                var usedBackoffWait = false;
                 try
                 {
                     if (!CanRunSync())
                     {
                         MarkUnregistered();
+                        _consecutiveConnectFailures = 0;
                         await _hubClient.DisconnectAsync(stoppingToken);
+                        await WaitWhileSyncDisabledAsync(stoppingToken);
+                        usedBackoffWait = true;
                     }
                     else if (!await _hubClient.EnsureConnectedAsync(stoppingToken))
                     {
                         MarkUnregistered();
+                        await WaitForReconnectBackoffAsync(stoppingToken);
+                        usedBackoffWait = true;
                     }
                     else
                     {
@@ -167,14 +192,23 @@ public sealed class StationSyncHostedService : BackgroundService
                         }
 
                         didWork |= await TryRegisterAsync(stoppingToken);
-                        didWork |= await TryPushSnapshotAsync(stoppingToken);
-                        didWork |= await TryReportResultGapAsync(stoppingToken);
-                        didWork |= await TryPushPendingCommandResultsAsync(stoppingToken);
-                        didWork |= await TryPushPendingResultsAsync(stoppingToken);
-                        didWork |= await TryPushHealthAsync(stoppingToken);
-                        didWork |= await TryPushPendingLogsAsync(stoppingToken);
-                        didWork |= await TryPushHeartbeatAsync(stoppingToken);
-                        didWork |= await TryPollAndExecuteCommandAsync(stoppingToken);
+                        if (_isRegistered)
+                        {
+                            _consecutiveConnectFailures = 0;
+                            didWork |= await TryPushSnapshotAsync(stoppingToken);
+                            didWork |= await TryReportResultGapAsync(stoppingToken);
+                            didWork |= await TryPushPendingCommandResultsAsync(stoppingToken);
+                            didWork |= await TryPushPendingResultsAsync(stoppingToken);
+                            didWork |= await TryPushHealthAsync(stoppingToken);
+                            didWork |= await TryPushPendingLogsAsync(stoppingToken);
+                            didWork |= await TryPushHeartbeatAsync(stoppingToken);
+                            didWork |= await TryPollAndExecuteCommandAsync(stoppingToken);
+                        }
+                        else
+                        {
+                            await WaitForReconnectBackoffAsync(stoppingToken);
+                            usedBackoffWait = true;
+                        }
                     }
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -185,9 +219,11 @@ public sealed class StationSyncHostedService : BackgroundService
                 {
                     _logger.LogError(ex, "Station sync loop iteration failed; retrying after backoff.");
                     didWork = false;
+                    await WaitForReconnectBackoffAsync(stoppingToken);
+                    usedBackoffWait = true;
                 }
 
-                if (!didWork)
+                if (!didWork && !usedBackoffWait)
                 {
                     await WaitForNextSignalAsync(stoppingToken);
                 }
@@ -199,6 +235,22 @@ public sealed class StationSyncHostedService : BackgroundService
             UnbindRuntimeEvents();
             _snapshotDebounceTimer?.Dispose();
             _resultIngressChannel.Writer.TryComplete();
+
+            var activeCommandTask = Volatile.Read(ref _activeCommandTask);
+            if (activeCommandTask != null)
+            {
+                try
+                {
+                    await activeCommandTask;
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Background Station command task terminated with an error during shutdown.");
+                }
+            }
 
             try
             {
@@ -255,6 +307,7 @@ public sealed class StationSyncHostedService : BackgroundService
     private void HandleConnectionSettingsChanged(object? sender, StationSyncConnectionSettings settings)
     {
         MarkUnregistered();
+        Interlocked.Exchange(ref _consecutiveConnectFailures, 0);
         if (settings.Enabled)
         {
             HandleSnapshotChanged(_runtimeHost.GetSnapshot());
@@ -697,6 +750,17 @@ public sealed class StationSyncHostedService : BackgroundService
 
     private async Task<bool> TryPollAndExecuteCommandAsync(CancellationToken stoppingToken)
     {
+        var existingCommandTask = Volatile.Read(ref _activeCommandTask);
+        if (existingCommandTask != null)
+        {
+            if (!existingCommandTask.IsCompleted)
+            {
+                return false;
+            }
+
+            Volatile.Write(ref _activeCommandTask, null);
+        }
+
         var identity = _identityResolver.GetOrCreate();
         var command = await _hubClient.PollCommandAsync(identity.StationId, stoppingToken);
         if (command == null)
@@ -712,6 +776,38 @@ public sealed class StationSyncHostedService : BackgroundService
         await ReportCommandAsync(command, StationCommandStatus.Accepted, 0, "Accepted", stoppingToken);
         await ReportCommandAsync(command, StationCommandStatus.Running, 10, "Running", stoppingToken);
 
+        if (IsLongRunningCommand(command.CommandType))
+        {
+            Volatile.Write(
+                ref _activeCommandTask,
+                Task.Run(async () =>
+                {
+                    try
+                    {
+                        await ExecuteCommandBodyAsync(command, stoppingToken);
+                    }
+                    finally
+                    {
+                        SignalSync();
+                    }
+                }, CancellationToken.None));
+            return true;
+        }
+
+        await ExecuteCommandBodyAsync(command, stoppingToken);
+        return true;
+    }
+
+    private static bool IsLongRunningCommand(StationCommandType commandType)
+    {
+        return commandType is StationCommandType.DeployPackage
+            or StationCommandType.StartRuntime
+            or StationCommandType.ReloadPackage
+            or StationCommandType.CollectLogs;
+    }
+
+    private async Task ExecuteCommandBodyAsync(StationCommandDto command, CancellationToken stoppingToken)
+    {
         try
         {
             switch (command.CommandType)
@@ -756,8 +852,6 @@ public sealed class StationSyncHostedService : BackgroundService
             _logRelayService.TryEnqueue("ERROR", "StationCommand", $"Command {command.CommandId} failed: {ex.Message}", ex);
             await ReportCommandAsync(command, StationCommandStatus.Failed, 100, ex.Message, stoppingToken, "CommandFailed", ex.ToString());
         }
-
-        return true;
     }
 
     private async Task<bool> TryReplayCompletedCommandAsync(StationCommandDto command, CancellationToken cancellationToken)
@@ -940,8 +1034,79 @@ public sealed class StationSyncHostedService : BackgroundService
             }
         }
 
-        await Task.CompletedTask;
-        return $"Collected {includedFiles} log file(s), {includedBytes} byte(s), bundle={bundlePath}.";
+        var uploadDownloadUrl = await TryUploadDiagnosticsBundleAsync(command, bundlePath, cancellationToken);
+        return string.IsNullOrWhiteSpace(uploadDownloadUrl)
+            ? $"Collected {includedFiles} log file(s), {includedBytes} byte(s), bundle={bundlePath}."
+            : $"Collected {includedFiles} log file(s), {includedBytes} byte(s), bundle={bundlePath}, studioDownloadUrl={uploadDownloadUrl}.";
+    }
+
+    private async Task<string?> TryUploadDiagnosticsBundleAsync(
+        StationCommandDto command,
+        string bundlePath,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(_options.ResolvedStudioHubUrl) ||
+            string.IsNullOrWhiteSpace(_options.SharedToken) ||
+            !File.Exists(bundlePath))
+        {
+            return null;
+        }
+
+        if (!Uri.TryCreate(_options.ResolvedStudioHubUrl, UriKind.Absolute, out var hubUri))
+        {
+            return null;
+        }
+
+        var stationId = string.IsNullOrWhiteSpace(command.StationId)
+            ? _identityResolver.GetOrCreate().StationId
+            : command.StationId;
+        var baseUri = new Uri($"{hubUri.Scheme}://{hubUri.Authority}");
+        var uploadUri = new Uri(
+            baseUri,
+            $"/api/station-ingest/stations/{Uri.EscapeDataString(stationId)}/diagnostics/logs?commandId={Uri.EscapeDataString(command.CommandId)}");
+
+        try
+        {
+            using var fallbackClient = _httpClientFactory == null
+                ? new HttpClient(StationPackageDeploymentService.CreateHttpMessageHandler()) { Timeout = TimeSpan.FromMinutes(2) }
+                : null;
+            var client = _httpClientFactory?.CreateClient(StationPackageDeploymentService.HttpClientName) ?? fallbackClient!;
+
+            await using var fileStream = File.OpenRead(bundlePath);
+            using var content = new StreamContent(fileStream);
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/zip");
+            using var request = new HttpRequestMessage(HttpMethod.Post, uploadUri) { Content = content };
+            request.Headers.TryAddWithoutValidation(StationSyncContractDefaults.StationTokenHeaderName, _options.SharedToken);
+            request.Headers.TryAddWithoutValidation("X-Station-Token", _options.SharedToken);
+
+            using var response = await client.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning(
+                    "Failed to upload Station diagnostics bundle to Studio. StatusCode={StatusCode}, Uri={UploadUri}",
+                    (int)response.StatusCode,
+                    uploadUri);
+                return null;
+            }
+
+            using var jsonDoc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            if (jsonDoc.RootElement.TryGetProperty("downloadUrl", out var urlElement) &&
+                urlElement.ValueKind == JsonValueKind.String)
+            {
+                return urlElement.GetString();
+            }
+
+            return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Uploading Station diagnostics bundle to Studio failed; local bundle preserved at {BundlePath}.", bundlePath);
+            return null;
+        }
     }
 
     private async Task ReloadCurrentPackageAsync(StationCommandDto command, CancellationToken cancellationToken)
@@ -976,9 +1141,9 @@ public sealed class StationSyncHostedService : BackgroundService
             StationId = command.StationId,
             Status = status,
             ProgressPercent = progress,
-            Message = message,
+            Message = TruncateWithSuffix(message, MaxCommandMessageLength) ?? string.Empty,
             ErrorCode = errorCode,
-            ErrorDetail = errorDetail,
+            ErrorDetail = TruncateWithSuffix(errorDetail, MaxCommandErrorDetailLength),
             StartedAtUtc = status == StationCommandStatus.Running ? now : null,
             CompletedAtUtc = status is StationCommandStatus.Succeeded or StationCommandStatus.Failed or StationCommandStatus.Rejected ? now : null,
             ReportedAtUtc = now,
@@ -1042,15 +1207,45 @@ public sealed class StationSyncHostedService : BackgroundService
             or StationCommandStatus.Rejected;
     }
 
+    private async Task WaitWhileSyncDisabledAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await _syncSignal.WaitAsync(stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task WaitForReconnectBackoffAsync(CancellationToken stoppingToken)
+    {
+        var delay = NextReconnectBackoffDelay();
+        try
+        {
+            await _syncSignal.WaitAsync(delay, stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    internal TimeSpan NextReconnectBackoffDelay()
+    {
+        var attempt = Interlocked.Increment(ref _consecutiveConnectFailures) - 1;
+        var index = Math.Clamp(attempt, 0, ReconnectBackoffSchedule.Length - 1);
+        return ReconnectBackoffSchedule[index];
+    }
+
     private async Task WaitForNextSignalAsync(CancellationToken stoppingToken)
     {
         var interval = TimeSpan.FromSeconds(Math.Max(1, _options.HeartbeatIntervalSeconds));
         var delay = _lastHeartbeatAtUtc == DateTimeOffset.MinValue
             ? TimeSpan.FromSeconds(1)
             : _lastHeartbeatAtUtc.Add(interval) - DateTimeOffset.UtcNow;
-        if (delay < TimeSpan.Zero)
+        if (delay <= TimeSpan.Zero)
         {
-            delay = TimeSpan.Zero;
+            delay = TimeSpan.FromMilliseconds(250);
         }
 
         try
@@ -1060,6 +1255,22 @@ public sealed class StationSyncHostedService : BackgroundService
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
         }
+    }
+
+    private static string? TruncateWithSuffix(string? value, int maxLength)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length <= maxLength)
+        {
+            return value;
+        }
+
+        const string suffix = "...(truncated)";
+        if (maxLength <= suffix.Length)
+        {
+            return value[..maxLength];
+        }
+
+        return value[..(maxLength - suffix.Length)] + suffix;
     }
 
     private void ApplyAck(StationReplayCursorDto response)
@@ -1400,8 +1611,15 @@ public sealed class StationSyncHostedService : BackgroundService
         (long From, long Through) spoolTrimmingRange,
         StationCommandResultSpoolHealth commandResultSpool)
     {
-        if (dropped > 0 || spoolTrimmingRange.From > 0 || commandResultSpool.GapDetected || commandResultSpool.Degraded)
+        var acknowledgedDropped = Volatile.Read(ref _acknowledgedDroppedResultSummaries);
+        var hasUnacknowledgedDrops = dropped > acknowledgedDropped;
+        if (hasUnacknowledgedDrops || spoolTrimmingRange.From > 0 || commandResultSpool.GapDetected || commandResultSpool.Degraded)
         {
+            if (hasUnacknowledgedDrops && queued == 0 && spoolPending == 0 && spoolTrimmingRange.From == 0)
+            {
+                Interlocked.Exchange(ref _acknowledgedDroppedResultSummaries, dropped);
+            }
+
             return (
                 ResultSpoolPersistFailedDiagnosticCode,
                 BuildResultSyncDiagnosticMessage(queued, backpressureWaits, dropped, spoolPending, spoolBytes, diskFreeMb, spoolTrimmingRange, commandResultSpool));
@@ -1421,13 +1639,15 @@ public sealed class StationSyncHostedService : BackgroundService
 
     private bool IsResultBackpressured(long queued, int spoolPending)
     {
-        if (queued > 0)
+        var capacity = Math.Max(1, _options.OutboundQueueCapacity);
+        var queuedHighWater = capacity <= 2 ? capacity : Math.Max(4, capacity / 2);
+        if (queued >= queuedHighWater)
         {
             return true;
         }
 
         var pendingThreshold = Math.Max(
-            Math.Max(1, _options.OutboundQueueCapacity),
+            capacity,
             Math.Max(1, _options.PendingBatchSize) * 10);
         return spoolPending >= pendingThreshold;
     }

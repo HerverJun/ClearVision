@@ -478,7 +478,13 @@ public sealed class StationCommunicationSettingsStore
             LocalStationHubUrl = string.IsNullOrWhiteSpace(localBaseUrl)
                 ? string.Empty
                 : localBaseUrl.TrimEnd('/') + StationSyncContractDefaults.HubPath,
-            Diagnostics = BuildDiagnostics(mode, token, studioRestart, stationRestart, remoteBaseUrl)
+            Diagnostics = BuildDiagnostics(
+                mode,
+                token,
+                studioRestart,
+                stationRestart,
+                remoteBaseUrl,
+                snapshot.StationSyncDocument.StationOverride)
         };
     }
 
@@ -629,19 +635,22 @@ public sealed class StationCommunicationSettingsStore
             return;
         }
 
+        if (marker.State == StationCommunicationCommitState.Committed)
+        {
+            CleanupTransactionDirectoriesNoThrow(marker.GenerationId, marker.PreviousGenerationId);
+            return;
+        }
+
         if (TargetGenerationIsPublished(marker))
         {
-            if (marker.State == StationCommunicationCommitState.CommitIntended)
-            {
-                Checkpoint(StationCommunicationPersistenceStage.RecoveryStarted, marker.GenerationId);
-                marker.State = StationCommunicationCommitState.Committed;
-                marker.CommittedAtUtc = DateTimeOffset.UtcNow;
-                PersistCommitMarkerNoLock(
-                    marker,
-                    StationCommunicationPersistenceStage.RecoveryCommit,
-                    injectFault: true);
-                Checkpoint(StationCommunicationPersistenceStage.RecoveryCompleted, marker.GenerationId);
-            }
+            Checkpoint(StationCommunicationPersistenceStage.RecoveryStarted, marker.GenerationId);
+            marker.State = StationCommunicationCommitState.Committed;
+            marker.CommittedAtUtc = DateTimeOffset.UtcNow;
+            PersistCommitMarkerNoLock(
+                marker,
+                StationCommunicationPersistenceStage.RecoveryCommit,
+                injectFault: true);
+            Checkpoint(StationCommunicationPersistenceStage.RecoveryCompleted, marker.GenerationId);
 
             CleanupTransactionDirectoriesNoThrow(marker.GenerationId, marker.PreviousGenerationId);
             return;
@@ -1045,6 +1054,11 @@ public sealed class StationCommunicationSettingsStore
         StationSyncSettingsDocument stationDocument)
     {
         var studioGeneration = NormalizeGenerationId(studioDocument.GenerationId);
+        if (stationDocument.StationOverride)
+        {
+            return studioGeneration;
+        }
+
         var stationGeneration = NormalizeGenerationId(stationDocument.GenerationId);
         if (studioGeneration == null && stationGeneration == null)
         {
@@ -1636,9 +1650,14 @@ public sealed class StationCommunicationSettingsStore
         string token,
         bool requiresStudioRestart,
         bool requiresLocalStationRestart,
-        string remoteBaseUrl)
+        string remoteBaseUrl,
+        bool stationOverride = false)
     {
         var diagnostics = new List<string>();
+        if (stationOverride)
+        {
+            diagnostics.Add("本机 Station 当前已由工站侧手动独立配置；如需恢复与本机 Studio 同步，请在本页面重新保存。");
+        }
         if (mode == StationCommunicationMode.Disabled)
         {
             diagnostics.Add("Station 通讯已关闭：本机 Studio 不接收 Station 注册，本机 Station 也不会主动同步。");
@@ -1829,6 +1848,9 @@ public sealed class StationCommunicationMetadata
 public sealed class StationSyncSettingsDocument
 {
     public string GenerationId { get; set; } = string.Empty;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StationOverride { get; set; }
 
     public LocalStationSyncOptions? StationSync { get; set; }
 }

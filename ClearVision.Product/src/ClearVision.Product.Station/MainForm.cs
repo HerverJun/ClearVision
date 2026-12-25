@@ -73,6 +73,9 @@ public sealed class MainForm : Form
     private string? _selectedFolderPath;
     private RuntimePackage? _loadedPackage;
     private RuntimeSiteProfile? _activeSiteProfile;
+    private string? _pendingLastRunIdToPersist;
+    private DateTimeOffset _lastPersistedRunAtUtc = DateTimeOffset.MinValue;
+    private static readonly TimeSpan LastRunPersistInterval = TimeSpan.FromSeconds(5);
     private const int DefaultLogRetainedLineCount = 200;
     private const int LargeLogRetainedLineCount = 1000;
     private const int MaxLogTrimBatchSize = 1000;
@@ -137,7 +140,11 @@ public sealed class MainForm : Form
         UpdateButtonStates();
 
         _statusRefreshTimer.Interval = 1000;
-        _statusRefreshTimer.Tick += (_, _) => RefreshHeaderCards();
+        _statusRefreshTimer.Tick += (_, _) =>
+        {
+            RefreshHeaderCards();
+            FlushPendingLastRun(force: false);
+        };
         _statusRefreshTimer.Start();
     }
 
@@ -145,6 +152,7 @@ public sealed class MainForm : Form
     {
         _statusRefreshTimer.Stop();
         _statusRefreshTimer.Dispose();
+        FlushPendingLastRun(force: true);
         PersistStationIdentity();
         base.OnFormClosing(e);
     }
@@ -1062,7 +1070,7 @@ public sealed class MainForm : Form
 
         _runtimeHost.ResultAvailable += result => Ui(() =>
         {
-            _settingsStore.UpdateLastRun(result.RunId);
+            ScheduleLastRunPersist(result.RunId);
             ApplyResult(result);
             RefreshHeaderCards();
             UpdateButtonStates();
@@ -1120,12 +1128,15 @@ public sealed class MainForm : Form
         try
         {
             var resolvedPackagePath = ResolvePackageDirectory(packagePath);
-            _loadedPackage = await _runtimeHost.LoadPackageAsync(resolvedPackagePath);
+            _loadedPackage = await _runtimeHost.LoadPackageAsync(
+                resolvedPackagePath,
+                RuntimePathTrustMode.UserInteractiveSelection);
             _activeSiteProfile = _siteProfileStore.LoadOrCreate(_loadedPackage);
             _runtimeHost.SetActiveSiteProfile(_activeSiteProfile);
             _runtimeParameterPanel.LoadPackage(_loadedPackage, _activeSiteProfile);
             RefreshProjectVariableMonitor();
-            _settingsStore.UpdateLastGoodPackage(resolvedPackagePath);
+            var resolvedVersion = TryReadDeployedPackageVersion(resolvedPackagePath);
+            _settingsStore.UpdateLastGoodPackage(resolvedPackagePath, resolvedVersion);
             _selectedPathLabel.Text = $"当前选择：{resolvedPackagePath}";
             AppendLog($"运行包加载成功：{_loadedPackage.Manifest.PackageName}");
             AppendLog($"现场参数 Profile：Revision {_activeSiteProfile.Revision}，{_activeSiteProfile.Overrides.Count} 项覆盖。");
@@ -1306,7 +1317,9 @@ public sealed class MainForm : Form
 
         try
         {
-            await _runtimeHost.RunSingleAsync(_selectedImagePath);
+            await _runtimeHost.RunSingleAsync(
+                _selectedImagePath,
+                RuntimePathTrustMode.UserInteractiveSelection);
         }
         catch (Exception ex)
         {
@@ -1333,7 +1346,9 @@ public sealed class MainForm : Form
 
         try
         {
-            await _runtimeHost.StartFolderRunAsync(_selectedFolderPath);
+            await _runtimeHost.StartFolderRunAsync(
+                _selectedFolderPath,
+                RuntimePathTrustMode.UserInteractiveSelection);
         }
         catch (Exception ex)
         {
@@ -2100,6 +2115,75 @@ public sealed class MainForm : Form
         }
 
         throw new InvalidOperationException("所选目录不是有效的运行包目录。请确认该目录下包含 package.json。");
+    }
+
+    private void ScheduleLastRunPersist(string runId)
+    {
+        if (string.IsNullOrWhiteSpace(runId))
+        {
+            return;
+        }
+
+        _pendingLastRunIdToPersist = runId;
+        FlushPendingLastRun(force: false);
+    }
+
+    private void FlushPendingLastRun(bool force)
+    {
+        var pending = _pendingLastRunIdToPersist;
+        if (string.IsNullOrWhiteSpace(pending))
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (!force && now - _lastPersistedRunAtUtc < LastRunPersistInterval)
+        {
+            return;
+        }
+
+        _pendingLastRunIdToPersist = null;
+        _lastPersistedRunAtUtc = now;
+        try
+        {
+            _settingsStore.UpdateLastRun(pending);
+        }
+        catch
+        {
+            // 非关键最近运行记录刷盘失败不影响主检测流程
+        }
+    }
+
+    private static string? TryReadDeployedPackageVersion(string resolvedPackagePath)
+    {
+        try
+        {
+            var candidates = new[]
+            {
+                Path.Combine(resolvedPackagePath, "manifest.json"),
+                Path.Combine(Path.GetDirectoryName(resolvedPackagePath) ?? string.Empty, "manifest.json")
+            };
+            foreach (var manifestPath in candidates)
+            {
+                if (string.IsNullOrWhiteSpace(manifestPath) || !File.Exists(manifestPath))
+                {
+                    continue;
+                }
+
+                var manifest = JsonSerializer.Deserialize<StationPackageManifestDto>(
+                    File.ReadAllText(manifestPath),
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (!string.IsNullOrWhiteSpace(manifest?.PackageVersion))
+                {
+                    return manifest.PackageVersion.Trim();
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return null;
     }
 
     private void PersistStationIdentity()

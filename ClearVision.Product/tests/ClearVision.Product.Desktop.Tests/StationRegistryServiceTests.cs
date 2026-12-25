@@ -1249,6 +1249,62 @@ public sealed class StationRegistryServiceTests
         station.DecisionConfigurationHash.Should().BeNull();
     }
 
+    [Fact]
+    public void ReconnectAndHealthRecovery_ShouldRestoreOnlineStateImmediatelyClearStaleErrorAndCloneCommandSpoolFields()
+    {
+        var registry = CreateRegistry();
+        registry.UpsertRegistration("conn-1", new StationRegistrationDto
+        {
+            StationId = "station-recover",
+            MachineName = "pc-1",
+            ClientVersion = "1.0.0",
+            StartedAtUtc = DateTimeOffset.UtcNow
+        });
+        registry.UpsertHealthSnapshot("conn-1", new StationHealthSnapshotDto
+        {
+            StationId = "station-recover",
+            SequenceId = 1,
+            RuntimeState = StationRuntimeState.Faulted,
+            CommandResultSpoolPendingCount = 3,
+            CommandResultSpoolBytes = 1024,
+            CommandResultSpoolTrimmedCount = 2,
+            CommandResultSpoolGapDetected = true,
+            CommandResultSpoolDegraded = true,
+            LastErrorCode = "OldFault",
+            LastErrorMessage = "stale failure"
+        });
+        registry.MarkDisconnected("conn-1");
+        registry.GetStation("station-recover")!.OnlineState.Should().Be(StationOnlineState.Offline);
+
+        registry.UpsertHeartbeat("conn-2", new StationHeartbeatDto
+        {
+            StationId = "station-recover",
+            State = RuntimeHostState.Idle
+        });
+
+        registry.GetStation("station-recover")!.OnlineState.Should().Be(StationOnlineState.Online);
+
+        var recordedHealth = registry.GetRecentHealth("station-recover", 5).Single();
+        recordedHealth.CommandResultSpoolPendingCount.Should().Be(3);
+        recordedHealth.CommandResultSpoolBytes.Should().Be(1024);
+        recordedHealth.CommandResultSpoolTrimmedCount.Should().Be(2);
+        recordedHealth.CommandResultSpoolGapDetected.Should().BeTrue();
+        recordedHealth.CommandResultSpoolDegraded.Should().BeTrue();
+
+        registry.UpsertHealthSnapshot("conn-2", new StationHealthSnapshotDto
+        {
+            StationId = "station-recover",
+            SequenceId = 2,
+            RuntimeState = StationRuntimeState.Idle,
+            LastErrorCode = null,
+            LastErrorMessage = null
+        });
+
+        var recovered = registry.GetStation("station-recover")!;
+        recovered.LastDiagnosticCode.Should().BeNull();
+        recovered.LastDiagnosticMessage.Should().BeNull();
+    }
+
     private static StationRegistryService CreateRegistry(StationCentralStore centralStore)
     {
         return new StationRegistryService(

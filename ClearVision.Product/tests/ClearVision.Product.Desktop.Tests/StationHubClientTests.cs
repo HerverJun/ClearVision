@@ -49,6 +49,50 @@ public sealed class StationHubClientTests
         connection.InvokeCompleted.Task.IsCompleted.Should().BeTrue();
     }
 
+    [Fact]
+    public void DisableSystemProxy_ShouldDisableProxyOnHttpHandlers()
+    {
+        using var httpClientHandler = new HttpClientHandler { UseProxy = true };
+        using var socketsHttpHandler = new SocketsHttpHandler { UseProxy = true };
+
+        StationHubClient.DisableSystemProxy(httpClientHandler).Should().BeSameAs(httpClientHandler);
+        StationHubClient.DisableSystemProxy(socketsHttpHandler).Should().BeSameAs(socketsHttpHandler);
+
+        httpClientHandler.UseProxy.Should().BeFalse();
+        socketsHttpHandler.UseProxy.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InvokeAsync_WhenServerStallsPastTimeout_ShouldTimeoutAndDisconnect()
+    {
+        var connection = new BlockingStationHubConnection();
+        await using var client = new StationHubClient(
+            Options.Create(new StationSyncOptions
+            {
+                Enabled = true,
+                StudioBaseUrl = "http://127.0.0.1:5000",
+                SharedToken = "station-secret"
+            }),
+            NullLogger<StationHubClient>.Instance,
+            (_, _) => connection,
+            connectTimeout: TimeSpan.FromMilliseconds(200),
+            invocationTimeout: TimeSpan.FromMilliseconds(120));
+
+        var reported = await client.ReportCommandResultAsync(
+            new StationCommandResultDto
+            {
+                CommandId = "cmd-timeout",
+                StationId = "station-1",
+                Status = StationCommandStatus.Running,
+                ProgressPercent = 50
+            },
+            CancellationToken.None);
+
+        reported.Should().BeFalse();
+        client.LastErrorMessage.Should().Contain("timed out");
+        connection.Disposed.Should().BeTrue();
+    }
+
     private sealed class BlockingStationHubConnection : IStationHubConnection
     {
         public TaskCompletionSource InvokeStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

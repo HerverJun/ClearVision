@@ -13,6 +13,7 @@ public sealed class StationPackageDeploymentService
 {
     public const string HttpClientName = "StationPackageDeployment";
     public static readonly TimeSpan DefaultDownloadTimeout = TimeSpan.FromMinutes(5);
+    private const int MaxRetainedArchiveDirectories = 5;
 
     private readonly StationSyncOptions _options;
     private readonly RuntimeHost _runtimeHost;
@@ -86,7 +87,12 @@ public sealed class StationPackageDeploymentService
                 ResetDirectory(stagingRoot);
                 ZipFile.ExtractToDirectory(downloadPath, stagingRoot);
                 var runtimeRoot = ResolveRuntimeRoot(stagingRoot);
-                ValidateExtractedPackage(stagingRoot, runtimeRoot, payload);
+                var manifest = ValidateExtractedPackage(stagingRoot, runtimeRoot, payload);
+
+                if (_runtimeHost.GetSnapshot().State == RuntimeHostState.Running)
+                {
+                    await _runtimeHost.StopAsync(cancellationToken);
+                }
 
                 if (Directory.Exists(activeRoot))
                 {
@@ -96,7 +102,7 @@ public sealed class StationPackageDeploymentService
 
                 try
                 {
-                    var archiveTarget = Path.Combine(archiveRoot, $"{packageFileSegment}-{DateTime.UtcNow:yyyyMMddHHmmss}");
+                    var archiveTarget = Path.Combine(archiveRoot, $"{packageFileSegment}-{DateTime.UtcNow:yyyyMMddHHmmssfff}");
                     if (Directory.Exists(archiveTarget))
                     {
                         Directory.Delete(archiveTarget, recursive: true);
@@ -115,12 +121,15 @@ public sealed class StationPackageDeploymentService
                     }
 
                     await LoadPackageWithLocalProfileAsync(activeRoot, cancellationToken);
-                    _settingsStore.UpdateLastGoodPackage(activeRoot);
+                    var packageVersion = ResolvePackageVersion(payload, manifest, _runtimeHost.LoadedPackage);
+                    _settingsStore.UpdateLastGoodPackage(activeRoot, packageVersion);
+                    TrimArchiveDirectories(archiveRoot, MaxRetainedArchiveDirectories);
                     return $"Package {payload.PackageId} deployed.";
                 }
                 catch
                 {
                     RollBack(activeRoot, lastKnownGoodRoot);
+                    await TryReloadRolledBackPackageAsync(activeRoot);
                     throw;
                 }
             }
@@ -253,7 +262,7 @@ public sealed class StationPackageDeploymentService
         return Directory.Exists(nestedPackage) ? nestedPackage : stagingRoot;
     }
 
-    private static void ValidateExtractedPackage(string stagingRoot, string runtimeRoot, DeployPackagePayload payload)
+    private static StationPackageManifestDto ValidateExtractedPackage(string stagingRoot, string runtimeRoot, DeployPackagePayload payload)
     {
         var manifestPath = Path.Combine(stagingRoot, "manifest.json");
         if (!File.Exists(manifestPath))
@@ -296,6 +305,79 @@ public sealed class StationPackageDeploymentService
         if (!IsStationVersionSupported(manifest.MinStationVersion))
         {
             throw new InvalidOperationException($"Package requires Station version {manifest.MinStationVersion} or newer.");
+        }
+
+        return manifest;
+    }
+
+    private static string? ResolvePackageVersion(
+        DeployPackagePayload payload,
+        StationPackageManifestDto manifest,
+        RuntimePackage? loadedPackage)
+    {
+        if (!string.IsNullOrWhiteSpace(payload.PackageVersion))
+        {
+            return payload.PackageVersion.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(manifest.PackageVersion))
+        {
+            return manifest.PackageVersion.Trim();
+        }
+
+        var runtimeApiVersion = loadedPackage?.Manifest.RuntimeApiVersion;
+        return string.IsNullOrWhiteSpace(runtimeApiVersion) ? null : runtimeApiVersion.Trim();
+    }
+
+    private async Task TryReloadRolledBackPackageAsync(string activeRoot)
+    {
+        if (!File.Exists(Path.Combine(activeRoot, "package.json")))
+        {
+            return;
+        }
+
+        try
+        {
+            await LoadPackageWithLocalProfileAsync(activeRoot, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to reload rolled-back runtime package from {ActiveRoot}.", activeRoot);
+        }
+    }
+
+    private void TrimArchiveDirectories(string archiveRoot, int maxRetained)
+    {
+        try
+        {
+            if (!Directory.Exists(archiveRoot) || maxRetained <= 0)
+            {
+                return;
+            }
+
+            var directories = new DirectoryInfo(archiveRoot)
+                .EnumerateDirectories()
+                .OrderByDescending(dir => dir.CreationTimeUtc)
+                .ThenByDescending(dir => dir.LastWriteTimeUtc)
+                .ThenByDescending(dir => dir.Name, StringComparer.Ordinal)
+                .Skip(maxRetained)
+                .ToList();
+
+            foreach (var directory in directories)
+            {
+                try
+                {
+                    directory.Delete(recursive: true);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to remove expired package archive directory {ArchiveDirectory}.", directory.FullName);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to trim package archive directory {ArchiveRoot}.", archiveRoot);
         }
     }
 

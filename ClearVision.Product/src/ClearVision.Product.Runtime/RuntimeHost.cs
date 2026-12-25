@@ -11,13 +11,15 @@ using ClearVision.Product.Core.Outcomes;
 using ClearVision.Product.Core.RuntimeAssets;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Runtime.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Runtime;
 
 public sealed class RuntimeHost : IAsyncDisposable
 {
-    private readonly IFlowExecutionService _flowExecutionService;
+    private readonly IFlowExecutionService? _directFlowExecutionService;
+    private readonly IServiceScopeFactory? _serviceScopeFactory;
     private readonly RuntimePackageLoader _packageLoader;
     private readonly RuntimeResultNormalizer _resultNormalizer;
     private readonly ILogger<RuntimeHost> _logger;
@@ -27,6 +29,7 @@ public sealed class RuntimeHost : IAsyncDisposable
     private RuntimePackage? _loadedPackage;
     private RuntimeSiteProfile? _activeSiteProfile;
     private CancellationTokenSource? _activeRunCts;
+    private IFlowExecutionService? _activeFlowExecutionService;
     private Task? _backgroundRunTask;
     private long _runGenerationCounter;
     private long _activeRunGeneration;
@@ -56,6 +59,38 @@ public sealed class RuntimeHost : IAsyncDisposable
     private int _disposeStarted;
 
     public RuntimeHost(
+        IServiceScopeFactory serviceScopeFactory,
+        RuntimePackageLoader packageLoader,
+        RuntimeResultNormalizer resultNormalizer,
+        ILogger<RuntimeHost> logger,
+        IProjectVariableStateStore? projectVariableStateStore = null)
+        : this(
+            flowExecutionService: null,
+            serviceScopeFactory: serviceScopeFactory ?? throw new ArgumentNullException(nameof(serviceScopeFactory)),
+            packageLoader,
+            resultNormalizer,
+            logger,
+            writerFactory: null,
+            projectVariableStateStore)
+    {
+    }
+
+    public static RuntimeHost CreateForDirectExecution(
+        IFlowExecutionService flowExecutionService,
+        RuntimePackageLoader packageLoader,
+        RuntimeResultNormalizer resultNormalizer,
+        ILogger<RuntimeHost> logger,
+        IProjectVariableStateStore? projectVariableStateStore = null)
+    {
+        return new RuntimeHost(
+            flowExecutionService,
+            packageLoader,
+            resultNormalizer,
+            logger,
+            projectVariableStateStore);
+    }
+
+    internal RuntimeHost(
         IFlowExecutionService flowExecutionService,
         RuntimePackageLoader packageLoader,
         RuntimeResultNormalizer resultNormalizer,
@@ -74,8 +109,32 @@ public sealed class RuntimeHost : IAsyncDisposable
         IProjectVariableStateStore? projectVariableStateStore = null,
         Func<string, RuntimeProfile, IRuntimeResultRecordWriter>? resultWriterFactory = null,
         Func<string, RuntimeProfile, IRuntimeImageWriter>? imageWriterFactory = null)
+        : this(
+            flowExecutionService ?? throw new ArgumentNullException(nameof(flowExecutionService)),
+            serviceScopeFactory: null,
+            packageLoader,
+            resultNormalizer,
+            logger,
+            writerFactory,
+            projectVariableStateStore,
+            resultWriterFactory,
+            imageWriterFactory)
     {
-        _flowExecutionService = flowExecutionService;
+    }
+
+    private RuntimeHost(
+        IFlowExecutionService? flowExecutionService,
+        IServiceScopeFactory? serviceScopeFactory,
+        RuntimePackageLoader packageLoader,
+        RuntimeResultNormalizer resultNormalizer,
+        ILogger<RuntimeHost> logger,
+        Func<RuntimeProfile, ValueTask<RuntimePreparedWriters>>? writerFactory,
+        IProjectVariableStateStore? projectVariableStateStore = null,
+        Func<string, RuntimeProfile, IRuntimeResultRecordWriter>? resultWriterFactory = null,
+        Func<string, RuntimeProfile, IRuntimeImageWriter>? imageWriterFactory = null)
+    {
+        _directFlowExecutionService = flowExecutionService;
+        _serviceScopeFactory = serviceScopeFactory;
         _packageLoader = packageLoader;
         _resultNormalizer = resultNormalizer;
         _logger = logger;
@@ -242,9 +301,17 @@ public sealed class RuntimeHost : IAsyncDisposable
         }
     }
 
-    public async Task<RuntimePackage> LoadPackageAsync(string packageRoot, CancellationToken cancellationToken = default)
+    public Task<RuntimePackage> LoadPackageAsync(string packageRoot, CancellationToken cancellationToken = default)
     {
-        var package = await _packageLoader.LoadAsync(packageRoot, cancellationToken);
+        return LoadPackageAsync(packageRoot, RuntimePathTrustMode.RestrictedRoots, cancellationToken);
+    }
+
+    public async Task<RuntimePackage> LoadPackageAsync(
+        string packageRoot,
+        RuntimePathTrustMode pathTrustMode,
+        CancellationToken cancellationToken = default)
+    {
+        var package = await _packageLoader.LoadAsync(packageRoot, pathTrustMode, cancellationToken);
         // Package identity, execution authority, resource bindings, and every
         // operator parameter must be accepted before result/image writers or
         // persisted variable stores can touch external state.
@@ -342,8 +409,16 @@ public sealed class RuntimeHost : IAsyncDisposable
         EmitLog($"现场参数 Profile 已激活：{nextProfile.ProfileId}，Revision {nextProfile.Revision}。");
     }
 
+    public Task<RuntimeNormalizedResult> RunSingleAsync(
+        string imagePath,
+        CancellationToken cancellationToken = default)
+    {
+        return RunSingleAsync(imagePath, RuntimePathTrustMode.RestrictedRoots, cancellationToken);
+    }
+
     public async Task<RuntimeNormalizedResult> RunSingleAsync(
         string imagePath,
+        RuntimePathTrustMode pathTrustMode,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(imagePath))
@@ -351,17 +426,18 @@ public sealed class RuntimeHost : IAsyncDisposable
             throw new RuntimePackageException("Input image path is required.");
         }
 
-        return await RunSingleCoreWithStateAsync(imagePath, cancellationToken);
+        return await RunSingleCoreWithStateAsync(imagePath, pathTrustMode, cancellationToken);
     }
 
     public async Task<RuntimeNormalizedResult> RunPackageConfiguredSingleAsync(
         CancellationToken cancellationToken = default)
     {
-        return await RunSingleCoreWithStateAsync(null, cancellationToken);
+        return await RunSingleCoreWithStateAsync(null, RuntimePathTrustMode.RestrictedRoots, cancellationToken);
     }
 
     private async Task<RuntimeNormalizedResult> RunSingleCoreWithStateAsync(
         string? imagePath,
+        RuntimePathTrustMode pathTrustMode,
         CancellationToken cancellationToken)
     {
         CancellationTokenSource runCts;
@@ -376,7 +452,7 @@ public sealed class RuntimeHost : IAsyncDisposable
             ValidateRuntimeAdmission(_loadedPackage!);
             imagePath = string.IsNullOrWhiteSpace(imagePath)
                 ? null
-                : RuntimePathGuard.ResolveApprovedInputPath(imagePath, _loadedPackage!.RootPath);
+                : RuntimePathGuard.ResolveApprovedInputPath(imagePath, _loadedPackage!.RootPath, pathTrustMode);
             runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             runGeneration = Interlocked.Increment(ref _runGenerationCounter);
             _activeRunGeneration = runGeneration;
@@ -405,7 +481,15 @@ public sealed class RuntimeHost : IAsyncDisposable
         }
     }
 
-    public async Task StartFolderRunAsync(string folderPath, CancellationToken cancellationToken = default)
+    public Task StartFolderRunAsync(string folderPath, CancellationToken cancellationToken = default)
+    {
+        return StartFolderRunAsync(folderPath, RuntimePathTrustMode.RestrictedRoots, cancellationToken);
+    }
+
+    public async Task StartFolderRunAsync(
+        string folderPath,
+        RuntimePathTrustMode pathTrustMode,
+        CancellationToken cancellationToken = default)
     {
         await _stateGate.WaitAsync(cancellationToken);
         try
@@ -416,7 +500,8 @@ public sealed class RuntimeHost : IAsyncDisposable
 
             var approvedFolderPath = RuntimePathGuard.ResolveApprovedInputPath(
                 folderPath,
-                _loadedPackage!.RootPath);
+                _loadedPackage!.RootPath,
+                pathTrustMode);
             var files = EnumerateReplayFiles(approvedFolderPath, _loadedPackage.RuntimeProfile).ToList();
             if (files.Count == 0)
             {
@@ -495,7 +580,17 @@ public sealed class RuntimeHost : IAsyncDisposable
 
         if (currentFlowId.HasValue)
         {
-            await _flowExecutionService.CancelExecutionAsync(currentFlowId.Value);
+            var activeFlowExecution = Volatile.Read(ref _activeFlowExecutionService) ?? _directFlowExecutionService;
+            if (activeFlowExecution != null)
+            {
+                try
+                {
+                    await activeFlowExecution.CancelExecutionAsync(currentFlowId.Value);
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
         }
 
         var timeout = TimeSpan.FromMilliseconds(profile?.StopTimeoutMs ?? 5_000);
@@ -661,13 +756,15 @@ public sealed class RuntimeHost : IAsyncDisposable
         CancellationTokenSource? timeoutCts = null;
         try
         {
+            await using var executionLease = AcquireFlowExecutionLease();
+            var flowExecutionService = executionLease.Service;
             var profile = GetActiveSiteProfileSnapshot(package);
             var applyResult = RuntimeParameterOverrideApplier.CloneAndApply(package, profile);
             var appliedFlow = RuntimeFlowAdapter.ToEntity(applyResult.Flow);
             var appliedIdentityFlow = RuntimeFlowAdapter.ToEntity(applyResult.IdentityFlow);
             runtimeSnapshot = CreateRuntimeExecutionSnapshot(package, appliedFlow, appliedIdentityFlow, runtimeSnapshot);
             var flow = runtimeSnapshot.CreateExecutionFlow();
-            var validation = _flowExecutionService.ValidateSnapshot(runtimeSnapshot);
+            var validation = flowExecutionService.ValidateSnapshot(runtimeSnapshot);
             _currentExecutionSnapshot = runtimeSnapshot;
             _currentRunId = runId;
             _currentFlowId = flow.Id;
@@ -699,11 +796,20 @@ public sealed class RuntimeHost : IAsyncDisposable
             timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(package.RuntimeProfile.SingleRunTimeoutMs));
 
-            var flowResult = await _flowExecutionService.ExecuteWithSnapshotAsync(
-                runtimeSnapshot,
-                BuildFlowInputData(sourceImageBytes, package.AssetContext),
-                variableContext,
-                cancellationToken: timeoutCts.Token);
+            Volatile.Write(ref _activeFlowExecutionService, flowExecutionService);
+            FlowExecutionResult flowResult;
+            try
+            {
+                flowResult = await flowExecutionService.ExecuteWithSnapshotAsync(
+                    runtimeSnapshot,
+                    BuildFlowInputData(sourceImageBytes, package.AssetContext),
+                    variableContext,
+                    cancellationToken: timeoutCts.Token);
+            }
+            finally
+            {
+                Interlocked.CompareExchange(ref _activeFlowExecutionService, null, flowExecutionService);
+            }
             var resultVariableSession = _projectVariableSession ?? variableSession;
 
             var normalizedResult = _resultNormalizer.Normalize(
@@ -1395,10 +1501,59 @@ public sealed class RuntimeHost : IAsyncDisposable
 
         var snapshot = package.ExecutionSnapshot
             ?? throw new RuntimePackageException("The loaded package does not contain an execution snapshot.");
-        var validation = _flowExecutionService.ValidateSnapshot(snapshot);
+        FlowValidationResult validation;
+        if (_directFlowExecutionService != null)
+        {
+            validation = _directFlowExecutionService.ValidateSnapshot(snapshot);
+        }
+        else
+        {
+            using var scope = _serviceScopeFactory!.CreateScope();
+            var flowExecutionService = scope.ServiceProvider.GetRequiredService<IFlowExecutionService>();
+            validation = flowExecutionService.ValidateSnapshot(snapshot);
+        }
+
         if (!validation.IsValid)
         {
             throw new RuntimePackageException($"ADMISSION_FLOW_INVALID: {string.Join("; ", validation.Errors)}");
+        }
+    }
+
+    private FlowExecutionLease AcquireFlowExecutionLease()
+    {
+        if (_directFlowExecutionService != null)
+        {
+            return new FlowExecutionLease(_directFlowExecutionService, scope: null);
+        }
+
+        var scope = _serviceScopeFactory!.CreateAsyncScope();
+        try
+        {
+            var service = scope.ServiceProvider.GetRequiredService<IFlowExecutionService>();
+            return new FlowExecutionLease(service, scope);
+        }
+        catch
+        {
+            scope.Dispose();
+            throw;
+        }
+    }
+
+    private readonly struct FlowExecutionLease : IAsyncDisposable
+    {
+        private readonly AsyncServiceScope? _scope;
+
+        public FlowExecutionLease(IFlowExecutionService service, AsyncServiceScope? scope)
+        {
+            Service = service;
+            _scope = scope;
+        }
+
+        public IFlowExecutionService Service { get; }
+
+        public ValueTask DisposeAsync()
+        {
+            return _scope.HasValue ? _scope.Value.DisposeAsync() : ValueTask.CompletedTask;
         }
     }
 }

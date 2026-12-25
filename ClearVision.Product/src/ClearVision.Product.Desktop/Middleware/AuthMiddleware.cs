@@ -63,7 +63,7 @@ public class AuthMiddleware
 
         // 提取 Token
         var stationAuthService = context.RequestServices.GetService<StationIngressAuthService>();
-        if (IsStationPackageDownload(path) &&
+        if (IsStationIngestEndpoint(path) &&
             stationAuthService?.TryAuthorize(context, out _) == true)
         {
             await _next(context);
@@ -131,10 +131,11 @@ public class AuthMiddleware
         return false;
     }
 
-    private static bool IsStationPackageDownload(string path)
+    private static bool IsStationIngestEndpoint(string path)
     {
-        return path.StartsWith("/api/station-packages/", StringComparison.OrdinalIgnoreCase) &&
-               path.EndsWith("/download", StringComparison.OrdinalIgnoreCase);
+        return (path.StartsWith("/api/station-packages/", StringComparison.OrdinalIgnoreCase) &&
+                path.EndsWith("/download", StringComparison.OrdinalIgnoreCase)) ||
+               path.StartsWith("/api/station-ingest/", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
