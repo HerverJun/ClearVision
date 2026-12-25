@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -22,6 +23,37 @@ public static class RuntimeDevicePreflightEvaluator
         PropertyNameCaseInsensitive = true,
         Converters = { new JsonStringEnumConverter(allowIntegerValues: true) }
     };
+
+    // 与 S7AddressParser / FinsAddressParser / McAddressParser 100% 同构的地址宽度与位地址规则（无 PlcComm 依赖）
+    private static readonly Regex S7DbAddressRegex = new(
+        @"^DB\d+\.(?<type>DB[XBWDR])\d+(?:\.\d+)?$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex S7DbByteAddressRegex = new(
+        @"^DB\d+\.\d+$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex S7SimpleAddressRegex = new(
+        @"^(?<prefix>[MIQEATC])\d+(?<bit>\.\d+)?$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex S7TypedSimpleAddressRegex = new(
+        @"^[MIQEA](?<type>[BWD])\d+$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex FinsAddressRegex = new(
+        @"^(?:(?:EM|E)[0-9A-F]+(?:\s+|\.)\d+|(?:CIO|WR|HR|AR|DM|D|TIM|CNT)\s*\d+)(?<bit>\.\d+)?$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly (string Prefix, int NumberBase, bool IsBit)[] McDevicePrefixes =
+    [
+        ("ZR", 10, false), ("SD", 10, false), ("SW", 16, false), ("TN", 10, false), ("CN", 10, false),
+        ("SM", 10, true), ("SB", 16, true), ("TS", 10, true), ("TC", 10, true), ("CS", 10, true),
+        ("CC", 10, true), ("DX", 16, true), ("DY", 16, true),
+        ("D", 10, false), ("W", 16, false), ("R", 10, false), ("Z", 10, false),
+        ("M", 10, true), ("L", 10, true), ("B", 16, true), ("X", 16, true), ("Y", 16, true),
+        ("F", 10, true), ("V", 10, true), ("S", 10, true)
+    ];
 
     /// <summary>
     /// Extracts logical device and communication requirements from all enabled operators
@@ -747,12 +779,11 @@ public static class RuntimeDevicePreflightEvaluator
 
         if (string.Equals(protocol, ExecutionPlcProtocols.SiemensS7, StringComparison.OrdinalIgnoreCase))
         {
-            if (IsS7BitAddress(address))
+            if (!TryResolveS7AddressWidth(address, out var isBit, out var addressElementBytes) || isBit)
             {
                 return count;
             }
 
-            var addressElementBytes = GetS7AddressElementByteSize(address);
             var requiredBytes = checked(GetRequiredByteCountForDataType(normalizedDataType) * count);
             return Math.Max(1, (requiredBytes + addressElementBytes - 1) / addressElementBytes);
         }
@@ -833,43 +864,79 @@ public static class RuntimeDevicePreflightEvaluator
         _ => 2
     };
 
-    private static bool IsS7BitAddress(string address)
+    private static bool TryResolveS7AddressWidth(string address, out bool isBit, out int elementByteSize)
     {
         var upper = (address ?? string.Empty).Trim().ToUpperInvariant();
-        return upper.Contains(".DBX", StringComparison.Ordinal) ||
-               (upper.Contains('.', StringComparison.Ordinal) && !upper.StartsWith("DB", StringComparison.Ordinal));
-    }
-
-    private static int GetS7AddressElementByteSize(string address)
-    {
-        var upper = (address ?? string.Empty).Trim().ToUpperInvariant();
-        if (upper.Contains(".DBD", StringComparison.Ordinal) ||
-            upper.StartsWith("ID", StringComparison.Ordinal) ||
-            upper.StartsWith("QD", StringComparison.Ordinal) ||
-            upper.StartsWith("MD", StringComparison.Ordinal))
+        if (upper.Length == 0)
         {
-            return 4;
+            isBit = false;
+            elementByteSize = 1;
+            return false;
         }
 
-        if (upper.Contains(".DBW", StringComparison.Ordinal) ||
-            upper.StartsWith("IW", StringComparison.Ordinal) ||
-            upper.StartsWith("QW", StringComparison.Ordinal) ||
-            upper.StartsWith("MW", StringComparison.Ordinal) ||
-            upper.StartsWith('T') ||
-            upper.StartsWith('C'))
+        var dbMatch = S7DbAddressRegex.Match(upper);
+        if (dbMatch.Success)
         {
-            return 2;
+            var typeCode = dbMatch.Groups["type"].Value;
+            isBit = string.Equals(typeCode, "DBX", StringComparison.Ordinal);
+            elementByteSize = typeCode switch
+            {
+                "DBX" or "DBB" => 1,
+                "DBW" => 2,
+                "DBD" or "DBR" => 4,
+                _ => 2
+            };
+            return true;
         }
 
-        return 1;
+        if (S7DbByteAddressRegex.IsMatch(upper))
+        {
+            isBit = false;
+            elementByteSize = 1;
+            return true;
+        }
+
+        var simpleMatch = S7SimpleAddressRegex.Match(upper);
+        if (simpleMatch.Success)
+        {
+            var prefix = simpleMatch.Groups["prefix"].Value;
+            var hasBit = simpleMatch.Groups["bit"].Success && prefix is not ("T" or "C");
+            isBit = hasBit;
+            elementByteSize = hasBit ? 1 : 2;
+            return true;
+        }
+
+        var typedSimpleMatch = S7TypedSimpleAddressRegex.Match(upper);
+        if (typedSimpleMatch.Success)
+        {
+            isBit = false;
+            elementByteSize = typedSimpleMatch.Groups["type"].Value switch
+            {
+                "B" => 1,
+                "W" => 2,
+                "D" => 4,
+                _ => 2
+            };
+            return true;
+        }
+
+        isBit = false;
+        elementByteSize = 1;
+        return false;
     }
 
     private static bool IsMcOrFinsBitAddress(string protocol, string address)
     {
         var upper = (address ?? string.Empty).Trim().ToUpperInvariant();
-        if (upper.Contains('.', StringComparison.Ordinal))
+        if (upper.Length == 0)
         {
-            return true;
+            return false;
+        }
+
+        if (string.Equals(protocol, ExecutionPlcProtocols.OmronFins, StringComparison.OrdinalIgnoreCase))
+        {
+            var match = FinsAddressRegex.Match(upper);
+            return match.Success && match.Groups["bit"].Success;
         }
 
         if (!string.Equals(protocol, ExecutionPlcProtocols.MitsubishiMc, StringComparison.OrdinalIgnoreCase))
@@ -877,17 +944,39 @@ public static class RuntimeDevicePreflightEvaluator
             return false;
         }
 
-        foreach (var prefix in new[] { "SM", "SB", "TS", "TC", "SS", "SC", "CS", "CC" })
+        foreach (var (prefix, numberBase, isBit) in McDevicePrefixes)
         {
-            if (upper.StartsWith(prefix, StringComparison.Ordinal))
+            if (!upper.StartsWith(prefix, StringComparison.Ordinal))
             {
-                return true;
+                continue;
+            }
+
+            var remainder = upper[prefix.Length..];
+            if (remainder.Length == 0)
+            {
+                continue;
+            }
+
+            var validChars = true;
+            foreach (var ch in remainder)
+            {
+                var ok = numberBase == 16
+                    ? ch is (>= '0' and <= '9') or (>= 'A' and <= 'F')
+                    : ch is >= '0' and <= '9';
+                if (!ok)
+                {
+                    validChars = false;
+                    break;
+                }
+            }
+
+            if (validChars)
+            {
+                return isBit;
             }
         }
 
-        return upper.Length >= 2 &&
-               upper[0] is 'X' or 'Y' or 'M' or 'L' or 'B' or 'F' &&
-               char.IsLetterOrDigit(upper[1]);
+        return false;
     }
 
     private static void EvaluateTcpCore(

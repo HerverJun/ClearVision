@@ -1114,6 +1114,99 @@ public sealed class RuntimePackageDevicePreflightTests
         reducedResult.Issues.Should().BeEmpty();
     }
 
+    [Fact]
+    public void Evaluate_S7DbrAndEaAliasesAndFinsEmWordAddress_ShouldMatchExecutionAddressWidths()
+    {
+        var requirements = new RuntimeStationProfileRequirements
+        {
+            RequiredPlcProfiles =
+            [
+                new RuntimeRequiredPlcProfile
+                {
+                    ProfileId = "plc-s7-widths",
+                    Protocol = ExecutionPlcProtocols.SiemensS7,
+                    RequiredBindings =
+                    [
+                        new RuntimeRequiredPlcBinding { Address = "DB1.DBR0", Operation = "Read", NeedRead = true, MaxReadElementCount = 1 },
+                        new RuntimeRequiredPlcBinding { Address = "ED0", Operation = "Read", NeedRead = true, MaxReadElementCount = 1 },
+                        new RuntimeRequiredPlcBinding { Address = "AD4", Operation = "Read", NeedRead = true, MaxReadElementCount = 1 },
+                        new RuntimeRequiredPlcBinding { Address = "EW0", Operation = "Read", NeedRead = true, MaxReadElementCount = 1 },
+                        new RuntimeRequiredPlcBinding { Address = "E10", Operation = "Read", NeedRead = true, MaxReadElementCount = 1 }
+                    ]
+                },
+                new RuntimeRequiredPlcProfile
+                {
+                    ProfileId = "plc-fins-em",
+                    Protocol = ExecutionPlcProtocols.OmronFins,
+                    RequiredBindings =
+                    [
+                        // EM0.100 是字地址（含 Bank 分隔点），读取 Float 必须展开为 2 个字
+                        new RuntimeRequiredPlcBinding { Address = "EM0.100", Operation = "Read", NeedRead = true, MaxReadElementCount = 1 }
+                    ]
+                }
+            ]
+        };
+
+        var config = new AppConfig
+        {
+            ExecutionResources = new ExecutionResourceProfilesConfig
+            {
+                PlcProfiles =
+                [
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-s7-widths",
+                        Name = "S7 Widths PLC",
+                        Enabled = true,
+                        Protocol = ExecutionPlcProtocols.SiemensS7,
+                        Host = "127.0.0.1",
+                        Port = 102,
+                        CpuType = "S71200",
+                        Rack = 0,
+                        Slot = 1,
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding { Address = "DB1.DBR0", DataType = "Float", CanRead = true, MaxElementCount = 1 },
+                            new PlcExecutionResourceBinding { Address = "ED0", DataType = "Float", CanRead = true, MaxElementCount = 1 },
+                            new PlcExecutionResourceBinding { Address = "AD4", DataType = "Int32", CanRead = true, MaxElementCount = 1 },
+                            new PlcExecutionResourceBinding { Address = "EW0", DataType = "Word", CanRead = true, MaxElementCount = 1 },
+                            new PlcExecutionResourceBinding { Address = "E10", DataType = "Word", CanRead = true, MaxElementCount = 1 }
+                        ]
+                    },
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-fins-em",
+                        Name = "FINS EM PLC",
+                        Enabled = true,
+                        Protocol = ExecutionPlcProtocols.OmronFins,
+                        Host = "127.0.0.1",
+                        Port = 9600,
+                        ByteOrder = "Default",
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding { Address = "EM0.100", DataType = "Float", CanRead = true, MaxElementCount = 1 }
+                        ]
+                    }
+                ]
+            }
+        };
+        config.Normalize();
+
+        var local = RuntimeDevicePreflightEvaluator.EvaluatePlc(requirements, config);
+        // S7 全部 5 个地址（含 DBR / ED / AD / EW / E）均应以 1 单元通过，仅 FINS EM0.100 Float 超限报 1 项
+        local.IsReady.Should().BeFalse();
+        local.Issues.Should().ContainSingle(i =>
+            i.ResourceId == "plc-fins-em:EM0.100" && i.Code == "PLC_ELEMENT_COUNT_EXCEEDED");
+
+        var configService = Substitute.For<IConfigurationService>();
+        configService.GetCurrent().Returns(config);
+        var resolver = new ServerExecutionResourceProfileResolver(configService);
+        var resolved = RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, resolver);
+        resolved.IsReady.Should().BeFalse();
+        resolved.Issues.Should().ContainSingle(i =>
+            i.ResourceId == "plc-fins-em:EM0.100" && i.Code == "PLC_ELEMENT_COUNT_EXCEEDED");
+    }
+
     private static OperatorDto CreateOperatorDto(
         string name,
         OperatorType type,
