@@ -562,4 +562,46 @@ public sealed class VariableOperatorsRemediationTests
         resets.Should().Be(9);
         context.GetValue<long>("cycle_counter").Should().Be(10L);
     }
+
+    [Fact]
+    public async Task VariableIncrement_RunScope_WhenStoredAsNumericString_ShouldConvertForResetAndIncrement()
+    {
+        var context = new VariableContext();
+        var writeSut = new VariableWriteOperator(NullLogger<VariableWriteOperator>.Instance, context);
+        var writeOp = new Operator("write-str", OperatorType.VariableWrite, 0, 0);
+        writeOp.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        writeOp.AddParameter(TestHelpers.CreateParameter("VariableName", "counter", "string"));
+        writeOp.AddParameter(TestHelpers.CreateParameter("DataType", "String", "enum"));
+        (await writeSut.ExecuteAsync(writeOp, new Dictionary<string, object> { ["Value"] = "10" })).IsSuccess.Should().BeTrue();
+
+        var incSut = new VariableIncrementOperator(NullLogger<VariableIncrementOperator>.Instance, context);
+        var resetOp = new Operator("inc-reset-str", OperatorType.VariableIncrement, 0, 0);
+        resetOp.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        resetOp.AddParameter(TestHelpers.CreateParameter("VariableName", "counter", "string"));
+        resetOp.AddParameter(TestHelpers.CreateParameter("Delta", 1L, "int"));
+        resetOp.AddParameter(TestHelpers.CreateParameter("ResetCondition", "GreaterThan", "enum"));
+        resetOp.AddParameter(TestHelpers.CreateParameter("ResetThreshold", 5L, "int"));
+        resetOp.AddParameter(TestHelpers.CreateParameter("ResetValue", 100L, "int"));
+
+        var resetResult = await incSut.ExecuteAsync(resetOp);
+        resetResult.IsSuccess.Should().BeTrue(resetResult.ErrorMessage);
+        resetResult.OutputData!["PreviousValue"].Should().Be(10L);
+        resetResult.OutputData["WasReset"].Should().Be(true);
+        resetResult.OutputData["NewValue"].Should().Be(101L);
+        context.GetValue<long>("counter").Should().Be(101L);
+
+        // Non-numeric string still falls back safely to 0 without throwing
+        context.SetValue("bad_counter", "not-a-number");
+        var plainOp = new Operator("inc-bad-str", OperatorType.VariableIncrement, 0, 0);
+        plainOp.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        plainOp.AddParameter(TestHelpers.CreateParameter("VariableName", "bad_counter", "string"));
+        plainOp.AddParameter(TestHelpers.CreateParameter("Delta", 2L, "int"));
+        plainOp.AddParameter(TestHelpers.CreateParameter("ResetCondition", "None", "enum"));
+
+        var plainResult = await incSut.ExecuteAsync(plainOp);
+        plainResult.IsSuccess.Should().BeTrue(plainResult.ErrorMessage);
+        plainResult.OutputData!["PreviousValue"].Should().Be(0L);
+        plainResult.OutputData["WasReset"].Should().Be(false);
+        plainResult.OutputData["NewValue"].Should().Be(2L);
+    }
 }

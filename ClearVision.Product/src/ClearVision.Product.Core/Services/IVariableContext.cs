@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Threading;
 
 namespace ClearVision.Product.Core.Services;
@@ -152,13 +153,39 @@ public class VariableContext : IVariableContext
         }
     }
 
-    private static long ConvertToInt64(object? existingValue) => existingValue switch
+    private static long ConvertToInt64(object? existingValue)
     {
-        long value => value,
-        int value => value,
-        double value => (long)value,
-        _ => 0L
-    };
+        if (existingValue is null)
+        {
+            return 0L;
+        }
+
+        if (existingValue is long longValue)
+        {
+            return longValue;
+        }
+
+        if (existingValue is int intValue)
+        {
+            return intValue;
+        }
+
+        try
+        {
+            return (long)Convert.ChangeType(existingValue, typeof(long), CultureInfo.InvariantCulture);
+        }
+        catch
+        {
+            try
+            {
+                return (long)Convert.ChangeType(existingValue, typeof(long));
+            }
+            catch
+            {
+                return 0L;
+            }
+        }
+    }
 
     private static bool ShouldReset(long currentValue, string normalizedResetCondition, long resetThreshold) =>
         normalizedResetCondition switch
