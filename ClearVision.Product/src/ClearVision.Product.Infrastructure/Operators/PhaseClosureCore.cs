@@ -852,13 +852,22 @@ internal static class PhaseClosureCore
                 var p01 = (double)wrappedPhase[rowM1 + x];
                 var p02 = (double)wrappedPhase[rowM1 + xp1];
                 var p10 = (double)wrappedPhase[row0 + xm1];
+                var p11 = (double)wrappedPhase[row0 + x];
                 var p12 = (double)wrappedPhase[row0 + xp1];
                 var p20 = (double)wrappedPhase[rowP1 + xm1];
                 var p21 = (double)wrappedPhase[rowP1 + x];
                 var p22 = (double)wrappedPhase[rowP1 + xp1];
 
-                var gx = (p02 - p00) + (2.0 * (p12 - p10)) + (p22 - p20);
-                var gy = (p20 - p00) + (2.0 * (p21 - p01)) + (p22 - p02);
+                // 使用相邻单像素折返差分合成 3x3 Sobel 梯度，避免合法 ±π 条纹折返边被误判为高梯度噪点
+                var dx0 = WrappedDifferenceDouble(p02, p01) + WrappedDifferenceDouble(p01, p00);
+                var dx1 = WrappedDifferenceDouble(p12, p11) + WrappedDifferenceDouble(p11, p10);
+                var dx2 = WrappedDifferenceDouble(p22, p21) + WrappedDifferenceDouble(p21, p20);
+                var dy0 = WrappedDifferenceDouble(p20, p10) + WrappedDifferenceDouble(p10, p00);
+                var dy1 = WrappedDifferenceDouble(p21, p11) + WrappedDifferenceDouble(p11, p01);
+                var dy2 = WrappedDifferenceDouble(p22, p12) + WrappedDifferenceDouble(p12, p02);
+
+                var gx = dx0 + (2.0 * dx1) + dx2;
+                var gy = dy0 + (2.0 * dy1) + dy2;
                 var mag = double.Hypot(gx, gy);
 
                 quality[row0 + x] = double.IsFinite(mag) ? 1.0 / (1.0 + mag) : 0.0;

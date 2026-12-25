@@ -455,4 +455,111 @@ public sealed class VariableOperatorsRemediationTests
         result.OutputData["ValueType"].Should().Be("Int");
         context.GetValue<long>("count").Should().Be(42L);
     }
+
+    [Theory]
+    [InlineData(long.MaxValue, 1L)]
+    [InlineData(long.MinValue, -1L)]
+    public async Task VariableIncrement_RunScope_WhenInt64Overflows_ShouldFailWithoutWrappingOrMutating(
+        long initialValue,
+        long delta)
+    {
+        var context = new VariableContext();
+        context.SetValue("counter", initialValue);
+
+        var sut = new VariableIncrementOperator(NullLogger<VariableIncrementOperator>.Instance, context);
+        var op = new Operator("inc-overflow", OperatorType.VariableIncrement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("VariableName", "counter", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Delta", delta, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("ResetCondition", "None", "enum"));
+
+        var result = await sut.ExecuteAsync(op);
+
+        result.IsSuccess.Should().BeFalse();
+        context.GetValue<long>("counter").Should().Be(initialValue);
+    }
+
+    [Fact]
+    public async Task VariableIncrement_RunScope_ConcurrentIncrements_ShouldBeAtomicWithoutLostUpdates()
+    {
+        var context = new VariableContext();
+        var sut = new VariableIncrementOperator(NullLogger<VariableIncrementOperator>.Instance, context);
+        var op = new Operator("inc-concurrent", OperatorType.VariableIncrement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("VariableName", "shared_counter", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Delta", 1L, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("ResetCondition", "None", "enum"));
+
+        const int workerCount = 16;
+        const int incrementsPerWorker = 100;
+        const int totalIncrements = workerCount * incrementsPerWorker;
+
+        var results = new System.Collections.Concurrent.ConcurrentBag<(long Prev, long Next)>();
+        var tasks = Enumerable.Range(0, workerCount)
+            .Select(_ => Task.Run(async () =>
+            {
+                for (var i = 0; i < incrementsPerWorker; i++)
+                {
+                    var output = await sut.ExecuteAsync(op);
+                    output.IsSuccess.Should().BeTrue(output.ErrorMessage);
+                    results.Add((
+                        Convert.ToInt64(output.OutputData!["PreviousValue"]),
+                        Convert.ToInt64(output.OutputData["NewValue"])));
+                }
+            }))
+            .ToArray();
+
+        await Task.WhenAll(tasks);
+
+        context.GetValue<long>("shared_counter").Should().Be(totalIncrements);
+        results.Should().HaveCount(totalIncrements);
+        results.Select(r => r.Prev).Distinct().Should().HaveCount(totalIncrements);
+        results.Select(r => r.Next).Distinct().Should().HaveCount(totalIncrements);
+        results.Should().OnlyContain(r => r.Next == r.Prev + 1L);
+    }
+
+    [Fact]
+    public async Task VariableIncrement_RunScope_ConcurrentConditionalReset_ShouldNeverLoseTransitions()
+    {
+        var context = new VariableContext();
+        var sut = new VariableIncrementOperator(NullLogger<VariableIncrementOperator>.Instance, context);
+        var op = new Operator("inc-reset-concurrent", OperatorType.VariableIncrement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("VariableName", "cycle_counter", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Delta", 1L, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("ResetCondition", "GreaterThan", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("ResetThreshold", 9L, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("ResetValue", 0L, "int"));
+
+        var resets = 0;
+        var tasks = Enumerable.Range(0, 10)
+            .Select(_ => Task.Run(async () =>
+            {
+                for (var i = 0; i < 10; i++)
+                {
+                    var output = await sut.ExecuteAsync(op);
+                    output.IsSuccess.Should().BeTrue(output.ErrorMessage);
+                    var prev = Convert.ToInt64(output.OutputData!["PreviousValue"]);
+                    var next = Convert.ToInt64(output.OutputData["NewValue"]);
+                    var wasReset = Convert.ToBoolean(output.OutputData["WasReset"]);
+                    if (wasReset)
+                    {
+                        prev.Should().Be(10L);
+                        next.Should().Be(1L);
+                        Interlocked.Increment(ref resets);
+                    }
+                    else
+                    {
+                        next.Should().Be(prev + 1L);
+                    }
+                }
+            }))
+            .ToArray();
+
+        await Task.WhenAll(tasks);
+
+        // 0->1..10 (10 calls), then 9 cycles of 10->1..10 (90 calls) => exactly 9 resets and final value 10
+        resets.Should().Be(9);
+        context.GetValue<long>("cycle_counter").Should().Be(10L);
+    }
 }

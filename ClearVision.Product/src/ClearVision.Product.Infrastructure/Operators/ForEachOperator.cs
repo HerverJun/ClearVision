@@ -203,7 +203,7 @@ public class ForEachOperator : OperatorBase
     {
         var results = new ConcurrentBag<(int Index, ForEachItemResult Result)>();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(TimeSpan.FromMilliseconds(timeoutMs * items.Count)); // 总超时
+        cts.CancelAfter(ForEachCore.ComputeParallelBatchTimeout(timeoutMs, items.Count)); // 总超时（防溢出）
 
         Logger.LogDebug("[ForEach] 并行模式: MaxParallelism={MaxParallelism}", maxParallelism);
 

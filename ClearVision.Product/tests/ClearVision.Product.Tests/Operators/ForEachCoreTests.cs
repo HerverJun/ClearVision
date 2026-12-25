@@ -270,6 +270,26 @@ public sealed class ForEachCoreTests
         Assert.Contains("Items", result.ErrorMessage);
     }
 
+    [Theory]
+    [InlineData(300_000, 7_159, 2_147_700_000L)]
+    [InlineData(30_000, 71_583, 2_147_490_000L)]
+    [InlineData(300_000, 100_000, ForEachCore.MaxCancellationDelayMs)]
+    [InlineData(300_000, int.MaxValue, ForEachCore.MaxCancellationDelayMs)]
+    public void ComputeParallelBatchTimeout_LargeItemCount_ShouldNotOverflowAndStayValidForCancelAfter(
+        int timeoutMs,
+        int itemCount,
+        long expectedMs)
+    {
+        var timeout = ForEachCore.ComputeParallelBatchTimeout(timeoutMs, itemCount);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(expectedMs), timeout);
+        Assert.True(timeout > TimeSpan.Zero);
+
+        using var cts = new CancellationTokenSource();
+        var ex = Record.Exception(() => cts.CancelAfter(timeout));
+        Assert.Null(ex);
+    }
+
     private static ForEachOperator CreateOperatorInstance()
     {
         var logger = Substitute.For<ILogger<ForEachOperator>>();

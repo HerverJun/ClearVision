@@ -680,6 +680,39 @@ public sealed class PhaseClosureCoreTests
         endpointSpan.Should().BeApproximately(63.5, 1e-3);
     }
 
+    [Fact]
+    public void BuildGradientQualityMap_AcrossWrappedPhaseSeams_ShouldRemainUniformWithoutFalseLowQuality()
+    {
+        // 平滑线性相位斜坡（步长 0.6π/px，满足 |Δφ| < π 且多次跨 ±π 折返边界）
+        const int width = 24;
+        const int height = 16;
+        const double slopeX = 0.6 * Math.PI;
+        const double slopeY = 0.25 * Math.PI;
+
+        var wrapped = new float[width * height];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                wrapped[(y * width) + x] = PhaseClosureCore.WrapToMinusPiToPi((slopeX * x) + (slopeY * y));
+            }
+        }
+
+        var quality = PhaseClosureCore.BuildGradientQualityMap(wrapped, width, height);
+
+        // 内部像素的真实 Sobel 梯度应为恒定值：gx = 8 * slopeX, gy = 8 * slopeY
+        var expectedMag = double.Hypot(8.0 * slopeX, 8.0 * slopeY);
+        var expectedQuality = 1.0 / (1.0 + expectedMag);
+
+        for (var y = 1; y < height - 1; y++)
+        {
+            for (var x = 1; x < width - 1; x++)
+            {
+                quality[(y * width) + x].Should().BeApproximately(expectedQuality, 1e-4);
+            }
+        }
+    }
+
     private static double ComputeMaeAllowingGlobalOffset(
         ReadOnlySpan<float> actual,
         ReadOnlySpan<double> expectedRadians,

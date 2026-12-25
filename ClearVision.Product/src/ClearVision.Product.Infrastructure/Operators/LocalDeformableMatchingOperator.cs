@@ -359,9 +359,9 @@ public class LocalDeformableMatchingOperator : OperatorBase
                     var correspondences = ComputeCorrespondences(
                         matches, templateKpts, searchKpts, controlPoints, iterationDeformedPoints, currentHomography);
 
-                    // Estimate the deformation field.
+                    // Estimate the deformation field (clamp cumulative deformation against level baseline).
                     var refinedDeformedPoints = EstimateTPSDeformation(
-                        iterationDeformedPoints, correspondences, tpsLambda, maxDeformation / scale);
+                        iterationDeformedPoints, correspondences, tpsLambda, maxDeformation / scale, levelBaselineDeformedPoints);
 
                     // Apply deformation and compute residual error.
                     var (warpedImage, warpedMask) = ApplyTPSWarp(
@@ -1115,22 +1115,51 @@ public class LocalDeformableMatchingOperator : OperatorBase
 
         return (mergedTemplate.ToArray(), mergedSearch.ToArray());
     }
-    private static double ComputeMaskedCorrelation(Mat warpedGray, Mat searchGray, Mat visibleMask)
+    internal static unsafe double ComputeMaskedCorrelation(Mat warpedGray, Mat searchGray, Mat visibleMask)
     {
+        if (visibleMask.Empty() || warpedGray.Empty() || searchGray.Empty() ||
+            visibleMask.Type() != MatType.CV_8UC1 ||
+            warpedGray.Type() != MatType.CV_8UC1 ||
+            searchGray.Type() != MatType.CV_8UC1 ||
+            warpedGray.Size() != visibleMask.Size() ||
+            searchGray.Size() != visibleMask.Size())
+        {
+            return 0;
+        }
+
+        var roi = Cv2.BoundingRect(visibleMask);
+        if (roi.Width <= 0 || roi.Height <= 0)
+        {
+            return 0;
+        }
+
+        var maskStep = visibleMask.Step();
+        var warpedStep = warpedGray.Step();
+        var searchStep = searchGray.Step();
+        var maskBase = (byte*)visibleMask.Data;
+        var warpedBase = (byte*)warpedGray.Data;
+        var searchBase = (byte*)searchGray.Data;
+
+        var yEnd = roi.Y + roi.Height;
+        var xEnd = roi.X + roi.Width;
+
         var sumWarped = 0.0;
         var sumSearch = 0.0;
         var count = 0;
-        for (var y = 0; y < visibleMask.Rows; y++)
+        for (var y = roi.Y; y < yEnd; y++)
         {
-            for (var x = 0; x < visibleMask.Cols; x++)
+            var maskRow = maskBase + (y * maskStep);
+            var warpedRow = warpedBase + (y * warpedStep);
+            var searchRow = searchBase + (y * searchStep);
+            for (var x = roi.X; x < xEnd; x++)
             {
-                if (visibleMask.Get<byte>(y, x) == 0)
+                if (maskRow[x] == 0)
                 {
                     continue;
                 }
 
-                sumWarped += warpedGray.Get<byte>(y, x);
-                sumSearch += searchGray.Get<byte>(y, x);
+                sumWarped += warpedRow[x];
+                sumSearch += searchRow[x];
                 count++;
             }
         }
@@ -1145,23 +1174,29 @@ public class LocalDeformableMatchingOperator : OperatorBase
         var numerator = 0.0;
         var denomWarped = 0.0;
         var denomSearch = 0.0;
-        for (var y = 0; y < visibleMask.Rows; y++)
+        for (var y = roi.Y; y < yEnd; y++)
         {
-            for (var x = 0; x < visibleMask.Cols; x++)
+            var maskRow = maskBase + (y * maskStep);
+            var warpedRow = warpedBase + (y * warpedStep);
+            var searchRow = searchBase + (y * searchStep);
+            for (var x = roi.X; x < xEnd; x++)
             {
-                if (visibleMask.Get<byte>(y, x) == 0)
+                if (maskRow[x] == 0)
                 {
                     continue;
                 }
 
-                var centeredWarped = warpedGray.Get<byte>(y, x) - meanWarped;
-                var centeredSearch = searchGray.Get<byte>(y, x) - meanSearch;
+                var centeredWarped = warpedRow[x] - meanWarped;
+                var centeredSearch = searchRow[x] - meanSearch;
                 numerator += centeredWarped * centeredSearch;
                 denomWarped += centeredWarped * centeredWarped;
                 denomSearch += centeredSearch * centeredSearch;
             }
         }
 
+        GC.KeepAlive(visibleMask);
+        GC.KeepAlive(warpedGray);
+        GC.KeepAlive(searchGray);
         return denomWarped <= 1e-6 || denomSearch <= 1e-6 ? 0 : Math.Clamp(numerator / Math.Sqrt(denomWarped * denomSearch), -1.0, 1.0);
     }
 

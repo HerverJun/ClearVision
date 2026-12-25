@@ -620,4 +620,70 @@ public class LocalDeformableMatchingOperatorTests
 
         return new ImageWrapper(mat);
     }
+
+    [WindowsOnlyFact]
+    public void ComputeMaskedCorrelation_WithOffsetRoiAndOutsideNoise_ShouldMatchExactPearsonOnVisiblePixels()
+    {
+        using var warped = new Mat(120, 160, MatType.CV_8UC1, Scalar.All(250));
+        using var search = new Mat(120, 160, MatType.CV_8UC1, Scalar.All(10));
+        using var mask = new Mat(120, 160, MatType.CV_8UC1, Scalar.All(0));
+
+        // 仅在 (30, 40, 20, 20) 有效区域写入线性相关信号，区域外全为强干扰
+        for (var y = 40; y < 60; y++)
+        {
+            for (var x = 30; x < 50; x++)
+            {
+                var v = (byte)(((x - 30) * 5) + ((y - 40) * 3) + 20);
+                warped.Set(y, x, v);
+                search.Set(y, x, (byte)Math.Min(255, v + 15));
+                mask.Set(y, x, (byte)255);
+            }
+        }
+
+        var corr = LocalDeformableMatchingOperator.ComputeMaskedCorrelation(warped, search, mask);
+        corr.Should().BeApproximately(1.0, 1e-6);
+
+        // 掩膜全零或尺寸不匹配时安全返回 0
+        using var emptyMask = new Mat(120, 160, MatType.CV_8UC1, Scalar.All(0));
+        LocalDeformableMatchingOperator.ComputeMaskedCorrelation(warped, search, emptyMask).Should().Be(0.0);
+
+        using var wrongSize = new Mat(10, 10, MatType.CV_8UC1, Scalar.All(255));
+        LocalDeformableMatchingOperator.ComputeMaskedCorrelation(warped, wrongSize, mask).Should().Be(0.0);
+    }
+
+    [WindowsOnlyFact]
+    public void EstimateTPSDeformation_AcrossMultipleIterations_ShouldClampCumulativeDriftToBaseline()
+    {
+        var method = typeof(LocalDeformableMatchingOperator).GetMethod(
+            "EstimateTPSDeformation",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        method.Should().NotBeNull();
+
+        var baseline = new[]
+        {
+            new Point2f(0f, 0f),
+            new Point2f(20f, 0f),
+            new Point2f(0f, 20f),
+            new Point2f(20f, 20f)
+        };
+        var current = baseline.ToArray();
+        const double maxDeformation = 5.0;
+
+        // 连续 4 轮施加同方向大位移目标（+12px），传入 baseline 作为 clampReferencePoints 后累计漂移不得超过 5px
+        for (var iter = 0; iter < 4; iter++)
+        {
+            var targets = current.Select(p => new Point2f(p.X + 12f, p.Y)).ToArray();
+            var correspondences = (current.ToArray(), targets);
+            current = (Point2f[])method!.Invoke(
+                _operator,
+                new object?[] { current, correspondences, 0.01, maxDeformation, baseline })!;
+        }
+
+        for (var i = 0; i < baseline.Length; i++)
+        {
+            var dx = current[i].X - baseline[i].X;
+            var dy = current[i].Y - baseline[i].Y;
+            Math.Sqrt((dx * dx) + (dy * dy)).Should().BeLessThanOrEqualTo(maxDeformation + 1e-3);
+        }
+    }
 }

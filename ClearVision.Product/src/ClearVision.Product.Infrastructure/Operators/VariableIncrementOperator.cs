@@ -86,23 +86,25 @@ public class VariableIncrementOperator : OperatorBase
                 resetValue));
         }
 
-        var currentValue = _variableContext.GetValue<long>(variableName, 0L);
-        if (!TryApplyIncrement(
-                currentValue,
+        try
+        {
+            var increment = _variableContext.IncrementAtomic(
+                variableName,
                 delta,
                 normalizedResetCondition,
                 resetThreshold,
-                resetValue,
-                value => _variableContext.SetValue(variableName, value),
-                () => _variableContext.Increment(variableName, delta),
-                out var newValue,
-                out var wasReset,
-                out var incrementError))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure(incrementError));
+                resetValue);
+            return Task.FromResult(BuildSuccess(
+                variableName,
+                increment.PreviousValue,
+                increment.NewValue,
+                delta,
+                increment.WasReset));
         }
-
-        return Task.FromResult(BuildSuccess(variableName, currentValue, newValue, delta, wasReset));
+        catch (OverflowException ex)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(ex.Message));
+        }
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
@@ -187,59 +189,6 @@ public class VariableIncrementOperator : OperatorBase
         {
             return OperatorExecutionOutput.Failure(ex.Message);
         }
-    }
-
-    private static bool TryApplyIncrement(
-        long currentValue,
-        long delta,
-        string resetCondition,
-        long resetThreshold,
-        long resetValue,
-        Action<long> setValue,
-        Func<long> increment,
-        out long newValue,
-        out bool wasReset,
-        out string error)
-    {
-        newValue = 0L;
-        wasReset = false;
-        error = string.Empty;
-
-        var shouldReset = ShouldReset(currentValue, resetCondition, resetThreshold);
-        if (shouldReset)
-        {
-            if (!VariableOperatorCore.TryAddInt64Checked(resetValue, delta, out newValue))
-            {
-                error = $"ResetValue ({resetValue}) + Delta ({delta}) overflows Int64 range.";
-                return false;
-            }
-
-            setValue(newValue);
-            wasReset = true;
-            return true;
-        }
-
-        try
-        {
-            newValue = increment();
-            return true;
-        }
-        catch (OverflowException ex)
-        {
-            error = ex.Message;
-            return false;
-        }
-    }
-
-    private static bool ShouldReset(long currentValue, string resetCondition, long resetThreshold)
-    {
-        return resetCondition.Trim().ToLowerInvariant() switch
-        {
-            "greaterthan" => currentValue > resetThreshold,
-            "lessthan" => currentValue < resetThreshold,
-            "equal" => currentValue == resetThreshold,
-            _ => false
-        };
     }
 
     private OperatorExecutionOutput BuildSuccess(string variableName, long previousValue, long newValue, long delta, bool wasReset)
