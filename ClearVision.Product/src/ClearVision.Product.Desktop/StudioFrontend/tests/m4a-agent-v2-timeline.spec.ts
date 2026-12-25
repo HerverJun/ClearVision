@@ -118,6 +118,26 @@ describe('Agent V2 embedded timeline, Plan A auto-collapse & ClearVision precisi
     expect(patch?.kind === 'param_patch' ? patch.changes.length : 0).toBe(1);
     expect(turn.images.map((i) => i.imageId)).toEqual(['img_r1', 'img_th1', 'img_r2', 'img_morph2']);
     expect(pres.latestKeyImages.map((i) => i.imageId)).toEqual(['img_r2', 'img_morph2']);
+
+    // 回归：Run #1 -> InspectNodeImage(blob) -> Patch -> Run #2（中间无文本/思考）时，Run #2 结果图不得被旧 inspect_image 吞掉
+    const continuous = createAgentV2Turn('assistant', { id: 'a-tl-cont' });
+    const cImg1 = makeImg('c_r1', 1);
+    const cInspect1 = makeImg('c_insp1', 1, 'ActualOutput', { nodeAlias: 'blob', nodeName: 'Blob检测_1' });
+    const cImg2 = makeImg('c_r2', 2);
+    emitEvent(continuous, { kind: 'tool_call', message: 'run_flow_on_image(s1)', data: { tool: 'RunFlowOnImage', label: '沙盒试跑当前流程', detail: '' } });
+    emitEvent(continuous, { kind: 'sandbox_run_completed', message: '试跑 #1', run: makeRun(1, 1, [cImg1]) });
+    emitEvent(continuous, { kind: 'vision_image_sent', message: '已看图', image: cImg1 });
+    emitEvent(continuous, { kind: 'tool_call', message: 'inspect_node_image(blob)', data: { tool: 'InspectNodeImage', label: '查看中间节点图像 · blob', detail: 'blob' } });
+    emitEvent(continuous, { kind: 'vision_image_sent', message: '已查图', image: cInspect1 });
+    emitEvent(continuous, { kind: 'tool_call', message: 'patch_node_parameters(blob, {})', data: { tool: 'PatchNodeParameters', label: '调整节点参数 · blob', detail: 'blob' } });
+    emitEvent(continuous, { kind: 'parameter_changed', message: '改参', change: { stepIndex: 1, nodeAlias: 'blob', nodeName: 'Blob', parameterName: 'MinArea', oldValue: '500', newValue: '200', draftRevision: 1 } });
+    emitEvent(continuous, { kind: 'tool_call', message: 'run_flow_on_image(s1)', data: { tool: 'RunFlowOnImage', label: '沙盒试跑当前流程', detail: '' } });
+    emitEvent(continuous, { kind: 'sandbox_run_completed', message: '试跑 #2', run: makeRun(2, 4, [cImg2]) });
+    emitEvent(continuous, { kind: 'vision_image_sent', message: '已看图', image: cImg2 });
+    const cPres = resolveTurnPresentation(continuous);
+    expect(cPres.processItems.map((it) => it.kind)).toEqual(['sandbox_run', 'inspect_image', 'param_patch', 'sandbox_run']);
+    expect(cPres.processItems[1]?.kind === 'inspect_image' ? cPres.processItems[1].imageIds : []).toEqual(['c_insp1']);
+    expect(cPres.processItems[3]?.kind === 'sandbox_run' ? cPres.processItems[3].imageIds : []).toEqual(['c_r2']);
   });
 
   it('keeps timeline open while streaming, auto-collapses on done (Plan A) with reviewed key image only, and unmounts scan bar', async () => {

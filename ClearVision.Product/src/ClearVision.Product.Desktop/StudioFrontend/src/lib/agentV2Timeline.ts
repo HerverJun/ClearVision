@@ -315,21 +315,27 @@ export function appendTimelineEvent(turn: AgentV2Turn, event: AgentV2SseEvent, t
       const img = event.image;
       if (!img?.imageId) return;
 
-      // 在当前工具段内（遇到 text / reasoning 停止）收集 inspect_image 与待挂图的 sandbox_run
-      const segmentInspects: Array<Extract<AgentV2TimelineItem, { kind: 'inspect_image' }>> = [];
-      let hasEmptySandboxRunInSegment = false;
+      // 仅在最近一次 sandbox_run（或 text/reasoning）之后收集尚未挂图的 inspect_image，
+      // 防止早期试跑已完成的历史 inspect_image 在无间隔文本时吞掉新一轮试跑的结果图
+      const pendingInspects: Array<Extract<AgentV2TimelineItem, { kind: 'inspect_image' }>> = [];
+      let hasEmptyCurrentSandboxRun = false;
       for (let i = items.length - 1; i >= 0; i -= 1) {
         const cur = items[i]!;
-        if (cur.kind === 'text' || cur.kind === 'reasoning') break;
-        if (cur.kind === 'inspect_image') segmentInspects.push(cur);
-        else if (cur.kind === 'sandbox_run' && cur.imageIds.length === 0) hasEmptySandboxRunInSegment = true;
+        if (cur.kind === 'text' || cur.kind === 'reasoning' || cur.kind === 'param_patch') break;
+        if (cur.kind === 'sandbox_run') {
+          if ((cur.runIndex === img.runIndex || cur.runIndex === undefined) && cur.imageIds.length === 0) {
+            hasEmptyCurrentSandboxRun = true;
+          }
+          break;
+        }
+        if (cur.kind === 'inspect_image' && cur.imageIds.length === 0) {
+          pendingInspects.push(cur);
+        }
       }
-      segmentInspects.reverse();
+      pendingInspects.reverse();
 
-      // 1. 优先精准匹配同节点 inspect_image（先配对尚未挂图者，支持单轮连续多次 InspectNodeImage）
-      const namedInspect =
-        segmentInspects.find((it) => it.imageIds.length === 0 && matchesInspectTarget(it, img)) ??
-        segmentInspects.find((it) => matchesInspectTarget(it, img));
+      // 1. 优先精准匹配尚未挂图的同节点 inspect_image（支持单轮连续多次 InspectNodeImage）
+      const namedInspect = pendingInspects.find((it) => matchesInspectTarget(it, img));
       if (namedInspect) {
         pushUniqueId(namedInspect.imageIds, img.imageId);
         namedInspect.status = 'done';
@@ -337,19 +343,13 @@ export function appendTimelineEvent(turn: AgentV2Turn, event: AgentV2SseEvent, t
         return;
       }
 
-      // 2. 若本工具段内无待挂图的 sandbox_run，则归并到最近一个 inspect_image（兼容简写/省略节点名）
-      if (!hasEmptySandboxRunInSegment) {
-        const recentInspect = findLastMatching(
-          items,
-          (it): it is Extract<AgentV2TimelineItem, { kind: 'inspect_image' }> => it.kind === 'inspect_image',
-          (it) => it.kind === 'sandbox_run' || it.kind === 'text' || it.kind === 'reasoning'
-        );
-        if (recentInspect) {
-          pushUniqueId(recentInspect.imageIds, img.imageId);
-          recentInspect.status = 'done';
-          recentInspect.ts = ts;
-          return;
-        }
+      // 2. 若当前试跑并无待挂图的 sandbox_run，则归并到首个待挂图 inspect_image（兼容简写/省略节点名）
+      if (!hasEmptyCurrentSandboxRun && pendingInspects.length > 0) {
+        const fallbackInspect = pendingInspects[0]!;
+        pushUniqueId(fallbackInspect.imageIds, img.imageId);
+        fallbackInspect.status = 'done';
+        fallbackInspect.ts = ts;
+        return;
       }
 
       // 3. 归并到对应 runIndex 的 sandbox_run（RunFlowOnImage 自动回传的关键结果图）
