@@ -29,6 +29,7 @@ internal static class Program
         System.Windows.Forms.Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         System.Windows.Forms.Application.EnableVisualStyles();
         System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
+        UI.StationTheme.InitializeApplication();
         System.Windows.Forms.Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
 
         using var singleInstanceMutex = TryAcquireSingleInstanceMutex();

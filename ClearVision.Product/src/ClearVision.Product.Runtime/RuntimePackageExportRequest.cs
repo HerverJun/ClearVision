@@ -1,5 +1,6 @@
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
+using ClearVision.Product.Runtime.Abstractions;
 
 namespace ClearVision.Product.Runtime;
 
@@ -14,4 +15,6 @@ public sealed class RuntimePackageExportRequest
     public ProjectAssetStorageMetadata? ProjectAssetStorageMetadata { get; init; }
 
     public bool RequireProjectAssetStorageMetadata { get; init; }
+
+    public StationUiProfile? StationUiProfile { get; init; }
 }

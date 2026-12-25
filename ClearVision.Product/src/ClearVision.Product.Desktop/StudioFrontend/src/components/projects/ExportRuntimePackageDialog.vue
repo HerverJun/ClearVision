@@ -26,6 +26,11 @@ import {
   type ExportRuntimePackageResponse,
   type RuntimePackageValidationIssueDto,
 } from '@/lib/templateFlowConverter';
+import {
+  createDefaultStationUiProfile,
+  type StationUiProfileDto,
+} from '@/lib/stationUiProfile';
+import StationUiProfileEditor from '@/components/projects/StationUiProfileEditor.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import type { ProjectFlowData } from '@/types/studio';
 
@@ -43,6 +48,7 @@ const emit = defineEmits<{
 
 const targetRootDirectory = ref('');
 const registerForStationDeployment = ref(true);
+const stationUiProfile = ref<StationUiProfileDto>(createDefaultStationUiProfile());
 const submitting = ref(false);
 const errorMessage = ref('');
 const validationIssues = ref<RuntimePackageValidationIssueDto[]>([]);
@@ -64,6 +70,7 @@ watch(
     if (!isOpen) return;
     targetRootDirectory.value = '';
     registerForStationDeployment.value = true;
+    stationUiProfile.value = createDefaultStationUiProfile();
     submitting.value = false;
     errorMessage.value = '';
     validationIssues.value = [];
@@ -109,6 +116,7 @@ async function handleSubmit(): Promise<void> {
       targetRootDirectory: targetRootDirectory.value.trim() || undefined,
       flow,
       registerForStationDeployment: registerForStationDeployment.value,
+      stationUiProfile: stationUiProfile.value,
     });
     exportResult.value = result;
     pushToast(`运行包已导出：${result.packageId}`, 'success');
@@ -218,6 +226,16 @@ async function handleSubmit(): Promise<void> {
               </div>
             </div>
 
+            <div v-if="exportResult.stationUiPreset" class="grid gap-0.5">
+              <span class="text-xs text-fg-subtle">工站界面预设（stationUiPreset）</span>
+              <div
+                class="rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
+                data-testid="runtime-export-station-ui-preset"
+              >
+                {{ exportResult.stationUiPreset }}
+              </div>
+            </div>
+
             <div v-if="exportResult.readmePath" class="grid gap-1">
               <span class="text-xs text-fg-subtle">说明文档（readmePath）</span>
               <div class="flex items-center gap-1.5">
@@ -316,6 +334,8 @@ async function handleSubmit(): Promise<void> {
             />
             <span>导出后自动注册为工站部署包（registerForStationDeployment）</span>
           </label>
+
+          <StationUiProfileEditor v-model="stationUiProfile" :disabled="submitting" />
 
           <div
             v-if="errorMessage"

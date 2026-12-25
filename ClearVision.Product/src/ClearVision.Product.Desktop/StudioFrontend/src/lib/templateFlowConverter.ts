@@ -1,4 +1,5 @@
 import { apiClient, ApiError } from '@/lib/apiClient';
+import { normalizeStationUiProfile, type StationUiProfileDto } from '@/lib/stationUiProfile';
 import { createClientUuid } from '@/lib/utils';
 import type { OperatorMetadata, ProjectFlowData } from '@/types/studio';
 
@@ -35,6 +36,7 @@ export interface ExportRuntimePackageRequest {
   targetRootDirectory?: string;
   flow?: ProjectFlowData;
   registerForStationDeployment?: boolean;
+  stationUiProfile?: StationUiProfileDto;
 }
 
 export interface RuntimeValidationReportDto {
@@ -61,6 +63,7 @@ export interface ExportRuntimePackageResponse {
   registeredForStationDeployment: boolean;
   stationPackageId?: string | null;
   stationPackage?: Record<string, unknown> | null;
+  stationUiPreset?: string | null;
   validationReport?: RuntimeValidationReportDto | null;
   readmePath?: string | null;
 }
@@ -514,6 +517,10 @@ export async function exportRuntimePackage(
   if (request.flow) body.flow = request.flow;
   if (request.registerForStationDeployment !== undefined) {
     body.registerForStationDeployment = request.registerForStationDeployment;
+  }
+  const normalizedUi = normalizeStationUiProfile(request.stationUiProfile);
+  if (normalizedUi) {
+    body.stationUiProfile = normalizedUi;
   }
   return await apiClient.post<ExportRuntimePackageResponse>(
     `/projects/${encodeURIComponent(projectId)}/runtime-package/export`,

@@ -99,6 +99,8 @@ public static class ApiEndpoints
         public OperatorFlowDto? Flow { get; set; }
 
         public bool RegisterForStationDeployment { get; set; } = true;
+
+        public StationUiProfile? StationUiProfile { get; set; }
     }
 
     public sealed class ProjectVariableValueWriteRequest
@@ -525,7 +527,8 @@ public static class ApiEndpoints
                         Project = project,
                         TargetRootDirectory = request?.TargetRootDirectory,
                         ProjectAssetStorageMetadata = assetStorageMetadata,
-                        RequireProjectAssetStorageMetadata = ProjectAssetJson.HasAssets(project.Assets)
+                        RequireProjectAssetStorageMetadata = ProjectAssetJson.HasAssets(project.Assets),
+                        StationUiProfile = request?.StationUiProfile
                     },
                     cancellationToken);
                 StationPackageManifestDto? stationPackage = null;
@@ -546,6 +549,9 @@ public static class ApiEndpoints
                     RegisteredForStationDeployment = stationPackage != null,
                     StationPackageId = stationPackage?.PackageId,
                     StationPackage = stationPackage,
+                    StationUiPreset = request?.StationUiProfile?.HasCustomConfiguration() == true
+                        ? request.StationUiProfile.Normalize().Preset.ToString()
+                        : null,
                     exportResult.ValidationReport,
                     exportResult.ReadmePath
                 });
