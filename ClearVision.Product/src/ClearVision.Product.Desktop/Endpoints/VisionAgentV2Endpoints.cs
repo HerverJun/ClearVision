@@ -522,7 +522,10 @@ public static class VisionAgentV2Endpoints
                         }),
                         images = run.Images
                             .Where(i => i.Role != AgentV2ImageRole.Input)
-                            .Select(i => FormatImageDto(sessionId, i))
+                            .Select(i => FormatImageDto(sessionId, i)),
+                        communicationSimulations = run.CommunicationSimulations is { Count: > 0 }
+                            ? run.CommunicationSimulations
+                            : null
                     }
                 };
 

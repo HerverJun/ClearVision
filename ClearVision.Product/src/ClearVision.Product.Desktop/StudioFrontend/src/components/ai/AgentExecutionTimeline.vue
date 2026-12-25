@@ -10,10 +10,12 @@ import {
   Wrench,
   XCircle,
 } from 'lucide-vue-next';
+import AgentCommSimCard from '@/components/ai/AgentCommSimCard.vue';
 import { formatOutputsSummary, roleLabel } from '@/lib/agentV2Format';
 import { handleMarkdownCopyClick, renderSafeMarkdown } from '@/lib/agentV2Markdown';
 import '@/styles/ai-markdown.css';
 import type {
+  AgentV2CommunicationSimulationRecord,
   AgentV2SandboxRun,
   AgentV2TimelineItem,
   AgentV2Turn,
@@ -59,6 +61,12 @@ function formatRunMetrics(run: AgentV2SandboxRun): string {
     .filter(Boolean)
     .join(' | ');
   return summary || run.errorMessage || '无标量输出';
+}
+
+function resolveCommSims(
+  item: Extract<AgentV2TimelineItem, { kind: 'sandbox_run' }>
+): AgentV2CommunicationSimulationRecord[] {
+  return item.communicationSimulations ?? item.run?.communicationSimulations ?? [];
 }
 
 function isErrorNode(item: AgentV2TimelineItem): boolean {
@@ -187,7 +195,11 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
                   <span class="inline-flex min-w-0 items-center gap-1.5 font-medium text-fg-muted">
                     <Play class="size-3 shrink-0 text-fg-subtle" />
                     <span class="truncate">{{ item.title }}</span>
-                    <span v-if="!item.run && item.detail" class="truncate font-mono text-[11px] font-normal text-fg-subtle">
+                    <span
+                      v-if="item.detail && (!item.run || resolveCommSims(item).length > 0)"
+                      class="truncate font-mono text-[11px] font-normal text-fg-subtle"
+                      data-testid="sandbox-run-detail"
+                    >
                       {{ item.detail }}
                     </span>
                   </span>
@@ -218,6 +230,12 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
                     {{ formatRunMetrics(item.run) }}
                   </span>
                 </div>
+
+                <AgentCommSimCard
+                  v-if="resolveCommSims(item).length > 0"
+                  :records="resolveCommSims(item)"
+                  :run-index="item.run?.runIndex ?? item.runIndex"
+                />
 
                 <div
                   v-if="resolveImages(item.imageIds).length > 0"

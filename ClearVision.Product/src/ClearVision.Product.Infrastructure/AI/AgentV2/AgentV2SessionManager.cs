@@ -507,7 +507,8 @@ public sealed class AgentV2SessionManager
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
                 var executionService = scope.ServiceProvider.GetRequiredService<IFlowExecutionService>();
-                var executors = scope.ServiceProvider.GetServices<IOperatorExecutor>();
+                var executors = scope.ServiceProvider.GetServices<IOperatorExecutor>().ToList();
+                var profileResolver = scope.ServiceProvider.GetService<IExecutionResourceProfileResolver>();
                 var flowLinter = scope.ServiceProvider.GetService<FlowLinter>();
                 var commProfileService = scope.ServiceProvider.GetService<ICommunicationProfileService>();
                 var cameraManager = scope.ServiceProvider.GetService<ICameraManager>();
@@ -616,7 +617,9 @@ public sealed class AgentV2SessionManager
                     clampedMaxIterations,
                     tracker,
                     linkedCts.Token,
-                    deviceCatalog);
+                    deviceCatalog,
+                    profileResolver,
+                    executors);
 
                 var messageContents = new List<AIContent>();
                 var hadConversationResetNotice = managed.ConsumeConversationResetNotice();
@@ -1420,7 +1423,9 @@ public sealed class AgentV2SessionManager
             int maxToolIterations,
             AgentV2TurnExecutionTracker tracker,
             CancellationToken cancellationToken,
-            AgentV2DeviceCatalogProvider? deviceCatalogProvider = null)
+            AgentV2DeviceCatalogProvider? deviceCatalogProvider = null,
+            IExecutionResourceProfileResolver? profileResolver = null,
+            IEnumerable<IOperatorExecutor>? executors = null)
         {
             var fingerprint = $"{modelConfig.Id}|{modelConfig.Model}|{modelConfig.BaseUrl}|{AiModelConfig.NormalizeWireApi(modelConfig.WireApi)}|{modelConfig.UpdatedAt:O}";
             var modelSwitched = !string.IsNullOrEmpty(_boundModelFingerprint) &&
@@ -1437,7 +1442,7 @@ public sealed class AgentV2SessionManager
                 maxToolIterations,
                 tracker: tracker);
 
-            var sandboxRunner = new AgentV2SandboxRunner(executionService);
+            var sandboxRunner = new AgentV2SandboxRunner(executionService, profileResolver, executors);
             var tools = new AgentV2VisionTools(
                 operatorFactory,
                 draftBuilder,

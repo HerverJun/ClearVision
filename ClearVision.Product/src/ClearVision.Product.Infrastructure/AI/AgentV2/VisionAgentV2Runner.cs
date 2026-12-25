@@ -1,4 +1,5 @@
 using System.Text;
+using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.Services;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -33,6 +34,7 @@ public sealed class VisionAgentV2Runner
            - 涉及相机采集、PLC（S7/MC/FINS/Modbus）或 TCP 通讯时，务必先调用 ListConfiguredDevices 查询已配置设备与授权点位，严格使用返回的 cameraId / profileId / address 与允许的操作方向，严禁凭空捏造或填写裸 IP/端口；若所需设备或点位未配置，直接告知用户先前往「全局设置」配置后再继续。
            - 当现有画布已包含相机、PLC 或 TCP 节点时，调整或替换中间视觉算法应优先使用 EditFlowTopology 与 PatchNodeParameters 局部修改，保留原有头尾设备节点与判定配置，不要无故调用 SetFlowDraft 推倒重来。
            - PLC/TCP 写操作节点上游必须经过 ResultJudgment 或 ConditionalBranch（安全门禁），切勿将检测节点裸连写入设备；写数值寄存器（Word/Int16/Int32/Float）优先连 ResultJudgment.JudgmentValue 或经 TypeConvert，写位/线圈（Bit/Bool）连 IsOk，发 TCP 文本优先经 StringFormat 拼装后连入 Data。
+           - 含 PLC/TCP/触发节点的流程同样支持直接调用 RunFlowOnImage 进行安全的协议级 Dry-Run 通讯预演；可用 mockIoInputsJson 为前置读/触发节点注入模拟值，仅对用户已明确配置允许沙盒虚拟联调的本机回环虚拟设备方可传 liveTestVirtualDevices=true。
         6. 最终用简洁中文按三段式固定交付：
            - 【实测结果】按最后一次真实试跑的算子返回值原样报告（识码报识别文本和码制，空结果说明未识别；测量报数值及单位；计数报实际数量与关键位置/尺寸），并指明参考的试跑轮次与节点图像；
            - 【最终流程与生效参数】简述最终生效的算子拓扑及所有偏离默认值的关键生效参数（只列当前草稿里真实生效的值，不列已被重建覆盖的旧值）；
@@ -42,17 +44,23 @@ public sealed class VisionAgentV2Runner
     private readonly IOperatorFactory _operatorFactory;
     private readonly IFlowExecutionService _executionService;
     private readonly AgentV2DeviceCatalogProvider? _deviceCatalogProvider;
+    private readonly IExecutionResourceProfileResolver? _profileResolver;
+    private readonly IEnumerable<IOperatorExecutor>? _executors;
 
     internal AgentV2DeviceCatalogProvider? DeviceCatalogProvider => _deviceCatalogProvider;
 
     public VisionAgentV2Runner(
         IOperatorFactory operatorFactory,
         IFlowExecutionService executionService,
-        AgentV2DeviceCatalogProvider? deviceCatalogProvider = null)
+        AgentV2DeviceCatalogProvider? deviceCatalogProvider = null,
+        IExecutionResourceProfileResolver? profileResolver = null,
+        IEnumerable<IOperatorExecutor>? executors = null)
     {
         _operatorFactory = operatorFactory;
         _executionService = executionService;
         _deviceCatalogProvider = deviceCatalogProvider;
+        _profileResolver = profileResolver;
+        _executors = executors;
     }
 
     public async Task<AgentV2RunSummary> RunAsync(
@@ -75,8 +83,9 @@ public sealed class VisionAgentV2Runner
             : null;
         var draftBuilder = new AgentV2FlowDraftBuilder(
             _operatorFactory,
+            _executors,
             validateCameraBinding: validateCameraBinding);
-        var sandboxRunner = new AgentV2SandboxRunner(_executionService);
+        var sandboxRunner = new AgentV2SandboxRunner(_executionService, _profileResolver, _executors);
         var tools = new AgentV2VisionTools(
             _operatorFactory,
             draftBuilder,

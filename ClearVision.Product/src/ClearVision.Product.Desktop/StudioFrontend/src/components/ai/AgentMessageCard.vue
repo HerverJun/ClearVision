@@ -13,12 +13,13 @@ import {
   ShieldAlert,
   Undo2,
 } from 'lucide-vue-next';
+import AgentCommSimCard from '@/components/ai/AgentCommSimCard.vue';
 import AgentExecutionTimeline from '@/components/ai/AgentExecutionTimeline.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import { roleLabel } from '@/lib/agentV2Format';
 import { handleMarkdownCopyClick, renderSafeMarkdown } from '@/lib/agentV2Markdown';
 import '@/styles/ai-markdown.css';
-import { resolveTurnPresentation } from '@/lib/agentV2Timeline';
+import { formatCommunicationSimSummary, resolveTurnPresentation } from '@/lib/agentV2Timeline';
 import type { AgentV2Attachment, AgentV2LightboxImage, AgentV2Turn, AgentV2TurnImage } from '@/types/agentV2';
 
 const props = withDefaults(defineProps<{
@@ -116,11 +117,18 @@ const statusDotClass = computed(() => {
   return 'bg-ok';
 });
 
+const latestCommSimRun = computed(() => {
+  const lastRun = props.turn.runs[props.turn.runs.length - 1];
+  return lastRun?.communicationSimulations?.length ? lastRun : null;
+});
+
 const progressSummary = computed(() => {
   const parts: string[] = [];
   const stepCount = presentation.value.processItems.length || props.turn.steps.length;
   if (stepCount > 0) parts.push(`步骤 ${stepCount}`);
   if (props.turn.runs.length > 0) parts.push(`试跑 ${props.turn.runs.length} 次`);
+  const commSummary = formatCommunicationSimSummary(latestCommSimRun.value?.communicationSimulations);
+  if (commSummary) parts.push(commSummary);
   if (props.turn.parameterChanges.length > 0) parts.push(`调参 ${props.turn.parameterChanges.length} 项`);
   if (props.turn.images.length > 0) parts.push(`图像 ${props.turn.images.length} 张`);
   return parts.join(' · ') || (isStreamingTurn.value ? '准备中' : '');
@@ -130,6 +138,10 @@ const renderedFinalMarkdown = computed(() => renderSafeMarkdown(presentation.val
 
 const showCollapsedImagePreview = computed(
   () => presentation.value.latestKeyImages.length > 0 && (!presentation.value.hasProcess || !timelineOpen.value)
+);
+
+const showCollapsedCommSim = computed(
+  () => Boolean(latestCommSimRun.value) && (!presentation.value.hasProcess || !timelineOpen.value)
 );
 
 const flowOperatorCount = computed(() =>
@@ -337,6 +349,18 @@ function openUserAttachment(att: AgentV2Attachment): void {
           </div>
         </button>
       </div>
+    </div>
+
+    <!-- 折叠态最新试跑通讯预演 / 虚拟设备联调明细 -->
+    <div
+      v-if="showCollapsedCommSim && latestCommSimRun?.communicationSimulations"
+      data-testid="agent-latest-comm-sim"
+    >
+      <AgentCommSimCard
+        :records="latestCommSimRun.communicationSimulations"
+        :run-index="latestCommSimRun.runIndex"
+        show-header
+      />
     </div>
 
     <!-- 4. 保留：参数调整汇总明细（中性克制排版） -->

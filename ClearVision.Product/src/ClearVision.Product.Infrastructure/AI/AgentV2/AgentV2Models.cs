@@ -71,7 +71,8 @@ public sealed record AgentV2SandboxRunRecord(
     IReadOnlyList<string> SkippedSideEffectNodes,
     IReadOnlyList<AgentV2NodeRunSummary> Nodes,
     IReadOnlyList<AgentV2ImageArtifact> Images,
-    IReadOnlyDictionary<Guid, string>? NodeSampleImageIds = null);
+    IReadOnlyDictionary<Guid, string>? NodeSampleImageIds = null,
+    IReadOnlyList<AgentV2CommunicationSimulationRecord>? CommunicationSimulations = null);
 
 /// <summary>
 /// 单个节点的精简运行摘要。

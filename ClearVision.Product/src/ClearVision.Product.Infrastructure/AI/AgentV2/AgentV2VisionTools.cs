@@ -724,7 +724,7 @@ public sealed class AgentV2VisionTools
         }, JsonOptions);
     }
 
-    [Description("在后台无副作用沙盒中拿本会话已选样本图执行当前流程，返回每个节点的执行状态、耗时与关键数值输出（如 BlobCount、DiffRate、各目标尺寸），并自动把最终可视化标注图/输出图回传给你亲自查看。单图流程传 sampleImageId（留空用默认图）；双图/多图流程务必搭建多个 ImageAcquisition 节点分别连入目标输入端口，并通过 nodeImageBindingsJson 为各 ImageAcquisition 节点绑定本会话已选图片的 imageId（严禁传本地磁盘路径）。")]
+    [Description("在后台无副作用沙盒中拿本会话已选样本图执行当前流程，返回每个节点的执行状态、耗时与关键数值输出（如 BlobCount、DiffRate、各目标尺寸），并自动把最终可视化标注图/输出图回传给你亲自查看。支持对 PLC/TCP/触发节点进行协议级 Dry-Run 通讯预演、通过 mockIoInputsJson 为前置读/触发节点注入模拟值，以及在 liveTestVirtualDevices=true 时对已授权本机回环虚拟 PLC/TCP 发起真实协议联调。单图流程传 sampleImageId（留空用默认图）；双图/多图流程务必搭建多个 ImageAcquisition 节点分别连入目标输入端口，并通过 nodeImageBindingsJson 为各 ImageAcquisition 节点绑定本会话已选图片的 imageId（严禁传本地磁盘路径）。")]
     public async Task<string> RunFlowOnImage(
         [Description("可选：单图流程或未单独绑定节点时回退使用的本会话样本图 imageId（不接受磁盘路径）；留空则自动使用本会话默认样本图")]
         string? sampleImageId = null,
@@ -732,6 +732,10 @@ public sealed class AgentV2VisionTools
         string? nodeImageBindingsJson = null,
         [Description("可选：只运行到指定节点别名即停止")]
         string? stopAtNodeRef = null,
+        [Description("可选：为前置 PLC 读、TCP 接收或触发节点注入模拟输入值的 JSON 对象，键为节点别名，如 {\"plc_trig\":1,\"tcp_in\":\"START\"}")]
+        string? mockIoInputsJson = null,
+        [Description("可选：是否对已开启「允许沙盒虚拟联调」的本机回环 (127.0.0.1/localhost) 虚拟 PLC/TCP Profile 发起真实协议联调，默认 false（仅走安全 Dry-Run 预演）")]
+        bool liveTestVirtualDevices = false,
         CancellationToken cancellationToken = default)
     {
         var hasBindingsArg = !string.IsNullOrWhiteSpace(nodeImageBindingsJson);
@@ -966,6 +970,37 @@ public sealed class AgentV2VisionTools
             stopAtId = resolved;
         }
 
+        Dictionary<string, JsonElement>? mockIoInputs = null;
+        if (!string.IsNullOrWhiteSpace(mockIoInputsJson))
+        {
+            try
+            {
+                using var mockDoc = JsonDocument.Parse(mockIoInputsJson);
+                if (mockDoc.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    return JsonSerializer.Serialize(new
+                    {
+                        success = false,
+                        error = "mockIoInputsJson 必须为 JSON 对象，例如 {\"plc_trig\":1,\"tcp_in\":\"START\"}。"
+                    }, JsonOptions);
+                }
+
+                mockIoInputs = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+                foreach (var prop in mockDoc.RootElement.EnumerateObject())
+                {
+                    mockIoInputs[prop.Name] = prop.Value.Clone();
+                }
+            }
+            catch (Exception ex)
+            {
+                return JsonSerializer.Serialize(new
+                {
+                    success = false,
+                    error = $"mockIoInputsJson 解析失败（应为 JSON 对象，如 {{\"plc_trig\":1,\"tcp_in\":\"START\"}}）: {ex.Message}"
+                }, JsonOptions);
+            }
+        }
+
         var record = await _sandboxRunner.RunAsync(
             _sessionState,
             flow,
@@ -974,12 +1009,17 @@ public sealed class AgentV2VisionTools
             resolvedBindings,
             stopAtId,
             enqueueVisualObservation: true,
-            cancellationToken);
+            cancellationToken,
+            mockIoInputs: mockIoInputs,
+            liveTestVirtualDevices: liveTestVirtualDevices);
 
         var outputImageCount = record.Images.Count(i => i.Role != AgentV2ImageRole.Input);
+        var commSimSuffix = record.CommunicationSimulations is { Count: > 0 }
+            ? $"，通讯仿真 {record.CommunicationSimulations.Count} 项"
+            : string.Empty;
         Notify(new AgentV2ProgressEvent(
             "sandbox_run_completed",
-            $"沙盒执行 #{record.RunIndex}: {(record.IsSuccess ? "成功" : "失败")} ({record.ExecutionTimeMs}ms)，产出 {outputImageCount} 张过程/结果图像",
+            $"沙盒执行 #{record.RunIndex}: {(record.IsSuccess ? "成功" : "失败")} ({record.ExecutionTimeMs}ms)，产出 {outputImageCount} 张过程/结果图像{commSimSuffix}",
             record));
 
         var isPartialRun = stopAtId.HasValue;
@@ -990,18 +1030,21 @@ public sealed class AgentV2VisionTools
                 ? "已自动将最新可视化标注图/输出图附在紧随其后的观察消息中供你查看。注意：本次使用了 stopAtNodeRef 截断试跑，尚未标记为完整流程验证通过；最终交付前请执行一次不带 stopAtNodeRef 的完整 RunFlowOnImage。"
                 : "已自动将最新可视化标注图/输出图附在紧随其后的观察消息中供你查看；如需查看其他中间节点图像，可调用 InspectNodeImage。";
 
-        return JsonSerializer.Serialize(new
+        var responseDto = new RunFlowOnImageResultDto
         {
-            runIndex = record.RunIndex,
-            sampleImageId = sampleArtifact?.ImageId,
-            nodeImageBindings = bindingSummaryByTarget.Count > 0 ? bindingSummaryByTarget : null,
-            success = record.IsSuccess,
-            isPartialRun,
-            draftVerified,
-            executionTimeMs = record.ExecutionTimeMs,
-            errorMessage = record.ErrorMessage,
-            skippedSideEffectNodes = record.SkippedSideEffectNodes,
-            nodes = record.Nodes.Select(n => new
+            RunIndex = record.RunIndex,
+            SampleImageId = sampleArtifact?.ImageId,
+            NodeImageBindings = bindingSummaryByTarget.Count > 0 ? bindingSummaryByTarget : null,
+            Success = record.IsSuccess,
+            IsPartialRun = isPartialRun,
+            DraftVerified = draftVerified,
+            ExecutionTimeMs = record.ExecutionTimeMs,
+            ErrorMessage = record.ErrorMessage,
+            SkippedSideEffectNodes = record.SkippedSideEffectNodes,
+            CommunicationSimulations = record.CommunicationSimulations is { Count: > 0 }
+                ? record.CommunicationSimulations
+                : null,
+            Nodes = record.Nodes.Select(n => (object)new
             {
                 n.NodeAlias,
                 n.NodeName,
@@ -1011,7 +1054,7 @@ public sealed class AgentV2VisionTools
                 n.ErrorMessage,
                 n.Outputs
             }),
-            images = record.Images.Select(i => new
+            Images = record.Images.Select(i => (object)new
             {
                 i.ImageId,
                 i.NodeAlias,
@@ -1021,8 +1064,28 @@ public sealed class AgentV2VisionTools
                 size = $"{i.Width}x{i.Height}",
                 i.Note
             }),
-            visualObservationHint
-        }, JsonOptions);
+            VisualObservationHint = visualObservationHint
+        };
+
+        return JsonSerializer.Serialize(responseDto, JsonOptions);
+    }
+
+    private sealed class RunFlowOnImageResultDto
+    {
+        public int RunIndex { get; init; }
+        public string? SampleImageId { get; init; }
+        public Dictionary<string, string>? NodeImageBindings { get; init; }
+        public bool Success { get; init; }
+        public bool IsPartialRun { get; init; }
+        public bool DraftVerified { get; init; }
+        public long ExecutionTimeMs { get; init; }
+        public string? ErrorMessage { get; init; }
+        public required IReadOnlyList<string> SkippedSideEffectNodes { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<AgentV2CommunicationSimulationRecord>? CommunicationSimulations { get; init; }
+        public required IEnumerable<object> Nodes { get; init; }
+        public required IEnumerable<object> Images { get; init; }
+        public required string VisualObservationHint { get; init; }
     }
 
     [Description("把最近一次沙盒执行中任意指定中间节点的输出图（或输入图）发送给你亲自查看，用于排查二值化、滤波、双图差分或形态学环节的效果。")]
