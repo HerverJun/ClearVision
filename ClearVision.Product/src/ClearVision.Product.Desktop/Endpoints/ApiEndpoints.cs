@@ -1719,11 +1719,12 @@ public static class ApiEndpoints
         app.MapGet("/api/projects/{projectId:guid}/inspection-results/{resultId:guid}/image", async (
             Guid projectId,
             Guid resultId,
+            HttpContext httpContext,
             IProjectRepository projectRepository,
             IInspectionResultRepository resultRepository,
-            IImageCacheRepository cache,
-            IInspectionResultChannelWriter? pendingResultWriter) =>
+            IImageCacheRepository cache) =>
         {
+            var pendingResultWriter = httpContext.RequestServices.GetService<IInspectionResultChannelWriter>();
             var project = await projectRepository.GetByIdAsync(projectId);
             if (project is null || project.IsDeleted)
             {
