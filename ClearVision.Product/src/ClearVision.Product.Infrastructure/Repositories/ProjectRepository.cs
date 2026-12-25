@@ -264,4 +264,69 @@ public class ProjectRepository : RepositoryBase<Project>, IProjectRepository
 
         await _context.SaveChangesAsync();
     }
+
+    public async Task<FlowIdentityConflicts> FindConflictingFlowIdentitiesAsync(
+        Guid excludeProjectId,
+        IReadOnlyCollection<Guid> operatorIds,
+        IReadOnlyCollection<Guid> inputPortIds,
+        IReadOnlyCollection<Guid> outputPortIds,
+        IReadOnlyCollection<Guid> parameterIds)
+    {
+        var conflictingOperators = new HashSet<Guid>();
+        var conflictingInputPorts = new HashSet<Guid>();
+        var conflictingOutputPorts = new HashSet<Guid>();
+        var conflictingParameters = new HashSet<Guid>();
+
+        foreach (var chunk in operatorIds.Where(id => id != Guid.Empty).Distinct().Chunk(500))
+        {
+            var matched = await _context.Operators
+                .AsNoTracking()
+                .Where(op => op.ProjectId != excludeProjectId && chunk.Contains(op.Id))
+                .Select(op => op.Id)
+                .ToListAsync();
+            conflictingOperators.UnionWith(matched);
+        }
+
+        foreach (var chunk in inputPortIds.Where(id => id != Guid.Empty).Distinct().Chunk(500))
+        {
+            var matched = await _context.Operators
+                .AsNoTracking()
+                .Where(op => op.ProjectId != excludeProjectId)
+                .SelectMany(op => op.InputPorts)
+                .Where(port => chunk.Contains(port.Id))
+                .Select(port => port.Id)
+                .ToListAsync();
+            conflictingInputPorts.UnionWith(matched);
+        }
+
+        foreach (var chunk in outputPortIds.Where(id => id != Guid.Empty).Distinct().Chunk(500))
+        {
+            var matched = await _context.Operators
+                .AsNoTracking()
+                .Where(op => op.ProjectId != excludeProjectId)
+                .SelectMany(op => op.OutputPorts)
+                .Where(port => chunk.Contains(port.Id))
+                .Select(port => port.Id)
+                .ToListAsync();
+            conflictingOutputPorts.UnionWith(matched);
+        }
+
+        foreach (var chunk in parameterIds.Where(id => id != Guid.Empty).Distinct().Chunk(500))
+        {
+            var matched = await _context.Operators
+                .AsNoTracking()
+                .Where(op => op.ProjectId != excludeProjectId)
+                .SelectMany(op => op.Parameters)
+                .Where(param => chunk.Contains(param.Id))
+                .Select(param => param.Id)
+                .ToListAsync();
+            conflictingParameters.UnionWith(matched);
+        }
+
+        return new FlowIdentityConflicts(
+            conflictingOperators,
+            conflictingInputPorts,
+            conflictingOutputPorts,
+            conflictingParameters);
+    }
 }

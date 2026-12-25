@@ -221,6 +221,56 @@ public sealed class DecisionConfigurationEndpointsTests
         }
     }
 
+    [Fact]
+    public async Task ImportCopiedProject_WithDuplicateOperatorAndPortIds_ShouldReturn201AndRemapIdentities()
+    {
+        var root = CreateTempPath();
+        try
+        {
+            await using var host = await DecisionTestHost.CreateAsync(root);
+            var judgeId = Guid.NewGuid();
+            var isOkPortId = Guid.NewGuid();
+            var sourceFlow = new OperatorFlowDto
+            {
+                Name = "ExportedFlow",
+                Operators = [CreateResultJudgmentOperator(judgeId, isOkPortId, "Judge")],
+                Connections = [],
+                DecisionConfiguration = CreateBooleanDecision(judgeId, isOkPortId, trueMeansOk: true)
+            };
+
+            using var firstResp = await host.Client.PostAsJsonAsync("/api/projects", new CreateProjectRequest
+            {
+                Name = "source-project",
+                Flow = sourceFlow
+            });
+            firstResp.StatusCode.Should().Be(HttpStatusCode.Created, await firstResp.Content.ReadAsStringAsync());
+            var sourceProject = (await firstResp.Content.ReadFromJsonAsync<ProjectDto>(JsonOptions))!;
+
+            // 模拟导出再导入（保留与源工程相同的算子/端口 ID）
+            using var importResp = await host.Client.PostAsJsonAsync("/api/projects", new CreateProjectRequest
+            {
+                Name = "imported-project",
+                Flow = sourceProject.Flow
+            });
+            importResp.StatusCode.Should().Be(HttpStatusCode.Created, await importResp.Content.ReadAsStringAsync());
+            var imported = (await importResp.Content.ReadFromJsonAsync<ProjectDto>(JsonOptions))!;
+            imported.Flow!.Id.Should().Be(imported.Id);
+            var importedOp = imported.Flow.Operators.Should().ContainSingle().Subject;
+            importedOp.Id.Should().NotBe(judgeId);
+            var importedIsOk = importedOp.OutputPorts.Single(p => p.Name == "IsOk");
+            importedIsOk.Id.Should().NotBe(isOkPortId);
+            imported.Flow.DecisionConfiguration!.FinalDecisionBinding!.SourceOperatorId.Should().Be(importedOp.Id);
+            imported.Flow.DecisionConfiguration.FinalDecisionBinding.SourceOutputPortId.Should().Be(importedIsOk.Id);
+
+            var run = await host.ExecuteStoredSingleAsync(imported.Id, importedOp.Id, outputIsOk: true);
+            run.DecisionOutcome.Should().Be(DecisionOutcome.Ok);
+        }
+        finally
+        {
+            Cleanup(root);
+        }
+    }
+
     private static OperatorDto CreateResultJudgmentOperator(Guid id, Guid isOkPortId, string name) => new()
     {
         Id = id,
@@ -347,7 +397,7 @@ public sealed class DecisionConfigurationEndpointsTests
                 await next();
             });
             InvokePrivateEndpointMapper(app, "MapProjectEndpoints");
-            InvokePrivateEndpointMapper(app, "MapInspectionEndpoints");
+            ApiEndpoints.MapDecisionConfigurationEndpoints(app);
 
             await using (var scope = app.Services.CreateAsyncScope())
             {

@@ -280,6 +280,189 @@ public sealed class FinalDecisionPersistenceSyncTests : IDisposable
         persistedDto.DecisionConfiguration!.FinalDecisionBinding!.TrueMeansOk.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task CreateAndUpdate_WhenImportingOrApplyingCopiedFlowWithExistingIds_ShouldRemapIdentitiesAcrossFlowDecisionAndGlobalVariables()
+    {
+        var sourceOpId = Guid.NewGuid();
+        var sourceOutPortId = Guid.NewGuid();
+        var judgeOpId = Guid.NewGuid();
+        var judgeInPortId = Guid.NewGuid();
+        var judgeResultPortId = Guid.NewGuid();
+        var judgeOutPortId = Guid.NewGuid();
+        var paramId = Guid.NewGuid();
+        var resultVariableId = Guid.NewGuid();
+        var textVariableId = Guid.NewGuid();
+
+        var sourceFlowDto = BuildTwoOperatorFlow(
+            "ExportedFlow",
+            sourceOpId,
+            sourceOutPortId,
+            judgeOpId,
+            judgeInPortId,
+            judgeOutPortId,
+            paramId,
+            thresholdValue: 12,
+            trueMeansOk: true);
+        sourceFlowDto.Operators.Single(op => op.Id == judgeOpId)
+            .OutputPorts.Single(p => p.Name == "JudgmentResult").Id = judgeResultPortId;
+        var sourceFlowJson = JsonSerializer.Serialize(sourceFlowDto, JsonOptions);
+
+        var sourceSchemaJson = JsonSerializer.Serialize(new ProjectGlobalVariableSchema
+        {
+            Variables =
+            [
+                new ProjectGlobalVariableDefinition
+                {
+                    Id = resultVariableId,
+                    Name = "judge.result",
+                    DisplayName = "JudgmentResult",
+                    ValueType = ProjectGlobalVariableValueType.String,
+                    InitialValue = JsonSerializer.SerializeToElement("OK")
+                },
+                new ProjectGlobalVariableDefinition
+                {
+                    Id = textVariableId,
+                    Name = "judge.expected",
+                    DisplayName = "ExpectedValue",
+                    ValueType = ProjectGlobalVariableValueType.String,
+                    InitialValue = JsonSerializer.SerializeToElement("12")
+                }
+            ],
+            SourceBindings =
+            [
+                new ProjectGlobalVariableSourceBinding
+                {
+                    Id = Guid.NewGuid(),
+                    VariableId = resultVariableId,
+                    OperatorId = judgeOpId,
+                    OutputPortId = judgeResultPortId,
+                    OperatorName = "FinalJudge",
+                    OutputPortName = "JudgmentResult"
+                }
+            ],
+            TargetBindings =
+            [
+                new ProjectGlobalVariableTargetBinding
+                {
+                    Id = Guid.NewGuid(),
+                    VariableId = textVariableId,
+                    OperatorId = judgeOpId,
+                    ParameterId = paramId,
+                    OperatorName = "FinalJudge",
+                    ParameterName = "ExpectedValue",
+                    ConversionMode = ProjectVariableConversionMode.Exact
+                }
+            ]
+        }, JsonOptions);
+
+        // 1. 创建源工程 A
+        ProjectDto projectA;
+        await using (var db = new VisionDbContext(_dbOptions))
+        {
+            projectA = await CreateProjectService(db).CreateAsync(new CreateProjectRequest
+            {
+                Name = "source-project-a",
+                Flow = JsonSerializer.Deserialize<OperatorFlowDto>(sourceFlowJson, JsonOptions),
+                GlobalVariables = JsonSerializer.Deserialize<ProjectGlobalVariableSchema>(sourceSchemaJson, JsonOptions)
+            });
+        }
+
+        // 2. 在源工程 A 仍存在时，按完全相同的算子/端口/参数 ID 导出再导入为工程 B
+        ProjectDto projectB;
+        await using (var db = new VisionDbContext(_dbOptions))
+        {
+            projectB = await CreateProjectService(db).CreateAsync(new CreateProjectRequest
+            {
+                Name = "imported-project-b",
+                Flow = JsonSerializer.Deserialize<OperatorFlowDto>(sourceFlowJson, JsonOptions),
+                GlobalVariables = JsonSerializer.Deserialize<ProjectGlobalVariableSchema>(sourceSchemaJson, JsonOptions)
+            });
+        }
+
+        var bSourceOp = projectB.Flow!.Operators.Single(op => op.Type == OperatorType.BlobAnalysis);
+        var bJudgeOp = projectB.Flow.Operators.Single(op => op.Type == OperatorType.ResultJudgment);
+        var bSourceOut = bSourceOp.OutputPorts.Single(p => p.Name == "BlobCount");
+        var bJudgeIn = bJudgeOp.InputPorts.Single(p => p.Name == "Value");
+        var bJudgeOut = bJudgeOp.OutputPorts.Single(p => p.Name == "IsOk");
+        var bParam = bJudgeOp.Parameters.Single(p => p.Name == "ExpectedValue");
+
+        bSourceOp.Id.Should().NotBe(sourceOpId);
+        bJudgeOp.Id.Should().NotBe(judgeOpId);
+        bSourceOut.Id.Should().NotBe(sourceOutPortId);
+        bJudgeIn.Id.Should().NotBe(judgeInPortId);
+        bJudgeOut.Id.Should().NotBe(judgeOutPortId);
+        bParam.Id.Should().NotBe(paramId);
+
+        var bConn = projectB.Flow.Connections.Should().ContainSingle().Subject;
+        bConn.SourceOperatorId.Should().Be(bSourceOp.Id);
+        bConn.SourcePortId.Should().Be(bSourceOut.Id);
+        bConn.TargetOperatorId.Should().Be(bJudgeOp.Id);
+        bConn.TargetPortId.Should().Be(bJudgeIn.Id);
+
+        var bDecision = projectB.Flow.DecisionConfiguration!.FinalDecisionBinding!;
+        bDecision.SourceOperatorId.Should().Be(bJudgeOp.Id);
+        bDecision.SourceOutputPortId.Should().Be(bJudgeOut.Id);
+
+        var bSourceBinding = projectB.GlobalVariables.SourceBindings.Should().ContainSingle().Subject;
+        var bJudgeResultPort = bJudgeOp.OutputPorts.Single(p => p.Name == "JudgmentResult");
+        bJudgeResultPort.Id.Should().NotBe(judgeResultPortId);
+        bSourceBinding.OperatorId.Should().Be(bJudgeOp.Id);
+        bSourceBinding.OutputPortId.Should().Be(bJudgeResultPort.Id);
+
+        var bTargetBinding = projectB.GlobalVariables.TargetBindings.Should().ContainSingle().Subject;
+        bTargetBinding.OperatorId.Should().Be(bJudgeOp.Id);
+        bTargetBinding.ParameterId.Should().Be(bParam.Id);
+
+        // 验证工程 B 可直接基于 SQLite DB 执行并按绑定判定
+        var runB = await ExecuteStoredSingleAsync(projectB.Id, bJudgeOp.Id, isOkOutput: true);
+        runB.Result.DecisionOutcome.Should().Be(DecisionOutcome.Ok);
+
+        // 3. 软删除工程 A 后再次导入源工程 A 的 JSON 为工程 C（软删除行仍在 DB 中，不应冲突 500）
+        await using (var db = new VisionDbContext(_dbOptions))
+        {
+            await CreateProjectService(db).DeleteAsync(projectA.Id);
+        }
+
+        ProjectDto projectC;
+        await using (var db = new VisionDbContext(_dbOptions))
+        {
+            projectC = await CreateProjectService(db).CreateAsync(new CreateProjectRequest
+            {
+                Name = "reimported-after-soft-delete-c",
+                Flow = JsonSerializer.Deserialize<OperatorFlowDto>(sourceFlowJson, JsonOptions),
+                GlobalVariables = JsonSerializer.Deserialize<ProjectGlobalVariableSchema>(sourceSchemaJson, JsonOptions)
+            });
+        }
+
+        projectC.Flow!.Operators.Select(op => op.Id).Should().NotContain(sourceOpId);
+        projectC.Flow.Operators.Select(op => op.Id).Should().NotContain(judgeOpId);
+
+        // 4. 在既有工程 C 上套用工程 B 的自定义画布模板并 PUT /flow，不应撞工程 B 的 DB 主键
+        await using (var db = new VisionDbContext(_dbOptions))
+        {
+            var templateFlowFromB = JsonSerializer.Deserialize<OperatorFlowDto>(
+                JsonSerializer.Serialize(projectB.Flow, JsonOptions),
+                JsonOptions)!;
+            var updatedC = await CreateProjectService(db).UpdateFlowAsync(projectC.Id, new UpdateFlowRequest
+            {
+                Name = "AppliedCanvasTemplateFromB",
+                ExpectedPersistenceRevision = projectC.PersistenceRevision,
+                Operators = templateFlowFromB.Operators,
+                Connections = templateFlowFromB.Connections,
+                DecisionConfiguration = templateFlowFromB.DecisionConfiguration,
+                GlobalVariables = JsonSerializer.Deserialize<ProjectGlobalVariableSchema>(
+                    JsonSerializer.Serialize(projectB.GlobalVariables, JsonOptions),
+                    JsonOptions)
+            });
+
+            var cJudgeOp = updatedC.Flow!.Operators.Single(op => op.Type == OperatorType.ResultJudgment);
+            cJudgeOp.Id.Should().NotBe(bJudgeOp.Id);
+            updatedC.Flow.DecisionConfiguration!.FinalDecisionBinding!.SourceOperatorId.Should().Be(cJudgeOp.Id);
+            var runC = await ExecuteStoredSingleAsync(projectC.Id, cJudgeOp.Id, isOkOutput: false);
+            runC.Result.DecisionOutcome.Should().Be(DecisionOutcome.Ng);
+        }
+    }
+
     private ProjectService CreateProjectService(VisionDbContext db)
     {
         var repository = new ProjectRepository(db);
@@ -315,30 +498,40 @@ public sealed class FinalDecisionPersistenceSyncTests : IDisposable
 
         OperatorFlow? capturedFlow = null;
         var flowExecution = Substitute.For<IFlowExecutionService>();
+        FlowExecutionResult BuildFakeResult(ExecutionSnapshot snapshot)
+        {
+            capturedFlow = snapshot.CreateExecutionFlow();
+            return new FlowExecutionResult
+            {
+                IsSuccess = true,
+                ExecutionTimeMs = 6,
+                OperatorResults =
+                [
+                    new OperatorExecutionResult
+                    {
+                        OperatorId = judgeOpId,
+                        IsSuccess = true,
+                        OutputData = new Dictionary<string, object> { ["IsOk"] = isOkOutput }
+                    }
+                ]
+            };
+        }
+
         flowExecution
             .ExecuteWithSnapshotAsync(
                 Arg.Any<ExecutionSnapshot>(),
                 Arg.Any<Dictionary<string, object>?>(),
                 Arg.Any<bool>(),
                 Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                capturedFlow = call.Arg<ExecutionSnapshot>().CreateExecutionFlow();
-                return Task.FromResult(new FlowExecutionResult
-                {
-                    IsSuccess = true,
-                    ExecutionTimeMs = 6,
-                    OperatorResults =
-                    [
-                        new OperatorExecutionResult
-                        {
-                            OperatorId = judgeOpId,
-                            IsSuccess = true,
-                            OutputData = new Dictionary<string, object> { ["IsOk"] = isOkOutput }
-                        }
-                    ]
-                });
-            });
+            .Returns(call => Task.FromResult(BuildFakeResult(call.Arg<ExecutionSnapshot>())));
+        flowExecution
+            .ExecuteWithSnapshotAsync(
+                Arg.Any<ExecutionSnapshot>(),
+                Arg.Any<Dictionary<string, object>?>(),
+                Arg.Any<ProjectVariableExecutionContext?>(),
+                Arg.Any<bool>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(BuildFakeResult(call.Arg<ExecutionSnapshot>())));
 
         var neverReadFlowStorage = Substitute.For<IProjectFlowStorage>();
         var inspectionService = new InspectionService(
@@ -352,7 +545,8 @@ public sealed class FinalDecisionPersistenceSyncTests : IDisposable
             Substitute.For<IImageCacheRepository>(),
             new AnalysisDataBuilder(),
             neverReadFlowStorage,
-            NullLogger<InspectionService>.Instance);
+            NullLogger<InspectionService>.Instance,
+            projectVariableSessions: new ProjectVariableSessionRegistry());
 
         var result = await inspectionService.ExecuteSingleAsync(projectId, [1, 2, 3, 4], flow: null);
         _ = neverReadFlowStorage.DidNotReceive().LoadFlowJsonAsync(projectId);

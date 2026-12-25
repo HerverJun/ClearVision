@@ -566,7 +566,7 @@ public static class ApiEndpoints
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
     }
 
-    private static void MapInspectionEndpoints(IEndpointRouteBuilder app)
+    internal static void MapDecisionConfigurationEndpoints(IEndpointRouteBuilder app)
     {
         app.MapPost("/api/inspection/decision-configuration/validate", (OperatorFlowDto request) =>
         {
@@ -587,6 +587,11 @@ public static class ApiEndpoints
                 return Results.BadRequest(new { Error = ex.Message });
             }
         });
+    }
+
+    private static void MapInspectionEndpoints(IEndpointRouteBuilder app)
+    {
+        MapDecisionConfigurationEndpoints(app);
 
         // 执行检测
         app.MapPost("/api/inspection/execute", async (

@@ -117,6 +117,11 @@ public sealed class ProjectMutationAuthority
             nextFlow = prepareExplicitFlow == null
                 ? explicitFlow
                 : prepareExplicitFlow(explicitFlow, nextSchema);
+            await ProjectFlowIdentityRemapper.RemapConflictingIdentitiesAsync(
+                _projectRepository,
+                project.Id,
+                nextFlow,
+                nextSchema);
             nextFlowJson = JsonSerializer.Serialize(nextFlow, JsonOptions);
             flowChanged = !FlowsEqual(authoritativeFlow, nextFlow);
             if (!flowChanged)

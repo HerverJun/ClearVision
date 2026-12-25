@@ -111,6 +111,11 @@ public class ProjectService
             request.Flow = AdmitFlowForPersistence(request.Flow, "project.create.input");
 
             EnrichFlowDtoWithMetadata(request.Flow);
+            await ProjectFlowIdentityRemapper.RemapConflictingIdentitiesAsync(
+                _projectRepository,
+                project.Id,
+                request.Flow,
+                globalVariables);
             request.Flow = AdmitFlowForPersistence(request.Flow, "project.create");
             createdFlowEntity = request.Flow.ToEntity();
             project.SyncFlowContent(createdFlowEntity);
