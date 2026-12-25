@@ -1,25 +1,31 @@
+using System.Drawing.Drawing2D;
 using ClearVision.Product.Runtime.Abstractions;
 using ClearVision.Product.Station.Sync;
+using ClearVision.Product.Station.UI;
 
 namespace ClearVision.Product.Station;
 
 public sealed class StudioConnectionDialog : Form
 {
+    private static readonly Color OkPillBorder = Color.FromArgb(0xB4, 0xDF, 0xD3);
+    private static readonly Color WarnPillBorder = Color.FromArgb(0xE8, 0xC8, 0x90);
+
     private readonly StationSyncSettingsStore _settingsStore;
     private readonly StationHubClient _hubClient;
     private readonly StationStudioConnectionTester _connectionTester;
     private readonly StationLanDiscoveryClient _discoveryClient = new();
     private readonly System.Windows.Forms.Timer _statusTimer = new();
-    private readonly CheckBox _enabledCheckBox = new();
+    private readonly AntdUI.Checkbox _enabledCheckBox;
     private readonly ListBox _discoveredListBox = new();
-    private readonly Button _scanLanButton = new();
-    private readonly TextBox _studioBaseUrlTextBox = new();
-    private readonly TextBox _sharedTokenTextBox = new();
-    private readonly Button _toggleTokenButton = new();
-    private readonly Button _testConnectionButton = new();
-    private readonly Button _saveAndConnectButton = new();
-    private readonly Button _disableSyncButton = new();
-    private readonly Label _connectionStatusLabel = new();
+    private readonly Label _discoveryEmptyLabel = new();
+    private readonly AntdUI.Button _scanLanButton;
+    private readonly AntdUI.Input _studioBaseUrlTextBox;
+    private readonly AntdUI.Input _sharedTokenTextBox;
+    private readonly AntdUI.Button _toggleTokenButton;
+    private readonly AntdUI.Button _testConnectionButton;
+    private readonly AntdUI.Button _saveAndConnectButton;
+    private readonly AntdUI.Button _disableSyncButton;
+    private readonly AntdUI.Badge _connectionStatusBadge;
     private readonly Label _targetHubLabel = new();
     private readonly Label _lastErrorLabel = new();
     private readonly Label _settingsPathLabel = new();
@@ -37,16 +43,44 @@ public sealed class StudioConnectionDialog : Form
         _hubClient = hubClient;
         _connectionTester = connectionTester;
 
+        _enabledCheckBox = StationTheme.CreateCheckbox("启用与 Studio 同步");
+        _scanLanButton = StationTheme.CreateButton(
+            "扫描局域网",
+            AntdUI.TTypeMini.Default,
+            async (_, _) => await ScanStudiosAsync(autoTriggered: false),
+            height: 28);
+        _studioBaseUrlTextBox = StationTheme.CreateInput("例如 192.168.1.10 或 http://192.168.1.10:5000");
+        _sharedTokenTextBox = StationTheme.CreateInput("Studio 开启局域网免密直连时可留空", password: true);
+        _toggleTokenButton = StationTheme.CreateButton(
+            "显示",
+            AntdUI.TTypeMini.Default,
+            (_, _) => ToggleTokenVisibility(),
+            height: 32);
+        _testConnectionButton = StationTheme.CreateButton(
+            "测试连接",
+            AntdUI.TTypeMini.Default,
+            async (_, _) => await TestConnectionAsync());
+        _saveAndConnectButton = StationTheme.CreateButton(
+            "保存并连接",
+            AntdUI.TTypeMini.Primary,
+            (_, _) => SaveAndConnect());
+        _disableSyncButton = StationTheme.CreateButton(
+            "关闭同步",
+            AntdUI.TTypeMini.Error,
+            (_, _) => DisableSync(),
+            ghost: true);
+        _connectionStatusBadge = StationTheme.CreateStatusBadge("未连接", AntdUI.TState.Default);
+
         Text = "Studio 连接";
-        Width = 680;
-        Height = 620;
-        MinimumSize = new Size(580, 540);
+        Width = 700;
+        Height = 680;
+        MinimumSize = new Size(620, 620);
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         AutoScaleMode = AutoScaleMode.Dpi;
-        BackColor = Color.White;
+        StationTheme.ConfigureWindowChrome(this, StationTheme.SurfaceSubtle);
 
         BuildUi();
         LoadSettings();
@@ -74,9 +108,10 @@ public sealed class StudioConnectionDialog : Form
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             RowCount = 6,
-            Padding = new Padding(16),
-            BackColor = Color.White
+            Padding = new Padding(16, 14, 16, 14),
+            BackColor = StationTheme.BgCanvas
         };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -85,30 +120,39 @@ public sealed class StudioConnectionDialog : Form
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         Controls.Add(root);
 
-        root.Controls.Add(new Label
+        var introLabel = new Label
         {
             Text = "点击下方自动发现的 Studio 一键填充，或直接输入 Studio 所在电脑的 IP（如 192.168.1.10）。局域网免密直连模式下口令可留空。",
             AutoSize = true,
-            MaximumSize = new Size(620, 0),
-            ForeColor = Color.DimGray,
-            Margin = new Padding(0, 0, 0, 10)
-        }, 0, 0);
+            MaximumSize = new Size(640, 0),
+            Font = StationTheme.CaptionFont,
+            ForeColor = StationTheme.TextSecondary,
+            BackColor = Color.Transparent,
+            Margin = new Padding(2, 0, 2, 10)
+        };
+        root.Controls.Add(introLabel, 0, 0);
 
-        root.Controls.Add(BuildDiscoveryPanel(), 0, 1);
-        root.Controls.Add(BuildInputPanel(), 0, 2);
-        root.Controls.Add(BuildStatusPanel(), 0, 3);
+        root.Controls.Add(BuildDiscoveryCard(), 0, 1);
+        root.Controls.Add(BuildInputCard(), 0, 2);
+        root.Controls.Add(BuildStatusCard(), 0, 3);
 
         _operationMessageLabel.AutoSize = true;
-        _operationMessageLabel.MaximumSize = new Size(620, 0);
-        _operationMessageLabel.ForeColor = Color.DimGray;
-        _operationMessageLabel.Margin = new Padding(0, 8, 0, 8);
+        _operationMessageLabel.MaximumSize = new Size(640, 0);
+        _operationMessageLabel.Font = StationTheme.CaptionFont;
+        _operationMessageLabel.ForeColor = StationTheme.TextSecondary;
+        _operationMessageLabel.BackColor = Color.Transparent;
+        _operationMessageLabel.Margin = new Padding(2, 10, 2, 10);
         root.Controls.Add(_operationMessageLabel, 0, 4);
 
         root.Controls.Add(BuildButtonPanel(), 0, 5);
     }
 
-    private Control BuildDiscoveryPanel()
+    private Control BuildDiscoveryCard()
     {
+        var card = StationTheme.CreateCard(new Padding(14, 12, 14, 12), autoHeight: true);
+        card.Dock = DockStyle.Top;
+        card.Margin = new Padding(0, 0, 0, 10);
+
         var container = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -116,141 +160,330 @@ public sealed class StudioConnectionDialog : Form
             RowCount = 2,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Margin = new Padding(0, 0, 0, 12)
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
         };
         container.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         container.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         container.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        container.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));
+        container.RowStyles.Add(new RowStyle(SizeType.Absolute, 124));
 
-        var headerLabel = new Label
+        var titleStack = new FlowLayoutPanel
         {
-            Text = "局域网 / 本机可用 Studio（单击填充，双击直接连接）",
             AutoSize = true,
-            Font = new Font(SystemFonts.DefaultFont, FontStyle.Bold),
-            Margin = new Padding(0, 4, 8, 6)
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 0, 8, 8)
         };
-        ConfigureButton(_scanLanButton, "扫描局域网", async (_, _) => await ScanStudiosAsync(autoTriggered: false));
-        _scanLanButton.Margin = new Padding(0, 0, 0, 6);
+        var headerLabel = StationTheme.CreateSectionTitle("自动发现 Studio");
+        headerLabel.Margin = new Padding(0, 2, 8, 0);
+        var subtitleLabel = StationTheme.CreateMutedLabel("单击填入地址，双击直接连接");
+        subtitleLabel.Margin = new Padding(0, 4, 0, 0);
+        titleStack.Controls.Add(headerLabel);
+        titleStack.Controls.Add(subtitleLabel);
+
+        _scanLanButton.Margin = new Padding(0, 0, 0, 8);
+
+        var listBorderHost = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = StationTheme.Border,
+            Padding = new Padding(1),
+            Margin = new Padding(0)
+        };
+
+        var listInnerHost = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = StationTheme.Surface
+        };
 
         _discoveredListBox.Dock = DockStyle.Fill;
+        _discoveredListBox.BorderStyle = BorderStyle.None;
+        _discoveredListBox.DrawMode = DrawMode.OwnerDrawFixed;
+        _discoveredListBox.ItemHeight = 40;
         _discoveredListBox.IntegralHeight = false;
+        _discoveredListBox.BackColor = StationTheme.Surface;
+        _discoveredListBox.ForeColor = StationTheme.TextPrimary;
+        _discoveredListBox.Font = StationTheme.BodyFont;
+        StationTheme.EnableDoubleBuffering(_discoveredListBox);
+        _discoveredListBox.DrawItem += OnDrawDiscoveredStudioItem;
+        _discoveredListBox.Resize += (_, _) => _discoveredListBox.Invalidate();
         _discoveredListBox.SelectedIndexChanged += (_, _) => ApplySelectedDiscoveredStudio(autoConnect: false);
         _discoveredListBox.DoubleClick += (_, _) => ApplySelectedDiscoveredStudio(autoConnect: true);
 
-        container.Controls.Add(headerLabel, 0, 0);
+        _discoveryEmptyLabel.Text = "正在扫描本机及局域网内开启的 Studio...";
+        _discoveryEmptyLabel.Font = StationTheme.CaptionFont;
+        _discoveryEmptyLabel.ForeColor = StationTheme.TextSubtle;
+        _discoveryEmptyLabel.BackColor = StationTheme.Surface;
+        _discoveryEmptyLabel.Dock = DockStyle.Fill;
+        _discoveryEmptyLabel.TextAlign = ContentAlignment.MiddleCenter;
+        _discoveryEmptyLabel.Visible = true;
+
+        listInnerHost.Controls.Add(_discoveredListBox);
+        listInnerHost.Controls.Add(_discoveryEmptyLabel);
+        _discoveryEmptyLabel.BringToFront();
+        listBorderHost.Controls.Add(listInnerHost);
+
+        container.Controls.Add(titleStack, 0, 0);
         container.Controls.Add(_scanLanButton, 1, 0);
-        container.Controls.Add(_discoveredListBox, 0, 1);
-        container.SetColumnSpan(_discoveredListBox, 2);
-        return container;
+        container.Controls.Add(listBorderHost, 0, 1);
+        container.SetColumnSpan(listBorderHost, 2);
+
+        card.Controls.Add(container);
+        return card;
     }
 
-    private Control BuildInputPanel()
+    private Control BuildInputCard()
     {
+        var card = StationTheme.CreateCard(new Padding(14, 12, 14, 12), autoHeight: true);
+        card.Dock = DockStyle.Top;
+        card.Margin = new Padding(0, 0, 0, 10);
+
         var panel = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
             ColumnCount = 2,
-            RowCount = 3,
+            RowCount = 4,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Margin = new Padding(0, 0, 0, 12)
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
         };
-        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        _enabledCheckBox.Text = "启用与 Studio 同步";
-        _enabledCheckBox.AutoSize = true;
-        _enabledCheckBox.Margin = new Padding(0, 0, 0, 8);
-        panel.Controls.Add(_enabledCheckBox, 1, 0);
+        var title = StationTheme.CreateSectionTitle("连接配置");
+        title.Margin = new Padding(0, 0, 0, 10);
+        panel.Controls.Add(title, 0, 0);
+        panel.SetColumnSpan(title, 2);
 
-        panel.Controls.Add(CreateFieldLabel("Studio 地址"), 0, 1);
-        _studioBaseUrlTextBox.Dock = DockStyle.Fill;
-        _studioBaseUrlTextBox.PlaceholderText = "例如 192.168.1.10 或 http://192.168.1.10:5000";
-        _studioBaseUrlTextBox.Margin = new Padding(0, 0, 0, 8);
+        _enabledCheckBox.Margin = new Padding(0, 0, 0, 10);
+        panel.Controls.Add(_enabledCheckBox, 1, 1);
+
+        panel.Controls.Add(CreateFieldLabel("Studio 地址", bottomMargin: 10), 0, 2);
+        _studioBaseUrlTextBox.Dock = DockStyle.Top;
+        _studioBaseUrlTextBox.Margin = new Padding(0, 0, 0, 10);
         _studioBaseUrlTextBox.TextChanged += (_, _) => RefreshTargetHub();
-        panel.Controls.Add(_studioBaseUrlTextBox, 1, 1);
+        panel.Controls.Add(_studioBaseUrlTextBox, 1, 2);
 
-        panel.Controls.Add(CreateFieldLabel("连接口令(选填)"), 0, 2);
-        panel.Controls.Add(BuildTokenInput(), 1, 2);
+        panel.Controls.Add(CreateFieldLabel("连接口令（选填）", bottomMargin: 0), 0, 3);
+        panel.Controls.Add(BuildTokenInput(), 1, 3);
 
-        return panel;
+        card.Controls.Add(panel);
+        return card;
     }
 
     private Control BuildTokenInput()
     {
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
             ColumnCount = 2,
             RowCount = 1,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        _sharedTokenTextBox.Dock = DockStyle.Fill;
-        _sharedTokenTextBox.UseSystemPasswordChar = true;
-        _sharedTokenTextBox.PlaceholderText = "Studio 开启局域网免密直连时可留空";
+        _sharedTokenTextBox.Dock = DockStyle.Top;
         _sharedTokenTextBox.Margin = new Padding(0, 0, 8, 0);
+        _toggleTokenButton.Margin = new Padding(0);
 
-        ConfigureButton(_toggleTokenButton, "显示", (_, _) => ToggleTokenVisibility());
         layout.Controls.Add(_sharedTokenTextBox, 0, 0);
         layout.Controls.Add(_toggleTokenButton, 1, 0);
         return layout;
     }
 
-    private Control BuildStatusPanel()
+    private Control BuildStatusCard()
     {
+        var card = StationTheme.CreateCard(
+            padding: new Padding(14, 11, 14, 11),
+            background: StationTheme.SurfaceSubtle);
+        card.Dock = DockStyle.Fill;
+        card.Margin = new Padding(0);
+
         var panel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
-            RowCount = 4,
-            BackColor = Color.FromArgb(248, 250, 252),
-            Padding = new Padding(12),
+            RowCount = 6,
+            BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
-        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (var i = 0; i < 4; i += 1)
+        for (var i = 0; i < 5; i += 1)
         {
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
 
-        AddInfoRow(panel, 0, "当前状态", _connectionStatusLabel);
-        AddInfoRow(panel, 1, "目标 Hub", _targetHubLabel);
-        AddInfoRow(panel, 2, "最近错误", _lastErrorLabel);
-        AddInfoRow(panel, 3, "配置文件", _settingsPathLabel);
-        return panel;
+        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var title = StationTheme.CreateSectionTitle("连接状态摘要");
+        title.Margin = new Padding(0, 0, 0, 8);
+        panel.Controls.Add(title, 0, 0);
+        panel.SetColumnSpan(title, 2);
+
+        AddInfoControlRow(panel, 1, "当前状态", _connectionStatusBadge);
+        AddInfoRow(panel, 2, "目标 Hub", _targetHubLabel, StationTheme.MonoFont, StationTheme.TextPrimary);
+        AddInfoRow(panel, 3, "最近错误", _lastErrorLabel, StationTheme.CaptionFont, StationTheme.TextSecondary);
+        AddInfoRow(panel, 4, "配置文件", _settingsPathLabel, StationTheme.CaptionFont, StationTheme.TextSecondary);
+
+        card.Controls.Add(panel);
+        return card;
     }
 
     private Control BuildButtonPanel()
     {
-        var panel = new FlowLayoutPanel
+        var bar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            ColumnCount = 2,
+            RowCount = 1,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
+        };
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        bar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        _disableSyncButton.Margin = new Padding(0);
+        bar.Controls.Add(_disableSyncButton, 0, 0);
+
+        var rightButtons = new FlowLayoutPanel
         {
             Dock = DockStyle.Right,
             FlowDirection = FlowDirection.RightToLeft,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
+            BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
 
-        var cancelButton = new Button { Text = "取消", DialogResult = DialogResult.Cancel };
-        ConfigureButton(cancelButton, "取消", (_, _) => Close());
-        ConfigureButton(_disableSyncButton, "关闭同步", (_, _) => DisableSync());
-        ConfigureButton(_saveAndConnectButton, "保存并连接", (_, _) => SaveAndConnect());
-        ConfigureButton(_testConnectionButton, "测试连接", async (_, _) => await TestConnectionAsync());
+        var cancelButton = StationTheme.CreateButton("取消", AntdUI.TTypeMini.Default, (_, _) =>
+        {
+            DialogResult = DialogResult.Cancel;
+            Close();
+        }, ghost: true);
 
-        panel.Controls.Add(cancelButton);
-        panel.Controls.Add(_disableSyncButton);
-        panel.Controls.Add(_saveAndConnectButton);
-        panel.Controls.Add(_testConnectionButton);
-        return panel;
+        _saveAndConnectButton.Margin = new Padding(8, 0, 0, 0);
+        _testConnectionButton.Margin = new Padding(8, 0, 0, 0);
+        cancelButton.Margin = new Padding(0);
+
+        rightButtons.Controls.Add(_saveAndConnectButton);
+        rightButtons.Controls.Add(_testConnectionButton);
+        rightButtons.Controls.Add(cancelButton);
+
+        bar.Controls.Add(rightButtons, 1, 0);
+        return bar;
+    }
+
+    private void OnDrawDiscoveredStudioItem(object? sender, DrawItemEventArgs e)
+    {
+        if (e.Index < 0 || e.Index >= _discoveredStudios.Count)
+        {
+            return;
+        }
+
+        var studio = _discoveredStudios[e.Index];
+        var bounds = e.Bounds;
+        var isSelected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+
+        var backColor = isSelected ? StationTheme.BrandSoft : StationTheme.Surface;
+        using (var bgBrush = new SolidBrush(backColor))
+        {
+            e.Graphics.FillRectangle(bgBrush, bounds);
+        }
+
+        if (isSelected)
+        {
+            var accentRect = new Rectangle(bounds.Left, bounds.Top + 4, 3, Math.Max(4, bounds.Height - 8));
+            using var accentBrush = new SolidBrush(StationTheme.Brand);
+            e.Graphics.FillRectangle(accentBrush, accentRect);
+        }
+
+        if (e.Index < _discoveredStudios.Count - 1)
+        {
+            using var sepPen = new Pen(StationTheme.SurfaceMuted);
+            e.Graphics.DrawLine(sepPen, bounds.Left + 10, bounds.Bottom - 1, bounds.Right - 10, bounds.Bottom - 1);
+        }
+
+        var pillText = studio.RequiresToken ? "需口令" : "免密直连";
+        var pillBg = studio.RequiresToken ? StationTheme.WarnSoft : StationTheme.OkSoft;
+        var pillBorder = studio.RequiresToken ? WarnPillBorder : OkPillBorder;
+        var pillFg = studio.RequiresToken ? StationTheme.Warn : StationTheme.Ok;
+
+        var pillTextSize = TextRenderer.MeasureText(
+            e.Graphics,
+            pillText,
+            StationTheme.CaptionBoldFont,
+            new Size(int.MaxValue, int.MaxValue),
+            TextFormatFlags.NoPadding);
+        var pillWidth = pillTextSize.Width + 16;
+        const int pillHeight = 22;
+        var pillRect = new Rectangle(
+            bounds.Right - pillWidth - 10,
+            bounds.Top + (bounds.Height - pillHeight) / 2,
+            pillWidth,
+            pillHeight);
+
+        var previousSmoothing = e.Graphics.SmoothingMode;
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var pillPath = StationTheme.CreateRoundedRectPath(pillRect, pillHeight / 2))
+        using (var pillBrush = new SolidBrush(pillBg))
+        using (var pillPen = new Pen(pillBorder, 1f))
+        {
+            e.Graphics.FillPath(pillBrush, pillPath);
+            e.Graphics.DrawPath(pillPen, pillPath);
+        }
+
+        e.Graphics.SmoothingMode = previousSmoothing;
+
+        TextRenderer.DrawText(
+            e.Graphics,
+            pillText,
+            StationTheme.CaptionBoldFont,
+            pillRect,
+            pillFg,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+
+        var textLeft = bounds.Left + 12;
+        var textWidth = Math.Max(40, pillRect.Left - textLeft - 10);
+        var machine = string.IsNullOrWhiteSpace(studio.MachineName) ? "Studio" : studio.MachineName;
+
+        var titleRect = new Rectangle(textLeft, bounds.Top + 4, textWidth, 18);
+        var urlRect = new Rectangle(textLeft, bounds.Top + 21, textWidth, 16);
+
+        TextRenderer.DrawText(
+            e.Graphics,
+            machine,
+            StationTheme.BodyBoldFont,
+            titleRect,
+            StationTheme.TextPrimary,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        TextRenderer.DrawText(
+            e.Graphics,
+            studio.StudioBaseUrl,
+            StationTheme.MonoFont,
+            urlRect,
+            StationTheme.TextSecondary,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 
     private void LoadSettings()
@@ -259,7 +492,7 @@ public sealed class StudioConnectionDialog : Form
         _enabledCheckBox.Checked = settings.Enabled;
         _studioBaseUrlTextBox.Text = settings.StudioBaseUrl;
         _sharedTokenTextBox.Text = settings.SharedToken;
-        _settingsPathLabel.Text = settings.SettingsPath;
+        StationTheme.SetLabelIfChanged(_settingsPathLabel, settings.SettingsPath);
         RefreshTargetHub();
     }
 
@@ -275,7 +508,13 @@ public sealed class StudioConnectionDialog : Form
         var token = _scanCts.Token;
 
         _scanLanButton.Enabled = false;
-        _operationMessageLabel.Text = "正在扫描本机及局域网内开启的 Studio...";
+        if (_discoveredStudios.Count == 0)
+        {
+            StationTheme.SetLabelIfChanged(_discoveryEmptyLabel, "正在扫描本机及局域网内开启的 Studio...");
+            _discoveryEmptyLabel.Visible = true;
+        }
+
+        StationTheme.SetLabelIfChanged(_operationMessageLabel, "正在扫描本机及局域网内开启的 Studio...", StationTheme.TextSecondary);
         try
         {
             var found = await _discoveryClient.DiscoverAsync(
@@ -289,24 +528,40 @@ public sealed class StudioConnectionDialog : Form
 
             _discoveredStudios.Clear();
             _discoveredStudios.AddRange(found);
-            _discoveredListBox.Items.Clear();
-
-            foreach (var studio in _discoveredStudios)
+            _discoveredListBox.BeginUpdate();
+            try
             {
-                var authLabel = studio.RequiresToken ? "需口令" : "免密直连";
-                var machine = string.IsNullOrWhiteSpace(studio.MachineName) ? "Studio" : studio.MachineName;
-                _discoveredListBox.Items.Add($"{machine}  |  {studio.StudioBaseUrl}  |  {authLabel}");
+                _discoveredListBox.Items.Clear();
+                foreach (var studio in _discoveredStudios)
+                {
+                    var authLabel = studio.RequiresToken ? "需口令" : "免密直连";
+                    var machine = string.IsNullOrWhiteSpace(studio.MachineName) ? "Studio" : studio.MachineName;
+                    _discoveredListBox.Items.Add($"{machine}  |  {studio.StudioBaseUrl}  |  {authLabel}");
+                }
+            }
+            finally
+            {
+                _discoveredListBox.EndUpdate();
             }
 
             if (_discoveredStudios.Count == 0)
             {
-                _operationMessageLabel.Text = autoTriggered
-                    ? "未自动发现局域网 Studio，您也可以直接输入 IP 地址连接。"
-                    : "未扫描到开启中的 Studio（请确认 Studio 已开启局域网或本机接入，并放行防火墙 UDP 5099）。";
+                StationTheme.SetLabelIfChanged(_discoveryEmptyLabel, "未发现可用 Studio，可在下方手动输入 IP 地址连接");
+                _discoveryEmptyLabel.Visible = true;
+                StationTheme.SetLabelIfChanged(
+                    _operationMessageLabel,
+                    autoTriggered
+                        ? "未自动发现局域网 Studio，您也可以直接输入 IP 地址连接。"
+                        : "未扫描到开启中的 Studio（请确认 Studio 已开启局域网或本机接入，并放行防火墙 UDP 5099）。",
+                    StationTheme.TextSecondary);
             }
             else
             {
-                _operationMessageLabel.Text = $"发现 {_discoveredStudios.Count} 台可用 Studio，单击填入地址，双击立即连接。";
+                _discoveryEmptyLabel.Visible = false;
+                StationTheme.SetLabelIfChanged(
+                    _operationMessageLabel,
+                    $"发现 {_discoveredStudios.Count} 台可用 Studio，单击填入地址，双击立即连接。",
+                    StationTheme.Ok);
             }
         }
         catch (OperationCanceledException)
@@ -316,7 +571,13 @@ public sealed class StudioConnectionDialog : Form
         {
             if (!IsDisposed && !Disposing)
             {
-                _operationMessageLabel.Text = $"局域网扫描失败：{ex.Message}";
+                if (_discoveredStudios.Count == 0)
+                {
+                    StationTheme.SetLabelIfChanged(_discoveryEmptyLabel, "扫描失败，请手动输入 Studio 地址或重试");
+                    _discoveryEmptyLabel.Visible = true;
+                }
+
+                StationTheme.SetLabelIfChanged(_operationMessageLabel, $"局域网扫描失败：{ex.Message}", StationTheme.Ng);
             }
         }
         finally
@@ -342,11 +603,17 @@ public sealed class StudioConnectionDialog : Form
         if (!studio.RequiresToken)
         {
             _sharedTokenTextBox.Text = string.Empty;
-            _operationMessageLabel.Text = $"已选择免密直连 Studio：{studio.StudioBaseUrl}（无需填写口令）。";
+            StationTheme.SetLabelIfChanged(
+                _operationMessageLabel,
+                $"已选择免密直连 Studio：{studio.StudioBaseUrl}（无需填写口令）。",
+                StationTheme.Ok);
         }
         else
         {
-            _operationMessageLabel.Text = $"已选择 Studio：{studio.StudioBaseUrl}（该 Studio 已开启口令校验，请确认口令一致）。";
+            StationTheme.SetLabelIfChanged(
+                _operationMessageLabel,
+                $"已选择 Studio：{studio.StudioBaseUrl}（该 Studio 已开启口令校验，请确认口令一致）。",
+                StationTheme.Warn);
         }
 
         if (autoConnect && (!studio.RequiresToken || !string.IsNullOrWhiteSpace(_sharedTokenTextBox.Text)))
@@ -365,11 +632,14 @@ public sealed class StudioConnectionDialog : Form
 
         _studioBaseUrlTextBox.Text = settings.StudioBaseUrl;
         SetBusy(true);
-        _operationMessageLabel.Text = "正在测试 Studio /health 和 SignalR 入口...";
+        StationTheme.SetLabelIfChanged(_operationMessageLabel, "正在测试 Studio /health 和 SignalR 入口...", StationTheme.TextSecondary);
         try
         {
             var result = await _connectionTester.TestAsync(settings);
-            _operationMessageLabel.Text = result.Message;
+            StationTheme.SetLabelIfChanged(
+                _operationMessageLabel,
+                result.Message,
+                result.Success ? StationTheme.Ok : StationTheme.Warn);
             MessageBox.Show(
                 this,
                 result.Message,
@@ -401,10 +671,13 @@ public sealed class StudioConnectionDialog : Form
 
         _studioBaseUrlTextBox.Text = settings.StudioBaseUrl;
         var saved = _settingsStore.SaveConnectionSettings(settings);
-        _operationMessageLabel.Text = string.IsNullOrWhiteSpace(saved.SharedToken)
-            ? "已保存配置（免密模式），正在实时连接 Studio..."
-            : "已保存配置，正在实时连接 Studio...";
-        _targetHubLabel.Text = saved.ResolvedStudioHubUrl;
+        StationTheme.SetLabelIfChanged(
+            _operationMessageLabel,
+            string.IsNullOrWhiteSpace(saved.SharedToken)
+                ? "已保存配置（免密模式），正在实时连接 Studio..."
+                : "已保存配置，正在实时连接 Studio...",
+            StationTheme.Info);
+        StationTheme.SetLabelIfChanged(_targetHubLabel, saved.ResolvedStudioHubUrl);
         RefreshConnectionStatus();
     }
 
@@ -413,7 +686,10 @@ public sealed class StudioConnectionDialog : Form
         var settings = BuildSettings(enabled: false);
         _enabledCheckBox.Checked = false;
         _settingsStore.SaveConnectionSettings(settings);
-        _operationMessageLabel.Text = "已关闭同步，Station 将停止向 Studio 上报。";
+        StationTheme.SetLabelIfChanged(
+            _operationMessageLabel,
+            "已关闭同步，Station 将停止向 Studio 上报。",
+            StationTheme.TextSecondary);
         RefreshConnectionStatus();
     }
 
@@ -425,7 +701,7 @@ public sealed class StudioConnectionDialog : Form
             Enabled = enabled,
             StudioBaseUrl = baseUrl,
             StudioHubUrl = StationSyncOptions.ResolveStudioHubUrl(baseUrl, string.Empty),
-            SharedToken = _sharedTokenTextBox.Text.Trim(),
+            SharedToken = (_sharedTokenTextBox.Text ?? string.Empty).Trim(),
             SettingsPath = _settingsStore.SettingsPath
         };
     }
@@ -450,13 +726,21 @@ public sealed class StudioConnectionDialog : Form
 
     private void RefreshConnectionStatus()
     {
-        _connectionStatusLabel.Text = _hubClient.IsConnected
+        var statusText = _hubClient.IsConnected
             ? $"已连接 ({_hubClient.ConnectionState})"
             : $"未连接 ({_hubClient.ConnectionState})";
-        _connectionStatusLabel.ForeColor = _hubClient.IsConnected ? Color.SeaGreen : Color.DimGray;
-        _lastErrorLabel.Text = string.IsNullOrWhiteSpace(_hubClient.LastErrorMessage)
-            ? "-"
-            : _hubClient.LastErrorMessage;
+        StationTheme.SetBadgeIfChanged(
+            _connectionStatusBadge,
+            statusText,
+            _hubClient.IsConnected ? AntdUI.TState.Success : AntdUI.TState.Default,
+            _hubClient.IsConnected ? StationTheme.Ok : StationTheme.TextSecondary);
+
+        var hasError = !string.IsNullOrWhiteSpace(_hubClient.LastErrorMessage);
+        StationTheme.SetLabelIfChanged(
+            _lastErrorLabel,
+            hasError ? _hubClient.LastErrorMessage! : "-",
+            hasError ? StationTheme.Ng : StationTheme.TextSubtle);
+
         RefreshTargetHub();
     }
 
@@ -464,12 +748,13 @@ public sealed class StudioConnectionDialog : Form
     {
         var baseUrl = StationLanDiscoveryClient.NormalizeStudioBaseUrlInput(_studioBaseUrlTextBox.Text);
         var hubUrl = StationSyncOptions.ResolveStudioHubUrl(baseUrl, string.Empty);
-        _targetHubLabel.Text = string.IsNullOrWhiteSpace(hubUrl) ? "-" : hubUrl;
+        StationTheme.SetLabelIfChanged(_targetHubLabel, string.IsNullOrWhiteSpace(hubUrl) ? "-" : hubUrl);
     }
 
     private void ToggleTokenVisibility()
     {
         _sharedTokenTextBox.UseSystemPasswordChar = !_sharedTokenTextBox.UseSystemPasswordChar;
+        _sharedTokenTextBox.Invalidate();
         _toggleTokenButton.Text = _sharedTokenTextBox.UseSystemPasswordChar ? "显示" : "隐藏";
     }
 
@@ -504,41 +789,57 @@ public sealed class StudioConnectionDialog : Form
         }
     }
 
-    private static Label CreateFieldLabel(string text)
+    private static Label CreateFieldLabel(string text, int bottomMargin)
     {
         return new Label
         {
             Text = text,
             AutoSize = true,
-            TextAlign = ContentAlignment.MiddleLeft,
-            Margin = new Padding(0, 4, 8, 8)
+            Font = StationTheme.BodyFont,
+            ForeColor = StationTheme.TextSecondary,
+            BackColor = Color.Transparent,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 0, 8, bottomMargin)
         };
     }
 
-    private static void AddInfoRow(TableLayoutPanel panel, int row, string title, Label valueLabel)
+    private static void AddInfoControlRow(TableLayoutPanel panel, int row, string title, Control valueControl)
     {
         panel.Controls.Add(new Label
         {
             Text = title,
             AutoSize = true,
-            Font = new Font(SystemFonts.DefaultFont, FontStyle.Bold),
-            Margin = new Padding(0, 0, 8, 6)
+            Font = StationTheme.CaptionBoldFont,
+            ForeColor = StationTheme.TextSecondary,
+            BackColor = Color.Transparent,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 2, 8, 6)
+        }, 0, row);
+
+        valueControl.Anchor = AnchorStyles.Left;
+        valueControl.Margin = new Padding(0, 0, 0, 6);
+        panel.Controls.Add(valueControl, 1, row);
+    }
+
+    private static void AddInfoRow(TableLayoutPanel panel, int row, string title, Label valueLabel, Font valueFont, Color valueColor)
+    {
+        panel.Controls.Add(new Label
+        {
+            Text = title,
+            AutoSize = true,
+            Font = StationTheme.CaptionBoldFont,
+            ForeColor = StationTheme.TextSecondary,
+            BackColor = Color.Transparent,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 1, 8, 6)
         }, 0, row);
 
         valueLabel.AutoSize = true;
-        valueLabel.MaximumSize = new Size(460, 0);
-        valueLabel.Margin = new Padding(0, 0, 0, 6);
+        valueLabel.MaximumSize = new Size(510, 0);
+        valueLabel.Font = valueFont;
+        valueLabel.ForeColor = valueColor;
+        valueLabel.BackColor = Color.Transparent;
+        valueLabel.Margin = new Padding(0, 1, 0, 6);
         panel.Controls.Add(valueLabel, 1, row);
-    }
-
-    private static void ConfigureButton(Button button, string text, EventHandler onClick)
-    {
-        button.Text = text;
-        button.AutoSize = true;
-        button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        button.Padding = new Padding(10, 5, 10, 5);
-        button.Margin = new Padding(8, 0, 0, 0);
-        button.FlatStyle = FlatStyle.System;
-        button.Click += onClick;
     }
 }

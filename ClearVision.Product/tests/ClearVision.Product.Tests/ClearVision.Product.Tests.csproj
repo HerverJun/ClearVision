@@ -41,6 +41,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\ClearVision.Product.Station\StationSiteProfileStore.cs" Link="Station\StationSiteProfileStore.cs" />
+    <Compile Include="..\..\src\ClearVision.Product.Station\UI\StationUiCapabilities.cs" Link="Station\UI\StationUiCapabilities.cs" />
   </ItemGroup>
 
   <ItemGroup>
