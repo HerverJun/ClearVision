@@ -1330,6 +1330,32 @@ public sealed class RuntimePackageDevicePreflightTests
 
         RuntimeDevicePreflightEvaluator.EvaluatePlc(requirements, insufficientConfig).IsReady.Should().BeTrue();
         RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, resolver).IsReady.Should().BeTrue();
+
+        // 3. 带尾部空格的静态字符串 "HELLO  "（7 字节）不得被 Trim，Modbus 需 4 寄存器、S7 需 7 字节、MC 需 4 字
+        flow.Operators[0].Parameters.Single(p => p.Name == "WriteValue").Value = "HELLO  ";
+        flow.Operators[1].Parameters.Single(p => p.Name == "WriteValue").Value = "HELLO  ";
+        flow.Operators[2].Parameters.Single(p => p.Name == "WriteValue").Value = "HELLO  ";
+        var paddedRequirements = RuntimeDevicePreflightEvaluator.ExtractRequirements(flow, "pkg-strw", "hash-strw");
+        paddedRequirements.RequiredPlcProfiles.Single(p => p.ProfileId == "plc-mb-str")
+            .RequiredBindings.Single().MaxWriteStringByteLength.Should().Be(7);
+
+        var paddedLocalFail = RuntimeDevicePreflightEvaluator.EvaluatePlc(paddedRequirements, insufficientConfig);
+        paddedLocalFail.IsReady.Should().BeFalse();
+        paddedLocalFail.Issues.Select(i => (i.ResourceId, i.Code)).Should().Contain(
+        [
+            ("plc-mb-str:100", "PLC_ELEMENT_COUNT_EXCEEDED"),
+            ("plc-s7-strw:DB1.DBB0", "PLC_ELEMENT_COUNT_EXCEEDED"),
+            ("plc-mc-strw:D100", "PLC_ELEMENT_COUNT_EXCEEDED")
+        ]);
+
+        var paddedResolverFail = RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(paddedRequirements, resolver);
+        paddedResolverFail.IsReady.Should().BeFalse();
+        paddedResolverFail.Issues.Select(i => (i.ResourceId, i.Code)).Should().Contain(
+        [
+            ("plc-mb-str:100", "PLC_ELEMENT_COUNT_EXCEEDED"),
+            ("plc-s7-strw:DB1.DBB0", "PLC_ELEMENT_COUNT_EXCEEDED"),
+            ("plc-mc-strw:D100", "PLC_ELEMENT_COUNT_EXCEEDED")
+        ]);
     }
 
     private static OperatorDto CreateOperatorDto(

@@ -1189,7 +1189,7 @@ public static class RuntimeDevicePreflightEvaluator
         var needWrite = string.Equals(normalizedOperation, "Write", StringComparison.OrdinalIgnoreCase);
         var readElementCount = needRead ? ParsePositiveIntOrDefault(op.GetParameterString("Length"), 1) : 0;
         var writeElementCount = needWrite ? 1 : 0;
-        var writeStringByteLength = needWrite ? ComputeAsciiByteLength(op.GetParameterString("WriteValue")) : 0;
+        var writeStringByteLength = needWrite ? ComputeAsciiByteLength(op.GetRawParameterString("WriteValue")) : 0;
 
         AddPlcBindingRequirement(
             plcMap,
@@ -1226,7 +1226,7 @@ public static class RuntimeDevicePreflightEvaluator
         var needRead = TryNormalizeModbusFunction(functionCode, out validFc) && !IsModbusWrite(validFc);
         var operation = needWrite ? "Write" : needRead ? "Read" : rawFunctionCode;
         var readElementCount = needRead ? ParsePositiveIntOrDefault(op.GetParameterString("RegisterCount"), 1) : 0;
-        var rawWriteValue = needWrite ? op.GetParameterString("WriteValue") : null;
+        var rawWriteValue = needWrite ? op.GetRawParameterString("WriteValue") : null;
         var writeElementCount = needWrite
             ? EstimateModbusWriteElementCount(functionCode, rawWriteValue)
             : 0;
@@ -1605,19 +1605,27 @@ public static class RuntimeDevicePreflightEvaluator
         return separatorIndex >= 0 ? trimmed[..separatorIndex].Trim() : trimmed;
     }
 
-    private static string? NormalizeScalar(object? value)
+    private static string? NormalizeScalar(object? value) =>
+        NormalizeScalarCore(value, trimWhitespace: true);
+
+    private static string? NormalizeScalarPreservingWhitespace(object? value) =>
+        NormalizeScalarCore(value, trimWhitespace: false);
+
+    private static string? NormalizeScalarCore(object? value, bool trimWhitespace)
     {
         return value switch
         {
             null => null,
             string text when string.IsNullOrWhiteSpace(text) => null,
-            string text => text.Trim(),
+            string text => trimWhitespace ? text.Trim() : text,
             JsonElement { ValueKind: JsonValueKind.String } element when string.IsNullOrWhiteSpace(element.GetString()) => null,
-            JsonElement { ValueKind: JsonValueKind.String } element => element.GetString()?.Trim(),
+            JsonElement { ValueKind: JsonValueKind.String } element => trimWhitespace ? element.GetString()?.Trim() : element.GetString(),
             JsonElement { ValueKind: JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False } element => element.ToString(),
             JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } => null,
-            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture)?.Trim(),
-            _ => value.ToString()?.Trim()
+            IFormattable formattable => trimWhitespace
+                ? formattable.ToString(null, CultureInfo.InvariantCulture)?.Trim()
+                : formattable.ToString(null, CultureInfo.InvariantCulture),
+            _ => trimWhitespace ? value.ToString()?.Trim() : value.ToString()
         };
     }
 
@@ -1657,7 +1665,13 @@ public static class RuntimeDevicePreflightEvaluator
             return new OperatorScanItem(op.Type, displayName, parameters);
         }
 
-        public string? GetParameterString(params string[] candidateNames)
+        public string? GetParameterString(params string[] candidateNames) =>
+            GetParameterStringCore(trimWhitespace: true, candidateNames);
+
+        public string? GetRawParameterString(params string[] candidateNames) =>
+            GetParameterStringCore(trimWhitespace: false, candidateNames);
+
+        private string? GetParameterStringCore(bool trimWhitespace, params string[] candidateNames)
         {
             foreach (var name in candidateNames)
             {
@@ -1668,13 +1682,17 @@ public static class RuntimeDevicePreflightEvaluator
                         continue;
                     }
 
-                    var current = NormalizeScalar(param.Value);
+                    var current = trimWhitespace
+                        ? NormalizeScalar(param.Value)
+                        : NormalizeScalarPreservingWhitespace(param.Value);
                     if (!string.IsNullOrWhiteSpace(current))
                     {
                         return current;
                     }
 
-                    var fallback = NormalizeScalar(param.DefaultValue);
+                    var fallback = trimWhitespace
+                        ? NormalizeScalar(param.DefaultValue)
+                        : NormalizeScalarPreservingWhitespace(param.DefaultValue);
                     if (!string.IsNullOrWhiteSpace(fallback))
                     {
                         return fallback;
