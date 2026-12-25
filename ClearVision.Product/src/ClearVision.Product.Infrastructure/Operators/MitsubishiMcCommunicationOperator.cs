@@ -56,6 +56,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [InputPort("Data", "数据", PortDataType.Any, IsRequired = false, Description = "写操作时可选的上游动态写入数据（按 JudgmentValue > Value > Data 优先级覆盖静态 WriteValue）。")]
 [OutputPort("Response", "响应", PortDataType.String, Description = "读取操作解析后的软元件标量/数组/字符串文本，或写入成功回显的写入值文本。")]
 [OutputPort("Status", "状态", PortDataType.Boolean, Description = "本次三菱 MC 协议读写或轮询匹配操作是否成功完成。")]
+[OutputPort("Value", "解析值", PortDataType.Any, Description = "读取操作解码后的强类型标量/数组/字符串，或写入操作回显的值。")]
 [OperatorParam("ProfileId", "PLC Profile", "string", DefaultValue = "", Description = "服务端预授权的三菱 MC PLC 连接配置标识（必填，决定目标主机、端口及地址白名单）。")]
 [OperatorParam("Address", "PLC地址", "string", DefaultValue = "D100", Description = "目标三菱 PLC 软元件起始地址（如 D100、M10、W0），须在所选 Profile 授权列表内。")]
 [OperatorParam("Length", "读取长度", "int", DefaultValue = 1, Min = 1, Max = 999, Description = "Read 模式下连续读取的软元件元素数或字数（范围 1~999，不得超过服务端 Profile 授权上限）。")]

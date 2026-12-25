@@ -204,6 +204,27 @@ public sealed class ServerExecutionResourceProfileResolver : IExecutionResourceP
             new ResolvedTcpExecutionResource(profile.Id, profile.CloneNormalized()));
     }
 
+    public ExecutionResourceProfileResolution<ResolvedTcpExecutionResource> ResolveTcp(
+        string profileId,
+        string? requestedOperation)
+    {
+        var resolution = ResolveTcp(profileId);
+        if (!resolution.Resolved || resolution.Resource == null)
+        {
+            return resolution;
+        }
+
+        if (!string.IsNullOrWhiteSpace(requestedOperation) &&
+            !resolution.Resource.Profile.IsOperationAllowed(requestedOperation))
+        {
+            return Reject<ResolvedTcpExecutionResource>(
+                "RESOURCE_TCP_OPERATION_NOT_AUTHORIZED",
+                $"The requested TCP operation '{requestedOperation.Trim()}' is not authorized by the server profile.");
+        }
+
+        return resolution;
+    }
+
     public ExecutionResourceProfileResolution<ResolvedPlcEndpoint> ResolvePlcEndpoint(string profileId)
     {
         if (string.IsNullOrWhiteSpace(profileId))
@@ -426,7 +447,10 @@ public sealed class ServerExecutionResourceProfileResolver : IExecutionResourceP
                 binding.MaxElementCount,
                 PlcExecutionResourceProfile.NormalizeByteOrder(profile.ByteOrder),
                 profile.HeartbeatAddress,
-                profile.HeartbeatIntervalMs));
+                profile.HeartbeatIntervalMs,
+                profile.AllowSandboxLiveTest,
+                binding.BindingName,
+                binding.BindingDescription));
     }
 
     private static ExecutionResourceProfileResolution<ResolvedPlcExecutionResource> ResolveBinding(
@@ -497,7 +521,9 @@ public sealed class ServerExecutionResourceProfileResolver : IExecutionResourceP
                 canonicalAddress,
                 operation,
                 PlcExecutionResourceBinding.NormalizeDataType(binding.DataType),
-                binding.MaxElementCount));
+                binding.MaxElementCount,
+                BindingName: binding.Name ?? string.Empty,
+                BindingDescription: binding.Description ?? string.Empty));
     }
 
     private static bool BindingAddressMatches(string configuredAddress, string requestedAddress, string protocol)

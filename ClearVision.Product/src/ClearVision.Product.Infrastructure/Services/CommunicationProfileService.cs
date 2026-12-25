@@ -166,7 +166,20 @@ public sealed class CommunicationProfileService : ICommunicationProfileService
                 string.IsNullOrWhiteSpace(p.Name) ? p.Id : p.Name,
                 p.Protocol,
                 $"{p.Host}:{p.Port}",
-                p.Enabled))
+                p.Enabled,
+                Description: p.Description,
+                AllowSandboxLiveTest: p.AllowSandboxLiveTest,
+                Bindings: p.Bindings
+                    .Select(b => new PlcBindingOption(
+                        b.Address,
+                        b.Name,
+                        b.Description,
+                        b.DataType,
+                        b.CanRead,
+                        b.CanWrite,
+                        b.MaxElementCount,
+                        b.AllowedFunctionCodes.ToArray()))
+                    .ToArray()))
             .ToArray();
 
         var tcpOptions = snapshot.TcpProfiles
@@ -177,7 +190,10 @@ public sealed class CommunicationProfileService : ICommunicationProfileService
                 p.Mode == TcpCommunicationProfile.ModeServer
                     ? $"{p.LocalHost}:{p.LocalPort}"
                     : $"{p.RemoteHost}:{p.RemotePort}",
-                p.Enabled))
+                p.Enabled,
+                Description: p.Description,
+                AllowSandboxLiveTest: p.AllowSandboxLiveTest,
+                AllowedOperations: p.AllowedOperations.ToArray()))
             .ToArray();
 
         var serialOptions = snapshot.SerialProfiles
@@ -365,11 +381,15 @@ public sealed class CommunicationProfileService : ICommunicationProfileService
                 ByteOrder = profile.ByteOrder,
                 HeartbeatAddress = profile.HeartbeatAddress,
                 HeartbeatIntervalMs = profile.HeartbeatIntervalMs,
+                Description = profile.Description,
+                AllowSandboxLiveTest = profile.AllowSandboxLiveTest,
                 Bindings = (profile.Bindings ?? new List<PlcExecutionResourceBinding>())
                     .Where(b => b != null)
                     .Select(b => new PlcExecutionResourceBinding
                     {
                         Address = b.Address,
+                        Name = b.Name,
+                        Description = b.Description,
                         DataType = b.DataType,
                         CanRead = b.CanRead,
                         CanWrite = b.CanWrite,

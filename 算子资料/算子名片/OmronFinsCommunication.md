@@ -64,6 +64,7 @@
 |------|------|------|------|
 | `Response` | 响应 | `String` | 从欧姆龙 PLC 读取并按授权类型解码后的标量/数组/字符串文本，或写入成功回显的文本值。 |
 | `Status` | 状态 | `Boolean` | 本次欧姆龙 FINS/TCP 读写或轮询等待是否成功完成。 |
+| `Value` | 解析值 | `Any` | 读取操作解码后的强类型标量/数组/字符串，或写入操作回显的值。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -86,7 +87,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`36AA7EBB77081178CA374FF9AD98AC74A3967C6C08EA898658A35F5BB1EB1EA6`
+- 组合指纹 (Generation Fingerprint)：`C71E41226052B88415BAD1B08F18C98D4518B353596CF4ACB7561E19F442AB05`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Omron/FinsAddressParser.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Omron/FinsFrameBuilder.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Omron/OmronFinsClient.cs`
@@ -125,4 +126,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-25 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

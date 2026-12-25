@@ -122,7 +122,17 @@ public class TcpCommunicationProfile
     public const string EncodingHex = "HEX";
     public const string FrameModeRaw = "Raw";
     public const string FrameModeLine = "Line";
+    public const string FrameModeDelimiter = "Delimiter";
     public const string FrameModeFixedLength = "FixedLength";
+    public const string OperationSendAndReceive = "SendAndReceive";
+    public const string OperationSendOnly = "SendOnly";
+    public const string OperationReceiveOnly = "ReceiveOnly";
+    public static readonly string[] ValidOperations =
+    [
+        OperationSendAndReceive,
+        OperationSendOnly,
+        OperationReceiveOnly
+    ];
     public const string LineEndingNone = "None";
     public const string LineEndingCr = "CR";
     public const string LineEndingLf = "LF";
@@ -152,6 +162,10 @@ public class TcpCommunicationProfile
 
     public string FrameMode { get; set; } = FrameModeRaw;
 
+    public string Delimiter { get; set; } = "\\r\\n";
+
+    public bool StripDelimiter { get; set; } = true;
+
     public int FixedLength { get; set; }
 
     public string LineEnding { get; set; } = LineEndingNone;
@@ -164,6 +178,12 @@ public class TcpCommunicationProfile
 
     public bool ConnectOnStartup { get; set; }
 
+    public List<string> AllowedOperations { get; set; } = new();
+
+    public string SampleResponse { get; set; } = string.Empty;
+
+    public bool AllowSandboxLiveTest { get; set; }
+
     public string Description { get; set; } = string.Empty;
 
     public void Normalize()
@@ -175,7 +195,14 @@ public class TcpCommunicationProfile
         LocalHost = (LocalHost ?? string.Empty).Trim();
         Encoding = NormalizeEncoding(Encoding);
         FrameMode = NormalizeFrameMode(FrameMode);
+        Delimiter = Delimiter ?? string.Empty;
         LineEnding = NormalizeLineEnding(LineEnding);
+        AllowedOperations = (AllowedOperations ?? new List<string>())
+            .Where(op => !string.IsNullOrWhiteSpace(op))
+            .Select(op => TryNormalizeOperation(op, out var normalized) ? normalized : op.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        SampleResponse = SampleResponse?.Trim() ?? string.Empty;
         Description = Description?.Trim() ?? string.Empty;
     }
 
@@ -193,16 +220,56 @@ public class TcpCommunicationProfile
             LocalPort = LocalPort,
             Encoding = Encoding,
             FrameMode = FrameMode,
+            Delimiter = Delimiter,
+            StripDelimiter = StripDelimiter,
             FixedLength = FixedLength,
             LineEnding = LineEnding,
             TimeoutMs = TimeoutMs,
             KeepAlive = KeepAlive,
             Reconnect = Reconnect,
             ConnectOnStartup = ConnectOnStartup,
+            AllowedOperations = new List<string>(AllowedOperations ?? new List<string>()),
+            SampleResponse = SampleResponse,
+            AllowSandboxLiveTest = AllowSandboxLiveTest,
             Description = Description
         };
         clone.Normalize();
         return clone;
+    }
+
+    public string GetEffectiveHost() =>
+        NormalizeMode(Mode) == ModeServer ? LocalHost : RemoteHost;
+
+    public bool IsOperationAllowed(string? operation)
+    {
+        if (!TryNormalizeOperation(operation, out var normalized))
+        {
+            return false;
+        }
+
+        if (AllowedOperations == null || AllowedOperations.Count == 0)
+        {
+            return true;
+        }
+
+        return AllowedOperations.Any(op =>
+            string.Equals(op?.Trim(), normalized, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static bool TryNormalizeOperation(string? operation, out string normalized)
+    {
+        var candidate = (operation ?? string.Empty).Trim();
+        foreach (var valid in ValidOperations)
+        {
+            if (string.Equals(candidate, valid, StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = valid;
+                return true;
+            }
+        }
+
+        normalized = string.Empty;
+        return false;
     }
 
     public bool EndpointEquals(TcpCommunicationProfile? other)
@@ -225,14 +292,21 @@ public class TcpCommunicationProfile
               RemotePort == other.RemotePort &&
               Reconnect == other.Reconnect;
 
+        var opsA = (AllowedOperations ?? new List<string>()).OrderBy(x => x, StringComparer.OrdinalIgnoreCase);
+        var opsB = (other.AllowedOperations ?? new List<string>()).OrderBy(x => x, StringComparer.OrdinalIgnoreCase);
+
         return endpointMatches &&
                string.Equals(Encoding, other.Encoding, StringComparison.OrdinalIgnoreCase) &&
                string.Equals(FrameMode, other.FrameMode, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(Delimiter, other.Delimiter, StringComparison.Ordinal) &&
+               StripDelimiter == other.StripDelimiter &&
                FixedLength == other.FixedLength &&
                string.Equals(LineEnding, other.LineEnding, StringComparison.OrdinalIgnoreCase) &&
                TimeoutMs == other.TimeoutMs &&
                KeepAlive == other.KeepAlive &&
                ConnectOnStartup == other.ConnectOnStartup &&
+               AllowSandboxLiveTest == other.AllowSandboxLiveTest &&
+               opsA.SequenceEqual(opsB, StringComparer.OrdinalIgnoreCase) &&
                Enabled == other.Enabled;
     }
 
@@ -261,6 +335,7 @@ public class TcpCommunicationProfile
         return candidate.ToUpperInvariant() switch
         {
             "LINE" => FrameModeLine,
+            "DELIMITER" => FrameModeDelimiter,
             "FIXEDLENGTH" => FrameModeFixedLength,
             _ => FrameModeRaw
         };
@@ -366,6 +441,17 @@ public static class TcpCommunicationConfigValidator
             ValidatePort(id, "connection", "localPort", index, profile.LocalPort, "本地监听端口", issues);
         }
 
+        if (frameMode == TcpCommunicationProfile.FrameModeDelimiter &&
+            string.IsNullOrEmpty(profile.Delimiter))
+        {
+            issues.Add(new TcpCommunicationValidationIssue(
+                id,
+                "frame",
+                "delimiter",
+                index,
+                "Delimiter 分帧模式下必须指定非空分隔符。"));
+        }
+
         if (frameMode == TcpCommunicationProfile.FrameModeFixedLength &&
             profile.FixedLength is < 1 or > TcpCommunicationProfile.MaxFrameBytes)
         {
@@ -375,6 +461,38 @@ public static class TcpCommunicationConfigValidator
                 "fixedLength",
                 index,
                 $"FixedLength 长度必须在 1-{TcpCommunicationProfile.MaxFrameBytes} 字节之间。"));
+        }
+
+        if (profile.AllowedOperations is { Count: > 0 })
+        {
+            foreach (var op in profile.AllowedOperations)
+            {
+                if (!TcpCommunicationProfile.TryNormalizeOperation(op, out _))
+                {
+                    issues.Add(new TcpCommunicationValidationIssue(
+                        id,
+                        "security",
+                        "allowedOperations",
+                        index,
+                        $"不受支持的 TCP 操作权限 '{op}'（允许值：SendAndReceive / SendOnly / ReceiveOnly）。"));
+                }
+            }
+        }
+
+        if (profile.AllowSandboxLiveTest)
+        {
+            var effectiveHost = mode == TcpCommunicationProfile.ModeServer
+                ? profile.LocalHost
+                : profile.RemoteHost;
+            if (!ClearVision.Product.Core.Services.LoopbackHostGuard.IsLoopback(effectiveHost))
+            {
+                issues.Add(new TcpCommunicationValidationIssue(
+                    id,
+                    "security",
+                    "allowSandboxLiveTest",
+                    index,
+                    "仅本机回环地址 (127.0.0.1 / localhost / ::1) 允许开启 AI 沙盒虚拟联调。"));
+            }
         }
 
         if (profile.TimeoutMs is < TcpCommunicationProfile.MinTimeoutMs or > TcpCommunicationProfile.MaxTimeoutMs)
@@ -621,6 +739,10 @@ public sealed class PlcExecutionResourceProfile
 
     public int HeartbeatIntervalMs { get; set; }
 
+    public string Description { get; set; } = string.Empty;
+
+    public bool AllowSandboxLiveTest { get; set; }
+
     public List<PlcExecutionResourceBinding> Bindings { get; set; } = new();
 
     public void Normalize()
@@ -632,6 +754,7 @@ public sealed class PlcExecutionResourceProfile
         CpuType = (CpuType ?? string.Empty).Trim();
         ByteOrder = NormalizeByteOrder(ByteOrder);
         HeartbeatAddress = (HeartbeatAddress ?? string.Empty).Trim();
+        Description = Description?.Trim() ?? string.Empty;
         if (HeartbeatIntervalMs < 0)
         {
             HeartbeatIntervalMs = 0;
@@ -665,6 +788,10 @@ public sealed class PlcExecutionResourceBinding
 {
     public string Address { get; set; } = string.Empty;
 
+    public string Name { get; set; } = string.Empty;
+
+    public string Description { get; set; } = string.Empty;
+
     public string DataType { get; set; } = "Word";
 
     public bool CanRead { get; set; } = true;
@@ -678,6 +805,8 @@ public sealed class PlcExecutionResourceBinding
     public void Normalize()
     {
         Address = (Address ?? string.Empty).Trim();
+        Name = Name?.Trim() ?? string.Empty;
+        Description = Description?.Trim() ?? string.Empty;
         DataType = NormalizeDataType(DataType);
         AllowedFunctionCodes = (AllowedFunctionCodes ?? new List<string>())
             .Where(value => !string.IsNullOrWhiteSpace(value))
@@ -971,6 +1100,8 @@ public class CameraBindingConfig
 
     public string DisplayName { get; set; } = "Camera";
 
+    public string Description { get; set; } = string.Empty;
+
     public string SerialNumber { get; set; } = string.Empty;
 
     public string IpAddress { get; set; } = string.Empty;
@@ -1021,6 +1152,7 @@ public class CameraBindingConfig
     {
         Id = string.IsNullOrWhiteSpace(Id) ? Guid.NewGuid().ToString("N")[..8] : Id.Trim();
         DisplayName = string.IsNullOrWhiteSpace(DisplayName) ? "Camera" : DisplayName.Trim();
+        Description = Description?.Trim() ?? string.Empty;
         SerialNumber = SerialNumber?.Trim() ?? string.Empty;
         IpAddress = IpAddress?.Trim() ?? string.Empty;
         Manufacturer = string.IsNullOrWhiteSpace(Manufacturer) ? "Huaray" : Manufacturer.Trim();

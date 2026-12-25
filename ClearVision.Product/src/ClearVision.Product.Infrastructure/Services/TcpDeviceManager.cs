@@ -102,6 +102,19 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         if (!TryBuildEffectiveOptions(profile, request, out var options, out var optionError))
             return TcpDeviceSendResult.Fail(optionError, await GetStatusAsync(profile.Id, cancellationToken));
 
+        var effectiveOperation = options.Operation switch
+        {
+            TcpOperationMode.SendOnly => TcpCommunicationProfile.OperationSendOnly,
+            TcpOperationMode.ReceiveOnly => TcpCommunicationProfile.OperationReceiveOnly,
+            _ => TcpCommunicationProfile.OperationSendAndReceive
+        };
+        if (!profile.IsOperationAllowed(effectiveOperation))
+        {
+            return TcpDeviceSendResult.Fail(
+                $"RESOURCE_TCP_OPERATION_NOT_AUTHORIZED: TCP Profile '{profile.Id}' 未授权执行 '{effectiveOperation}' 操作。",
+                await GetStatusAsync(profile.Id, cancellationToken));
+        }
+
         var payloadBytes = Array.Empty<byte>();
         if (options.Operation != TcpOperationMode.ReceiveOnly &&
             !TryBuildPayloadBytes(profile, request.Payload, options, out payloadBytes, out var payloadError))
@@ -1142,6 +1155,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         var delimiterBytes = Array.Empty<byte>();
         var fixedLength = 0;
         var isLineDefaultLf = false;
+        var stripDelimiter = request.StripDelimiter;
 
         if (operation != TcpOperationMode.SendOnly)
         {
@@ -1160,6 +1174,16 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 {
                     receiveMode = TcpReceiveMode.Line;
                     delimiterBytes = ResolveProfileLineEndingBytes(profile, out isLineDefaultLf);
+                }
+                else if (profile.FrameMode == TcpCommunicationProfile.FrameModeDelimiter)
+                {
+                    if (string.IsNullOrEmpty(profile.Delimiter)) { error = "Delimiter 分帧模式下必须指定非空分隔符。"; return false; }
+                    var decodedDelimiter = UnescapeControlSequences(profile.Delimiter);
+                    if (string.IsNullOrEmpty(decodedDelimiter)) { error = "Delimiter 分帧模式下分隔符反转义结果不能为空。"; return false; }
+                    receiveMode = TcpReceiveMode.Delimiter;
+                    delimiterBytes = textEncoding.GetBytes(decodedDelimiter);
+                    if (delimiterBytes.Length == 0) { error = "自定义分隔符编码结果不能为空。"; return false; }
+                    stripDelimiter = profile.StripDelimiter;
                 }
             }
             else if (string.Equals(modeOverride, "Raw", StringComparison.OrdinalIgnoreCase))
@@ -1192,8 +1216,35 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             }
         }
 
-        options = new EffectiveRequestOptions(operation, isHex, textEncoding, receiveMode, delimiterBytes, fixedLength, request.StripDelimiter, isLineDefaultLf, timeoutMs);
+        options = new EffectiveRequestOptions(operation, isHex, textEncoding, receiveMode, delimiterBytes, fixedLength, stripDelimiter, isLineDefaultLf, timeoutMs);
         return true;
+    }
+
+    private static string UnescapeControlSequences(string input)
+    {
+        if (string.IsNullOrEmpty(input) || !input.Contains('\\', StringComparison.Ordinal))
+            return input;
+
+        var sb = new StringBuilder(input.Length);
+        for (var i = 0; i < input.Length; i++)
+        {
+            if (input[i] == '\\' && i + 1 < input.Length)
+            {
+                var replacement = input[i + 1] switch
+                {
+                    'r' => '\r',
+                    'n' => '\n',
+                    't' => '\t',
+                    '\\' => '\\',
+                    _ => '\0'
+                };
+                if (replacement != '\0') { sb.Append(replacement); i++; continue; }
+            }
+
+            sb.Append(input[i]);
+        }
+
+        return sb.ToString();
     }
 
     private static bool TryBuildPayloadBytes(TcpCommunicationProfile profile, string? payload, EffectiveRequestOptions options, out byte[] bytes, out string error)

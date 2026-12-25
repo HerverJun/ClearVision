@@ -64,6 +64,7 @@
 |------|------|------|------|
 | `Response` | 响应 | `String` | 从西门子 S7 PLC 读取并按授权类型转换后的数值/数组/布尔/字符串，或写入成功的回显值。 |
 | `Status` | 状态 | `Boolean` | 本次西门子 S7 读写或轮询条件等待操作是否成功完成。 |
+| `Value` | 解析值 | `Any` | 读取操作解码后的强类型标量/数组/字符串，或写入操作回显的值。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -86,7 +87,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`02323C74B8C103A43AF23E794935ACC0805FFE417AC2620EF3F400D9C853FCF0`
+- 组合指纹 (Generation Fingerprint)：`174DEC37E36961FF3BA066B22B7D08E606F2D9FF1C855F325136FEFAFB29FD07`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Siemens/S7AddressParser.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Siemens/SiemensS7Client.cs`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs`
@@ -124,4 +125,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-25 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

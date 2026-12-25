@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { CheckCircle2, Loader2, PlugZap, Plus, Trash2, XCircle } from 'lucide-vue-next';
+import { CheckCircle2, FlaskConical, Loader2, PlugZap, Plus, Trash2, XCircle } from 'lucide-vue-next';
 import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import { useCommunicationProfilesStore } from '@/stores/communicationProfiles';
 import UiButton from '@/components/ui/UiButton.vue';
 import {
   defaultPortForPlcProtocol,
+  isLoopbackHost,
   isModbusWriteFunction,
   MODBUS_FUNCTION_CODES,
   PLC_BYTE_ORDERS,
@@ -54,6 +55,22 @@ function toggleModbusFunction(binding: PlcExecutionResourceBinding, code: string
   store.markChanged();
 }
 
+function handleHostInput(profile: PlcExecutionResourceProfile): void {
+  if (profile.allowSandboxLiveTest && !isLoopbackHost(profile.host)) {
+    profile.allowSandboxLiveTest = false;
+  }
+  store.markChanged();
+}
+
+function handleAddVirtualPresets(): void {
+  const added = store.addVirtualPlcPresets();
+  if (added > 0) {
+    pushToast(`已添加 ${added} 个虚拟 PLC 预设到草稿，请点击顶部「保存配置」生效`, 'info');
+  } else {
+    pushToast('虚拟 PLC 预设（lab-modbus / lab-mc / lab-fins）已存在', 'info');
+  }
+}
+
 async function handleTestConnection(profile: PlcExecutionResourceProfile): Promise<void> {
   if (!props.canTest || store.testingPlcId) return;
   try {
@@ -75,16 +92,29 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
           统一维护 S7 / MC / FINS / Modbus TCP 连接参数、字节序、心跳与地址白名单，算子按 ProfileId 下拉引用。
         </p>
       </div>
-      <UiButton
-        variant="secondary"
-        size="sm"
-        data-testid="btn-add-plc-profile"
-        :disabled="!canEdit"
-        @click="store.addPlcProfile()"
-      >
-        <Plus class="size-3.5" />
-        <span>新增 PLC Profile</span>
-      </UiButton>
+      <div class="flex flex-wrap items-center gap-2">
+        <UiButton
+          variant="ghost"
+          size="sm"
+          data-testid="btn-add-virtual-plc-presets"
+          :disabled="!canEdit"
+          title="追加本地回环虚拟 PLC 联调预设（lab-modbus / lab-mc / lab-fins）到草稿"
+          @click="handleAddVirtualPresets"
+        >
+          <FlaskConical class="size-3.5" />
+          <span>添加虚拟 PLC 预设</span>
+        </UiButton>
+        <UiButton
+          variant="secondary"
+          size="sm"
+          data-testid="btn-add-plc-profile"
+          :disabled="!canEdit"
+          @click="store.addPlcProfile()"
+        >
+          <Plus class="size-3.5" />
+          <span>新增 PLC Profile</span>
+        </UiButton>
+      </div>
     </div>
 
     <p
@@ -236,7 +266,8 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
               placeholder="192.168.1.10"
               class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
-              @input="store.markChanged()"
+              :data-testid="`input-plc-host-${pIdx}`"
+              @input="handleHostInput(profile)"
             />
           </label>
           <label class="flex min-w-0 flex-col gap-1 text-xs">
@@ -331,6 +362,39 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
               @input="store.markChanged()"
             />
           </label>
+          <label class="flex min-w-0 flex-col gap-1 text-xs sm:col-span-2">
+            <span class="text-fg-muted">用途备注</span>
+            <input
+              v-model="profile.description"
+              type="text"
+              placeholder="如：工位1上下料主控 PLC"
+              class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              :disabled="!canEdit"
+              :data-testid="`input-plc-description-${pIdx}`"
+              @input="store.markChanged()"
+            />
+          </label>
+          <div class="flex items-end pb-1.5 sm:col-span-2">
+            <label
+              class="inline-flex items-center gap-1.5 text-xs select-none"
+              :class="!canEdit || !isLoopbackHost(profile.host) ? 'cursor-not-allowed text-fg-subtle' : 'cursor-pointer text-fg'"
+              :title="
+                isLoopbackHost(profile.host)
+                  ? '允许 AI 沙盒对该本地回环 PLC 发起联调读写'
+                  : '仅支持本机回环地址（127.0.0.1 / localhost / ::1）启用沙盒虚拟联调'
+              "
+            >
+              <input
+                v-model="profile.allowSandboxLiveTest"
+                type="checkbox"
+                class="accent-action"
+                :disabled="!canEdit || !isLoopbackHost(profile.host)"
+                :data-testid="`checkbox-plc-sandbox-${pIdx}`"
+                @change="store.markChanged()"
+              />
+              <span>允许 AI 沙盒虚拟联调（仅本机回环）</span>
+            </label>
+          </div>
         </div>
 
         <!-- Authorized Address Bindings -->
@@ -353,87 +417,111 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
             <div
               v-for="(binding, bIdx) in profile.bindings"
               :key="bIdx"
-              class="flex flex-wrap items-center gap-2 rounded border border-border bg-surface px-2.5 py-2 text-xs"
+              class="flex flex-col gap-1.5 rounded border border-border bg-surface px-2.5 py-2 text-xs"
             >
-              <input
-                v-model.trim="binding.address"
-                type="text"
-                :placeholder="profile.protocol === 'MODBUS_TCP' ? '寄存器号(0-65535)' : '地址（如 DB1.DBW0 / D100）'"
-                class="w-36 rounded border border-border bg-bg px-2 py-1 font-mono text-fg"
-                :disabled="!canEdit"
-                @input="store.markChanged()"
-              />
-              <select
-                v-model="binding.dataType"
-                aria-label="数据类型"
-                class="cv-native-select w-28 rounded border border-border bg-bg px-2 py-1 text-fg"
-                :disabled="!canEdit"
-                :data-testid="`select-plc-datatype-${pIdx}-${bIdx}`"
-                @change="store.markChanged()"
-              >
-                <option v-for="dt in PLC_DATA_TYPES" :key="dt" :value="dt">{{ dt }}</option>
-              </select>
-              <input
-                v-model.number="binding.maxElementCount"
-                type="number"
-                min="1"
-                :max="profile.protocol === 'MODBUS_TCP' ? 2000 : 999"
-                title="最大读写元素数"
-                class="w-20 rounded border border-border bg-bg px-2 py-1 font-mono text-fg"
-                :disabled="!canEdit"
-                @input="store.markChanged()"
-              />
-              <label class="inline-flex items-center gap-1 cursor-pointer select-none">
+              <div class="flex flex-wrap items-center gap-2">
                 <input
-                  v-model="binding.canRead"
-                  type="checkbox"
-                  class="accent-action cursor-pointer"
+                  v-model.trim="binding.address"
+                  type="text"
+                  :placeholder="profile.protocol === 'MODBUS_TCP' ? '寄存器号(0-65535)' : '地址（如 DB1.DBW0 / D100）'"
+                  class="w-32 shrink-0 rounded border border-border bg-bg px-2 py-1 font-mono text-fg"
                   :disabled="!canEdit"
-                  @change="store.markChanged()"
+                  :data-testid="`input-plc-binding-address-${pIdx}-${bIdx}`"
+                  @input="store.markChanged()"
                 />
-                <span>可读</span>
-              </label>
-              <label class="inline-flex items-center gap-1 cursor-pointer select-none">
                 <input
-                  v-model="binding.canWrite"
-                  type="checkbox"
-                  class="accent-action cursor-pointer"
+                  v-model="binding.name"
+                  type="text"
+                  placeholder="如：检测总结果"
+                  aria-label="点位名称"
+                  class="w-32 shrink-0 rounded border border-border bg-bg px-2 py-1 text-fg"
                   :disabled="!canEdit"
-                  @change="store.markChanged()"
+                  :data-testid="`input-plc-binding-name-${pIdx}-${bIdx}`"
+                  @input="store.markChanged()"
                 />
-                <span>可写</span>
-              </label>
-
-              <div
-                v-if="profile.protocol === 'MODBUS_TCP'"
-                class="flex flex-wrap items-center gap-2 border-l border-border/70 pl-2"
-                :data-testid="`modbus-fc-group-${pIdx}-${bIdx}`"
-              >
-                <label
-                  v-for="fc in MODBUS_FUNCTION_CODES"
-                  :key="fc"
-                  class="inline-flex items-center gap-1 text-[11px] text-fg-muted cursor-pointer select-none"
+                <input
+                  v-model="binding.description"
+                  type="text"
+                  placeholder="如：1=OK, 2=NG"
+                  aria-label="说明或值约定"
+                  class="min-w-[160px] flex-1 rounded border border-border bg-bg px-2 py-1 text-fg"
+                  :disabled="!canEdit"
+                  :data-testid="`input-plc-binding-desc-${pIdx}-${bIdx}`"
+                  @input="store.markChanged()"
+                />
+                <UiButton
+                  variant="ghost"
+                  size="xs"
+                  class="ml-auto shrink-0"
+                  :disabled="!canEdit"
+                  @click="store.removePlcBinding(pIdx, bIdx)"
                 >
+                  <Trash2 class="size-3.5 text-ng" />
+                </UiButton>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select
+                  v-model="binding.dataType"
+                  aria-label="数据类型"
+                  class="cv-native-select w-28 rounded border border-border bg-bg px-2 py-1 text-fg"
+                  :disabled="!canEdit"
+                  :data-testid="`select-plc-datatype-${pIdx}-${bIdx}`"
+                  @change="store.markChanged()"
+                >
+                  <option v-for="dt in PLC_DATA_TYPES" :key="dt" :value="dt">{{ dt }}</option>
+                </select>
+                <input
+                  v-model.number="binding.maxElementCount"
+                  type="number"
+                  min="1"
+                  :max="profile.protocol === 'MODBUS_TCP' ? 2000 : 999"
+                  title="最大读写元素数"
+                  class="w-20 rounded border border-border bg-bg px-2 py-1 font-mono text-fg"
+                  :disabled="!canEdit"
+                  @input="store.markChanged()"
+                />
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none">
                   <input
+                    v-model="binding.canRead"
                     type="checkbox"
                     class="accent-action cursor-pointer"
-                    :checked="binding.allowedFunctionCodes.includes(fc)"
                     :disabled="!canEdit"
-                    @change="toggleModbusFunction(binding, fc)"
+                    @change="store.markChanged()"
                   />
-                  <span>{{ fc }}</span>
+                  <span>可读</span>
                 </label>
-              </div>
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none">
+                  <input
+                    v-model="binding.canWrite"
+                    type="checkbox"
+                    class="accent-action cursor-pointer"
+                    :disabled="!canEdit"
+                    @change="store.markChanged()"
+                  />
+                  <span>可写</span>
+                </label>
 
-              <UiButton
-                variant="ghost"
-                size="xs"
-                class="ml-auto"
-                :disabled="!canEdit"
-                @click="store.removePlcBinding(pIdx, bIdx)"
-              >
-                <Trash2 class="size-3.5 text-ng" />
-              </UiButton>
+                <div
+                  v-if="profile.protocol === 'MODBUS_TCP'"
+                  class="flex flex-wrap items-center gap-2 border-l border-border/70 pl-2"
+                  :data-testid="`modbus-fc-group-${pIdx}-${bIdx}`"
+                >
+                  <label
+                    v-for="fc in MODBUS_FUNCTION_CODES"
+                    :key="fc"
+                    class="inline-flex items-center gap-1 text-[11px] text-fg-muted cursor-pointer select-none"
+                  >
+                    <input
+                      type="checkbox"
+                      class="accent-action cursor-pointer"
+                      :checked="binding.allowedFunctionCodes.includes(fc)"
+                      :disabled="!canEdit"
+                      @change="toggleModbusFunction(binding, fc)"
+                    />
+                    <span>{{ fc }}</span>
+                  </label>
+                </div>
+              </div>
             </div>
           </div>
         </div>

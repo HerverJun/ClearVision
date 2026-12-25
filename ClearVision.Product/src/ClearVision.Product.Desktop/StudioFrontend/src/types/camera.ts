@@ -53,6 +53,7 @@ export const CAMERA_SOFTWARE_TRIGGER_SOURCES: ReadonlyArray<{
 export interface CameraBindingConfig {
   id: string;
   displayName: string;
+  description: string;
   deviceId?: string;
   serialNumber: string;
   ipAddress: string;
@@ -225,6 +226,7 @@ export function normalizeCameraBinding(raw: Record<string, unknown>): CameraBind
   return {
     id: String(raw.id ?? raw.Id ?? '').trim(),
     displayName: String(raw.displayName ?? raw.DisplayName ?? 'Camera').trim() || 'Camera',
+    description: String(raw.description ?? raw.Description ?? '').trim(),
     deviceId: serialNumber || undefined,
     serialNumber,
     ipAddress: String(raw.ipAddress ?? raw.IpAddress ?? '').trim(),
@@ -297,6 +299,7 @@ export function createCameraBindingFromDevice(
   return {
     id: `cam_${Date.now().toString(36)}`,
     displayName: displayName.trim() || device.name || device.cameraId || 'Camera',
+    description: '',
     serialNumber: device.cameraId.trim(),
     ipAddress: device.ipAddress.trim(),
     manufacturer: device.manufacturer.trim() || 'Huaray',

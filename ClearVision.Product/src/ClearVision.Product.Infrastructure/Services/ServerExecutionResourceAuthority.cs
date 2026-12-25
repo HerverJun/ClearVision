@@ -281,7 +281,19 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         IExecutionResourceProfileResolver resourceProfileResolver)
     {
         var profileId = Read(@operator, "ProfileId");
-        return ToAuthority(resourceProfileResolver.ResolveTcp(profileId));
+        var rawOperation = Read(@operator, "Operation");
+        string operation;
+        if (string.IsNullOrWhiteSpace(rawOperation))
+        {
+            operation = TcpCommunicationProfile.OperationSendAndReceive;
+        }
+        else
+        {
+            var sep = rawOperation.IndexOf('|', StringComparison.Ordinal);
+            operation = sep > 0 ? rawOperation[..sep].Trim() : rawOperation;
+        }
+
+        return ToAuthority(resourceProfileResolver.ResolveTcp(profileId, operation));
     }
 
     private static ExecutionResourceAuthorityResult ValidateDatabase(

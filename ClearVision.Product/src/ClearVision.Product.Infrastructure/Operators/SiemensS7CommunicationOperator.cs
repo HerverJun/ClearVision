@@ -54,6 +54,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [InputPort("Data", "数据", PortDataType.Any, IsRequired = false, Description = "写操作时可选的上游动态写入值（按 JudgmentValue > Value > Data 优先级读取并覆盖静态写入值）。")]
 [OutputPort("Response", "响应", PortDataType.String, Description = "从西门子 S7 PLC 读取并按授权类型转换后的数值/数组/布尔/字符串，或写入成功的回显值。")]
 [OutputPort("Status", "状态", PortDataType.Boolean, Description = "本次西门子 S7 读写或轮询条件等待操作是否成功完成。")]
+[OutputPort("Value", "解析值", PortDataType.Any, Description = "读取操作解码后的强类型标量/数组/字符串，或写入操作回显的值。")]
 [OperatorParam("ProfileId", "PLC Profile", "string", DefaultValue = "", Description = "服务端预授权的西门子 S7 PLC Profile 标识（必填，统一管控 IP、CPU 型号、机架槽号与地址权限）。")]
 [OperatorParam("Address", "PLC地址", "string", DefaultValue = "DB1.DBW100", Description = "西门子 S7 软元件或 DB 块地址（如 DB1.DBW100、DB1.DBD104、DB1.DBX0.0、M10.0），须在白名单内。")]
 [OperatorParam("Length", "读取长度", "int", DefaultValue = 1, Min = 1, Max = 999, Description = "Read 模式下连续读取的元素个数或 S7 STRING 最大字符数（范围 1~999，String 上限 254，不得超过服务端 Profile 授权上限）。")]

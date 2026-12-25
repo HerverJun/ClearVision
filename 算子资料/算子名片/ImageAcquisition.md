@@ -53,9 +53,9 @@
 | `SourceType` | 采集源 | `enum` | File | File/文件；Camera/相机 | Yes | 指定图像获取来源，支持 File（本地图像文件）或 Camera（已绑定的工业相机实例）。 |
 | `FilePath` | 文件路径 | `file` | "" | - | Yes | 采集源为文件时的本地图像完整路径，支持 PNG、BMP、TIFF、JPEG 等 OpenCV 可解码格式。 |
 | `CameraId` | 相机 | `cameraBinding` | "" | - | Yes | 采集源为相机时引用的已启用相机绑定 ID，用于获取硬件相机租约或订阅共享帧流。 |
-| `ExposureTime` | 曝光时间(us) | `double` | 5000 | >= 1 | Yes | 相机传感器曝光时间（单位 μs，最小值 1.0）；相机源实际运行时应用相机绑定配置中的曝光时间。 |
-| `Gain` | 增益(dB) | `double` | 1 | >= 0 | Yes | 相机图像信号增益（单位 dB，最小值 0.0）；相机源实际运行时应用相机绑定配置中的增益参数。 |
-| `TriggerMode` | 触发模式 | `enum` | Software | Software/软件触发；External/外部触发；Continuous/连续采集 | Yes | 相机采集触发方式配置；相机源运行时依据相机绑定配置执行软件单帧采集、连续帧流获取或光电触发等待。 |
+| `ExposureTime` | 曝光时间(us) | `double` | 5000 | >= 1 | Yes | 相机传感器曝光时间（单位 μs，最小值 1.0）；相机模式下运行时以全局相机绑定配置为准，节点处该值不覆盖全局配置。 |
+| `Gain` | 增益(dB) | `double` | 1 | >= 0 | Yes | 相机图像信号增益（单位 dB，最小值 0.0）；相机模式下运行时以全局相机绑定配置为准，节点处该值不覆盖全局配置。 |
+| `TriggerMode` | 触发模式 | `enum` | Software | Software/软件触发；External/外部触发；Continuous/连续采集 | Yes | 相机采集触发方式配置（软件单帧、外部触发或连续采集）；相机模式下运行时以全局相机绑定配置为准，节点处该值不覆盖全局配置。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -102,7 +102,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F94DE9C4B2A59316DDDB788C2B9473ADF90B38C0C00A39040DAE5FFCAD4911A0`
+- 组合指纹 (Generation Fingerprint)：`F76A5D7811C634376FD60087CB014635282AF97A9369A66DC06FCE0093C8373D`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/CameraTriggerMode.cs`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/ICamera.cs`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/ICameraFrameStreamCoordinator.cs`
@@ -155,4 +155,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-25 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

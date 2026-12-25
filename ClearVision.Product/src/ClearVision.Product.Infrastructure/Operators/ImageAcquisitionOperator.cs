@@ -71,9 +71,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("SourceType", "采集源", "enum", Description = "指定图像获取来源，支持 File（本地图像文件）或 Camera（已绑定的工业相机实例）。", DefaultValue = "File", Options = new[] { "File|文件", "Camera|相机" })]
 [OperatorParam("FilePath", "文件路径", "file", Description = "采集源为文件时的本地图像完整路径，支持 PNG、BMP、TIFF、JPEG 等 OpenCV 可解码格式。", DefaultValue = "")]
 [OperatorParam("CameraId", "相机", "cameraBinding", Description = "采集源为相机时引用的已启用相机绑定 ID，用于获取硬件相机租约或订阅共享帧流。", DefaultValue = "")]
-[OperatorParam("ExposureTime", "曝光时间(us)", "double", Description = "相机传感器曝光时间（单位 μs，最小值 1.0）；相机源实际运行时应用相机绑定配置中的曝光时间。", DefaultValue = 5000.0, Min = 1.0)]
-[OperatorParam("Gain", "增益(dB)", "double", Description = "相机图像信号增益（单位 dB，最小值 0.0）；相机源实际运行时应用相机绑定配置中的增益参数。", DefaultValue = 1.0, Min = 0.0)]
-[OperatorParam("TriggerMode", "触发模式", "enum", Description = "相机采集触发方式配置；相机源运行时依据相机绑定配置执行软件单帧采集、连续帧流获取或光电触发等待。", DefaultValue = "Software", Options = new[] { "Software|软件触发", "External|外部触发", "Continuous|连续采集" })]
+[OperatorParam("ExposureTime", "曝光时间(us)", "double", Description = "相机传感器曝光时间（单位 μs，最小值 1.0）；相机模式下运行时以全局相机绑定配置为准，节点处该值不覆盖全局配置。", DefaultValue = 5000.0, Min = 1.0)]
+[OperatorParam("Gain", "增益(dB)", "double", Description = "相机图像信号增益（单位 dB，最小值 0.0）；相机模式下运行时以全局相机绑定配置为准，节点处该值不覆盖全局配置。", DefaultValue = 1.0, Min = 0.0)]
+[OperatorParam("TriggerMode", "触发模式", "enum", Description = "相机采集触发方式配置（软件单帧、外部触发或连续采集）；相机模式下运行时以全局相机绑定配置为准，节点处该值不覆盖全局配置。", DefaultValue = "Software", Options = new[] { "Software|软件触发", "External|外部触发", "Continuous|连续采集" })]
 public class ImageAcquisitionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ImageAcquisition;

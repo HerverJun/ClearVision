@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useCommunicationProfilesStore } from '@/stores/communicationProfiles';
 import {
   MODBUS_FUNCTION_CODES,
+  normalizeTcpProfile,
   PLC_DATA_TYPES,
   TCP_FRAME_MODES,
   type TcpProfileStatus,
@@ -181,7 +182,7 @@ describe('communicationProfiles unified store & settings UI', () => {
   });
 
   it('renders unified subtabs, standard PLC data types + 6 Modbus codes, removes Hex frameMode, and guards Server send', async () => {
-    expect(TCP_FRAME_MODES).toEqual(['Raw', 'Line', 'FixedLength']);
+    expect(TCP_FRAME_MODES).toEqual(['Raw', 'Line', 'Delimiter', 'FixedLength']);
     expect(MODBUS_FUNCTION_CODES).toHaveLength(6);
     expect(PLC_DATA_TYPES).toContain('Float');
 
@@ -226,8 +227,8 @@ describe('communicationProfiles unified store & settings UI', () => {
   it('keeps selecting the second TCP profile when clearing its id temporarily during rename', () => {
     const store = useCommunicationProfilesStore();
     store.draft.tcpProfiles = [
-      { id: 'tcp_1', name: 'A', enabled: true, mode: 'Client', remoteHost: '127.0.0.1', remotePort: 9001, localHost: '0.0.0.0', localPort: 9001, encoding: 'UTF8', frameMode: 'Line', fixedLength: 0, lineEnding: 'LF', timeoutMs: 5000, keepAlive: true, reconnect: true, connectOnStartup: false, description: '' },
-      { id: 'tcp_2', name: 'B', enabled: true, mode: 'Client', remoteHost: '127.0.0.1', remotePort: 9002, localHost: '0.0.0.0', localPort: 9002, encoding: 'UTF8', frameMode: 'Line', fixedLength: 0, lineEnding: 'LF', timeoutMs: 5000, keepAlive: true, reconnect: true, connectOnStartup: false, description: '' },
+      normalizeTcpProfile({ id: 'tcp_1', name: 'A', remotePort: 9001, localHost: '0.0.0.0', localPort: 9001, frameMode: 'Line', lineEnding: 'LF' }),
+      normalizeTcpProfile({ id: 'tcp_2', name: 'B', remotePort: 9002, localHost: '0.0.0.0', localPort: 9002, frameMode: 'Line', lineEnding: 'LF' }),
     ];
     store.selectTcpProfile('tcp_2');
 

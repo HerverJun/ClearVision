@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-24T15:50:35.0553834+08:00",
-  "generationFingerprint": "C7E4DB9CB8B19898FFD324031DBB6E17218E2F917D0FCCFCF8547EF2EF409BC1",
+  "generatedAt": "2026-12-25T15:18:24.7881571+08:00",
+  "generationFingerprint": "CEE17E2CE436A3634F124C8DA2BE567DE3488558E4E2F86D76948ABBA1A5E150",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -570,7 +570,7 @@
           "name": "ExposureTime",
           "displayName": "曝光时间(us)",
           "dataType": "double",
-          "description": "相机传感器曝光时间（单位 μs，最小值 1.0）；相机源实际运行时应用相机绑定配置中的曝光时间。",
+          "description": "相机传感器曝光时间（单位 μs，最小值 1.0）；相机模式下运行时以全局相机绑定配置为准，节点处该值不覆盖全局配置。",
           "defaultValue": "5000",
           "min": "1",
           "max": null,
@@ -581,7 +581,7 @@
           "name": "Gain",
           "displayName": "增益(dB)",
           "dataType": "double",
-          "description": "相机图像信号增益（单位 dB，最小值 0.0）；相机源实际运行时应用相机绑定配置中的增益参数。",
+          "description": "相机图像信号增益（单位 dB，最小值 0.0）；相机模式下运行时以全局相机绑定配置为准，节点处该值不覆盖全局配置。",
           "defaultValue": "1",
           "min": "0",
           "max": null,
@@ -592,7 +592,7 @@
           "name": "TriggerMode",
           "displayName": "触发模式",
           "dataType": "enum",
-          "description": "相机采集触发方式配置；相机源运行时依据相机绑定配置执行软件单帧采集、连续帧流获取或光电触发等待。",
+          "description": "相机采集触发方式配置（软件单帧、外部触发或连续采集）；相机模式下运行时以全局相机绑定配置为准，节点处该值不覆盖全局配置。",
           "defaultValue": "Software",
           "min": null,
           "max": null,
@@ -1078,7 +1078,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "F94DE9C4B2A59316DDDB788C2B9473ADF90B38C0C00A39040DAE5FFCAD4911A0",
+      "generationFingerprint": "F76A5D7811C634376FD60087CB014635282AF97A9369A66DC06FCE0093C8373D",
       "docPath": "算子资料/算子名片/ImageAcquisition.md"
     },
     {
@@ -60486,7 +60486,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.OcrRecognitionImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Services.OcrEngineProvider"
       ],
-      "generationFingerprint": "DF9C800BAE0D03A5D006D4518DAC48BB766AFB4FE2FA27E48D75DE6BFD485416",
+      "generationFingerprint": "BE72E7CF51D30D3DE7E29A01CD709F2B521B9AAD18033EBD0006760845C1DA55",
       "docPath": "算子资料/算子名片/OcrRecognition.md"
     },
     {
@@ -68879,6 +68879,13 @@
           "dataType": "Boolean",
           "isRequired": false,
           "description": "本次三菱 MC 协议读写或轮询匹配操作是否成功完成。"
+        },
+        {
+          "name": "Value",
+          "displayName": "解析值",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "读取操作解码后的强类型标量/数组/字符串，或写入操作回显的值。"
         }
       ],
       "parameters": [
@@ -69486,7 +69493,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlcCommunicationOperatorBase",
         "type:ClearVision.Product.Infrastructure.Operators.PlcOperatorParameterContract"
       ],
-      "generationFingerprint": "6EFEF696B1BAD98E2CFFC09435F54D7F8F4AEA2B73B127D8CBB3143A9FD01CB5",
+      "generationFingerprint": "B61DAB8A1BADE2CD0FFA9D08240B564C1DA2A95D30F0DFF272193F2C0C250906",
       "docPath": "算子资料/算子名片/MitsubishiMcCommunication.md"
     },
     {
@@ -69964,6 +69971,13 @@
           "dataType": "Boolean",
           "isRequired": false,
           "description": "本次欧姆龙 FINS/TCP 读写或轮询等待是否成功完成。"
+        },
+        {
+          "name": "Value",
+          "displayName": "解析值",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "读取操作解码后的强类型标量/数组/字符串，或写入操作回显的值。"
         }
       ],
       "parameters": [
@@ -70571,7 +70585,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlcCommunicationOperatorBase",
         "type:ClearVision.Product.Infrastructure.Operators.PlcOperatorParameterContract"
       ],
-      "generationFingerprint": "36AA7EBB77081178CA374FF9AD98AC74A3967C6C08EA898658A35F5BB1EB1EA6",
+      "generationFingerprint": "C71E41226052B88415BAD1B08F18C98D4518B353596CF4ACB7561E19F442AB05",
       "docPath": "算子资料/算子名片/OmronFinsCommunication.md"
     },
     {
@@ -71190,6 +71204,13 @@
           "dataType": "Boolean",
           "isRequired": false,
           "description": "本次西门子 S7 读写或轮询条件等待操作是否成功完成。"
+        },
+        {
+          "name": "Value",
+          "displayName": "解析值",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "读取操作解码后的强类型标量/数组/字符串，或写入操作回显的值。"
         }
       ],
       "parameters": [
@@ -71796,7 +71817,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlcCommunicationOperatorBase",
         "type:ClearVision.Product.Infrastructure.Operators.PlcOperatorParameterContract"
       ],
-      "generationFingerprint": "02323C74B8C103A43AF23E794935ACC0805FFE417AC2620EF3F400D9C853FCF0",
+      "generationFingerprint": "174DEC37E36961FF3BA066B22B7D08E606F2D9FF1C855F325136FEFAFB29FD07",
       "docPath": "算子资料/算子名片/SiemensS7Communication.md"
     },
     {
@@ -72280,7 +72301,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
         "type:ClearVision.Product.Infrastructure.Services.TcpDeviceManager"
       ],
-      "generationFingerprint": "DD195B07D79BC4C6AE63CE8345B308E87DFA4593742D61374C76B5065D0B22E1",
+      "generationFingerprint": "05D7FCDCBE1337955426A419413E71AC0A6F26B0C63118C37CB800E1373640F6",
       "docPath": "算子资料/算子名片/TcpCommunication.md"
     },
     {

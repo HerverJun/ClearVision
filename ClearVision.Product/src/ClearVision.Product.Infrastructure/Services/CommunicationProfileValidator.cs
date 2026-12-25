@@ -120,6 +120,13 @@ public static class CommunicationProfileValidator
                 errors.Add(new AppConfigValidationError($"{path}.host", "PLC 主机地址必须是有效 IP 或主机名。"));
             }
 
+            if (profile.AllowSandboxLiveTest && !LoopbackHostGuard.IsLoopback(host))
+            {
+                errors.Add(new AppConfigValidationError(
+                    $"{path}.allowSandboxLiveTest",
+                    "仅本机回环地址 (127.0.0.1 / localhost / ::1) 允许开启 AI 沙盒虚拟联调。"));
+            }
+
             if (profile.Port is < 1 or > 65535)
             {
                 errors.Add(new AppConfigValidationError($"{path}.port", "PLC 端口必须在 1-65535 之间。"));
