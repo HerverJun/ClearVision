@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, provide } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, provide } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { m } from 'motion-v';
 import { SPRING_SNAPPY } from '@/lib/motion';
@@ -71,14 +71,21 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
   }
 }
 
+watch(
+  () => auth.isAuthenticated,
+  (authed) => {
+    if (authed && !generalStore.loaded && !generalStore.loading) {
+      void generalStore.hydrateFromShell().catch(() => {});
+    }
+  },
+  { immediate: true }
+);
+
 onMounted(() => {
   topbarActionsReady.value = true;
   theme.value = getCurrentTheme();
   window.addEventListener('cv:theme-changed', handleThemeChanged);
   window.addEventListener('keydown', handleGlobalKeydown);
-  if (auth.isAuthenticated && !generalStore.loaded && !generalStore.loading) {
-    void generalStore.hydrateFromShell().catch(() => {});
-  }
 });
 
 onBeforeUnmount(() => {

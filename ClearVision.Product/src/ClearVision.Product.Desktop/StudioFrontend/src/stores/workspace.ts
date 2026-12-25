@@ -305,6 +305,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     saveError.value = null;
     conflictMessage.value = null;
 
+    const resumePreviewNodeId =
+      preview.previewPendingDebounce.value || preview.previewLoading.value
+        ? (preview.previewTargetNodeId.value ?? selectedNode.value?.id ?? null)
+        : null;
+    preview.invalidatePendingPreview();
+
     const startFlowRevision = flowRevision.value;
     const startProjectName = project.name;
     const startProjectDescription = project.description ?? '';
@@ -414,6 +420,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         projectDraft.clear(project.id);
       }
       useProjectsStore().upsertProjectSummary(savedProject);
+
+      if (
+        resumePreviewNodeId &&
+        isSameProject &&
+        !hasConcurrentEdit &&
+        preview.autoPreviewEnabled.value &&
+        selectedNode.value?.id === resumePreviewNodeId
+      ) {
+        void preview.previewNode(resumePreviewNodeId);
+      }
 
       return { revision: nextRevision };
     } catch (error) {

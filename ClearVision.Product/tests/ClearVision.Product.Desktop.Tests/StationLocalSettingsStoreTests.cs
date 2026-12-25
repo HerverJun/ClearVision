@@ -35,4 +35,23 @@ public sealed class StationLocalSettingsStoreTests
             }
         }
     }
+
+    [Fact]
+    public void ResolvePersistedStationIdentity_ShouldPreserveExistingId_WhenInputIsEmpty()
+    {
+        var (stationId, lineName) = StationLocalSettingsStore.ResolvePersistedStationIdentity(
+            inputStationId: "   ",
+            inputLineName: "Line-1",
+            existingStationId: "pc-0c5fa537");
+
+        stationId.Should().Be("pc-0c5fa537");
+        lineName.Should().Be("Line-1");
+
+        var (explicitId, _) = StationLocalSettingsStore.ResolvePersistedStationIdentity(
+            inputStationId: "custom-station-01",
+            inputLineName: null,
+            existingStationId: "pc-0c5fa537");
+
+        explicitId.Should().Be("custom-station-01");
+    }
 }

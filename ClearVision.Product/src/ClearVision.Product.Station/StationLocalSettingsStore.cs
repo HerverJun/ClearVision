@@ -134,6 +134,18 @@ public sealed class StationLocalSettingsStore
         }
     }
 
+    public static (string? StationId, string? LineName) ResolvePersistedStationIdentity(
+        string? inputStationId,
+        string? inputLineName,
+        string? existingStationId)
+    {
+        var normalizedStationId = string.IsNullOrWhiteSpace(inputStationId)
+            ? (string.IsNullOrWhiteSpace(existingStationId) ? null : existingStationId.Trim())
+            : inputStationId.Trim();
+        var normalizedLineName = string.IsNullOrWhiteSpace(inputLineName) ? null : inputLineName.Trim();
+        return (normalizedStationId, normalizedLineName);
+    }
+
     public void UpdateStationIdentity(string? stationId, string? lineName)
     {
         lock (_syncRoot)

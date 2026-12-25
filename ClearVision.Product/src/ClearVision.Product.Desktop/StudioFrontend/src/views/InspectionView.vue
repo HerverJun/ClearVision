@@ -64,22 +64,19 @@ const activeProjectDetail = computed<ProjectDetail | null>(() => {
 function resolveActiveFlowContext(): { flowData: ProjectFlowData | null; expectedProjectRevision: number | null } {
   const pid = selectedProjectId.value;
   if (!pid) return { flowData: null, expectedProjectRevision: null };
-  const draft = workspaceStore.getDraftExportSnapshot();
-  if (draft && draft.project.id === pid) {
-    return {
-      flowData: draft.flow,
-      expectedProjectRevision:
-        workspaceStore.persistenceRevision ??
-        readPersistenceRevision(draft.project as unknown as Record<string, unknown>),
-    };
+  // 仅当工作台存在当前工程的未保存草稿变更时才传 flowData；已保存正式工程走后端 PersistedProject 权威路径。
+  if (workspaceStore.currentProject?.id === pid && workspaceStore.dirty) {
+    const draft = workspaceStore.getDraftExportSnapshot();
+    if (draft && draft.project.id === pid) {
+      return {
+        flowData: draft.flow,
+        expectedProjectRevision:
+          workspaceStore.persistenceRevision ??
+          readPersistenceRevision(draft.project as unknown as Record<string, unknown>),
+      };
+    }
   }
-  const detail = activeProjectDetail.value;
-  return {
-    flowData: detail?.flow ?? null,
-    expectedProjectRevision: detail
-      ? readPersistenceRevision(detail as unknown as Record<string, unknown>)
-      : null,
-  };
+  return { flowData: null, expectedProjectRevision: null };
 }
 
 function readRouteProjectId(): string | null {

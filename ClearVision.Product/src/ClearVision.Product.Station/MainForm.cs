@@ -42,6 +42,8 @@ public sealed class MainForm : Form
     private readonly AntdUI.Button _stopButton;
     private readonly AntdUI.Button _hardwareSettingsButton;
     private readonly AntdUI.Button _studioConnectionButton;
+    private readonly Panel _packageDivider = CreateToolbarDivider();
+    private readonly Panel _runDivider = CreateToolbarDivider();
 
     // Adaptive dashboard layout & cards
     private readonly TableLayoutPanel _dashboardLayout = new();
@@ -73,6 +75,8 @@ public sealed class MainForm : Form
     private RuntimeSiteProfile? _activeSiteProfile;
     private string? _pendingLastRunIdToPersist;
     private DateTimeOffset _lastPersistedRunAtUtc = DateTimeOffset.MinValue;
+    private bool _stationIdentityDirtyByUser;
+    private bool _suppressIdentityEvents;
 
     public MainForm(
         RuntimeHost runtimeHost,
@@ -100,22 +104,25 @@ public sealed class MainForm : Form
         StationTheme.InitializeApplication();
 
         Text = "ClearVision 工作站";
-        Width = 1360;
-        Height = 880;
+        var initialSize = ComputeInitialWindowSize(DeviceDpi, Screen.PrimaryScreen?.WorkingArea);
+        Width = initialSize.Width;
+        Height = initialSize.Height;
         MinimumSize = new Size(1120, 720);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         StationTheme.ConfigureWindowChrome(this, StationTheme.Surface);
 
-        _loadPackageButton = StationTheme.CreateButton("加载运行包", AntdUI.TTypeMini.Default, async (_, _) => await LoadPackageFromPickerAsync());
-        _loadLastGoodButton = StationTheme.CreateButton("上次可用", AntdUI.TTypeMini.Default, async (_, _) => await LoadLastGoodPackageAsync(), ghost: true);
-        _chooseImageButton = StationTheme.CreateButton("选择图片", AntdUI.TTypeMini.Default, (_, _) => ChooseImage());
-        _runSingleButton = StationTheme.CreateButton("单张测试", AntdUI.TTypeMini.Default, async (_, _) => await RunSingleAsync());
-        _chooseFolderButton = StationTheme.CreateButton("选择目录", AntdUI.TTypeMini.Default, (_, _) => ChooseFolder(), ghost: true);
-        _runFolderButton = StationTheme.CreateButton("启动系统", AntdUI.TTypeMini.Primary, async (_, _) => await RunFolderAsync());
-        _stopButton = StationTheme.CreateButton("停止", AntdUI.TTypeMini.Error, async (_, _) => await StopAsync());
-        _hardwareSettingsButton = StationTheme.CreateButton("现场设置", AntdUI.TTypeMini.Default, (_, _) => ShowHardwareSettingsDialog(), ghost: true);
-        _studioConnectionButton = StationTheme.CreateButton("Studio 连接", AntdUI.TTypeMini.Default, (_, _) => ShowStudioConnectionDialog(), ghost: true);
+        var toolbarPad = new Padding(7, 0, 7, 0);
+        var toolbarMargin = new Padding(0, 0, 4, 0);
+        _loadPackageButton = StationTheme.CreateButton("加载运行包", AntdUI.TTypeMini.Default, async (_, _) => await LoadPackageFromPickerAsync(), padding: toolbarPad, margin: toolbarMargin);
+        _loadLastGoodButton = StationTheme.CreateButton("上次可用", AntdUI.TTypeMini.Default, async (_, _) => await LoadLastGoodPackageAsync(), ghost: true, padding: toolbarPad, margin: toolbarMargin);
+        _chooseImageButton = StationTheme.CreateButton("选择图片", AntdUI.TTypeMini.Default, (_, _) => ChooseImage(), padding: toolbarPad, margin: toolbarMargin);
+        _runSingleButton = StationTheme.CreateButton("单张测试", AntdUI.TTypeMini.Default, async (_, _) => await RunSingleAsync(), padding: toolbarPad, margin: toolbarMargin);
+        _chooseFolderButton = StationTheme.CreateButton("选择目录", AntdUI.TTypeMini.Default, (_, _) => ChooseFolder(), ghost: true, padding: toolbarPad, margin: toolbarMargin);
+        _runFolderButton = StationTheme.CreateButton("启动系统", AntdUI.TTypeMini.Primary, async (_, _) => await RunFolderAsync(), padding: toolbarPad, margin: toolbarMargin);
+        _stopButton = StationTheme.CreateButton("停止", AntdUI.TTypeMini.Error, async (_, _) => await StopAsync(), padding: toolbarPad, margin: toolbarMargin);
+        _hardwareSettingsButton = StationTheme.CreateButton("现场设置", AntdUI.TTypeMini.Default, (_, _) => ShowHardwareSettingsDialog(), ghost: true, padding: toolbarPad, margin: toolbarMargin);
+        _studioConnectionButton = StationTheme.CreateButton("Studio 连接", AntdUI.TTypeMini.Default, (_, _) => ShowStudioConnectionDialog(), ghost: true, padding: toolbarPad, margin: new Padding(0));
 
         _stationIdInput = StationTheme.CreateInput("工位编号", height: 24);
         _lineNameInput = StationTheme.CreateInput("产线名称", height: 24);
@@ -178,7 +185,7 @@ public sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             BackColor = StationTheme.Surface,
-            Padding = new Padding(14, 0, 14, 0),
+            Padding = new Padding(10, 0, 10, 0),
             Margin = new Padding(0)
         };
 
@@ -210,7 +217,7 @@ public sealed class MainForm : Form
             WrapContents = false,
             Anchor = AnchorStyles.Left,
             BackColor = Color.Transparent,
-            Margin = new Padding(0, 0, 14, 0)
+            Margin = new Padding(0, 0, 8, 0)
         };
         var brandDot = new Panel
         {
@@ -239,10 +246,10 @@ public sealed class MainForm : Form
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
-        leftActions.Controls.Add(CreateToolbarDivider());
+        leftActions.Controls.Add(_packageDivider);
         leftActions.Controls.Add(_loadPackageButton);
         leftActions.Controls.Add(_loadLastGoodButton);
-        leftActions.Controls.Add(CreateToolbarDivider());
+        leftActions.Controls.Add(_runDivider);
         leftActions.Controls.Add(_chooseImageButton);
         leftActions.Controls.Add(_runSingleButton);
         leftActions.Controls.Add(_chooseFolderButton);
@@ -370,11 +377,25 @@ public sealed class MainForm : Form
         _stationIdInput.Width = 108;
         _stationIdInput.Font = StationTheme.CaptionFont;
         _stationIdInput.Margin = new Padding(4, 0, 10, 0);
+        _stationIdInput.TextChanged += (_, _) =>
+        {
+            if (!_suppressIdentityEvents)
+            {
+                _stationIdentityDirtyByUser = true;
+            }
+        };
         _stationIdInput.Leave += (_, _) => PersistStationIdentity();
 
         _lineNameInput.Width = 108;
         _lineNameInput.Font = StationTheme.CaptionFont;
         _lineNameInput.Margin = new Padding(4, 0, 12, 0);
+        _lineNameInput.TextChanged += (_, _) =>
+        {
+            if (!_suppressIdentityEvents)
+            {
+                _stationIdentityDirtyByUser = true;
+            }
+        };
         _lineNameInput.Leave += (_, _) => PersistStationIdentity();
 
         var idLbl = StationTheme.CreateMutedLabel("工位");
@@ -494,6 +515,7 @@ public sealed class MainForm : Form
 
             _loadPackageButton.Visible = nextPlan.AllowLocalPackagePicker;
             _loadLastGoodButton.Visible = nextPlan.AllowLocalPackagePicker;
+            _packageDivider.Visible = nextPlan.AllowLocalPackagePicker;
             _hardwareSettingsButton.Visible = nextPlan.AllowHardwareSettings;
 
             // Show/subdue offline test buttons according to package mode & policy
@@ -516,8 +538,7 @@ public sealed class MainForm : Form
     private void LoadSettings()
     {
         var settings = _settingsStore.Current;
-        _stationIdInput.Text = settings.StationId ?? string.Empty;
-        _lineNameInput.Text = settings.LineName ?? string.Empty;
+        SyncStationIdentityInputsFromStore(settings);
 
         if (settings.LastUnexpectedExitAtUtc.HasValue)
         {
@@ -986,6 +1007,11 @@ public sealed class MainForm : Form
             _stationHubClient.IsConnected ? "Studio 已连接" : "Studio 未连接",
             _stationHubClient.IsConnected ? AntdUI.TState.Success : AntdUI.TState.Default,
             _stationHubClient.IsConnected ? StationTheme.Ok : StationTheme.TextSecondary);
+
+        if (!_stationIdentityDirtyByUser && !_stationIdInput.Focused && !_lineNameInput.Focused)
+        {
+            SyncStationIdentityInputsFromStore(_settingsStore.Current);
+        }
     }
 
     private void UpdateButtonStates()
@@ -1187,9 +1213,57 @@ public sealed class MainForm : Form
         RefreshHeaderCards();
     }
 
+    private void SyncStationIdentityInputsFromStore(StationLocalSettings settings)
+    {
+        var expectedStationId = settings.StationId ?? string.Empty;
+        var expectedLineName = settings.LineName ?? string.Empty;
+        if (string.Equals(_stationIdInput.Text, expectedStationId, StringComparison.Ordinal) &&
+            string.Equals(_lineNameInput.Text, expectedLineName, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _suppressIdentityEvents = true;
+        try
+        {
+            _stationIdInput.Text = expectedStationId;
+            _lineNameInput.Text = expectedLineName;
+            _stationIdentityDirtyByUser = false;
+        }
+        finally
+        {
+            _suppressIdentityEvents = false;
+        }
+    }
+
+    internal static Size ComputeInitialWindowSize(int deviceDpi, Rectangle? workingArea)
+    {
+        var scale = deviceDpi > 96 ? Math.Min(deviceDpi / 96f, 1.25f) : 1f;
+        var targetWidth = (int)Math.Round(1360 * scale);
+        var targetHeight = (int)Math.Round(880 * scale);
+        if (workingArea is { Width: > 0, Height: > 0 } area)
+        {
+            targetWidth = Math.Min(targetWidth, Math.Max(1120, area.Width - 40));
+            targetHeight = Math.Min(targetHeight, Math.Max(720, area.Height - 40));
+        }
+
+        return new Size(targetWidth, targetHeight);
+    }
+
     private void PersistStationIdentity()
     {
-        _settingsStore.UpdateStationIdentity(_stationIdInput.Text, _lineNameInput.Text);
+        if (!_stationIdentityDirtyByUser)
+        {
+            return;
+        }
+
+        var existing = _settingsStore.Current;
+        var (stationId, lineName) = StationLocalSettingsStore.ResolvePersistedStationIdentity(
+            _stationIdInput.Text,
+            _lineNameInput.Text,
+            existing.StationId);
+        _settingsStore.UpdateStationIdentity(stationId, lineName);
+        SyncStationIdentityInputsFromStore(_settingsStore.Current);
     }
 
     private void ScheduleLastRunPersist(string runId)
@@ -1272,7 +1346,7 @@ public sealed class MainForm : Form
             Width = 1,
             Height = 20,
             BackColor = StationTheme.Border,
-            Margin = new Padding(4, 6, 10, 0)
+            Margin = new Padding(2, 6, 6, 0)
         };
     }
 

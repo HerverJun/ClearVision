@@ -352,3 +352,27 @@ export const buildTestPackageCommandPayload = (
   sha256: pkg.sha256,
   downloadUrl: `/api/station-packages/${encodeURIComponent(pkg.packageId)}/download`,
 });
+
+export interface StationDiagnosticsDownloadInfo {
+  apiPath: string;
+  fileName: string;
+}
+
+export function extractStationDiagnosticsDownload(
+  resultMessage: string | null | undefined
+): StationDiagnosticsDownloadInfo | null {
+  if (!resultMessage) return null;
+  const match = resultMessage.match(/studioDownloadUrl=(\/api\/stations\/[^\s,;]+?\.zip)(?=[\s.,;]|$)/i);
+  if (!match?.[1]) return null;
+  const fullPath = match[1];
+  if (!fullPath.includes('/diagnostics/logs/') || fullPath.includes('..')) return null;
+  const apiPath = fullPath.replace(/^\/api/i, '');
+  const rawName = fullPath.slice(fullPath.lastIndexOf('/') + 1);
+  let fileName = rawName;
+  try {
+    fileName = decodeURIComponent(rawName);
+  } catch {
+    fileName = rawName;
+  }
+  return fileName ? { apiPath, fileName } : null;
+}
