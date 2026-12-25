@@ -282,7 +282,7 @@ public sealed partial class AgentV2FlowDraftBuilder
             }
         }
 
-        // 原子校验阶段 3：在克隆流程上运行静态检查，若参数修改导致已连输出端口失效（STRUCT_006）则拒绝落盘
+        // 原子校验阶段 3：在克隆流程上运行静态检查，若参数修改导致已连输出端口失效（STRUCT_006）或产生无守护写操作（SAFETY_001）则拒绝落盘
         var probeFlow = ExecutionFlowIdentity.CloneFlow(sessionState.CurrentFlow);
         var probeOp = probeFlow.Operators.FirstOrDefault(o => o.Id == nodeId);
         if (probeOp != null)
@@ -294,10 +294,12 @@ public sealed partial class AgentV2FlowDraftBuilder
 
             var lintErrors = new List<string>();
             RunFlowLint(probeFlow, sessionState.NodeIdToAlias, lintErrors, [], blockOnStructuralErrors: true);
-            var portCompatErrors = lintErrors.Where(e => e.Contains("STRUCT_006", StringComparison.OrdinalIgnoreCase)).ToList();
-            if (portCompatErrors.Count > 0)
+            var blockingPatchErrors = lintErrors.Where(e =>
+                e.Contains("STRUCT_006", StringComparison.OrdinalIgnoreCase) ||
+                e.Contains("SAFETY_001", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (blockingPatchErrors.Count > 0)
             {
-                errors.AddRange(portCompatErrors);
+                errors.AddRange(blockingPatchErrors);
                 return (false, changes, errors, warnings);
             }
         }

@@ -18,7 +18,7 @@ public sealed partial class HardwareSettingsDialog : Form
     private static readonly string[] TcpEncodings =
         [TcpCommunicationProfile.EncodingUtf8, TcpCommunicationProfile.EncodingAscii, TcpCommunicationProfile.EncodingGbk, TcpCommunicationProfile.EncodingHex];
     private static readonly string[] TcpFrameModes =
-        [TcpCommunicationProfile.FrameModeRaw, TcpCommunicationProfile.FrameModeLine, TcpCommunicationProfile.FrameModeFixedLength];
+        [TcpCommunicationProfile.FrameModeRaw, TcpCommunicationProfile.FrameModeLine, TcpCommunicationProfile.FrameModeFixedLength, TcpCommunicationProfile.FrameModeDelimiter];
     private static readonly string[] TcpLineEndings =
         [TcpCommunicationProfile.LineEndingNone, TcpCommunicationProfile.LineEndingCr, TcpCommunicationProfile.LineEndingLf, TcpCommunicationProfile.LineEndingCrlf];
     private static readonly string[] SerialStopBitsOptions = ["One", "OnePointFive", "Two"];
@@ -87,6 +87,8 @@ public sealed partial class HardwareSettingsDialog : Form
     private readonly AntdUI.Select _tcpFrameModeCombo = StationTheme.CreateSelect(TcpFrameModes);
     private readonly AntdUI.Select _tcpLineEndingCombo = StationTheme.CreateSelect(TcpLineEndings);
     private readonly AntdUI.InputNumber _tcpFixedLengthInput = StationTheme.CreateNumberInput(0, TcpCommunicationProfile.MaxFrameBytes, 0, 0);
+    private readonly AntdUI.Input _tcpDelimiterTextBox = StationTheme.CreateInput("例如 \\r\\n 或 ;");
+    private readonly AntdUI.Checkbox _tcpStripDelimiterCheckBox = StationTheme.CreateCheckbox("剥离分隔符", true);
     private readonly AntdUI.InputNumber _tcpTimeoutInput = StationTheme.CreateNumberInput(
         TcpCommunicationProfile.MinTimeoutMs, TcpCommunicationProfile.MaxTimeoutMs, TcpCommunicationProfile.DefaultTimeoutMs, 0);
     private readonly AntdUI.Checkbox _tcpKeepAliveCheckBox = StationTheme.CreateCheckbox("KeepAlive", true);

@@ -840,4 +840,44 @@ public sealed class AgentV2DeviceAndTopologyTests
             TryDeleteDir(tempDir);
         }
     }
+
+    [Fact]
+    public void PatchNodeParameters_ConvertingUnguardedPlcReadToWrite_ShouldBeBlockedBySafety001AndPreserveOriginalParam()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var (tools, state, _, cameraManager, _) = CreateHarness(tempDir);
+            using var cameraScope = cameraManager;
+
+            // 先建一个合法的无前置守护只读 PLC 节点（plc-mb-1 地址 100 同时授权读和写）
+            var nodesJson = """
+                [
+                  {"alias":"plc_node","operatorType":"ModbusCommunication","parameters":{"ProfileId":"plc-mb-1","FunctionCode":"ReadHolding","RegisterAddress":100}},
+                  {"alias":"acq","operatorType":"ImageAcquisition"}
+                ]
+                """;
+            using (var setDoc = JsonDocument.Parse(tools.SetFlowDraft(nodesJson, "[]")))
+            {
+                setDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue(setDoc.RootElement.GetRawText());
+            }
+
+            // 尝试通过 PatchNodeParameters 把它改成无守护的 WriteSingle，应触发 SAFETY_001 强阻断并保留原 ReadHolding
+            using (var patchDoc = JsonDocument.Parse(tools.PatchNodeParameters(
+                "plc_node",
+                """{"FunctionCode":"WriteSingle","WriteValue":"1"}""")))
+            {
+                patchDoc.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+                var errs = patchDoc.RootElement.GetProperty("errors").EnumerateArray().Select(e => e.GetString()).ToList();
+                errs.Should().Contain(e => e != null && e.Contains("SAFETY_001"));
+            }
+
+            var plcOp = state.CurrentFlow!.Operators.Single(o => o.Id == state.AliasToNodeId["plc_node"]);
+            plcOp.Parameters.Single(p => p.Name == "FunctionCode").GetValue()?.ToString().Should().Be("ReadHolding");
+        }
+        finally
+        {
+            TryDeleteDir(tempDir);
+        }
+    }
 }
