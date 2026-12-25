@@ -377,220 +377,365 @@ public sealed class AgentV2SandboxRunner
             }
         }
 
-        // 4. 阶段 A：按拓扑序执行前置读/触发节点（无非通讯上游依赖），并将输出注入紧随下游的 operatorInitialInputs
+        // 4. 按真实 DAG 依赖波次执行被接管的通讯/触发节点与普通视觉/分支/格式化节点：
+        //    - 纯视觉或标准“前置通讯 -> 主视觉 -> 后置通讯”依然只调用 1 次主图引擎；
+        //    - 静态响应型通讯（如 Tcp SendAndReceive("PING") -> ConditionalBranch）与交错依赖（视觉 -> Tcp -> 分支 -> Modbus）
+        //      均严格按依赖顺序执行并跨波次传递输出，彻底消除消费者缺输入断流。
         var communicationSimulations = new List<AgentV2CommunicationSimulationRecord>();
         var commExecRecordsById = new Dictionary<Guid, CommNodeExecutionResult>();
         var nodeOutputsById = new Dictionary<Guid, Dictionary<string, object>>();
-        var phaseAExecutedIds = new HashSet<Guid>();
+        var mainNodeSucceededById = new Dictionary<Guid, bool>();
         var commNodeSucceededById = new Dictionary<Guid, bool>();
+        var skippedBranchNodeIds = new HashSet<Guid>();
+        var allDebugOperatorResults = new List<OperatorDebugResult>();
+        var allWaveErrors = new List<string>();
         long totalCommElapsedMs = 0;
+        long totalMainElapsedMs = 0;
+        var anyMainWaveFailed = false;
+        var mainWaveIndex = 0;
 
-        foreach (var origOp in topoOrder)
+        var remainingNormalIds = new HashSet<Guid>(
+            clonedFlow.Operators
+                .Where(op => op.IsEnabled && activeScopeIds.Contains(op.Id))
+                .Select(op => op.Id));
+        var remainingCommIds = new HashSet<Guid>(
+            managedCommOriginalOps.Keys.Where(activeScopeIds.Contains));
+
+        while (remainingCommIds.Count > 0 || remainingNormalIds.Count > 0)
         {
-            if (!activeScopeIds.Contains(origOp.Id) || !managedCommOriginalOps.ContainsKey(origOp.Id))
+            // 4a. 执行当前全部依赖已就绪的被接管通讯/触发节点（含静态 SendAndReceive / 读触发 / 依赖前序普通节点的通讯）
+            var executedAnyCommInPass = true;
+            while (executedAnyCommInPass && remainingCommIds.Count > 0)
             {
-                continue;
-            }
-
-            if (!AgentV2CommunicationDryRunner.IsReadLikeCommunicationOrTrigger(origOp))
-            {
-                continue;
-            }
-
-            var incoming = incomingByTargetId.GetValueOrDefault(origOp.Id);
-            if (incoming is { Count: > 0 } && !incoming.All(c => phaseAExecutedIds.Contains(c.SourceOperatorId)))
-            {
-                continue;
-            }
-
-            var alias = sessionState.GetNodeAlias(origOp.Id);
-            var inputs = PrepareCommunicationInputs(origOp, incomingByTargetId, originalOpsById, nodeOutputsById);
-            var commExec = await ExecuteCommunicationNodeAsync(
-                origOp,
-                alias,
-                inputs,
-                mockIoInputs,
-                liveTestVirtualDevices,
-                cancellationToken);
-
-            totalCommElapsedMs += commExec.ExecutionTimeMs;
-            communicationSimulations.Add(commExec.Record);
-            commExecRecordsById[origOp.Id] = commExec;
-            phaseAExecutedIds.Add(origOp.Id);
-            commNodeSucceededById[origOp.Id] = commExec.Record.IsSuccess;
-
-            if (!commExec.Record.IsSuccess)
-            {
-                var phaseASummaries = topoOrder
-                    .Where(op => commExecRecordsById.ContainsKey(op.Id))
-                    .Select(op =>
+                executedAnyCommInPass = false;
+                foreach (var origOp in topoOrder)
+                {
+                    if (!remainingCommIds.Contains(origOp.Id))
                     {
-                        var exec = commExecRecordsById[op.Id];
-                        return new AgentV2NodeRunSummary(
-                            sessionState.GetNodeAlias(op.Id),
-                            op.Id,
-                            op.Name,
-                            op.Type,
-                            exec.Record.IsSuccess,
-                            exec.ExecutionTimeMs,
-                            exec.Record.ErrorMessage,
-                            SanitizeOutputs(exec.Outputs));
-                    })
-                    .ToList();
+                        continue;
+                    }
 
-                var failMsg = $"前置通讯节点 {commExec.Record.NodeName}({commExec.Record.NodeAlias}) 执行失败: {commExec.Record.ErrorMessage ?? "未知错误"}";
-                var failedRecord = new AgentV2SandboxRunRecord(
-                    runIndex,
-                    fullImagePath,
-                    false,
-                    totalCommElapsedMs,
-                    failMsg,
-                    skippedSideEffectNodes,
-                    phaseASummaries,
-                    [],
-                    recordedNodeSampleIds.Count > 0 ? recordedNodeSampleIds : null,
-                    communicationSimulations);
-                sessionState.RecordRun(failedRecord);
-                return failedRecord;
+                    var incoming = incomingByTargetId.GetValueOrDefault(origOp.Id);
+                    var hasPendingUpstream = incoming is { Count: > 0 } && incoming.Any(c =>
+                        remainingNormalIds.Contains(c.SourceOperatorId) ||
+                        remainingCommIds.Contains(c.SourceOperatorId));
+                    if (hasPendingUpstream)
+                    {
+                        continue;
+                    }
+
+                    remainingCommIds.Remove(origOp.Id);
+                    executedAnyCommInPass = true;
+
+                    var branchStatus = EvaluatePostCommUpstreamStatus(
+                        incoming,
+                        activeScopeIds,
+                        originalOpsById,
+                        managedCommOriginalOps,
+                        mainNodeSucceededById,
+                        commNodeSucceededById,
+                        skippedBranchNodeIds,
+                        nodeOutputsById,
+                        !anyMainWaveFailed);
+
+                    if (branchStatus == PostCommUpstreamStatus.UpstreamFailedOrNotExecuted)
+                    {
+                        continue;
+                    }
+
+                    var alias = sessionState.GetNodeAlias(origOp.Id);
+                    if (branchStatus == PostCommUpstreamStatus.SkippedBranch)
+                    {
+                        var skippedRecord = CreateSkippedBranchRecord(origOp, alias);
+                        communicationSimulations.Add(skippedRecord);
+                        commExecRecordsById[origOp.Id] = new CommNodeExecutionResult(skippedRecord, Outputs: null, ExecutionTimeMs: 0);
+                        skippedBranchNodeIds.Add(origOp.Id);
+                        commNodeSucceededById[origOp.Id] = true;
+                        continue;
+                    }
+
+                    var inputs = PrepareCommunicationInputs(origOp, incomingByTargetId, originalOpsById, nodeOutputsById);
+                    var commExec = await ExecuteCommunicationNodeAsync(
+                        origOp,
+                        alias,
+                        inputs,
+                        mockIoInputs,
+                        liveTestVirtualDevices,
+                        cancellationToken);
+
+                    totalCommElapsedMs += commExec.ExecutionTimeMs;
+                    communicationSimulations.Add(commExec.Record);
+                    commExecRecordsById[origOp.Id] = commExec;
+                    commNodeSucceededById[origOp.Id] = commExec.Record.IsSuccess;
+
+                    if (!commExec.Record.IsSuccess)
+                    {
+                        // 若尚未运行任何主图波次且前置通讯失败，直接短路返回，避免空跑无意义主图
+                        if (mainWaveIndex == 0 && remainingNormalIds.Count > 0 && HasConsumersInSet(origOp.Id, outgoingBySourceId, remainingNormalIds))
+                        {
+                            var phaseASummaries = topoOrder
+                                .Where(op => commExecRecordsById.ContainsKey(op.Id))
+                                .Select(op =>
+                                {
+                                    var exec = commExecRecordsById[op.Id];
+                                    return new AgentV2NodeRunSummary(
+                                        sessionState.GetNodeAlias(op.Id),
+                                        op.Id,
+                                        op.Name,
+                                        op.Type,
+                                        exec.Record.IsSuccess,
+                                        exec.ExecutionTimeMs,
+                                        exec.Record.ErrorMessage,
+                                        SanitizeOutputs(exec.Outputs));
+                                })
+                                .ToList();
+
+                            var failMsg = $"前置通讯节点 {commExec.Record.NodeName}({commExec.Record.NodeAlias}) 执行失败: {commExec.Record.ErrorMessage ?? "未知错误"}";
+                            var failedRecord = new AgentV2SandboxRunRecord(
+                                runIndex,
+                                fullImagePath,
+                                false,
+                                totalCommElapsedMs,
+                                failMsg,
+                                skippedSideEffectNodes,
+                                phaseASummaries,
+                                [],
+                                recordedNodeSampleIds.Count > 0 ? recordedNodeSampleIds : null,
+                                communicationSimulations);
+                            sessionState.RecordRun(failedRecord);
+                            return failedRecord;
+                        }
+
+                        continue;
+                    }
+
+                    if (commExec.Outputs != null)
+                    {
+                        nodeOutputsById[origOp.Id] = commExec.Outputs;
+                        PropagatePhaseAOutputsToInitialInputs(
+                            origOp,
+                            commExec.Outputs,
+                            outgoingBySourceId,
+                            originalOpsById,
+                            operatorInitialInputs);
+                    }
+                }
             }
 
-            if (commExec.Outputs != null)
+            if (remainingNormalIds.Count == 0)
             {
-                nodeOutputsById[origOp.Id] = commExec.Outputs;
-                PropagatePhaseAOutputsToInitialInputs(
-                    origOp,
-                    commExec.Outputs,
-                    outgoingBySourceId,
+                break;
+            }
+
+            // 4b. 收集本波可立即执行的普通节点（不依赖任何尚未执行的被接管通讯节点）
+            var waveNormalIds = new HashSet<Guid>();
+            var deferredNormalIds = new HashSet<Guid>();
+            foreach (var origOp in topoOrder)
+            {
+                if (!remainingNormalIds.Contains(origOp.Id))
+                {
+                    continue;
+                }
+
+                var incoming = incomingByTargetId.GetValueOrDefault(origOp.Id);
+                var blockedByPending = incoming is { Count: > 0 } && incoming.Any(c =>
+                    remainingCommIds.Contains(c.SourceOperatorId) ||
+                    deferredNormalIds.Contains(c.SourceOperatorId));
+                if (blockedByPending)
+                {
+                    deferredNormalIds.Add(origOp.Id);
+                    continue;
+                }
+
+                // 仅对跨波次（已完成）前驱检查分支跳过/失败状态；同波次前驱由当前主图波次内部流转
+                var sameWaveIncoming = incoming?.Where(c => waveNormalIds.Contains(c.SourceOperatorId)).ToList();
+                var crossWaveIncoming = incoming?.Where(c => !waveNormalIds.Contains(c.SourceOperatorId)).ToList();
+                if (crossWaveIncoming is { Count: > 0 })
+                {
+                    var upstreamStatus = EvaluatePostCommUpstreamStatus(
+                        crossWaveIncoming,
+                        activeScopeIds,
+                        originalOpsById,
+                        managedCommOriginalOps,
+                        mainNodeSucceededById,
+                        commNodeSucceededById,
+                        skippedBranchNodeIds,
+                        nodeOutputsById,
+                        mainGraphSucceeded: true);
+                    if (upstreamStatus == PostCommUpstreamStatus.SkippedBranch &&
+                        (sameWaveIncoming == null || sameWaveIncoming.Count == 0))
+                    {
+                        skippedBranchNodeIds.Add(origOp.Id);
+                        mainNodeSucceededById[origOp.Id] = true;
+                        remainingNormalIds.Remove(origOp.Id);
+                        continue;
+                    }
+
+                    if (upstreamStatus == PostCommUpstreamStatus.UpstreamFailedOrNotExecuted)
+                    {
+                        mainNodeSucceededById[origOp.Id] = false;
+                        remainingNormalIds.Remove(origOp.Id);
+                        continue;
+                    }
+                }
+
+                waveNormalIds.Add(origOp.Id);
+            }
+
+            if (waveNormalIds.Count == 0)
+            {
+                if (remainingCommIds.Count == 0)
+                {
+                    break;
+                }
+
+                continue;
+            }
+
+            var isSingleCompleteWave = mainWaveIndex == 0 && deferredNormalIds.Count == 0 && skippedBranchNodeIds.Count == 0;
+            var waveFlow = isSingleCompleteWave
+                ? clonedFlow
+                : BuildNormalWaveFlow(clonedFlow, waveNormalIds);
+
+            if (!isSingleCompleteWave)
+            {
+                // 将前面波次普通节点与通讯节点的输出按连线预灌入本波节点，支撑跨波次依赖（如 视觉 -> Tcp -> ConditionalBranch）
+                PropagateCompletedOutputsToWaveInitialInputs(
+                    waveNormalIds,
+                    incomingByTargetId,
                     originalOpsById,
+                    nodeOutputsById,
                     operatorInitialInputs);
             }
-        }
 
-        // 5. 阶段 B：执行主图纯视觉 + 判定 + 分支 + 格式化
-        var debugOptions = new DebugOptions
-        {
-            DebugSessionId = Guid.NewGuid(),
-            EnableIntermediateCache = false,
-            BreakAtOperatorId = stopAtNodeId,
-            ImageFormat = ".png",
-            OperatorInitialInputs = operatorInitialInputs.Count > 0 ? operatorInitialInputs : null
-        };
-
-        var snapshot = new ExecutionSnapshot(
-            projectId: clonedFlow.Id != Guid.Empty ? clonedFlow.Id : debugOptions.DebugSessionId,
-            flow: clonedFlow,
-            persistenceRevision: 0,
-            source: ExecutionSnapshotSource.SandboxDraft,
-            runMode: ExecutionRunMode.Debug,
-            sessionId: debugOptions.DebugSessionId);
-
-        FlowDebugExecutionResult debugResult;
-        try
-        {
-            debugResult = await _executionService.ExecuteDebugWithSnapshotAsync(
-                snapshot,
-                debugOptions,
-                inputData,
-                cancellationToken: cancellationToken);
-        }
-        finally
-        {
-            await _executionService.ClearDebugCacheAsync(debugOptions.DebugSessionId);
-        }
-
-        // 收集主图节点执行状态与输出（不覆盖阶段 A 已记录的被接管通讯节点输出）
-        var mainNodeSucceededById = new Dictionary<Guid, bool>();
-        foreach (var nodeDebug in debugResult.DebugOperatorResults)
-        {
-            if (managedCommOriginalOps.ContainsKey(nodeDebug.OperatorId))
+            var waveStopAtId = stopAtNodeId.HasValue && waveNormalIds.Contains(stopAtNodeId.Value)
+                ? stopAtNodeId
+                : null;
+            var debugOptions = new DebugOptions
             {
-                continue;
+                DebugSessionId = Guid.NewGuid(),
+                EnableIntermediateCache = false,
+                BreakAtOperatorId = waveStopAtId,
+                ImageFormat = ".png",
+                OperatorInitialInputs = operatorInitialInputs.Count > 0 ? operatorInitialInputs : null
+            };
+
+            var snapshot = new ExecutionSnapshot(
+                projectId: waveFlow.Id != Guid.Empty ? waveFlow.Id : debugOptions.DebugSessionId,
+                flow: waveFlow,
+                persistenceRevision: 0,
+                source: ExecutionSnapshotSource.SandboxDraft,
+                runMode: ExecutionRunMode.Debug,
+                sessionId: debugOptions.DebugSessionId);
+
+            FlowDebugExecutionResult waveDebugResult;
+            try
+            {
+                waveDebugResult = await _executionService.ExecuteDebugWithSnapshotAsync(
+                    snapshot,
+                    debugOptions,
+                    inputData,
+                    cancellationToken: cancellationToken);
+            }
+            finally
+            {
+                await _executionService.ClearDebugCacheAsync(debugOptions.DebugSessionId);
             }
 
-            mainNodeSucceededById[nodeDebug.OperatorId] = nodeDebug.IsSuccess;
-            var rawOutputs = nodeDebug.OutputData is { Count: > 0 }
-                ? nodeDebug.OutputData
-                : nodeDebug.OutputSnapshot;
-            if (rawOutputs != null)
+            mainWaveIndex++;
+            totalMainElapsedMs += waveDebugResult.ExecutionTimeMs;
+            if (!waveDebugResult.IsSuccess)
             {
-                nodeOutputsById[nodeDebug.OperatorId] = rawOutputs;
-            }
-        }
-
-        // 6. 阶段 C：按拓扑序执行剩余后置通讯/触发节点（识别 ConditionalBranch 未命中分支与双轨 DryRun/VirtualLive）
-        var skippedBranchNodeIds = new HashSet<Guid>();
-        foreach (var origOp in topoOrder)
-        {
-            if (!activeScopeIds.Contains(origOp.Id) ||
-                !managedCommOriginalOps.ContainsKey(origOp.Id) ||
-                phaseAExecutedIds.Contains(origOp.Id))
-            {
-                continue;
+                anyMainWaveFailed = true;
+                if (!string.IsNullOrWhiteSpace(waveDebugResult.ErrorMessage))
+                {
+                    allWaveErrors.Add(waveDebugResult.ErrorMessage);
+                }
             }
 
-            var incoming = incomingByTargetId.GetValueOrDefault(origOp.Id);
-            var branchStatus = EvaluatePostCommUpstreamStatus(
-                incoming,
-                activeScopeIds,
-                originalOpsById,
-                managedCommOriginalOps,
-                mainNodeSucceededById,
-                commNodeSucceededById,
-                skippedBranchNodeIds,
-                nodeOutputsById,
-                debugResult.IsSuccess);
-
-            if (branchStatus == PostCommUpstreamStatus.UpstreamFailedOrNotExecuted)
+            var waveExecutedIds = new HashSet<Guid>();
+            foreach (var nodeDebug in waveDebugResult.DebugOperatorResults)
             {
-                continue;
+                if (!isSingleCompleteWave && !waveNormalIds.Contains(nodeDebug.OperatorId))
+                {
+                    continue;
+                }
+
+                allDebugOperatorResults.Add(nodeDebug);
+                if (managedCommOriginalOps.ContainsKey(nodeDebug.OperatorId))
+                {
+                    continue;
+                }
+
+                waveExecutedIds.Add(nodeDebug.OperatorId);
+                mainNodeSucceededById[nodeDebug.OperatorId] = nodeDebug.IsSuccess;
+                var rawOutputs = nodeDebug.OutputData is { Count: > 0 }
+                    ? nodeDebug.OutputData
+                    : nodeDebug.OutputSnapshot;
+                if (rawOutputs != null)
+                {
+                    nodeOutputsById[nodeDebug.OperatorId] = rawOutputs;
+                }
             }
 
-            var alias = sessionState.GetNodeAlias(origOp.Id);
-            if (branchStatus == PostCommUpstreamStatus.SkippedBranch)
+            // 本波成功结束但未出现在 DebugOperatorResults 中的节点，若因波内条件分支未命中而被短路跳过，按拓扑序补标 skippedBranchNodeIds
+            if (waveDebugResult.IsSuccess)
             {
-                var skippedRecord = CreateSkippedBranchRecord(origOp, alias);
-                communicationSimulations.Add(skippedRecord);
-                commExecRecordsById[origOp.Id] = new CommNodeExecutionResult(skippedRecord, Outputs: null, ExecutionTimeMs: 0);
-                skippedBranchNodeIds.Add(origOp.Id);
-                commNodeSucceededById[origOp.Id] = true;
-                continue;
+                foreach (var origOp in topoOrder)
+                {
+                    if (!waveNormalIds.Contains(origOp.Id) || waveExecutedIds.Contains(origOp.Id))
+                    {
+                        continue;
+                    }
+
+                    var status = EvaluatePostCommUpstreamStatus(
+                        incomingByTargetId.GetValueOrDefault(origOp.Id),
+                        activeScopeIds,
+                        originalOpsById,
+                        managedCommOriginalOps,
+                        mainNodeSucceededById,
+                        commNodeSucceededById,
+                        skippedBranchNodeIds,
+                        nodeOutputsById,
+                        mainGraphSucceeded: true);
+                    if (status == PostCommUpstreamStatus.SkippedBranch)
+                    {
+                        skippedBranchNodeIds.Add(origOp.Id);
+                        mainNodeSucceededById[origOp.Id] = true;
+                    }
+                }
             }
 
-            var inputs = PrepareCommunicationInputs(origOp, incomingByTargetId, originalOpsById, nodeOutputsById);
-            var commExec = await ExecuteCommunicationNodeAsync(
-                origOp,
-                alias,
-                inputs,
-                mockIoInputs,
-                liveTestVirtualDevices,
-                cancellationToken);
-
-            totalCommElapsedMs += commExec.ExecutionTimeMs;
-            communicationSimulations.Add(commExec.Record);
-            commExecRecordsById[origOp.Id] = commExec;
-            commNodeSucceededById[origOp.Id] = commExec.Record.IsSuccess;
-
-            if (commExec.Record.IsSuccess && commExec.Outputs != null)
+            foreach (var doneId in waveNormalIds)
             {
-                nodeOutputsById[origOp.Id] = commExec.Outputs;
+                remainingNormalIds.Remove(doneId);
+            }
+
+            if (!waveDebugResult.IsSuccess && deferredNormalIds.Count > 0)
+            {
+                remainingNormalIds.Clear();
             }
         }
 
-        // 7. 收集每节点摘要（被接管通讯节点以仿真/实测结果覆盖空摘要）与精确分类的三类图像
+        // 7. 收集每节点摘要（按拓扑/执行序整合全部波次与通讯仿真结果）与精确分类的三类图像
         var nodeSummaries = new List<AgentV2NodeRunSummary>();
-        var emittedCommSummaryIds = new HashSet<Guid>();
+        var emittedSummaryIds = new HashSet<Guid>();
         var allImages = new List<AgentV2ImageArtifact>();
         var opMap = clonedFlow.Operators.ToDictionary(o => o.Id);
 
-        foreach (var nodeDebug in debugResult.DebugOperatorResults)
+        foreach (var nodeDebug in allDebugOperatorResults)
         {
+            if (!emittedSummaryIds.Add(nodeDebug.OperatorId))
+            {
+                continue;
+            }
+
             opMap.TryGetValue(nodeDebug.OperatorId, out var op);
             var opType = op?.Type ?? OperatorType.ImageAcquisition;
             var alias = sessionState.GetNodeAlias(nodeDebug.OperatorId);
 
             if (commExecRecordsById.TryGetValue(nodeDebug.OperatorId, out var commExec))
             {
-                emittedCommSummaryIds.Add(nodeDebug.OperatorId);
                 nodeSummaries.Add(new AgentV2NodeRunSummary(
                     alias,
                     nodeDebug.OperatorId,
@@ -667,11 +812,11 @@ public sealed class AgentV2SandboxRunner
             }
         }
 
-        // 兜底补齐未出现在 DebugOperatorResults 中的被接管通讯/触发节点摘要（如测试 stub 省略了禁用节点）
+        // 兜底补齐未出现在 DebugOperatorResults 中的被接管通讯/触发节点摘要（如多波次或测试 stub 省略了禁用节点）
         foreach (var origOp in topoOrder)
         {
             if (commExecRecordsById.TryGetValue(origOp.Id, out var commExec) &&
-                emittedCommSummaryIds.Add(origOp.Id))
+                emittedSummaryIds.Add(origOp.Id))
             {
                 nodeSummaries.Add(new AgentV2NodeRunSummary(
                     sessionState.GetNodeAlias(origOp.Id),
@@ -697,18 +842,19 @@ public sealed class AgentV2SandboxRunner
 
         var firstFailedComm = communicationSimulations.FirstOrDefault(r =>
             !r.IsSuccess && !string.Equals(r.Mode, "SkippedBranch", StringComparison.OrdinalIgnoreCase));
-        var overallSuccess = debugResult.IsSuccess && firstFailedComm == null;
-        var overallError = !debugResult.IsSuccess && !string.IsNullOrWhiteSpace(debugResult.ErrorMessage)
-            ? debugResult.ErrorMessage
+        var mainErrorSummary = allWaveErrors.Count > 0 ? string.Join("; ", allWaveErrors) : null;
+        var overallSuccess = !anyMainWaveFailed && firstFailedComm == null;
+        var overallError = anyMainWaveFailed && !string.IsNullOrWhiteSpace(mainErrorSummary)
+            ? mainErrorSummary
             : firstFailedComm != null
                 ? $"通讯节点 {firstFailedComm.NodeName}({firstFailedComm.NodeAlias}) 执行失败: {firstFailedComm.ErrorMessage ?? "未知错误"}"
-                : debugResult.ErrorMessage;
+                : mainErrorSummary;
 
         var record = new AgentV2SandboxRunRecord(
             runIndex,
             fullImagePath,
             overallSuccess,
-            debugResult.ExecutionTimeMs + totalCommElapsedMs,
+            totalMainElapsedMs + totalCommElapsedMs,
             overallError,
             skippedSideEffectNodes,
             nodeSummaries,
@@ -735,6 +881,94 @@ public sealed class AgentV2SandboxRunner
         AgentV2CommunicationSimulationRecord Record,
         Dictionary<string, object>? Outputs,
         long ExecutionTimeMs);
+
+    private static bool HasConsumersInSet(
+        Guid sourceId,
+        Dictionary<Guid, List<OperatorConnection>> outgoingBySourceId,
+        HashSet<Guid> targetSet)
+    {
+        return outgoingBySourceId.TryGetValue(sourceId, out var outgoing) &&
+               outgoing.Any(c => targetSet.Contains(c.TargetOperatorId));
+    }
+
+    private static OperatorFlow BuildNormalWaveFlow(OperatorFlow sanitizedBaseFlow, HashSet<Guid> waveNormalIds)
+    {
+        var waveFlow = ExecutionFlowIdentity.CloneFlow(sanitizedBaseFlow);
+        foreach (var op in waveFlow.Operators)
+        {
+            if (op.IsEnabled && !waveNormalIds.Contains(op.Id))
+            {
+                op.Disable();
+            }
+        }
+        return waveFlow;
+    }
+
+    private static void PropagateCompletedOutputsToWaveInitialInputs(
+        HashSet<Guid> waveNormalIds,
+        Dictionary<Guid, List<OperatorConnection>> incomingByTargetId,
+        Dictionary<Guid, Operator> originalOpsById,
+        Dictionary<Guid, Dictionary<string, object>> nodeOutputsById,
+        Dictionary<Guid, Dictionary<string, object>> operatorInitialInputs)
+    {
+        foreach (var targetId in waveNormalIds)
+        {
+            if (!originalOpsById.TryGetValue(targetId, out var targetOp) ||
+                !incomingByTargetId.TryGetValue(targetId, out var incoming) ||
+                incoming.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (var conn in incoming)
+            {
+                if (waveNormalIds.Contains(conn.SourceOperatorId))
+                {
+                    continue;
+                }
+
+                if (!originalOpsById.TryGetValue(conn.SourceOperatorId, out var sourceOp) ||
+                    !nodeOutputsById.TryGetValue(conn.SourceOperatorId, out var sourceOutputs))
+                {
+                    continue;
+                }
+
+                var sourcePort = sourceOp.OutputPorts.FirstOrDefault(p => p.Id == conn.SourcePortId);
+                var targetPort = targetOp.InputPorts.FirstOrDefault(p => p.Id == conn.TargetPortId);
+                if (sourcePort == null || targetPort == null)
+                {
+                    continue;
+                }
+
+                if (OperatorTypeAliasResolver.Resolve(targetOp.Type) == OperatorType.ImageAcquisition &&
+                    string.Equals(targetPort.Name, "Image", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                object? data;
+                if (OperatorTypeAliasResolver.Resolve(sourceOp.Type) == OperatorType.ConditionalBranch)
+                {
+                    if (!TryGetValueCaseInsensitive(sourceOutputs, sourcePort.Name, out data) || data == null)
+                    {
+                        continue;
+                    }
+                }
+                else if (!TryResolveConnectedSourceOutput(sourceOutputs, sourceOp, sourcePort, out data) || data == null)
+                {
+                    continue;
+                }
+
+                if (!operatorInitialInputs.TryGetValue(targetOp.Id, out var portMap))
+                {
+                    portMap = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+                    operatorInitialInputs[targetOp.Id] = portMap;
+                }
+
+                portMap[targetPort.Name] = data;
+            }
+        }
+    }
 
     private static HashSet<Guid> BuildActiveScopeIds(IReadOnlyList<Operator> topoOrder, Guid? stopAtNodeId)
     {

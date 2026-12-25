@@ -905,6 +905,191 @@ public sealed class AgentV2SandboxCommunicationTests
         }
     }
 
+    // ─── 7. 响应型前置通讯与交错依赖波次调度（Codex Finding 1 回归） ──
+
+    [Fact]
+    public async Task RunAsync_StaticTcpSendAndReceiveIntoConditionalBranch_ShouldRunBeforeConsumer()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var samplePath = await CreateDummySampleFileAsync(tempDir);
+            var factory = new OperatorFactory();
+            var resolver = CreateResolver(
+                plcProfiles: [CreateModbusProfile()],
+                tcpProfiles:
+                [
+                    new TcpCommunicationProfile
+                    {
+                        Id = "tcp-ping",
+                        Name = "握手通道",
+                        Enabled = true,
+                        Mode = TcpCommunicationProfile.ModeClient,
+                        RemoteHost = "127.0.0.1",
+                        RemotePort = 19000,
+                        SampleResponse = "PONG"
+                    }
+                ]);
+
+            var stubAcq = new StubManagedAcquisitionExecutor();
+            using var rawEngine = new FlowExecutionService(
+                [
+                    stubAcq,
+                    new ConditionalBranchOperator(NullLogger<ConditionalBranchOperator>.Instance)
+                ],
+                NullLogger<FlowExecutionService>.Instance,
+                new VariableContext());
+            var governedExec = new GovernedFlowExecutionService(rawEngine);
+
+            var flow = new OperatorFlow("TcpPingToBranchToModbus");
+            var tcpPing = factory.CreateOperator(OperatorType.TcpCommunication, "TCP握手", 0, 0);
+            tcpPing.UpdateParameter("ProfileId", "tcp-ping");
+            tcpPing.UpdateParameter("Operation", "SendAndReceive");
+            tcpPing.UpdateParameter("SendData", "PING");
+
+            var branch = factory.CreateOperator(OperatorType.ConditionalBranch, "校验PONG", 150, 0);
+            branch.UpdateParameter("Condition", "Equal");
+            branch.UpdateParameter("CompareValue", "PONG");
+
+            var tcpOk = factory.CreateOperator(OperatorType.TcpCommunication, "回发握手成功", 300, -40);
+            tcpOk.UpdateParameter("ProfileId", "tcp-ping");
+            tcpOk.UpdateParameter("Operation", "SendOnly");
+
+            var tcpNg = factory.CreateOperator(OperatorType.TcpCommunication, "回发握手失败", 300, 40);
+            tcpNg.UpdateParameter("ProfileId", "tcp-ping");
+            tcpNg.UpdateParameter("Operation", "SendOnly");
+
+            flow.AddOperator(tcpPing);
+            flow.AddOperator(branch);
+            flow.AddOperator(tcpOk);
+            flow.AddOperator(tcpNg);
+            ConnectByName(flow, tcpPing, "Response", branch, "Value");
+            ConnectByName(flow, branch, "True", tcpOk, "Data");
+            ConnectByName(flow, branch, "False", tcpNg, "Data");
+
+            var state = new AgentV2SessionState(tempDir) { CurrentFlow = flow };
+            RegisterAliases(state, ("tcp_ping", tcpPing), ("branch", branch), ("tcp_ok", tcpOk), ("tcp_ng", tcpNg));
+
+            var sandboxRunner = new AgentV2SandboxRunner(governedExec, resolver);
+            var record = await sandboxRunner.RunAsync(state, flow, samplePath);
+
+            record.IsSuccess.Should().BeTrue(record.ErrorMessage);
+            var branchSummary = record.Nodes.Single(n => n.NodeAlias == "branch");
+            branchSummary.IsSuccess.Should().BeTrue();
+            branchSummary.Outputs["Result"].Should().Be(true);
+
+            record.CommunicationSimulations.Should().NotBeNull();
+            var pingSim = record.CommunicationSimulations!.Single(r => r.NodeAlias == "tcp_ping");
+            pingSim.Mode.Should().Be("DryRun");
+            pingSim.ResponsePreview.Should().Be("PONG");
+
+            var okSim = record.CommunicationSimulations!.Single(r => r.NodeAlias == "tcp_ok");
+            okSim.Mode.Should().Be("DryRun");
+            okSim.IsSuccess.Should().BeTrue();
+            okSim.ResolvedValue.Should().Be("PONG");
+
+            var ngSim = record.CommunicationSimulations!.Single(r => r.NodeAlias == "tcp_ng");
+            ngSim.Mode.Should().Be("SkippedBranch");
+        }
+        finally
+        {
+            TryDeleteDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_InterleavedNormalToTcpToBranchToModbus_ShouldExecuteInDependencyWaves()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var samplePath = await CreateDummySampleFileAsync(tempDir, "interleaved_tag.png", "INTERLEAVED_IMG");
+            var factory = new OperatorFactory();
+            var resolver = CreateResolver(
+                plcProfiles: [CreateModbusProfile()],
+                tcpProfiles:
+                [
+                    new TcpCommunicationProfile
+                    {
+                        Id = "tcp-mes",
+                        Name = "MES查询通道",
+                        Enabled = true,
+                        Mode = TcpCommunicationProfile.ModeClient,
+                        RemoteHost = "127.0.0.1",
+                        RemotePort = 19000,
+                        SampleResponse = "100"
+                    }
+                ]);
+
+            var stubAcq = new StubManagedAcquisitionExecutor();
+            using var rawEngine = new FlowExecutionService(
+                [
+                    stubAcq,
+                    new StringFormatOperator(NullLogger<StringFormatOperator>.Instance),
+                    new ConditionalBranchOperator(NullLogger<ConditionalBranchOperator>.Instance)
+                ],
+                NullLogger<FlowExecutionService>.Instance,
+                new VariableContext());
+            var governedExec = new GovernedFlowExecutionService(rawEngine);
+
+            var flow = new OperatorFlow("InterleavedWaveFlow");
+            var acq = factory.CreateOperator(OperatorType.ImageAcquisition, "图像采集", 0, 0);
+            var fmt = factory.CreateOperator(OperatorType.StringFormat, "拼装查询", 120, 0);
+            fmt.UpdateParameter("Template", "QUERY,{0}");
+
+            var tcpMes = factory.CreateOperator(OperatorType.TcpCommunication, "查询MES", 240, 0);
+            tcpMes.UpdateParameter("ProfileId", "tcp-mes");
+            tcpMes.UpdateParameter("Operation", "SendAndReceive");
+
+            var branch = factory.CreateOperator(OperatorType.ConditionalBranch, "校验放行码", 360, 0);
+            branch.UpdateParameter("Condition", "Equal");
+            branch.UpdateParameter("CompareValue", "100");
+
+            var mbWrite = factory.CreateOperator(OperatorType.ModbusCommunication, "写放行码", 480, 0);
+            mbWrite.UpdateParameter("ProfileId", "mb-line1");
+            mbWrite.UpdateParameter("RegisterAddress", 10);
+            mbWrite.UpdateParameter("FunctionCode", "WriteSingle");
+            mbWrite.UpdateParameter("WriteValue", "1");
+
+            flow.AddOperator(acq);
+            flow.AddOperator(fmt);
+            flow.AddOperator(tcpMes);
+            flow.AddOperator(branch);
+            flow.AddOperator(mbWrite);
+
+            ConnectByName(flow, acq, "Image", fmt, "Arg1");
+            ConnectByName(flow, fmt, "Result", tcpMes, "Data");
+            ConnectByName(flow, tcpMes, "Response", branch, "Value");
+            ConnectByName(flow, branch, "True", mbWrite, "Data");
+
+            var state = new AgentV2SessionState(tempDir) { CurrentFlow = flow };
+            RegisterAliases(state, ("acq", acq), ("fmt", fmt), ("tcp_mes", tcpMes), ("branch", branch), ("mb_write", mbWrite));
+
+            var sandboxRunner = new AgentV2SandboxRunner(governedExec, resolver);
+            var record = await sandboxRunner.RunAsync(state, flow, samplePath);
+
+            record.IsSuccess.Should().BeTrue(record.ErrorMessage);
+            var branchSummary = record.Nodes.Single(n => n.NodeAlias == "branch");
+            branchSummary.IsSuccess.Should().BeTrue();
+            branchSummary.Outputs["Result"].Should().Be(true);
+
+            var tcpSim = record.CommunicationSimulations!.Single(r => r.NodeAlias == "tcp_mes");
+            tcpSim.IsSuccess.Should().BeTrue();
+            tcpSim.ResolvedValue.Should().StartWith("QUERY,");
+            tcpSim.ResponsePreview.Should().Be("100");
+
+            var mbSim = record.CommunicationSimulations!.Single(r => r.NodeAlias == "mb_write");
+            mbSim.Mode.Should().Be("DryRun");
+            mbSim.IsSuccess.Should().BeTrue();
+            mbSim.ResolvedValue.Should().Be("100");
+            mbSim.EncodedPreview.Should().Be("Regs[10]: 0x0064 (Int16/ABCD)");
+        }
+        finally
+        {
+            TryDeleteDir(tempDir);
+        }
+    }
+
     private sealed class StubManagedAcquisitionExecutor : IOperatorExecutor
     {
         public OperatorType OperatorType => OperatorType.ImageAcquisition;

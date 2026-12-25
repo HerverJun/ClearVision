@@ -52,6 +52,10 @@ public sealed class RuntimeRequiredPlcBinding
     public bool NeedWrite { get; set; }
 
     public string FunctionCode { get; set; } = string.Empty;
+
+    public int MaxReadElementCount { get; set; }
+
+    public int MaxWriteElementCount { get; set; }
 }
 
 public sealed class RuntimeRequiredTcpProfile

@@ -191,7 +191,9 @@ public sealed class RuntimePackageDevicePreflightTests
                 Operation = "ReadWrite",
                 NeedRead = true,
                 NeedWrite = true,
-                FunctionCode = string.Empty
+                FunctionCode = string.Empty,
+                MaxReadElementCount = 1,
+                MaxWriteElementCount = 1
             });
 
             var mc = req.RequiredPlcProfiles.Single(p => p.ProfileId == "plc-mc");
@@ -691,6 +693,171 @@ public sealed class RuntimePackageDevicePreflightTests
         OperatorType type,
         params ParameterDto[] parameters) =>
         CreateOperatorDto(name, type, isEnabled: true, parameters);
+
+    [Fact]
+    public void ExtractAndEvaluate_McReadExceedingMaxElementCount_ShouldFailBothLocalAndResolverPreflight()
+    {
+        var flow = new OperatorFlowDto
+        {
+            Id = Guid.NewGuid(),
+            Name = "McLengthExceedFlow",
+            Operators =
+            [
+                CreateOperatorDto(
+                    "MC批量读",
+                    OperatorType.MitsubishiMcCommunication,
+                    CreateParameter("ProfileId", "string", "plc-mc"),
+                    CreateParameter("Address", "string", "D100"),
+                    CreateParameter("Operation", "enum", "Read"),
+                    CreateParameter("Length", "int", 2))
+            ]
+        };
+
+        var requirements = RuntimeDevicePreflightEvaluator.ExtractRequirements(flow, "pkg-mc-count", "sha256:mc");
+        var requiredBinding = requirements.RequiredPlcProfiles.Single().RequiredBindings.Single();
+        requiredBinding.MaxReadElementCount.Should().Be(2);
+
+        var config = new AppConfig
+        {
+            ExecutionResources = new ExecutionResourceProfilesConfig
+            {
+                PlcProfiles =
+                [
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-mc",
+                        Name = "MC",
+                        Enabled = true,
+                        Protocol = ExecutionPlcProtocols.MitsubishiMc,
+                        Host = "127.0.0.1",
+                        Port = 5002,
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding
+                            {
+                                Address = "D100",
+                                DataType = "Word",
+                                CanRead = true,
+                                CanWrite = false,
+                                MaxElementCount = 1
+                            }
+                        ]
+                    }
+                ]
+            }
+        };
+
+        var localResult = RuntimeDevicePreflightEvaluator.Evaluate(requirements, config);
+        localResult.IsReady.Should().BeFalse();
+        localResult.Issues.Should().Contain(i => i.Code == "PLC_ELEMENT_COUNT_EXCEEDED" && i.ResourceId == "plc-mc:D100");
+
+        var configService = Substitute.For<IConfigurationService>();
+        configService.GetCurrent().Returns(config);
+        var resolver = new ServerExecutionResourceProfileResolver(configService);
+        var resolverResult = RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, resolver);
+        resolverResult.IsReady.Should().BeFalse();
+        resolverResult.Issues.Should().Contain(i => i.ResourceId == "plc-mc:D100");
+
+        // 放宽本地授权上限到 2 后，两条预检路径均通过
+        config.ExecutionResources.PlcProfiles[0].Bindings[0].MaxElementCount = 2;
+        RuntimeDevicePreflightEvaluator.Evaluate(requirements, config).IsReady.Should().BeTrue();
+        RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, resolver).IsReady.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Evaluate_MultiWordDataTypesAndModbusWriteSingle_ShouldValidateProtocolUnitExpansion()
+    {
+        var flow = new OperatorFlowDto
+        {
+            Id = Guid.NewGuid(),
+            Name = "MultiWordPreflightFlow",
+            Operators =
+            [
+                CreateOperatorDto(
+                    "MC读浮点",
+                    OperatorType.MitsubishiMcCommunication,
+                    CreateParameter("ProfileId", "string", "plc-mc-float"),
+                    CreateParameter("Address", "string", "D100"),
+                    CreateParameter("Operation", "enum", "Read"),
+                    CreateParameter("Length", "int", 1)),
+                CreateOperatorDto(
+                    "S7读浮点",
+                    OperatorType.SiemensS7Communication,
+                    CreateParameter("ProfileId", "string", "plc-s7-float"),
+                    CreateParameter("Address", "string", "DB1.DBW0"),
+                    CreateParameter("Operation", "enum", "Read"),
+                    CreateParameter("Length", "int", 1)),
+                CreateOperatorDto(
+                    "Modbus单写浮点",
+                    OperatorType.ModbusCommunication,
+                    CreateParameter("ProfileId", "string", "plc-mb-float"),
+                    CreateParameter("RegisterAddress", "int", 10),
+                    CreateParameter("FunctionCode", "enum", "WriteSingle"),
+                    CreateParameter("WriteValue", "string", "1.5"))
+            ]
+        };
+
+        var requirements = RuntimeDevicePreflightEvaluator.ExtractRequirements(flow, "pkg-multiword", "sha256:mw");
+        var config = new AppConfig
+        {
+            ExecutionResources = new ExecutionResourceProfilesConfig
+            {
+                PlcProfiles =
+                [
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-mc-float",
+                        Enabled = true,
+                        Protocol = ExecutionPlcProtocols.MitsubishiMc,
+                        Host = "127.0.0.1",
+                        Port = 5002,
+                        Bindings = [new PlcExecutionResourceBinding { Address = "D100", DataType = "Float", CanRead = true, MaxElementCount = 1 }]
+                    },
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-s7-float",
+                        Enabled = true,
+                        Protocol = ExecutionPlcProtocols.SiemensS7,
+                        Host = "127.0.0.1",
+                        Port = 102,
+                        CpuType = "S71200",
+                        Bindings = [new PlcExecutionResourceBinding { Address = "DB1.DBW0", DataType = "Float", CanRead = true, MaxElementCount = 1 }]
+                    },
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-mb-float",
+                        Enabled = true,
+                        Protocol = ExecutionPlcProtocols.ModbusTcp,
+                        Host = "127.0.0.1",
+                        Port = 1502,
+                        UnitId = 1,
+                        Bindings = [new PlcExecutionResourceBinding { Address = "10", DataType = "Float", CanWrite = true, MaxElementCount = 2, AllowedFunctionCodes = ["WriteSingle"] }]
+                    }
+                ]
+            }
+        };
+
+        var localResult = RuntimeDevicePreflightEvaluator.Evaluate(requirements, config);
+        localResult.IsReady.Should().BeFalse();
+        localResult.Issues.Select(i => (i.ResourceId, i.Code)).Should().Contain(
+        [
+            ("plc-mc-float:D100", "PLC_ELEMENT_COUNT_EXCEEDED"),
+            ("plc-s7-float:DB1.DBW0", "PLC_ELEMENT_COUNT_EXCEEDED"),
+            ("plc-mb-float:10", "PLC_ELEMENT_COUNT_EXCEEDED")
+        ]);
+
+        var configService = Substitute.For<IConfigurationService>();
+        configService.GetCurrent().Returns(config);
+        var resolver = new ServerExecutionResourceProfileResolver(configService);
+        var resolverResult = RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, resolver);
+        resolverResult.IsReady.Should().BeFalse();
+        resolverResult.Issues.Select(i => (i.ResourceId, i.Code)).Should().Contain(
+        [
+            ("plc-mc-float:D100", "PLC_ELEMENT_COUNT_EXCEEDED"),
+            ("plc-s7-float:DB1.DBW0", "PLC_ELEMENT_COUNT_EXCEEDED"),
+            ("plc-mb-float:10", "PLC_ELEMENT_COUNT_EXCEEDED")
+        ]);
+    }
 
     private static OperatorDto CreateOperatorDto(
         string name,
