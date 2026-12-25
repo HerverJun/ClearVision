@@ -18,7 +18,6 @@ import {
   Maximize2,
   Moon,
   Play,
-  PlusCircle,
   RefreshCw,
   Save,
   Search,
@@ -30,6 +29,7 @@ import {
 } from 'lucide-vue-next';
 import { searchOperators } from '@/engine/shared/operatorSearch.js';
 import { getOperatorTypeDisplayName } from '@/engine/shared/operatorDisplayNames.js';
+import OperatorIcon from '@/components/ui/OperatorIcon.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectsStore } from '@/stores/projects';
 import { useWorkspaceStore } from '@/stores/workspace';
@@ -47,7 +47,9 @@ interface CommandEntry {
   label: string;
   subtitle?: string;
   keywords?: string;
-  icon: Component;
+  icon?: Component;
+  operatorType?: string;
+  operatorCategory?: string | null;
   shortcut?: string;
   run: () => void;
 }
@@ -312,7 +314,8 @@ const filteredEntries = computed<CommandEntry[]>(() => {
     group: '添加算子到画布',
     label: op.displayName || getOperatorTypeDisplayName(op.type, op.type),
     subtitle: `${op.type}${op.category ? ` · ${op.category}` : ''}`,
-    icon: PlusCircle,
+    operatorType: op.type,
+    operatorCategory: op.category ?? null,
     run: () => window.dispatchEvent(new CustomEvent('cv:workspace-add-operator', { detail: op })),
   }));
 
@@ -428,7 +431,15 @@ function handleInputKeydown(event: KeyboardEvent): void {
                   @click="executeEntry(entry)"
                 >
                   <div class="flex min-w-0 items-center gap-2.5">
+                    <OperatorIcon
+                      v-if="entry.operatorType"
+                      :type="entry.operatorType"
+                      :category="entry.operatorCategory"
+                      size="sm"
+                      badged
+                    />
                     <component
+                      v-else-if="entry.icon"
                       :is="entry.icon"
                       class="size-4 shrink-0"
                       :class="flatIndex === activeIndex ? 'text-action' : 'text-fg-muted'"
