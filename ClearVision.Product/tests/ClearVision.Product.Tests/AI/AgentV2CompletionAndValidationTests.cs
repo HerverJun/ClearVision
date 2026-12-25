@@ -1930,6 +1930,62 @@ public sealed class AgentV2CompletionAndValidationTests
         }
     }
 
+    [Fact]
+    public void SandboxRunner_ClassifiesOriginalAndPassthroughOutputsAsInput_SkipsRedundantDuplicates_AndNeverAutoObservesRawInput()
+    {
+        using var provider = CreateCoreProvider();
+        var factory = provider.GetRequiredService<IOperatorFactory>();
+
+        // 1. ImageAcquisition、OriginalImage 与纯原图直通节点必须归为 Input，不混入算法结果图
+        AgentV2SandboxRunner.ClassifyOutputImage(OperatorType.ImageAcquisition, "Image").Role
+            .Should().Be(AgentV2ImageRole.Input);
+        AgentV2SandboxRunner.ClassifyOutputImage(OperatorType.DeepLearning, "OriginalImage").Role
+            .Should().Be(AgentV2ImageRole.Input);
+        AgentV2SandboxRunner.ClassifyOutputImage(OperatorType.DeepLearning, "Image").Role
+            .Should().Be(AgentV2ImageRole.RenderedOverlay);
+        AgentV2SandboxRunner.ClassifyOutputImage(OperatorType.FrameChangeTrigger, "Image").Role
+            .Should().Be(AgentV2ImageRole.Input);
+        AgentV2SandboxRunner.ClassifyOutputImage(OperatorType.ColorMeasurement, "Image").Role
+            .Should().Be(AgentV2ImageRole.Input);
+
+        var sharpnessPassthrough = factory.CreateOperator(OperatorType.SharpnessEvaluation, "清晰度直通", 0, 0);
+        sharpnessPassthrough.UpdateParameter("OutputImagePolicy", "Passthrough");
+        AgentV2SandboxRunner.ClassifyOutputImage(OperatorType.SharpnessEvaluation, "Image", sharpnessPassthrough).Role
+            .Should().Be(AgentV2ImageRole.Input);
+
+        var sharpnessOverlay = factory.CreateOperator(OperatorType.SharpnessEvaluation, "清晰度叠加", 0, 0);
+        sharpnessOverlay.UpdateParameter("OutputImagePolicy", "FullOverlay");
+        AgentV2SandboxRunner.ClassifyOutputImage(OperatorType.SharpnessEvaluation, "Image", sharpnessOverlay).Role
+            .Should().Be(AgentV2ImageRole.ActualOutput);
+
+        // 常规算法过程图与检测叠加图保持原语义
+        AgentV2SandboxRunner.ClassifyOutputImage(OperatorType.Thresholding, "Image").Role
+            .Should().Be(AgentV2ImageRole.ActualOutput);
+        AgentV2SandboxRunner.ClassifyOutputImage(OperatorType.BlobAnalysis, "Image").Role
+            .Should().Be(AgentV2ImageRole.RenderedOverlay);
+
+        // 2. ResultOutput 透传与同节点等价副本端口应跳过，避免重复图像
+        AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.ResultOutput, "Image", hasPrimaryImageOutput: false)
+            .Should().BeTrue();
+        AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.EdgeDetection, "Edges", hasPrimaryImageOutput: true)
+            .Should().BeTrue();
+        AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.EdgeDetection, "Edges", hasPrimaryImageOutput: false)
+            .Should().BeFalse();
+        AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.FisheyeUndistort, "UndistortedImage", hasPrimaryImageOutput: true)
+            .Should().BeTrue();
+        AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.SurfaceDefectDetection, "DefectMask", hasPrimaryImageOutput: true)
+            .Should().BeFalse();
+
+        // 3. 自动视觉观察选图绝不回传 Input 原图，优先最后一张 RenderedOverlay，其次最后一张 ActualOutput
+        var acqImg = new AgentV2ImageArtifact("r1_acq", 1, "acq", Guid.NewGuid(), "图像采集", OperatorType.ImageAcquisition, AgentV2ImageRole.Input, "Image", "acq.png", 640, 480, "原图");
+        var thImg = new AgentV2ImageArtifact("r1_th", 1, "th", Guid.NewGuid(), "二值化", OperatorType.Thresholding, AgentV2ImageRole.ActualOutput, "Image", "th.png", 640, 480, "二值化");
+        var blobImg = new AgentV2ImageArtifact("r1_blob", 1, "blob", Guid.NewGuid(), "Blob检测", OperatorType.BlobAnalysis, AgentV2ImageRole.RenderedOverlay, "Image", "blob.png", 640, 480, "叠加");
+
+        AgentV2SandboxRunner.SelectPreferredVisualObservation([acqImg]).Should().BeNull();
+        AgentV2SandboxRunner.SelectPreferredVisualObservation([acqImg, thImg]).Should().Be(thImg);
+        AgentV2SandboxRunner.SelectPreferredVisualObservation([acqImg, thImg, blobImg]).Should().Be(blobImg);
+    }
+
     private sealed class StubManagedAcquisitionExecutor : IOperatorExecutor
     {
         public OperatorType OperatorType => OperatorType.ImageAcquisition;

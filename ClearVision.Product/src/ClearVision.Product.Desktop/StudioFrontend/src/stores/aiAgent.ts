@@ -260,7 +260,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
         if (event.change) turn.parameterChanges.push(event.change);
         appendStep(turn, event.kind, event.message || '已调整节点参数', ts); break;
       case 'sandbox_run_completed':
-        if (event.run) { turn.runs.push(event.run); (event.run.images ?? []).forEach((img) => upsertTurnImage(turn, img, false)); }
+        if (event.run) { turn.runs.push(event.run); }
         appendStep(turn, event.kind, event.message || '沙盒试跑完成', ts); break;
       case 'vision_image_sent':
         if (event.image) upsertTurnImage(turn, event.image, true);

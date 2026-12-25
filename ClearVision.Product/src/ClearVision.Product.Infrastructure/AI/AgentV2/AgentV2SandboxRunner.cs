@@ -63,6 +63,13 @@ public sealed class AgentV2SandboxRunner
         OperatorType.CornerDetection
     ];
 
+    private static readonly HashSet<OperatorType> PassthroughOriginalImageOperators =
+    [
+        OperatorType.ImageAcquisition,
+        OperatorType.FrameChangeTrigger,
+        OperatorType.ColorMeasurement
+    ];
+
     private static readonly HashSet<string> KnownOverlayKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "ColoredMap",
@@ -71,7 +78,6 @@ public sealed class AgentV2SandboxRunner
 
     private static readonly HashSet<string> KnownPureOutputImageKeys = new(StringComparer.OrdinalIgnoreCase)
     {
-        "OriginalImage",
         "Mask",
         "Edges",
         "SegmentationMap",
@@ -384,48 +390,27 @@ public sealed class AgentV2SandboxRunner
                 }
             }
 
-            // 提取输出图并按语义区分 ActualOutput vs RenderedOverlay
+            // 提取输出图并按语义区分 Input（原始/直通原图）vs ActualOutput vs RenderedOverlay
+            var resolvedOpType = OperatorTypeAliasResolver.Resolve(opType);
             var outDict = nodeDebug.OutputSnapshot ?? nodeDebug.OutputData;
             if (outDict != null)
             {
+                var hasPrimaryImageOutput =
+                    (resolvedOpType == OperatorType.EdgeDetection || resolvedOpType == OperatorType.FisheyeUndistort) &&
+                    HasUsableImageOutput(outDict, "Image");
                 foreach (var (key, value) in outDict)
                 {
+                    if (ShouldSkipOutputImage(opType, key, hasPrimaryImageOutput))
+                    {
+                        continue;
+                    }
+
                     if (!TryConvertToImageBytes(value, out var outBytes) || outBytes == null)
                     {
                         continue;
                     }
 
-                    AgentV2ImageRole role;
-                    string note;
-                    if (string.Equals(key, "Image", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (BurnedOverlayOperators.Contains(opType))
-                        {
-                            role = AgentV2ImageRole.RenderedOverlay;
-                            note = $"{opType} 已在像素上直接绘制检测框/轮廓/标注";
-                        }
-                        else
-                        {
-                            role = AgentV2ImageRole.ActualOutput;
-                            note = $"{opType} 产出的纯像素处理结果图（无叠加框）";
-                        }
-                    }
-                    else if (KnownOverlayKeys.Contains(key))
-                    {
-                        role = AgentV2ImageRole.RenderedOverlay;
-                        note = $"{opType} 产出的着色/热力可视化图 ({key})";
-                    }
-                    else if (KnownPureOutputImageKeys.Contains(key))
-                    {
-                        role = AgentV2ImageRole.ActualOutput;
-                        note = $"{opType} 产出的辅助纯图像 ({key})";
-                    }
-                    else
-                    {
-                        role = AgentV2ImageRole.ActualOutput;
-                        note = $"{opType} 图像输出 ({key})";
-                    }
-
+                    var (role, note) = ClassifyOutputImage(opType, key, op);
                     var artifact = SaveArtifact(
                         sessionState, runIndex, alias, nodeDebug.OperatorId, nodeDebug.OperatorName,
                         opType, role, key, outBytes, note);
@@ -437,13 +422,10 @@ public sealed class AgentV2SandboxRunner
             }
         }
 
-        // 4. 自动选择最有价值的视觉观察图回传给 VLM（优先最后一个可视化叠加图，其次最后一个纯输出图）
+        // 4. 自动选择最有价值的视觉观察图回传给 VLM（优先最后一个可视化叠加图，其次最后一个非原图纯输出图）
         if (enqueueVisualObservation && allImages.Count > 0)
         {
-            var preferred =
-                allImages.LastOrDefault(i => i.Role == AgentV2ImageRole.RenderedOverlay) ??
-                allImages.LastOrDefault(i => i.Role == AgentV2ImageRole.ActualOutput);
-
+            var preferred = SelectPreferredVisualObservation(allImages);
             if (preferred != null)
             {
                 sessionState.PendingVisualObservations.Enqueue(preferred);
@@ -467,6 +449,107 @@ public sealed class AgentV2SandboxRunner
             sessionState.MarkSandboxRunVerified();
         }
         return record;
+    }
+
+    internal static bool ShouldSkipOutputImage(OperatorType opType, string key, bool hasPrimaryImageOutput)
+    {
+        var resolvedOpType = OperatorTypeAliasResolver.Resolve(opType);
+        if (resolvedOpType == OperatorType.ResultOutput)
+        {
+            return true;
+        }
+
+        return hasPrimaryImageOutput && IsDuplicatePrimaryImagePort(resolvedOpType, key);
+    }
+
+    internal static (AgentV2ImageRole Role, string Note) ClassifyOutputImage(
+        OperatorType opType,
+        string key,
+        Operator? op = null)
+    {
+        var resolvedOpType = OperatorTypeAliasResolver.Resolve(opType);
+        if (string.Equals(key, "OriginalImage", StringComparison.OrdinalIgnoreCase))
+        {
+            return (AgentV2ImageRole.Input, $"{opType} 透传的原始输入图 ({key})");
+        }
+
+        if (string.Equals(key, "Image", StringComparison.OrdinalIgnoreCase))
+        {
+            if (IsOriginalImagePassthrough(resolvedOpType, op))
+            {
+                var note = resolvedOpType == OperatorType.ImageAcquisition
+                    ? "图像采集输出的样本原图"
+                    : $"{opType} 原样透传的输入原图";
+                return (AgentV2ImageRole.Input, note);
+            }
+
+            if (BurnedOverlayOperators.Contains(resolvedOpType))
+            {
+                return (AgentV2ImageRole.RenderedOverlay, $"{opType} 已在像素上直接绘制检测框/轮廓/标注");
+            }
+
+            return (AgentV2ImageRole.ActualOutput, $"{opType} 产出的纯像素处理结果图（无叠加框）");
+        }
+
+        if (KnownOverlayKeys.Contains(key))
+        {
+            return (AgentV2ImageRole.RenderedOverlay, $"{opType} 产出的着色/热力可视化图 ({key})");
+        }
+
+        if (KnownPureOutputImageKeys.Contains(key))
+        {
+            return (AgentV2ImageRole.ActualOutput, $"{opType} 产出的辅助纯图像 ({key})");
+        }
+
+        return (AgentV2ImageRole.ActualOutput, $"{opType} 图像输出 ({key})");
+    }
+
+    internal static AgentV2ImageArtifact? SelectPreferredVisualObservation(IReadOnlyList<AgentV2ImageArtifact> images) =>
+        images.LastOrDefault(i => i.Role == AgentV2ImageRole.RenderedOverlay) ??
+        images.LastOrDefault(i => i.Role == AgentV2ImageRole.ActualOutput);
+
+    private static bool IsOriginalImagePassthrough(OperatorType resolvedOpType, Operator? op)
+    {
+        if (PassthroughOriginalImageOperators.Contains(resolvedOpType))
+        {
+            return true;
+        }
+
+        if (resolvedOpType == OperatorType.SharpnessEvaluation && op != null)
+        {
+            var policy = op.Parameters
+                .FirstOrDefault(p => string.Equals(p.Name, "OutputImagePolicy", StringComparison.OrdinalIgnoreCase))
+                ?.GetValue()?.ToString()?.Trim();
+            if (string.Equals(policy, "Passthrough", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsDuplicatePrimaryImagePort(OperatorType resolvedOpType, string key) =>
+        (resolvedOpType == OperatorType.EdgeDetection && string.Equals(key, "Edges", StringComparison.OrdinalIgnoreCase)) ||
+        (resolvedOpType == OperatorType.FisheyeUndistort && string.Equals(key, "UndistortedImage", StringComparison.OrdinalIgnoreCase));
+
+    private static bool HasUsableImageOutput(Dictionary<string, object> outDict, string targetKey)
+    {
+        foreach (var (key, value) in outDict)
+        {
+            if (string.Equals(key, targetKey, StringComparison.OrdinalIgnoreCase))
+            {
+                return value switch
+                {
+                    byte[] raw => raw.Length > 16,
+                    ImageWrapper wrapper => wrapper.GetBytes() is { Length: > 16 },
+                    Mat mat => !mat.Empty(),
+                    _ => false
+                };
+            }
+        }
+
+        return false;
     }
 
     private static bool HasConnectedInputPort(OperatorFlow flow, Operator op, string portName)
