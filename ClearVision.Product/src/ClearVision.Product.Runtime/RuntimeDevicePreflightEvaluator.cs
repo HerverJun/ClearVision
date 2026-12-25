@@ -684,6 +684,19 @@ public static class RuntimeDevicePreflightEvaluator
         List<RuntimeDevicePreflightIssue> issues)
     {
         var normalizedType = PlcExecutionResourceBinding.NormalizeDataType(dataType);
+        if (!isWrite &&
+            string.Equals(normalizedType, "String", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(protocol, ExecutionPlcProtocols.SiemensS7, StringComparison.OrdinalIgnoreCase) &&
+            requestedElementCount > 254)
+        {
+            issues.Add(new RuntimeDevicePreflightIssue(
+                "PLC",
+                $"{profileId}:{address}",
+                "PLC_ELEMENT_COUNT_EXCEEDED",
+                $"PLC 点位 '{profileId}:{address}' S7 STRING 读取长度 {requestedElementCount} 超出协议上限 254 字节。"));
+            return;
+        }
+
         var requiredUnits = ResolveStandardPlcProtocolUnits(protocol, address, normalizedType, requestedElementCount);
         var effectiveRequired = Math.Max(requestedElementCount, requiredUnits);
         if (effectiveRequired > maxElementCount)
@@ -704,6 +717,12 @@ public static class RuntimeDevicePreflightEvaluator
         int elementCount)
     {
         var count = Math.Max(1, elementCount);
+        if (string.Equals(normalizedDataType, "String", StringComparison.OrdinalIgnoreCase))
+        {
+            // 与 PlcCommunicationOperatorBase.TryResolveAndAuthorizeReadUnits 对齐：String 读取直接使用请求长度，不按数值字宽展开
+            return count;
+        }
+
         if (string.Equals(protocol, ExecutionPlcProtocols.SiemensS7, StringComparison.OrdinalIgnoreCase))
         {
             if (IsS7BitAddress(address))

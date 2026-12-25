@@ -859,6 +859,93 @@ public sealed class RuntimePackageDevicePreflightTests
         ]);
     }
 
+    [Fact]
+    public void Evaluate_S7StringReadMatchingMaxElementCount_ShouldPassBothLocalAndResolverPreflight()
+    {
+        var requirements = new RuntimeStationProfileRequirements
+        {
+            RequiredPlcProfiles =
+            [
+                new RuntimeRequiredPlcProfile
+                {
+                    ProfileId = "plc-s7-str",
+                    Protocol = ExecutionPlcProtocols.SiemensS7,
+                    RequiredBindings =
+                    [
+                        new RuntimeRequiredPlcBinding
+                        {
+                            Address = "DB1.DBB0",
+                            Operation = "Read",
+                            NeedRead = true,
+                            MaxReadElementCount = 10
+                        }
+                    ]
+                }
+            ]
+        };
+
+        var config = new AppConfig
+        {
+            ExecutionResources = new ExecutionResourceProfilesConfig
+            {
+                PlcProfiles =
+                [
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-s7-str",
+                        Name = "S7 String PLC",
+                        Enabled = true,
+                        Protocol = ExecutionPlcProtocols.SiemensS7,
+                        Host = "127.0.0.1",
+                        Port = 102,
+                        CpuType = "S71200",
+                        Rack = 0,
+                        Slot = 1,
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding
+                            {
+                                Address = "DB1.DBB0",
+                                DataType = "String",
+                                CanRead = true,
+                                CanWrite = false,
+                                MaxElementCount = 10
+                            }
+                        ]
+                    }
+                ]
+            }
+        };
+        config.Normalize();
+
+        // 1. Length=10 与 MaxElementCount=10 精确匹配，不应按数值字宽翻倍为 20
+        var localReady = RuntimeDevicePreflightEvaluator.EvaluatePlc(requirements, config);
+        localReady.IsReady.Should().BeTrue();
+        localReady.Issues.Should().BeEmpty();
+
+        var configService = Substitute.For<IConfigurationService>();
+        configService.GetCurrent().Returns(config);
+        var resolver = new ServerExecutionResourceProfileResolver(configService);
+        var resolverReady = RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, resolver);
+        resolverReady.IsReady.Should().BeTrue();
+        resolverReady.Issues.Should().BeEmpty();
+
+        // 2. Length=11 超出 MaxElementCount=10 时仍须在两条路径均报错
+        requirements.RequiredPlcProfiles[0].RequiredBindings[0].MaxReadElementCount = 11;
+        RuntimeDevicePreflightEvaluator.EvaluatePlc(requirements, config).Issues
+            .Should().Contain(i => i.ResourceId == "plc-s7-str:DB1.DBB0" && i.Code == "PLC_ELEMENT_COUNT_EXCEEDED");
+        RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, resolver).Issues
+            .Should().Contain(i => i.ResourceId == "plc-s7-str:DB1.DBB0" && i.Code == "RESOURCE_PLC_COUNT_NOT_AUTHORIZED");
+
+        // 3. Length=255 超出 S7 STRING 协议上限 254 时即使 MaxElementCount 足够也必须报错
+        config.ExecutionResources.PlcProfiles[0].Bindings[0].MaxElementCount = 300;
+        requirements.RequiredPlcProfiles[0].RequiredBindings[0].MaxReadElementCount = 255;
+        RuntimeDevicePreflightEvaluator.EvaluatePlc(requirements, config).Issues
+            .Should().Contain(i => i.ResourceId == "plc-s7-str:DB1.DBB0" && i.Code == "PLC_ELEMENT_COUNT_EXCEEDED");
+        RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, resolver).Issues
+            .Should().Contain(i => i.ResourceId == "plc-s7-str:DB1.DBB0" && i.Code == "PLC_ELEMENT_COUNT_EXCEEDED");
+    }
+
     private static OperatorDto CreateOperatorDto(
         string name,
         OperatorType type,
