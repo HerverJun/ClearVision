@@ -1175,6 +1175,83 @@ public sealed class AgentV2SandboxCommunicationTests
         }
     }
 
+    [Fact]
+    public async Task RunAsync_StopAtManagedCommNodeWithDownstreamOrdinaryConsumer_ShouldNotExecuteAfterStopPoint()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var samplePath = await CreateDummySampleFileAsync(tempDir, "stop_at_tcp.png", "STOP_TAG");
+            var factory = new OperatorFactory();
+            var resolver = CreateResolver(
+                tcpProfiles:
+                [
+                    new TcpCommunicationProfile
+                    {
+                        Id = "tcp-stop",
+                        Name = "MES查询通道",
+                        Enabled = true,
+                        Mode = TcpCommunicationProfile.ModeClient,
+                        RemoteHost = "127.0.0.1",
+                        RemotePort = 19003,
+                        SampleResponse = "ALLOW"
+                    }
+                ]);
+
+            using var rawEngine = new FlowExecutionService(
+                [
+                    new StubManagedAcquisitionExecutor(),
+                    new StringFormatOperator(NullLogger<StringFormatOperator>.Instance),
+                    new ConditionalBranchOperator(NullLogger<ConditionalBranchOperator>.Instance)
+                ],
+                NullLogger<FlowExecutionService>.Instance,
+                new VariableContext());
+            var governedExec = new GovernedFlowExecutionService(rawEngine);
+
+            var flow = new OperatorFlow("StopAtManagedTcpFlow");
+            var acq = factory.CreateOperator(OperatorType.ImageAcquisition, "图像采集", 0, 0);
+            var fmt = factory.CreateOperator(OperatorType.StringFormat, "拼装查询", 120, 0);
+            fmt.UpdateParameter("Template", "STOP,{0}");
+
+            var tcpMes = factory.CreateOperator(OperatorType.TcpCommunication, "查询MES", 240, 0);
+            tcpMes.UpdateParameter("ProfileId", "tcp-stop");
+            tcpMes.UpdateParameter("Operation", "SendAndReceive");
+
+            var branch = factory.CreateOperator(OperatorType.ConditionalBranch, "下游分支", 360, 0);
+            branch.UpdateParameter("Condition", "Equal");
+            branch.UpdateParameter("CompareValue", "ALLOW");
+
+            flow.AddOperator(acq);
+            flow.AddOperator(fmt);
+            flow.AddOperator(tcpMes);
+            flow.AddOperator(branch);
+            ConnectByName(flow, acq, "Image", fmt, "Arg1");
+            ConnectByName(flow, fmt, "Result", tcpMes, "Data");
+            ConnectByName(flow, tcpMes, "Response", branch, "Value");
+
+            var state = new AgentV2SessionState(tempDir) { CurrentFlow = flow };
+            RegisterAliases(state, ("acq", acq), ("fmt", fmt), ("tcp_mes", tcpMes), ("branch", branch));
+
+            var sandboxRunner = new AgentV2SandboxRunner(governedExec, resolver);
+            // stopAtNodeId 停在被接管的通讯节点 tcpMes：前序 fmt 应正常产出，tcpMes 应完成仿真，下游 branch 绝不能被提前执行
+            var record = await sandboxRunner.RunAsync(state, flow, samplePath, stopAtNodeId: tcpMes.Id);
+
+            record.IsSuccess.Should().BeTrue(record.ErrorMessage);
+            record.Nodes.Should().Contain(n => n.NodeAlias == "fmt" && n.IsSuccess);
+            record.Nodes.Should().Contain(n => n.NodeAlias == "tcp_mes" && n.IsSuccess);
+            record.Nodes.Should().NotContain(n => n.NodeAlias == "branch");
+
+            var tcpSim = record.CommunicationSimulations!.Single(r => r.NodeAlias == "tcp_mes");
+            tcpSim.IsSuccess.Should().BeTrue();
+            tcpSim.ResolvedValue.Should().StartWith("STOP,");
+            tcpSim.ResponsePreview.Should().Be("ALLOW");
+        }
+        finally
+        {
+            TryDeleteDir(tempDir);
+        }
+    }
+
     private sealed class StubManagedAcquisitionExecutor : IOperatorExecutor
     {
         public OperatorType OperatorType => OperatorType.ImageAcquisition;

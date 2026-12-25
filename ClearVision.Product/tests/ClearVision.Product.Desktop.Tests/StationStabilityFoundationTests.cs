@@ -390,7 +390,9 @@ public sealed class StationStabilityFoundationTests
 
             var unauthorized = hardwareService.EvaluateDevicePreflight(package);
             unauthorized.IsReady.Should().BeFalse();
-            unauthorized.Issues.Should().Contain(i => i.Code == "TCP_OPERATION_NOT_AUTHORIZED" && i.ResourceId == "tcp-mes");
+            unauthorized.Issues.Should().Contain(i =>
+                i.Code == "TCP_OPERATION_NOT_ALLOWED" &&
+                i.ResourceId == "tcp-mes:SendAndReceive");
 
             // 3. 补齐授权后，GetCurrentConfig 与预检立即可用
             await hardwareService.SaveCommunicationProfilesAsync(

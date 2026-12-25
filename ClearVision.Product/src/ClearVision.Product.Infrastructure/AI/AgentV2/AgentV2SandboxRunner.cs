@@ -592,7 +592,11 @@ public sealed class AgentV2SandboxRunner
                 continue;
             }
 
-            var isSingleCompleteWave = mainWaveIndex == 0 && deferredNormalIds.Count == 0 && skippedBranchNodeIds.Count == 0;
+            var allEnabledNormalInWave = clonedFlow.Operators.All(op => !op.IsEnabled || waveNormalIds.Contains(op.Id));
+            var isSingleCompleteWave = mainWaveIndex == 0 &&
+                                       deferredNormalIds.Count == 0 &&
+                                       skippedBranchNodeIds.Count == 0 &&
+                                       allEnabledNormalInWave;
             var waveFlow = isSingleCompleteWave
                 ? clonedFlow
                 : BuildNormalWaveFlow(clonedFlow, waveNormalIds);
