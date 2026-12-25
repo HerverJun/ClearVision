@@ -116,7 +116,7 @@ internal sealed class PrimaryOutputsCard : UserControl
         }
     }
 
-    public void ClearOutputs()
+    public void ClearOutputs(string? emptyMessage = null)
     {
         _latestOutputs = null;
         _lastRenderSignature = string.Empty;
@@ -124,12 +124,27 @@ internal sealed class PrimaryOutputsCard : UserControl
         _listView.Visible = false;
         _emptyLabel.Visible = true;
         StationTheme.SetLabelIfChanged(_countLabel, "0 项");
+        if (!string.IsNullOrWhiteSpace(emptyMessage))
+        {
+            StationTheme.SetLabelIfChanged(_emptyLabel, emptyMessage);
+        }
+        else if (_highlightedOutputs.Count > 0)
+        {
+            StationTheme.SetLabelIfChanged(
+                _emptyLabel,
+                $"等待运行 · 关注字段：{string.Join("、", _highlightedOutputs.Take(4))}");
+        }
+        else
+        {
+            StationTheme.SetLabelIfChanged(_emptyLabel, "运行检测后自动展示测量、OCR 或识别主输出");
+        }
     }
 
     public void UpdateOutputs(IReadOnlyDictionary<string, object?>? primaryOutputs)
     {
         if (primaryOutputs == null || primaryOutputs.Count == 0)
         {
+            ClearOutputs("本次运行未产生主输出");
             return;
         }
 
@@ -137,6 +152,7 @@ internal sealed class PrimaryOutputsCard : UserControl
         var entries = SelectEntries(primaryOutputs);
         if (entries.Count == 0)
         {
+            ClearOutputs("本次运行未产生主输出");
             return;
         }
 
