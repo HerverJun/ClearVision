@@ -42,6 +42,8 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
   const saving = ref(false);
   const resetting = ref(false);
   const conflictRevision = ref<number | null>(null);
+  let stateVersion = 0;
+  let activeLoadSeq = 0;
 
   const dirty = computed(
     () => loaded.value && draft.value.softwareTitle !== config.value.softwareTitle
@@ -86,9 +88,14 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
   }
 
   async function load(options?: { preserveDirtyFields?: boolean }): Promise<GeneralSettingsConfig> {
+    const seq = ++stateVersion;
+    activeLoadSeq = seq;
     loading.value = true;
     try {
       const response = await apiClient.get<GeneralSettingsResponse>('/settings');
+      if (seq !== stateVersion) {
+        return config.value;
+      }
       const normalized = normalizeGeneralSettings(response?.general);
       const shouldMergeDirty = Boolean(options?.preserveDirtyFields && loaded.value);
       const titleDirty = shouldMergeDirty && draft.value.softwareTitle !== config.value.softwareTitle;
@@ -106,15 +113,22 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       syncAuthPasswordPolicy(response?.security?.passwordMinLength);
       return normalized;
     } finally {
-      loading.value = false;
+      if (activeLoadSeq === seq) {
+        loading.value = false;
+      }
     }
   }
 
   async function hydrateFromShell(): Promise<void> {
     if (loaded.value || loading.value) return;
+    const seq = ++stateVersion;
+    activeLoadSeq = seq;
     loading.value = true;
     try {
       const response = await apiClient.get<GeneralSettingsResponse>('/settings');
+      if (seq !== stateVersion || loaded.value) {
+        return;
+      }
       if (!response?.general || typeof response.general !== 'object') {
         return;
       }
@@ -128,7 +142,9 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       applySoftwareTitle(normalized.softwareTitle);
       syncAuthPasswordPolicy(response.security?.passwordMinLength);
     } finally {
-      loading.value = false;
+      if (activeLoadSeq === seq) {
+        loading.value = false;
+      }
     }
   }
 
@@ -152,6 +168,7 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       const savedGeneral = normalizeGeneralSettings(rawGeneral);
       const nextRevision = readSettingsRevision(response) ?? expectedRevision;
 
+      stateVersion += 1;
       config.value = savedGeneral;
       draft.value = extractGeneralSettingsDraft(savedGeneral);
       revision.value = nextRevision;
@@ -188,6 +205,7 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       const nextGeneral = normalizeGeneralSettings(rawGeneral);
       const nextRevision = readSettingsRevision(response) ?? expectedRevision;
 
+      stateVersion += 1;
       config.value = nextGeneral;
       draft.value = extractGeneralSettingsDraft(nextGeneral);
       revision.value = nextRevision;
@@ -225,6 +243,8 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
   }
 
   function reset(): void {
+    stateVersion += 1;
+    activeLoadSeq = stateVersion;
     const defaults = createDefaultGeneralSettings();
     config.value = defaults;
     draft.value = extractGeneralSettingsDraft(defaults);

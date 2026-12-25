@@ -242,4 +242,66 @@ describe('M4A-1: generalSettings store, GeneralSettingsTab & SystemResetCard', (
     expect([store.revision, auth.passwordPolicy.minimumLength, getCurrentTheme()]).toEqual([11, 6, 'light']);
     wrapper.unmount();
   });
+
+  it('ignores stale hydrateFromShell and load responses that finish after newer load, user edits, or save', async () => {
+    let resolveShellGet!: (res: Response) => void;
+    let resolveStaleLoad!: (res: Response) => void;
+    let getCount = 0;
+    mockFetch((method, url, init) => {
+      if (method === 'GET' && url.endsWith('/settings')) {
+        getCount += 1;
+        if (getCount === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveShellGet = resolve;
+          });
+        }
+        if (getCount === 3) {
+          return new Promise<Response>((resolve) => {
+            resolveStaleLoad = resolve;
+          });
+        }
+        return json({ revision: 4, general: { softwareTitle: '最新标题' } });
+      }
+      if (method === 'PUT' && url.endsWith('/settings')) {
+        const body = JSON.parse(String(init?.body)) as { general: { softwareTitle: string } };
+        return json({
+          message: '设置已保存',
+          revision: 5,
+          noOp: false,
+          config: { revision: 5, general: body.general },
+        });
+      }
+      return json({}, 404);
+    });
+
+    const store = useGeneralSettingsStore();
+    const shellHydratePromise = store.hydrateFromShell();
+    expect(store.loading).toBe(true);
+
+    // 常规设置页发起较晚但更快返回的 load()，用户随即开始编辑
+    await store.load({ preserveDirtyFields: true });
+    store.updateDraft({ softwareTitle: '编辑中未保存标题' });
+    expect([store.loading, store.dirty, store.revision]).toEqual([false, true, 4]);
+
+    // 迟到的 shell 水合响应必须丢弃，不得清空用户未保存编辑或回滚 revision
+    resolveShellGet(json({ revision: 3, general: { softwareTitle: '过期旧标题' } }));
+    await shellHydratePromise;
+    expect([store.loading, store.dirty, store.revision, store.draft.softwareTitle]).toEqual([
+      false,
+      true,
+      4,
+      '编辑中未保存标题',
+    ]);
+
+    // 若另一个 load 在途期间用户完成保存，该迟到 load 同样不得回滚已保存的 revision 与标题
+    const staleLoadPromise = store.load({ preserveDirtyFields: true });
+    await store.save();
+    resolveStaleLoad(json({ revision: 4, general: { softwareTitle: '保存前快照' } }));
+    await staleLoadPromise;
+    expect([store.revision, store.config.softwareTitle, store.draft.softwareTitle]).toEqual([
+      5,
+      '编辑中未保存标题',
+      '编辑中未保存标题',
+    ]);
+  });
 });
