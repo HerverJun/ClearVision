@@ -369,19 +369,19 @@ function handleSaveModelOptions(model: AiModelItem): void {
           </label>
           <label class="grid gap-1">
             <span class="text-xs text-fg-muted">思考 / 推理模式</span>
-            <select v-model="modelReasoningModeDraft" data-testid="ai-model-opt-reasoning-mode" class="cv-native-select" :class="INPUT_CLS">
+            <select v-model="modelReasoningModeDraft" data-testid="ai-model-opt-reasoning-mode" class="cv-native-select appearance-none pr-8" :class="INPUT_CLS">
               <option v-for="opt in REASONING_MODE_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
             </select>
           </label>
           <label class="grid gap-1">
             <span class="text-xs text-fg-muted">思考强度</span>
-            <select v-model="modelReasoningEffortDraft" :disabled="modelReasoningModeDraft === 'off'" data-testid="ai-model-opt-reasoning-effort" class="cv-native-select" :class="INPUT_CLS">
+            <select v-model="modelReasoningEffortDraft" :disabled="modelReasoningModeDraft === 'off'" data-testid="ai-model-opt-reasoning-effort" class="cv-native-select appearance-none pr-8" :class="INPUT_CLS">
               <option v-for="opt in REASONING_EFFORT_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
             </select>
           </label>
           <label v-if="isOpenAiCompatibleProvider" class="grid gap-1 sm:col-span-2">
             <span class="text-xs text-fg-muted">接口协议 (WireApi)</span>
-            <select v-model="modelWireApiDraft" data-testid="ai-model-opt-wire-api" class="cv-native-select" :class="INPUT_CLS">
+            <select v-model="modelWireApiDraft" data-testid="ai-model-opt-wire-api" class="cv-native-select appearance-none pr-8" :class="INPUT_CLS">
               <option value="chat_completions">Chat Completions (/v1/chat/completions)</option>
               <option value="responses">Responses API (/v1/responses)</option>
             </select>

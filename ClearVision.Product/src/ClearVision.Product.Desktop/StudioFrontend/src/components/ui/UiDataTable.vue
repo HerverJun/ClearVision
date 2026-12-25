@@ -41,6 +41,7 @@ const props = withDefaults(
     tableClass?: string;
     stickyHeader?: boolean;
     showColumnToggle?: boolean;
+    rowClickable?: boolean;
     testId?: string;
   }>(),
   {
@@ -54,9 +55,14 @@ const props = withDefaults(
     tableClass: 'min-w-[680px]',
     stickyHeader: false,
     showColumnToggle: false,
+    rowClickable: false,
     testId: undefined,
   }
 );
+
+const emit = defineEmits<{
+  rowClick: [row: T];
+}>();
 
 const features = tableFeatures({
   columnVisibilityFeature,
@@ -149,6 +155,13 @@ function ariaSortFor(state: false | 'asc' | 'desc'): 'ascending' | 'descending' 
 
 function toggleColumnVisibility(colId: string, visible: boolean): void {
   columnVisibility.value = { ...columnVisibility.value, [colId]: visible };
+}
+
+function handleRowClick(event: MouseEvent, row: T): void {
+  if (!props.rowClickable) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('button, a, input, select, textarea, [role="button"]')) return;
+  emit('rowClick', row);
 }
 </script>
 
@@ -270,9 +283,10 @@ function toggleColumnVisibility(colId: string, visible: boolean): void {
             v-for="row in sortedRows"
             :key="row.id"
             class="transition-colors hover:bg-surface-hover/70"
-            :class="activeRowKey === row.id ? 'bg-action-soft/50' : ''"
+            :class="[activeRowKey === row.id ? 'bg-action-soft/50' : '', rowClickable ? 'cursor-pointer' : '']"
             :data-testid="rowTestId ? rowTestId(row.original) : undefined"
             v-bind="rowAttrs ? rowAttrs(row.original) : undefined"
+            @click="handleRowClick($event, row.original)"
           >
             <td
               v-for="cell in row.getVisibleCells()"

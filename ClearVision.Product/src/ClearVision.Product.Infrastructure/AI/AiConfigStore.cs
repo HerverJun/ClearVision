@@ -524,7 +524,6 @@ public partial class AiConfigStore
             model.LastTestStatus = string.IsNullOrWhiteSpace(status) ? "untested" : status.Trim().ToLowerInvariant();
             model.LastTestAt = testedAt;
             model.LastTestLatencyMs = latencyMs;
-            model.UpdatedAt = DateTimeOffset.UtcNow;
             model.NormalizeAdvancedFields();
             CommitAndActivateCandidateLocked(candidateModels, "update_test_status");
             committed = CloneModel(model);

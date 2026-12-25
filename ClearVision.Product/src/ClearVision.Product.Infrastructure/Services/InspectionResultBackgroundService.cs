@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -22,6 +23,12 @@ public interface IInspectionResultChannelWriter
     {
         TryWrite(result);
         return ValueTask.CompletedTask;
+    }
+
+    bool TryGetPendingImageId(Guid projectId, Guid resultId, out Guid imageId)
+    {
+        imageId = Guid.Empty;
+        return false;
     }
 }
 
@@ -63,6 +70,7 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
     // Every JSONL reader, writer, replay and trim shares this gate.  The
     // retention lock protects the metrics; this gate protects the files.
     private readonly SemaphoreSlim _spoolFileGate = new(1, 1);
+    private readonly ConcurrentDictionary<(Guid ProjectId, Guid ResultId), Guid> _pendingResultImageIds = new();
     private long _queuedImageBytes;
     private long _spooledResultCount;
     private long _deadLetterResultCount;
@@ -193,6 +201,18 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
         });
     }
 
+    public bool TryGetPendingImageId(Guid projectId, Guid resultId, out Guid imageId)
+    {
+        if (projectId == Guid.Empty || resultId == Guid.Empty)
+        {
+            imageId = Guid.Empty;
+            return false;
+        }
+
+        return _pendingResultImageIds.TryGetValue((projectId, resultId), out imageId) &&
+               imageId != Guid.Empty;
+    }
+
     public bool TryWrite(InspectionResult result)
     {
         if (!TryReserveQueuedImageBytes(result))
@@ -206,9 +226,11 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
             return false;
         }
 
+        TrackPendingResultImage(result);
         var written = _channel.Writer.TryWrite(result);
         if (!written)
         {
+            UntrackPendingResultImage(result);
             ReleaseQueuedImageBytes(result);
             _logger.LogWarning(
                 "Inspection result persistence queue is full; caller should use WriteAsync to avoid dropping the result. ResultId={ResultId}",
@@ -222,6 +244,7 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
     {
         await WaitForQueuedImageBudgetAsync(result, cancellationToken);
 
+        TrackPendingResultImage(result);
         if (_channel.Writer.TryWrite(result))
         {
             return;
@@ -233,6 +256,7 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
         }
         catch
         {
+            UntrackPendingResultImage(result);
             ReleaseQueuedImageBytes(result);
             throw;
         }
@@ -961,10 +985,30 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
         }
     }
 
+    private void TrackPendingResultImage(InspectionResult result)
+    {
+        if (result.ProjectId != Guid.Empty &&
+            result.Id != Guid.Empty &&
+            result.ImageId is { } imageId &&
+            imageId != Guid.Empty)
+        {
+            _pendingResultImageIds[(result.ProjectId, result.Id)] = imageId;
+        }
+    }
+
+    private void UntrackPendingResultImage(InspectionResult result)
+    {
+        if (result.ProjectId != Guid.Empty && result.Id != Guid.Empty)
+        {
+            _pendingResultImageIds.TryRemove((result.ProjectId, result.Id), out _);
+        }
+    }
+
     private void ClearBatchAndReleaseQueuedImageBytes(List<InspectionResult> batch)
     {
         foreach (var result in batch)
         {
+            UntrackPendingResultImage(result);
             ReleaseQueuedImageBytes(result);
         }
 

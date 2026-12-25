@@ -262,6 +262,7 @@ watch(
 );
 
 onMounted(async () => {
+  inspectionStore.clearErrors();
   if (projectsStore.projects.length === 0) {
     void projectsStore.fetchProjects().catch(() => {});
   }
@@ -288,6 +289,7 @@ onBeforeUnmount(() => {
   viewDisposed = true;
   inspectionStore.stopStream();
   inspectionStore.clearResultImage();
+  inspectionStore.clearErrors();
 });
 </script>
 

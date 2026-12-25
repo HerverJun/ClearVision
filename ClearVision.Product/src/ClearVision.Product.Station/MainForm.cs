@@ -15,9 +15,9 @@ namespace ClearVision.Product.Station;
 public sealed class MainForm : Form
 {
     private const int DefaultLogRetainedLineCount = 200;
-    private const int LeftSidebarExpandedWidth = 296;
-    private const int LeftSidebarCompactWidth = 264;
-    private const int RightSidebarWidth = 336;
+    private const int LeftSidebarExpandedWidth = 308;
+    private const int LeftSidebarCompactWidth = 284;
+    private const int RightSidebarWidth = 368;
     private static readonly TimeSpan LastRunPersistInterval = TimeSpan.FromSeconds(5);
 
     private readonly RuntimeHost _runtimeHost;
@@ -124,8 +124,9 @@ public sealed class MainForm : Form
         _hardwareSettingsButton = StationTheme.CreateButton("现场设置", AntdUI.TTypeMini.Default, (_, _) => ShowHardwareSettingsDialog(), ghost: true, padding: toolbarPad, margin: toolbarMargin);
         _studioConnectionButton = StationTheme.CreateButton("Studio 连接", AntdUI.TTypeMini.Default, (_, _) => ShowStudioConnectionDialog(), ghost: true, padding: toolbarPad, margin: new Padding(0));
 
-        _stationIdInput = StationTheme.CreateInput("工位编号", height: 24);
-        _lineNameInput = StationTheme.CreateInput("产线名称", height: 24);
+        var statusInputHeight = ComputeStatusBarInputHeight(DeviceDpi);
+        _stationIdInput = StationTheme.CreateInput("工位编号", height: statusInputHeight);
+        _lineNameInput = StationTheme.CreateInput("产线名称", height: statusInputHeight);
         _studioSyncBadge = StationTheme.CreateStatusBadge("Studio 未连接", AntdUI.TState.Default);
 
         _leftToolsCard = new LeftToolsCard(_runtimeParameterPanel, _projectVariableCard);
@@ -171,7 +172,7 @@ public sealed class MainForm : Form
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, ComputeStatusBarHeight(DeviceDpi)));
         Controls.Add(root);
 
         root.Controls.Add(BuildNavigationBar(), 0, 0);
@@ -287,9 +288,9 @@ public sealed class MainForm : Form
         _dashboardLayout.Padding = new Padding(12, 12, 12, 10);
         _dashboardLayout.Margin = new Padding(0);
         _dashboardLayout.BackColor = StationTheme.BgCanvas;
-        _dashboardLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LeftSidebarCompactWidth));
+        _dashboardLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, ScaleSidebarWidth(LeftSidebarCompactWidth, DeviceDpi)));
         _dashboardLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        _dashboardLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, RightSidebarWidth));
+        _dashboardLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, ScaleSidebarWidth(RightSidebarWidth, DeviceDpi)));
         _dashboardLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         // Left sidebar: consolidated overview + package-adaptive tools card
@@ -374,7 +375,8 @@ public sealed class MainForm : Form
             Margin = new Padding(0)
         };
 
-        _stationIdInput.Width = 108;
+        var identityInputWidth = ScaleSidebarWidth(116, DeviceDpi);
+        _stationIdInput.Width = identityInputWidth;
         _stationIdInput.Font = StationTheme.CaptionFont;
         _stationIdInput.Margin = new Padding(4, 0, 10, 0);
         _stationIdInput.TextChanged += (_, _) =>
@@ -386,7 +388,7 @@ public sealed class MainForm : Form
         };
         _stationIdInput.Leave += (_, _) => PersistStationIdentity();
 
-        _lineNameInput.Width = 108;
+        _lineNameInput.Width = identityInputWidth;
         _lineNameInput.Font = StationTheme.CaptionFont;
         _lineNameInput.Margin = new Padding(4, 0, 12, 0);
         _lineNameInput.TextChanged += (_, _) =>
@@ -398,10 +400,11 @@ public sealed class MainForm : Form
         };
         _lineNameInput.Leave += (_, _) => PersistStationIdentity();
 
+        var labelTopPad = Math.Max(4, (_stationIdInput.Height - StationTheme.CaptionFont.Height) / 2);
         var idLbl = StationTheme.CreateMutedLabel("工位");
-        idLbl.Margin = new Padding(0, 4, 0, 0);
+        idLbl.Margin = new Padding(0, labelTopPad, 0, 0);
         var lineLbl = StationTheme.CreateMutedLabel("产线");
-        lineLbl.Margin = new Padding(0, 4, 0, 0);
+        lineLbl.Margin = new Padding(0, labelTopPad, 0, 0);
 
         identityStrip.Controls.Add(idLbl);
         identityStrip.Controls.Add(_stationIdInput);
@@ -505,9 +508,9 @@ public sealed class MainForm : Form
                 _rightSidebar.RowStyles[3] = new RowStyle(SizeType.Absolute, 0);
             }
 
-            var targetLeftWidth = nextPlan.ShowLeftToolsSection
-                ? LeftSidebarExpandedWidth
-                : LeftSidebarCompactWidth;
+            var targetLeftWidth = ScaleSidebarWidth(
+                nextPlan.ShowLeftToolsSection ? LeftSidebarExpandedWidth : LeftSidebarCompactWidth,
+                DeviceDpi);
             if ((int)_dashboardLayout.ColumnStyles[0].Width != targetLeftWidth)
             {
                 _dashboardLayout.ColumnStyles[0].Width = targetLeftWidth;
@@ -1248,6 +1251,21 @@ public sealed class MainForm : Form
         }
 
         return new Size(targetWidth, targetHeight);
+    }
+
+    internal static int ComputeStatusBarInputHeight(int deviceDpi)
+    {
+        var scale = deviceDpi > 96 ? Math.Min(deviceDpi / 96f, 1.5f) : 1f;
+        return Math.Max(28, (int)Math.Round(28 * Math.Min(scale, 1.2f)));
+    }
+
+    internal static int ComputeStatusBarHeight(int deviceDpi) =>
+        ComputeStatusBarInputHeight(deviceDpi) + 12;
+
+    internal static int ScaleSidebarWidth(int baseWidth, int deviceDpi)
+    {
+        var scale = deviceDpi > 96 ? Math.Min(deviceDpi / 96f, 1.25f) : 1f;
+        return (int)Math.Round(baseWidth * scale);
     }
 
     private void PersistStationIdentity()

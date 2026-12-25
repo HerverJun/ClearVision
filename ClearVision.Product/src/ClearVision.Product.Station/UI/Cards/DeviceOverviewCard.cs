@@ -73,7 +73,11 @@ internal sealed class DeviceOverviewCard : UserControl
         header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         var title = StationTheme.CreateSectionTitle("设备与运行总览");
-        title.Anchor = AnchorStyles.Left;
+        title.AutoSize = false;
+        title.Dock = DockStyle.Fill;
+        title.Height = Math.Max(22, (int)Math.Ceiling(StationTheme.CardTitleFont.Height * 1.25f));
+        title.TextAlign = ContentAlignment.MiddleLeft;
+        title.AutoEllipsis = true;
         _stateTag = StationTheme.CreateTag("空闲", AntdUI.TTypeMini.Default);
         _stateTag.Anchor = AnchorStyles.Right;
         header.Controls.Add(title, 0, 0);
@@ -81,7 +85,7 @@ internal sealed class DeviceOverviewCard : UserControl
 
         _stateDetailLabel = StationTheme.CreateMutedLabel("等待加载运行包");
         _stateDetailLabel.Dock = DockStyle.Top;
-        _stateDetailLabel.MaximumSize = new Size(256, 0);
+        _stateDetailLabel.MaximumSize = new Size(320, 0);
         _stateDetailLabel.Margin = new Padding(0, 0, 0, 8);
 
         (_cameraRow, _cameraBadge, _cameraDetailLabel) = CreateStatusRow("现场相机");
@@ -118,7 +122,7 @@ internal sealed class DeviceOverviewCard : UserControl
             Font = StationTheme.BodyBoldFont,
             ForeColor = StationTheme.TextPrimary,
             AutoSize = true,
-            MaximumSize = new Size(256, 0),
+            MaximumSize = new Size(320, 0),
             BackColor = Color.Transparent,
             Margin = new Padding(0, 0, 0, 3)
         };
@@ -129,7 +133,7 @@ internal sealed class DeviceOverviewCard : UserControl
             Font = StationTheme.CaptionFont,
             ForeColor = StationTheme.TextSecondary,
             AutoSize = true,
-            MaximumSize = new Size(256, 0),
+            MaximumSize = new Size(320, 0),
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
@@ -159,6 +163,20 @@ internal sealed class DeviceOverviewCard : UserControl
 
         _shell.Controls.Add(stack);
         Controls.Add(_shell);
+        SizeChanged += (_, _) => SyncWrapWidths();
+    }
+
+    private void SyncWrapWidths()
+    {
+        var contentWidth = Math.Max(200, ClientSize.Width - _shell.Padding.Horizontal - 8);
+        var rowDetailWidth = Math.Max(180, contentWidth - 16);
+        _stateDetailLabel.MaximumSize = new Size(contentWidth, 0);
+        _packageNameLabel.MaximumSize = new Size(contentWidth, 0);
+        _packageDetailLabel.MaximumSize = new Size(contentWidth, 0);
+        _cameraDetailLabel.MaximumSize = new Size(rowDetailWidth, 0);
+        _plcDetailLabel.MaximumSize = new Size(rowDetailWidth, 0);
+        _preflightDetailLabel.MaximumSize = new Size(rowDetailWidth, 0);
+        _shell.SyncAutoHeight();
     }
 
     public void ApplyCapabilities(StationUiCapabilityPlan plan)

@@ -111,7 +111,7 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
     test-id="result-detail-drawer"
     close-test-id="drawer-close-btn"
     header-class="bg-toolbar/70"
-    body-class="p-4 grid gap-4 content-start"
+    body-class="p-4 grid grid-cols-1 gap-4 content-start [&>*]:min-w-0"
     @update:open="(v) => !v && emit('close')"
   >
     <template v-if="row" #header>
@@ -154,13 +154,13 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
           </div>
 
           <!-- 工程源：受鉴权图像预览 -->
-          <section v-if="isProject" class="rounded-lg border border-border bg-toolbar/40 p-3">
-            <div class="mb-2 flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 text-xs font-semibold text-fg">
-                <ImageIcon class="size-3.5 text-info" />
-                <span>检测图像预览（受鉴权 Blob）</span>
+          <section v-if="isProject" class="min-w-0 rounded-lg border border-border bg-toolbar/40 p-3">
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-fg">
+                <ImageIcon class="size-3.5 shrink-0 text-info" />
+                <span class="truncate">检测图像预览（受鉴权 Blob）</span>
               </div>
-              <div class="flex items-center gap-1">
+              <div class="flex shrink-0 flex-wrap items-center gap-1">
                 <UiButton
                   v-if="imageUrl"
                   variant="ghost"
@@ -225,9 +225,9 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
           </section>
 
           <!-- 追溯与运行元数据 -->
-          <section class="rounded-lg border border-border bg-surface p-3">
+          <section class="min-w-0 rounded-lg border border-border bg-surface p-3">
             <h3 class="mb-2 text-xs font-semibold text-fg">追溯与判定元数据</h3>
-            <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+            <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-xs [&>div]:min-w-0">
               <div>
                 <dt class="text-xs text-fg-subtle">执行 / 判定状态</dt>
                 <dd class="font-medium text-fg">
@@ -260,7 +260,7 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
               </div>
               <div>
                 <dt class="text-xs text-fg-subtle">诊断 / 原因码</dt>
-                <dd class="font-mono text-xs text-fg-muted">
+                <dd class="truncate font-mono text-xs text-fg-muted" :title="detail?.diagnosticCode || row.diagnosticCode || ''">
                   {{ detail?.diagnosticCode || row.diagnosticCode || '--' }}
                 </dd>
               </div>
@@ -284,7 +284,7 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
           </section>
 
           <!-- 工程源：缺陷列表 -->
-          <section v-if="isProject" class="rounded-lg border border-border bg-surface p-3">
+          <section v-if="isProject" class="min-w-0 rounded-lg border border-border bg-surface p-3">
             <div class="mb-2 flex items-center justify-between">
               <h3 class="text-xs font-semibold text-fg">缺陷明细（{{ detail?.defects?.length ?? row.defectCount }}）</h3>
             </div>
@@ -316,7 +316,7 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
           </section>
 
           <!-- 结构化输出预览 -->
-          <section class="rounded-lg border border-border bg-surface p-3">
+          <section class="min-w-0 rounded-lg border border-border bg-surface p-3">
             <h3 class="mb-2 text-xs font-semibold text-fg">结构化输出与分析预览</h3>
             <template v-if="isProject">
               <div v-if="detail?.outputDataPreview?.isPresent" class="mb-2.5">
@@ -360,13 +360,13 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
           </section>
 
           <!-- 工程源：证据清单与 ZIP 导出 -->
-          <section v-if="isProject" class="rounded-lg border border-border bg-surface p-3" data-testid="detail-evidence-section">
+          <section v-if="isProject" class="min-w-0 rounded-lg border border-border bg-surface p-3" data-testid="detail-evidence-section">
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 text-xs font-semibold text-fg">
-                <FileArchive class="size-3.5 text-brand" />
-                <span>证据清单与防篡改归档</span>
+              <div class="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-fg">
+                <FileArchive class="size-3.5 shrink-0 text-brand" />
+                <span class="truncate">证据清单与防篡改归档</span>
               </div>
-              <div class="flex items-center gap-1.5">
+              <div class="flex shrink-0 flex-wrap items-center gap-1.5">
                 <UiButton
                   variant="secondary"
                   size="xs"

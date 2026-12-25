@@ -238,7 +238,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
             <span class="text-fg-muted">协议</span>
             <select
               v-model="profile.protocol"
-              class="cv-native-select h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="cv-native-select appearance-none h-8.5 w-full min-w-0 rounded-md border border-border bg-surface pl-2.5 pr-8 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               :data-testid="`select-plc-protocol-${pIdx}`"
               @change="handleProtocolChange(profile)"
@@ -250,7 +250,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
             <span class="text-fg-muted">字节序 (ByteOrder)</span>
             <select
               v-model="profile.byteOrder"
-              class="cv-native-select h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="cv-native-select appearance-none h-8.5 w-full min-w-0 rounded-md border border-border bg-surface pl-2.5 pr-8 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               :data-testid="`select-plc-byteorder-${pIdx}`"
               @change="store.markChanged()"
@@ -303,7 +303,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
               <span class="text-fg-muted">S7 CPU 型号</span>
               <select
                 v-model="profile.cpuType"
-                class="cv-native-select h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+                class="cv-native-select appearance-none h-8.5 w-full min-w-0 rounded-md border border-border bg-surface pl-2.5 pr-8 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
                 :disabled="!canEdit"
                 @change="store.markChanged()"
               >
@@ -463,7 +463,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
                 <select
                   v-model="binding.dataType"
                   aria-label="数据类型"
-                  class="cv-native-select w-28 rounded border border-border bg-bg px-2 py-1 text-fg"
+                  class="cv-native-select appearance-none w-28 rounded border border-border bg-bg pl-2 pr-7 py-1 text-fg"
                   :disabled="!canEdit"
                   :data-testid="`select-plc-datatype-${pIdx}-${bIdx}`"
                   @change="store.markChanged()"

@@ -1427,7 +1427,7 @@ public sealed class AgentV2SessionManager
             IExecutionResourceProfileResolver? profileResolver = null,
             IEnumerable<IOperatorExecutor>? executors = null)
         {
-            var fingerprint = $"{modelConfig.Id}|{modelConfig.Model}|{modelConfig.BaseUrl}|{AiModelConfig.NormalizeWireApi(modelConfig.WireApi)}|{modelConfig.UpdatedAt:O}";
+            var fingerprint = $"{modelConfig.Id}|{modelConfig.Model}|{AiModelConfig.NormalizeProtocol(modelConfig.Protocol, modelConfig.Provider)}|{modelConfig.BaseUrl}|{AiModelConfig.NormalizeWireApi(modelConfig.WireApi)}";
             var modelSwitched = !string.IsNullOrEmpty(_boundModelFingerprint) &&
                                 !string.Equals(_boundModelFingerprint, fingerprint, StringComparison.Ordinal);
 

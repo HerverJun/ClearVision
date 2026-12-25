@@ -137,6 +137,8 @@ function shortHash(value?: string | null): string {
     test-id="results-table"
     sticky-header
     show-column-toggle
+    row-clickable
+    @row-click="emit('selectDetail', $event)"
   >
     <template #toolbar-left>
       <div class="flex items-baseline gap-2">

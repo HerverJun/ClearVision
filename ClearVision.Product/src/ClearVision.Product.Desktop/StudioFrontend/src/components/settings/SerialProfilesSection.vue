@@ -87,7 +87,7 @@ const store = useCommunicationProfilesStore();
           <span class="text-fg-muted">波特率</span>
           <select
             v-model.number="serial.baudRate"
-            class="cv-native-select h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+            class="cv-native-select appearance-none h-8.5 w-full min-w-0 rounded-md border border-border bg-surface pl-2.5 pr-8 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
             :disabled="!canEdit"
             @change="store.markChanged()"
           >
@@ -110,7 +110,7 @@ const store = useCommunicationProfilesStore();
           <span class="text-fg-muted">停止位</span>
           <select
             v-model="serial.stopBits"
-            class="cv-native-select h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+            class="cv-native-select appearance-none h-8.5 w-full min-w-0 rounded-md border border-border bg-surface pl-2.5 pr-8 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
             :disabled="!canEdit"
             @change="store.markChanged()"
           >
@@ -121,7 +121,7 @@ const store = useCommunicationProfilesStore();
           <span class="text-fg-muted">校验位</span>
           <select
             v-model="serial.parity"
-            class="cv-native-select h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+            class="cv-native-select appearance-none h-8.5 w-full min-w-0 rounded-md border border-border bg-surface pl-2.5 pr-8 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
             :disabled="!canEdit"
             @change="store.markChanged()"
           >

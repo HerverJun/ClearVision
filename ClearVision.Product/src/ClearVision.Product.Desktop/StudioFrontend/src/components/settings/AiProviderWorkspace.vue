@@ -275,7 +275,7 @@ function handleDiscover(): void {
           </label>
           <label v-if="!preset && !isLegacyAzure" class="grid gap-1">
             <span class="text-xs text-fg-muted">接口协议</span>
-            <select v-model="apiFormatDraft" :disabled="!canUpdate || mutating" data-testid="ai-workspace-api-format" class="cv-native-select" :class="INPUT_CLS">
+            <select v-model="apiFormatDraft" :disabled="!canUpdate || mutating" data-testid="ai-workspace-api-format" class="cv-native-select appearance-none pr-8" :class="INPUT_CLS">
               <option v-for="opt in customProtocols" :key="opt.id" :value="opt.id">{{ opt.label }}</option>
             </select>
           </label>

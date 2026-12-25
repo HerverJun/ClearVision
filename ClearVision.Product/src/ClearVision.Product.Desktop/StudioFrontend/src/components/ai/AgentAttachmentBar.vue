@@ -119,7 +119,7 @@ function previewAttachment(att: AgentV2Attachment): void {
             :disabled="disabled || effectiveCapturing"
             aria-label="选择软触发相机"
             data-testid="ai-camera-capture-select"
-            class="h-6 max-w-[140px] cursor-pointer truncate rounded-md border border-border bg-surface px-1.5 text-[11px] text-fg-muted focus:border-action focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            class="cv-native-select cv-native-select-compact appearance-none h-6 max-w-[140px] cursor-pointer truncate rounded-md border border-border bg-surface pl-1.5 pr-6 text-[11px] text-fg-muted focus:border-action focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
             @change="handleCameraSelectChange"
           >
             <option v-for="cam in effectiveCameras" :key="cam.id" :value="cam.id">
@@ -212,7 +212,7 @@ function previewAttachment(att: AgentV2Attachment): void {
         :disabled="disabled || effectiveCapturing"
         aria-label="选择软触发相机"
         data-testid="ai-camera-capture-select"
-        class="h-6 max-w-[160px] cursor-pointer truncate rounded-md border border-border bg-toolbar/70 px-1.5 text-[11px] text-fg-muted focus:border-action focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        class="cv-native-select cv-native-select-compact appearance-none h-6 max-w-[160px] cursor-pointer truncate rounded-md border border-border bg-toolbar/70 pl-1.5 pr-6 text-[11px] text-fg-muted focus:border-action focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         @change="handleCameraSelectChange"
       >
         <option v-for="cam in effectiveCameras" :key="cam.id" :value="cam.id">

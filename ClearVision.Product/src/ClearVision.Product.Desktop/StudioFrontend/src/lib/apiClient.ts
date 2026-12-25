@@ -51,7 +51,11 @@ export function isNotFoundError(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
-export function describeApiError(error: unknown, fallback = '操作失败'): string {
+export function describeApiError(
+  error: unknown,
+  fallback = '操作失败',
+  options?: { notFoundMessage?: string }
+): string {
   if (isPersistenceConflictError(error)) {
     const code = error instanceof ApiError && error.code ? error.code : '409';
     return `版本冲突（${code}）：工程已被更新，当前修改未覆盖服务端内容。`;
@@ -70,7 +74,7 @@ export function describeApiError(error: unknown, fallback = '操作失败'): str
     if (msg && !/^请求失败 \(HTTP 404\)$/.test(msg) && msg.toLowerCase() !== 'not found') {
       return msg;
     }
-    return '工程不存在或已被删除。';
+    return options?.notFoundMessage ?? '工程不存在或已被删除。';
   }
   if (error instanceof ApiError && error.status === 0) {
     return '无法连接本地服务，请确认程序正在运行。';

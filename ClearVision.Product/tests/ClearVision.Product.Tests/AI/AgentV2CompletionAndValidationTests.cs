@@ -425,6 +425,40 @@ public sealed class AgentV2CompletionAndValidationTests
             doneDoc.RootElement.GetProperty("completionNotice").GetString().Should().Contain("1/1 步");
             doneDoc.RootElement.GetProperty("assistantText").GetString().Should().Contain("已完成收口总结");
 
+            // 2.5 验证同一模型仅刷新测试状态或设为默认模型后重试，不误报「已切换模型」也不重置活跃 AgentSession
+            fakeUpstream.EnqueueSseText("同模型恢复回复。");
+            var eventsWarm = new List<AgentV2ProgressEvent>();
+            await foreach (var ev in manager.StreamTurnAsync(
+                managed,
+                "继续分析",
+                projectId: "proj-iter",
+                modelId: modelA.Id,
+                maxToolIterations: 2))
+            {
+                eventsWarm.Add(ev);
+            }
+
+            eventsWarm.Should().NotContain(e => e.Kind == "canvas_synced" && e.Message.Contains("已切换模型"));
+            var sessionBeforeMetadataUpdate = managed.AgentSession;
+            sessionBeforeMetadataUpdate.Should().NotBeNull();
+
+            configStore.UpdateTestStatus(modelA.Id, "ok", DateTimeOffset.UtcNow, 42);
+            configStore.SetActive(modelA.Id);
+            fakeUpstream.EnqueueSseText("同模型重试回复。");
+            var eventsSameModel = new List<AgentV2ProgressEvent>();
+            await foreach (var ev in manager.StreamTurnAsync(
+                managed,
+                "再次分析",
+                projectId: "proj-iter",
+                modelId: modelA.Id,
+                maxToolIterations: 2))
+            {
+                eventsSameModel.Add(ev);
+            }
+
+            ReferenceEquals(sessionBeforeMetadataUpdate, managed.AgentSession).Should().BeTrue();
+            eventsSameModel.Should().NotContain(e => e.Kind == "canvas_synced" && e.Message.Contains("已切换模型"));
+
             // 3. 验证切换模型会自动重置 AgentSession 并发出同步提示
             var sessionBeforeSwitch = managed.AgentSession;
             fakeUpstream.EnqueueSseText("已切到模型B回复。");

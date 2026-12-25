@@ -25,7 +25,7 @@ import type {
 } from '@/types/aiModels';
 
 const SELECT_CLS =
-  'cv-native-select h-8.5 rounded-md border border-border bg-surface px-2.5 text-[13px] text-fg focus:border-action focus:outline-none disabled:opacity-60';
+  'cv-native-select appearance-none h-8.5 rounded-md border border-border bg-surface pl-2.5 pr-8 text-[13px] text-fg focus:border-action focus:outline-none disabled:opacity-60';
 
 const auth = useAuthStore();
 const store = useAiModelsStore();

@@ -102,13 +102,13 @@ function handleToggleTheme(): void {
   <div class="flex h-full w-full flex-col bg-bg text-fg overflow-clip">
     <!-- Single 56px ClearVision Quiet Precision Top Bar -->
     <header
-      class="flex h-14 shrink-0 items-center justify-between gap-2.5 border-b border-border bg-surface px-4"
+      class="flex h-14 shrink-0 items-center justify-between gap-2 xl:gap-2.5 border-b border-border bg-surface px-3 xl:px-4"
     >
-      <div class="flex items-center gap-2 2xl:gap-3 min-w-0 flex-1">
+      <div class="flex items-center gap-1.5 xl:gap-2 2xl:gap-3 min-w-0 flex-1 overflow-hidden">
         <!-- Brand -->
-        <div class="flex items-center gap-2 select-none shrink-0">
+        <div class="flex items-center gap-1.5 xl:gap-2 select-none shrink-0">
           <ClearVisionLogo class="size-5.5 shrink-0" />
-          <span class="max-w-44 lg:max-w-60 truncate text-[15px] font-semibold tracking-tight text-fg" data-testid="shell-brand-title">{{ brandTitle }}</span>
+          <span class="max-w-32 xl:max-w-44 2xl:max-w-60 truncate text-[14px] xl:text-[15px] font-semibold tracking-tight text-fg" data-testid="shell-brand-title">{{ brandTitle }}</span>
           <UiBadge tone="action" class="hidden min-[1720px]:inline-flex font-semibold">Studio</UiBadge>
         </div>
 
@@ -116,7 +116,7 @@ function handleToggleTheme(): void {
         <nav class="flex flex-nowrap items-center gap-0.5 2xl:gap-1 shrink-0" aria-label="主导航">
           <button
             type="button"
-            class="relative inline-flex h-9 shrink-0 items-center gap-1 2xl:gap-1.5 whitespace-nowrap rounded-md border px-2 2xl:px-2.5 text-[13px] 2xl:text-sm font-medium transition-colors duration-100 cursor-pointer"
+            class="relative inline-flex h-9 shrink-0 items-center gap-1 2xl:gap-1.5 whitespace-nowrap rounded-md border px-1.5 xl:px-2 2xl:px-2.5 text-[13px] 2xl:text-sm font-medium transition-colors duration-100 cursor-pointer"
             :class="navButtonClass(isProjectsActive)"
             @click="router.push({ name: 'projects' })"
           >
@@ -134,7 +134,7 @@ function handleToggleTheme(): void {
 
           <button
             type="button"
-            class="relative inline-flex h-9 shrink-0 items-center gap-1 2xl:gap-1.5 whitespace-nowrap rounded-md border px-2 2xl:px-2.5 text-[13px] 2xl:text-sm font-medium transition-colors duration-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            class="relative inline-flex h-9 shrink-0 items-center gap-1 2xl:gap-1.5 whitespace-nowrap rounded-md border px-1.5 xl:px-2 2xl:px-2.5 text-[13px] 2xl:text-sm font-medium transition-colors duration-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             :disabled="!workspace.currentProject"
             :title="workspace.currentProject ? `打开流程工作台：${workspace.currentProject.name}` : '请先在工程列表中打开工程'"
             :class="navButtonClass(isWorkspaceActive)"
@@ -156,7 +156,7 @@ function handleToggleTheme(): void {
             v-for="item in trailingNavItems"
             :key="item.name"
             type="button"
-            class="relative inline-flex h-9 shrink-0 items-center gap-1 2xl:gap-1.5 whitespace-nowrap rounded-md border px-2 2xl:px-2.5 text-[13px] 2xl:text-sm font-medium transition-colors duration-100 cursor-pointer"
+            class="relative inline-flex h-9 shrink-0 items-center gap-1 2xl:gap-1.5 whitespace-nowrap rounded-md border px-1.5 xl:px-2 2xl:px-2.5 text-[13px] 2xl:text-sm font-medium transition-colors duration-100 cursor-pointer"
             :class="navButtonClass(route.name === item.name)"
             :data-testid="item.testId"
             @click="router.push({ name: item.name })"
@@ -194,12 +194,12 @@ function handleToggleTheme(): void {
       </div>
 
       <!-- Right: Workspace Teleport Action Slot + Global Utility Controls -->
-      <div class="flex items-center gap-2 min-w-0 shrink-0">
+      <div class="flex items-center gap-1.5 xl:gap-2 min-w-0 shrink-0">
         <!-- Stable Teleport Anchor for Active Route Actions (e.g. Workspace Save / Preview / Reload / Fit) -->
         <div
           id="studio-topbar-actions"
           data-testid="studio-topbar-actions"
-          class="flex items-center gap-1.5 min-w-0 shrink-0"
+          class="flex items-center gap-1 xl:gap-1.5 min-w-0 shrink-0"
         />
 
         <span class="h-4 w-px bg-border shrink-0" aria-hidden="true" />
@@ -207,7 +207,9 @@ function handleToggleTheme(): void {
         <UiTooltip content="全局命令与算子快搜" shortcut="Ctrl+K">
           <button
             type="button"
-            class="inline-flex h-8.5 items-center gap-1.5 rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer shrink-0"
+            aria-label="全局命令与算子快搜"
+            title="全局命令与算子快搜（Ctrl+K）"
+            class="inline-flex h-8.5 items-center gap-1.5 rounded-md border border-border bg-toolbar px-2 xl:px-2.5 text-xs text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer shrink-0"
             data-testid="btn-command-palette"
             @click="commandPaletteOpen = true"
           >

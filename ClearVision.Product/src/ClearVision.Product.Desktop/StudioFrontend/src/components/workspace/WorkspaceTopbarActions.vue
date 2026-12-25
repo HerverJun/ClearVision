@@ -76,10 +76,11 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 <template>
   <Teleport v-if="topbarActionsReady" :to="STUDIO_TOPBAR_ACTIONS_SELECTOR">
     <!-- Panel Collapse Controls -->
-    <div class="hidden md:inline-flex items-center gap-0.5 rounded-md border border-border bg-toolbar p-0.5">
+    <div class="hidden xl:inline-flex items-center gap-0.5 rounded-md border border-border bg-toolbar p-0.5">
       <UiTooltip :content="inspectorCollapsed ? '展开属性检查器' : '折叠属性检查器'">
         <button
           type="button"
+          :title="inspectorCollapsed ? '展开属性检查器' : '折叠属性检查器'"
           :aria-label="inspectorCollapsed ? '展开属性检查器' : '折叠属性检查器'"
           :aria-pressed="!inspectorCollapsed"
           data-testid="btn-toggle-inspector-panel"
@@ -94,6 +95,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         <button
           type="button"
           :disabled="!canToggleFocusMode"
+          :title="focusMode ? '退出专注模式（恢复侧栏）' : canToggleFocusMode ? '专注模式（收起两侧面板）' : '两侧面板已收起'"
           :aria-label="focusMode ? '退出专注模式' : '专注模式'"
           :aria-pressed="focusMode"
           data-testid="btn-toggle-focus-mode"
@@ -107,6 +109,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       <UiTooltip :content="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'">
         <button
           type="button"
+          :title="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'"
           :aria-label="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'"
           :aria-pressed="!previewCollapsed"
           data-testid="btn-toggle-preview-panel"
@@ -119,7 +122,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       </UiTooltip>
     </div>
 
-    <span class="hidden md:inline-block h-4 w-px bg-border shrink-0" aria-hidden="true" />
+    <span class="hidden xl:inline-block h-4 w-px bg-border shrink-0" aria-hidden="true" />
 
     <!-- Primary Flow Configuration Entrypoints (Icons + Tooltip below 2080px, Full Labels on >=2080px ultrawide) -->
     <UiTooltip content="打开流程模板库（套用模板或保存为模板）">
@@ -127,6 +130,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         variant="ghost"
         size="sm"
         class="px-2 min-[2080px]:px-3"
+        aria-label="流程模板库"
+        title="打开流程模板库（套用模板或保存为模板）"
         :disabled="!hasProject"
         data-testid="btn-open-template-library"
         @click="emit('open-template-library')"
@@ -141,6 +146,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         variant="ghost"
         size="sm"
         class="px-2 min-[2080px]:px-3"
+        aria-label="全局变量"
+        title="管理工程全局变量与算子绑定"
         :disabled="!hasProject"
         data-testid="btn-open-global-variables"
         @click="emit('open-global-variables')"
@@ -162,6 +169,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         variant="ghost"
         size="sm"
         class="px-2 min-[2080px]:px-3"
+        aria-label="最终判定"
+        title="配置工程最终 OK/NG 判定来源"
         :disabled="!hasProject"
         data-testid="btn-open-final-decision"
         @click="emit('open-final-decision')"
@@ -180,6 +189,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
             size="sm"
             class="px-2"
             aria-label="更多工程操作"
+            title="更多工程与画布操作"
             data-testid="btn-workspace-more-actions"
           >
             <MoreHorizontal class="size-4 shrink-0" />
@@ -246,6 +256,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         variant="secondary"
         size="sm"
         class="px-2 min-[1840px]:px-3"
+        aria-label="重载工程"
+        title="从服务端重新加载最新权威工程"
         :disabled="loadingProject"
         data-testid="btn-reload-project"
         @click="emit('reload')"
@@ -260,6 +272,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         variant="secondary"
         size="sm"
         class="px-2 min-[1840px]:px-3"
+        aria-label="预览选中节点"
+        :title="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '预览当前选中节点'"
         :disabled="!canPreview || !hasSelectedNode || previewLoading"
         data-testid="btn-topbar-preview"
         @click="emit('preview')"

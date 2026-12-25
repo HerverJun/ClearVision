@@ -18,6 +18,35 @@ namespace ClearVision.Product.Tests.Services;
 public sealed class InspectionResultBackgroundServiceTests
 {
     [Fact]
+    public async Task WriteAsync_ShouldExposePendingImageIdUntilPersistedThenRelease()
+    {
+        var root = CreateTempPath();
+        try
+        {
+            var repository = new CapturingInspectionResultRepository();
+            await using var provider = CreateProvider(repository);
+            var service = CreateService(provider, root);
+
+            var result = CreateResult();
+            var imageId = Guid.NewGuid();
+            result.SetImageId(imageId);
+
+            await service.WriteAsync(result, CancellationToken.None);
+            service.TryGetPendingImageId(result.ProjectId, result.Id, out var pendingBeforeFlush).Should().BeTrue();
+            pendingBeforeFlush.Should().Be(imageId);
+
+            await service.StartAsync(CancellationToken.None);
+            await WaitUntilAsync(() => repository.Added.Count == 1);
+            await WaitUntilAsync(() => !service.TryGetPendingImageId(result.ProjectId, result.Id, out _));
+            await service.StopAsync(CancellationToken.None);
+        }
+        finally
+        {
+            DeleteDirectoryIfExists(root);
+        }
+    }
+
+    [Fact]
     public async Task StopAsync_ShouldSpoolResultsWhenRepositoryKeepsFailing()
     {
         var root = CreateTempPath();
