@@ -1207,6 +1207,131 @@ public sealed class RuntimePackageDevicePreflightTests
             i.ResourceId == "plc-fins-em:EM0.100" && i.Code == "PLC_ELEMENT_COUNT_EXCEEDED");
     }
 
+    [Fact]
+    public void ExtractAndEvaluate_ModbusAndStandardPlcStaticStringWrite_ShouldValidateEncodedRegisterOrWordCount()
+    {
+        var flow = new OperatorFlowDto
+        {
+            Id = Guid.NewGuid(),
+            Name = "string-write-preflight",
+            Operators =
+            [
+                CreateOperatorDto(
+                    "ModbusWriteHello",
+                    OperatorType.ModbusCommunication,
+                    isEnabled: true,
+                    CreateParameter("ProfileId", "string", "plc-mb-str"),
+                    CreateParameter("RegisterAddress", "int", 100),
+                    CreateParameter("FunctionCode", "enum", "WriteMultiple"),
+                    CreateParameter("WriteValue", "string", "HELLO")),
+                CreateOperatorDto(
+                    "S7WriteHello",
+                    OperatorType.SiemensS7Communication,
+                    isEnabled: true,
+                    CreateParameter("ProfileId", "string", "plc-s7-strw"),
+                    CreateParameter("Address", "string", "DB1.DBB0"),
+                    CreateParameter("Operation", "enum", "Write"),
+                    CreateParameter("WriteValue", "string", "HELLO")),
+                CreateOperatorDto(
+                    "McWriteHello",
+                    OperatorType.MitsubishiMcCommunication,
+                    isEnabled: true,
+                    CreateParameter("ProfileId", "string", "plc-mc-strw"),
+                    CreateParameter("Address", "string", "D100"),
+                    CreateParameter("Operation", "enum", "Write"),
+                    CreateParameter("WriteValue", "string", "HELLO"))
+            ]
+        };
+
+        var requirements = RuntimeDevicePreflightEvaluator.ExtractRequirements(flow, "pkg-strw", "hash-strw");
+        requirements.RequiredPlcProfiles.Single(p => p.ProfileId == "plc-mb-str")
+            .RequiredBindings.Single().MaxWriteStringByteLength.Should().Be(5);
+        requirements.RequiredPlcProfiles.Single(p => p.ProfileId == "plc-s7-strw")
+            .RequiredBindings.Single().MaxWriteStringByteLength.Should().Be(5);
+        requirements.RequiredPlcProfiles.Single(p => p.ProfileId == "plc-mc-strw")
+            .RequiredBindings.Single().MaxWriteStringByteLength.Should().Be(5);
+
+        // 1. 授权不足：Modbus "HELLO" 需 3 寄存器 (>1)，S7 需 5 字节 (>4)，MC 需 3 字 (>2)
+        var insufficientConfig = new AppConfig
+        {
+            ExecutionResources = new ExecutionResourceProfilesConfig
+            {
+                PlcProfiles =
+                [
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-mb-str", Name = "MB String", Enabled = true,
+                        Protocol = ExecutionPlcProtocols.ModbusTcp, Host = "127.0.0.1", Port = 502, UnitId = 1,
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding
+                            {
+                                Address = "100", DataType = "String", CanRead = false, CanWrite = true,
+                                MaxElementCount = 1, AllowedFunctionCodes = ["WriteMultiple"]
+                            }
+                        ]
+                    },
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-s7-strw", Name = "S7 String", Enabled = true,
+                        Protocol = ExecutionPlcProtocols.SiemensS7, Host = "127.0.0.1", Port = 102, CpuType = "S71200", Rack = 0, Slot = 1,
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding
+                            {
+                                Address = "DB1.DBB0", DataType = "String", CanRead = false, CanWrite = true,
+                                MaxElementCount = 4
+                            }
+                        ]
+                    },
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-mc-strw", Name = "MC String", Enabled = true,
+                        Protocol = ExecutionPlcProtocols.MitsubishiMc, Host = "127.0.0.1", Port = 5000, ByteOrder = "Default",
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding
+                            {
+                                Address = "D100", DataType = "String", CanRead = false, CanWrite = true,
+                                MaxElementCount = 2
+                            }
+                        ]
+                    }
+                ]
+            }
+        };
+        insufficientConfig.Normalize();
+
+        var localFail = RuntimeDevicePreflightEvaluator.EvaluatePlc(requirements, insufficientConfig);
+        localFail.IsReady.Should().BeFalse();
+        localFail.Issues.Select(i => (i.ResourceId, i.Code)).Should().Contain(
+        [
+            ("plc-mb-str:100", "PLC_ELEMENT_COUNT_EXCEEDED"),
+            ("plc-s7-strw:DB1.DBB0", "PLC_ELEMENT_COUNT_EXCEEDED"),
+            ("plc-mc-strw:D100", "PLC_ELEMENT_COUNT_EXCEEDED")
+        ]);
+
+        var cfgSvc = Substitute.For<IConfigurationService>();
+        cfgSvc.GetCurrent().Returns(insufficientConfig);
+        var resolver = new ServerExecutionResourceProfileResolver(cfgSvc);
+        var resolverFail = RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, resolver);
+        resolverFail.IsReady.Should().BeFalse();
+        resolverFail.Issues.Select(i => (i.ResourceId, i.Code)).Should().Contain(
+        [
+            ("plc-mb-str:100", "PLC_ELEMENT_COUNT_EXCEEDED"),
+            ("plc-s7-strw:DB1.DBB0", "PLC_ELEMENT_COUNT_EXCEEDED"),
+            ("plc-mc-strw:D100", "PLC_ELEMENT_COUNT_EXCEEDED")
+        ]);
+
+        // 2. 放宽至精确匹配编码单元数（Modbus=3, S7=5, MC=3）后双路径均通过
+        insufficientConfig.ExecutionResources.PlcProfiles[0].Bindings[0].MaxElementCount = 3;
+        insufficientConfig.ExecutionResources.PlcProfiles[1].Bindings[0].MaxElementCount = 5;
+        insufficientConfig.ExecutionResources.PlcProfiles[2].Bindings[0].MaxElementCount = 3;
+
+        RuntimeDevicePreflightEvaluator.EvaluatePlc(requirements, insufficientConfig).IsReady.Should().BeTrue();
+        RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, resolver).IsReady.Should().BeTrue();
+    }
+
     private static OperatorDto CreateOperatorDto(
         string name,
         OperatorType type,

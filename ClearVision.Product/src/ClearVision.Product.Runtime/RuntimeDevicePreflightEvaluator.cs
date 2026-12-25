@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -318,7 +319,9 @@ public static class RuntimeDevicePreflightEvaluator
                             address,
                             normalizedFc,
                             resolution.Resource.DataType,
+                            resolution.Resource.MaxElementCount,
                             requestedCount,
+                            binding.MaxWriteStringByteLength,
                             issues);
                     }
 
@@ -375,7 +378,8 @@ public static class RuntimeDevicePreflightEvaluator
                             writeResolution.Resource.MaxElementCount,
                             writeCount,
                             isWrite: true,
-                            issues);
+                            issues,
+                            binding.MaxWriteStringByteLength);
                     }
                 }
             }
@@ -689,7 +693,9 @@ public static class RuntimeDevicePreflightEvaluator
                     address,
                     normalizedFc,
                     configured.DataType,
+                    configured.MaxElementCount,
                     requestedCount,
+                    requiredBinding.MaxWriteStringByteLength,
                     issues);
             }
         }
@@ -720,7 +726,8 @@ public static class RuntimeDevicePreflightEvaluator
                     configured.MaxElementCount,
                     writeCount,
                     isWrite: true,
-                    issues);
+                    issues,
+                    requiredBinding.MaxWriteStringByteLength);
             }
         }
     }
@@ -735,20 +742,50 @@ public static class RuntimeDevicePreflightEvaluator
         int maxElementCount,
         int requestedElementCount,
         bool isWrite,
-        List<RuntimeDevicePreflightIssue> issues)
+        List<RuntimeDevicePreflightIssue> issues,
+        int maxWriteStringByteLength = 0)
     {
         var normalizedType = PlcExecutionResourceBinding.NormalizeDataType(dataType);
-        if (!isWrite &&
-            string.Equals(normalizedType, "String", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(protocol, ExecutionPlcProtocols.SiemensS7, StringComparison.OrdinalIgnoreCase) &&
-            requestedElementCount > 254)
+        if (string.Equals(normalizedType, "String", StringComparison.OrdinalIgnoreCase))
         {
-            issues.Add(new RuntimeDevicePreflightIssue(
-                "PLC",
-                $"{profileId}:{address}",
-                "PLC_ELEMENT_COUNT_EXCEEDED",
-                $"PLC 点位 '{profileId}:{address}' S7 STRING 读取长度 {requestedElementCount} 超出协议上限 254 字节。"));
-            return;
+            var isS7 = string.Equals(protocol, ExecutionPlcProtocols.SiemensS7, StringComparison.OrdinalIgnoreCase);
+            if (!isWrite)
+            {
+                if (isS7 && requestedElementCount > 254)
+                {
+                    issues.Add(new RuntimeDevicePreflightIssue(
+                        "PLC",
+                        $"{profileId}:{address}",
+                        "PLC_ELEMENT_COUNT_EXCEEDED",
+                        $"PLC 点位 '{profileId}:{address}' S7 STRING 读取长度 {requestedElementCount} 超出协议上限 254 字节。"));
+                    return;
+                }
+            }
+            else if (maxWriteStringByteLength > 0)
+            {
+                if (isS7 && maxWriteStringByteLength > 254)
+                {
+                    issues.Add(new RuntimeDevicePreflightIssue(
+                        "PLC",
+                        $"{profileId}:{address}",
+                        "PLC_ELEMENT_COUNT_EXCEEDED",
+                        $"PLC 点位 '{profileId}:{address}' S7 STRING 写入长度 {maxWriteStringByteLength} 超出协议上限 254 字节。"));
+                    return;
+                }
+
+                var requiredStringUnits = isS7
+                    ? maxWriteStringByteLength
+                    : Math.Max(1, (maxWriteStringByteLength + 1) / 2);
+                if (requiredStringUnits > maxElementCount)
+                {
+                    issues.Add(new RuntimeDevicePreflightIssue(
+                        "PLC",
+                        $"{profileId}:{address}",
+                        "PLC_ELEMENT_COUNT_EXCEEDED",
+                        $"PLC 点位 '{profileId}:{address}' 写入 {maxWriteStringByteLength} 字节 String 需要 {requiredStringUnits} 个协议单元，超出本地授权上限 MaxElementCount={maxElementCount}。"));
+                }
+                return;
+            }
         }
 
         var requiredUnits = ResolveStandardPlcProtocolUnits(protocol, address, normalizedType, requestedElementCount);
@@ -801,7 +838,9 @@ public static class RuntimeDevicePreflightEvaluator
         string address,
         string normalizedFunctionCode,
         string dataType,
+        int maxElementCount,
         int requestedCount,
+        int maxWriteStringByteLength,
         List<RuntimeDevicePreflightIssue> issues)
     {
         var normalizedType = PlcExecutionResourceBinding.NormalizeDataType(dataType);
@@ -821,7 +860,60 @@ public static class RuntimeDevicePreflightEvaluator
             return;
         }
 
-        if (!ushort.TryParse(address, NumberStyles.Integer, CultureInfo.InvariantCulture, out var startAddress))
+        var hasStartAddress = ushort.TryParse(address, NumberStyles.Integer, CultureInfo.InvariantCulture, out var startAddress);
+
+        if (string.Equals(normalizedFunctionCode, "WriteMultiple", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(normalizedType, "String", StringComparison.OrdinalIgnoreCase))
+            {
+                if (maxWriteStringByteLength <= 0)
+                {
+                    return;
+                }
+
+                var requiredRegs = Math.Max(1, (maxWriteStringByteLength + 1) / 2);
+                if (requiredRegs > maxElementCount)
+                {
+                    issues.Add(new RuntimeDevicePreflightIssue(
+                        "PLC",
+                        resourceKey,
+                        "PLC_ELEMENT_COUNT_EXCEEDED",
+                        $"Modbus 点位 '{profileId}:{address}' (WriteMultiple) 写入 {maxWriteStringByteLength} 字节 String 需要 {requiredRegs} 个寄存器，超出本地授权上限 MaxElementCount={maxElementCount}。"));
+                    return;
+                }
+
+                if (requiredRegs > 123 || (hasStartAddress && startAddress + requiredRegs > 65536))
+                {
+                    issues.Add(new RuntimeDevicePreflightIssue(
+                        "PLC",
+                        resourceKey,
+                        "PLC_ELEMENT_COUNT_EXCEEDED",
+                        $"Modbus 点位 '{profileId}:{address}' (WriteMultiple) 写入 String 需 {requiredRegs} 个寄存器，超出协议上限。"));
+                }
+                return;
+            }
+
+            if (!hasStartAddress)
+            {
+                return;
+            }
+
+            var isBitType = string.Equals(normalizedType, "Bool", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(normalizedType, "Bit", StringComparison.OrdinalIgnoreCase);
+            var wireCount = isBitType ? (long)requestedCount : (long)requestedCount * regsPerElement;
+            var maxWriteLimit = isBitType ? 1968 : 123;
+            if (wireCount > maxWriteLimit || startAddress + wireCount > 65536)
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "PLC",
+                    resourceKey,
+                    "PLC_ELEMENT_COUNT_EXCEEDED",
+                    $"Modbus 点位 '{profileId}:{address}' (WriteMultiple) 写入 {requestedCount} 个 {normalizedType} 元素需 {wireCount} 点，超出协议上限。"));
+            }
+            return;
+        }
+
+        if (!hasStartAddress)
         {
             return;
         }
@@ -1097,6 +1189,7 @@ public static class RuntimeDevicePreflightEvaluator
         var needWrite = string.Equals(normalizedOperation, "Write", StringComparison.OrdinalIgnoreCase);
         var readElementCount = needRead ? ParsePositiveIntOrDefault(op.GetParameterString("Length"), 1) : 0;
         var writeElementCount = needWrite ? 1 : 0;
+        var writeStringByteLength = needWrite ? ComputeAsciiByteLength(op.GetParameterString("WriteValue")) : 0;
 
         AddPlcBindingRequirement(
             plcMap,
@@ -1108,7 +1201,8 @@ public static class RuntimeDevicePreflightEvaluator
             needWrite,
             functionCode: string.Empty,
             readElementCount,
-            writeElementCount);
+            writeElementCount,
+            writeStringByteLength);
     }
 
     private static void CollectModbusRequirement(
@@ -1132,9 +1226,11 @@ public static class RuntimeDevicePreflightEvaluator
         var needRead = TryNormalizeModbusFunction(functionCode, out validFc) && !IsModbusWrite(validFc);
         var operation = needWrite ? "Write" : needRead ? "Read" : rawFunctionCode;
         var readElementCount = needRead ? ParsePositiveIntOrDefault(op.GetParameterString("RegisterCount"), 1) : 0;
+        var rawWriteValue = needWrite ? op.GetParameterString("WriteValue") : null;
         var writeElementCount = needWrite
-            ? EstimateModbusWriteElementCount(functionCode, op.GetParameterString("WriteValue"))
+            ? EstimateModbusWriteElementCount(functionCode, rawWriteValue)
             : 0;
+        var writeStringByteLength = needWrite ? ComputeAsciiByteLength(rawWriteValue) : 0;
 
         AddPlcBindingRequirement(
             plcMap,
@@ -1146,7 +1242,8 @@ public static class RuntimeDevicePreflightEvaluator
             needWrite,
             functionCode,
             readElementCount,
-            writeElementCount);
+            writeElementCount,
+            writeStringByteLength);
     }
 
     private static int ParsePositiveIntOrDefault(string? raw, int fallback)
@@ -1171,6 +1268,16 @@ public static class RuntimeDevicePreflightEvaluator
 
         var parts = writeValue.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         return Math.Max(1, parts.Length);
+    }
+
+    private static int ComputeAsciiByteLength(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return 0;
+        }
+
+        return Encoding.ASCII.GetByteCount(value);
     }
 
     private static void CollectTcpRequirement(
@@ -1207,7 +1314,8 @@ public static class RuntimeDevicePreflightEvaluator
         bool needWrite,
         string functionCode,
         int readElementCount,
-        int writeElementCount)
+        int writeElementCount,
+        int writeStringByteLength = 0)
     {
         var profileKey = (profileId, protocol);
         if (!plcMap.TryGetValue(profileKey, out var bindings))
@@ -1225,6 +1333,7 @@ public static class RuntimeDevicePreflightEvaluator
             existing.Operation = FormatCombinedOperation(existing.NeedRead, existing.NeedWrite, existing.Operation);
             existing.MaxReadElementCount = Math.Max(existing.MaxReadElementCount, readElementCount);
             existing.MaxWriteElementCount = Math.Max(existing.MaxWriteElementCount, writeElementCount);
+            existing.MaxWriteStringByteLength = Math.Max(existing.MaxWriteStringByteLength, writeStringByteLength);
         }
         else
         {
@@ -1236,7 +1345,8 @@ public static class RuntimeDevicePreflightEvaluator
                 NeedWrite = needWrite,
                 FunctionCode = functionCode,
                 MaxReadElementCount = readElementCount,
-                MaxWriteElementCount = writeElementCount
+                MaxWriteElementCount = writeElementCount,
+                MaxWriteStringByteLength = writeStringByteLength
             };
         }
     }

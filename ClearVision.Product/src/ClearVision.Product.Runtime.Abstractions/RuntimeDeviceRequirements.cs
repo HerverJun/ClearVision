@@ -56,6 +56,8 @@ public sealed class RuntimeRequiredPlcBinding
     public int MaxReadElementCount { get; set; }
 
     public int MaxWriteElementCount { get; set; }
+
+    public int MaxWriteStringByteLength { get; set; }
 }
 
 public sealed class RuntimeRequiredTcpProfile
