@@ -338,7 +338,14 @@ export function convertTemplateToCanvasFlow(
   const parsedFlow = parseJsonObject(raw);
 
   if (isCanvasFlow(parsedFlow)) {
-    return cloneJson(parsedFlow);
+    const cloned = cloneJson(parsedFlow);
+    const rawDecision = cloned.decisionConfiguration ?? cloned.DecisionConfiguration ?? null;
+    delete cloned.DecisionConfiguration;
+    cloned.decisionConfiguration =
+      rawDecision && typeof rawDecision === 'object' && !Array.isArray(rawDecision)
+        ? (rawDecision as Record<string, unknown>)
+        : null;
+    return cloned;
   }
 
   const rawOperators = Array.isArray(parsedFlow?.operators) ? (parsedFlow.operators as SkeletonOperator[]) : [];
@@ -409,10 +416,40 @@ export function convertTemplateToCanvasFlow(
   return {
     operators: operatorDtos,
     connections: connectionDtos,
-    ...(decisionConfig && typeof decisionConfig === 'object'
-      ? { decisionConfiguration: cloneJson(decisionConfig as Record<string, unknown>) }
-      : {}),
+    decisionConfiguration: remapSkeletonDecisionConfiguration(decisionConfig, nodeMapping),
   };
+}
+
+function remapSkeletonDecisionConfiguration(
+  rawConfig: unknown,
+  nodeMapping: Map<string, { id: string; inputs: BuiltPortDto[]; outputs: BuiltPortDto[] }>
+): Record<string, unknown> | null {
+  if (!rawConfig || typeof rawConfig !== 'object') return null;
+  const cloned = cloneJson(rawConfig as Record<string, unknown>);
+  const rawBinding = (cloned.finalDecisionBinding ?? cloned.FinalDecisionBinding) as Record<string, unknown> | null | undefined;
+  delete cloned.FinalDecisionBinding;
+  if (!rawBinding || typeof rawBinding !== 'object') {
+    return { ...cloned, finalDecisionBinding: null };
+  }
+
+  const rawOpId = String(rawBinding.sourceOperatorId ?? rawBinding.SourceOperatorId ?? '').trim();
+  const rawPortName = String(rawBinding.sourceOutputName ?? rawBinding.SourceOutputName ?? '').trim();
+  const mappedNode = rawOpId ? nodeMapping.get(rawOpId) : undefined;
+  const matchedPort = mappedNode ? findPortByName(mappedNode.outputs, rawPortName) : null;
+  if (!mappedNode || !matchedPort) {
+    return { ...cloned, finalDecisionBinding: null };
+  }
+
+  const nextBinding: Record<string, unknown> = {
+    ...rawBinding,
+    sourceOperatorId: mappedNode.id,
+    sourceOutputPortId: matchedPort.id,
+    sourceOutputName: matchedPort.name,
+  };
+  delete nextBinding.SourceOperatorId;
+  delete nextBinding.SourceOutputPortId;
+  delete nextBinding.SourceOutputName;
+  return { ...cloned, finalDecisionBinding: nextBinding };
 }
 
 export function extractRuntimeValidationIssues(error: unknown): RuntimePackageValidationIssueDto[] {

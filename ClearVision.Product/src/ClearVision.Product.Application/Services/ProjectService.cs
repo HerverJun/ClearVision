@@ -98,6 +98,7 @@ public class ProjectService
 
         var project = new Project(request.Name, request.Description);
         var globalVariables = request.GlobalVariables ?? new ProjectGlobalVariableSchema();
+        OperatorFlow? createdFlowEntity = null;
         if (request.Flow != null)
         {
             request.Flow.Id = project.Id;
@@ -110,10 +111,17 @@ public class ProjectService
             request.Flow = AdmitFlowForPersistence(request.Flow, "project.create.input");
 
             EnrichFlowDtoWithMetadata(request.Flow);
+            await ProjectFlowIdentityRemapper.RemapConflictingIdentitiesAsync(
+                _projectRepository,
+                project.Id,
+                request.Flow,
+                globalVariables);
             request.Flow = AdmitFlowForPersistence(request.Flow, "project.create");
+            createdFlowEntity = request.Flow.ToEntity();
+            project.SyncFlowContent(createdFlowEntity);
         }
 
-        ProjectGlobalVariableSchemaValidator.ThrowIfInvalid(globalVariables, request.Flow?.ToEntity());
+        ProjectGlobalVariableSchemaValidator.ThrowIfInvalid(globalVariables, createdFlowEntity);
         project.UpdateGlobalVariables(globalVariables);
         var flowJson = request.Flow == null
             ? null
@@ -352,10 +360,13 @@ public class ProjectService
         var flowDto = new OperatorFlowDto
         {
             Name = request.Name ?? string.Empty,
-            DecisionConfiguration = request.DecisionConfiguration,
             Operators = request.Operators,
             Connections = request.Connections
         };
+        if (request.HasDecisionConfiguration)
+        {
+            flowDto.DecisionConfiguration = request.DecisionConfiguration;
+        }
         var patch = request.GlobalVariables != null
             ? new ProjectMutationPatch(
                 ProjectPatchValue<string>.Absent(),

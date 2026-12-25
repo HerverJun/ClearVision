@@ -2,10 +2,13 @@
 // 更新算子流程
 // 作者：蘅芜君
 
+using System.ComponentModel.DataAnnotations.Schema;
+using System.Text.Json.Serialization;
 using ClearVision.Product.Core.Entities.Base;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Events;
 using ClearVision.Product.Core.ProjectVariables;
+using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
 
 namespace ClearVision.Product.Core.Entities;
@@ -139,6 +142,18 @@ public class Project : AggregateRoot
     }
 
     /// <summary>
+    /// 暂存待在下一次数据库保存时同步至关系表与 Flow_DecisionConfiguration 列的目标流程快照，
+    /// 避免在仓储执行事务替换前提前篡改已被 EF Core 追踪的导航集合。
+    /// </summary>
+    [NotMapped]
+    [JsonIgnore]
+    public OperatorFlow? PendingFlowDatabaseSync { get; private set; }
+
+    [NotMapped]
+    [JsonIgnore]
+    public bool HasPendingFlowDatabaseSync => PendingFlowDatabaseSync != null;
+
+    /// <summary>
     /// 更新算子流程
     /// </summary>
     public void UpdateFlow(OperatorFlow newFlow)
@@ -148,5 +163,49 @@ public class Project : AggregateRoot
 
         Flow = newFlow;
         MarkAsModified();
+    }
+
+    /// <summary>
+    /// 原地同步流程内容至 Table Splitting 共享主键的 Project.Flow，保留 Flow.Id == Project.Id（用于新建未追踪聚合或内存同步）。
+    /// </summary>
+    public void SyncFlowContent(OperatorFlow source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var cloned = ExecutionFlowIdentity.CloneFlow(source);
+        Flow.Name = string.IsNullOrWhiteSpace(cloned.Name) ? Flow.Name : cloned.Name;
+        Flow.DecisionConfiguration = cloned.DecisionConfiguration;
+        Flow.Operators.Clear();
+        foreach (var op in cloned.Operators)
+        {
+            op.AssignProject(Id);
+            Flow.Operators.Add(op);
+        }
+
+        Flow.Connections.Clear();
+        Flow.Connections.AddRange(cloned.Connections);
+        MarkAsModified();
+    }
+
+    public void StageFlowDatabaseSync(OperatorFlow source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        PendingFlowDatabaseSync = ExecutionFlowIdentity.CloneFlow(source);
+        MarkAsModified();
+    }
+
+    public void ApplyPendingFlowSyncInMemory()
+    {
+        if (PendingFlowDatabaseSync is not { } pending)
+        {
+            return;
+        }
+
+        PendingFlowDatabaseSync = null;
+        SyncFlowContent(pending);
+    }
+
+    public void ClearPendingFlowDatabaseSync()
+    {
+        PendingFlowDatabaseSync = null;
     }
 }

@@ -4,6 +4,7 @@
 
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Interfaces;
+using ClearVision.Product.Core.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClearVision.Product.Infrastructure.Repositories;
@@ -15,6 +16,111 @@ public class ProjectRepository : RepositoryBase<Project>, IProjectRepository
 {
     public ProjectRepository(Data.VisionDbContext context) : base(context)
     {
+    }
+
+    public override async Task<Project> AddAsync(Project entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        var created = await base.AddAsync(entity);
+        created.ClearPendingFlowDatabaseSync();
+        return created;
+    }
+
+    public override async Task UpdateAsync(Project entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (entity.PendingFlowDatabaseSync is not { } pendingFlow)
+        {
+            await base.UpdateAsync(entity);
+            return;
+        }
+
+        var targetFlow = ExecutionFlowIdentity.CloneFlow(pendingFlow);
+        var entry = _context.Entry(entity);
+        if (entry.State == EntityState.Detached)
+        {
+            _dbSet.Attach(entity);
+            entry.State = EntityState.Modified;
+        }
+
+        var supportsTransactions = !string.Equals(
+            _context.Database.ProviderName,
+            "Microsoft.EntityFrameworkCore.InMemory",
+            StringComparison.Ordinal);
+        var ownsTransaction = supportsTransactions && _context.Database.CurrentTransaction == null;
+        await using var transaction = ownsTransaction
+            ? await _context.Database.BeginTransactionAsync()
+            : null;
+
+        try
+        {
+            // Table Splitting 下，未经 Include(p => p.Flow) 加载的 Project 其默认 Flow 仅是未追踪壳且 Flow.Id 可能与 Project.Id 不一致；
+            // 必须先通过 Reference(p => p.Flow).LoadAsync() 加载权威 OperatorFlow（会自动随 Owner 加载 OwnsMany Connections）。
+            var flowReference = entry.Reference(p => p.Flow);
+            if (!flowReference.IsLoaded)
+            {
+                await flowReference.LoadAsync();
+            }
+
+            var existingOperators = await _context.Operators
+                .Where(op => op.ProjectId == entity.Id)
+                .Include(op => op.InputPorts)
+                .Include(op => op.OutputPorts)
+                .Include(op => op.Parameters)
+                .ToListAsync();
+            if (existingOperators.Count > 0)
+            {
+                _context.Operators.RemoveRange(existingOperators);
+            }
+
+            if (entity.Flow.Operators.Count > 0)
+            {
+                entity.Flow.Operators.Clear();
+            }
+
+            if (entity.Flow.Connections.Count > 0)
+            {
+                entity.Flow.Connections.Clear();
+            }
+
+            await _context.SaveChangesAsync();
+
+            var flowEntry = _context.Entry(entity.Flow);
+            entity.Flow.Name = string.IsNullOrWhiteSpace(targetFlow.Name) ? entity.Flow.Name : targetFlow.Name;
+            entity.Flow.DecisionConfiguration = targetFlow.DecisionConfiguration;
+            flowEntry.Property(f => f.Name).IsModified = true;
+            flowEntry.Property(f => f.DecisionConfiguration).IsModified = true;
+
+            foreach (var op in targetFlow.Operators)
+            {
+                op.AssignProject(entity.Id);
+                entity.Flow.Operators.Add(op);
+                _context.Operators.Add(op);
+            }
+
+            foreach (var conn in targetFlow.Connections)
+            {
+                entity.Flow.Connections.Add(conn);
+                _context.Entry(conn).State = EntityState.Added;
+            }
+
+            await _context.SaveChangesAsync();
+            if (transaction != null)
+            {
+                await transaction.CommitAsync();
+            }
+
+            entity.ClearPendingFlowDatabaseSync();
+        }
+        catch
+        {
+            if (transaction != null)
+            {
+                await transaction.RollbackAsync();
+            }
+
+            throw;
+        }
     }
 
     /// <summary>
@@ -157,5 +263,70 @@ public class ProjectRepository : RepositoryBase<Project>, IProjectRepository
 
 
         await _context.SaveChangesAsync();
+    }
+
+    public async Task<FlowIdentityConflicts> FindConflictingFlowIdentitiesAsync(
+        Guid excludeProjectId,
+        IReadOnlyCollection<Guid> operatorIds,
+        IReadOnlyCollection<Guid> inputPortIds,
+        IReadOnlyCollection<Guid> outputPortIds,
+        IReadOnlyCollection<Guid> parameterIds)
+    {
+        var conflictingOperators = new HashSet<Guid>();
+        var conflictingInputPorts = new HashSet<Guid>();
+        var conflictingOutputPorts = new HashSet<Guid>();
+        var conflictingParameters = new HashSet<Guid>();
+
+        foreach (var chunk in operatorIds.Where(id => id != Guid.Empty).Distinct().Chunk(500))
+        {
+            var matched = await _context.Operators
+                .AsNoTracking()
+                .Where(op => op.ProjectId != excludeProjectId && chunk.Contains(op.Id))
+                .Select(op => op.Id)
+                .ToListAsync();
+            conflictingOperators.UnionWith(matched);
+        }
+
+        foreach (var chunk in inputPortIds.Where(id => id != Guid.Empty).Distinct().Chunk(500))
+        {
+            var matched = await _context.Operators
+                .AsNoTracking()
+                .Where(op => op.ProjectId != excludeProjectId)
+                .SelectMany(op => op.InputPorts)
+                .Where(port => chunk.Contains(port.Id))
+                .Select(port => port.Id)
+                .ToListAsync();
+            conflictingInputPorts.UnionWith(matched);
+        }
+
+        foreach (var chunk in outputPortIds.Where(id => id != Guid.Empty).Distinct().Chunk(500))
+        {
+            var matched = await _context.Operators
+                .AsNoTracking()
+                .Where(op => op.ProjectId != excludeProjectId)
+                .SelectMany(op => op.OutputPorts)
+                .Where(port => chunk.Contains(port.Id))
+                .Select(port => port.Id)
+                .ToListAsync();
+            conflictingOutputPorts.UnionWith(matched);
+        }
+
+        foreach (var chunk in parameterIds.Where(id => id != Guid.Empty).Distinct().Chunk(500))
+        {
+            var matched = await _context.Operators
+                .AsNoTracking()
+                .Where(op => op.ProjectId != excludeProjectId)
+                .SelectMany(op => op.Parameters)
+                .Where(param => chunk.Contains(param.Id))
+                .Select(param => param.Id)
+                .ToListAsync();
+            conflictingParameters.UnionWith(matched);
+        }
+
+        return new FlowIdentityConflicts(
+            conflictingOperators,
+            conflictingInputPorts,
+            conflictingOutputPorts,
+            conflictingParameters);
     }
 }

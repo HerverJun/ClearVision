@@ -45,4 +45,34 @@ public interface IProjectRepository : IRepository<Project>
     /// 更新工程流程
     /// </summary>
     Task UpdateFlowAsync(Project project);
+
+    /// <summary>
+    /// 查询数据库中已被其他工程（含软删除工程）占用的算子/端口/参数主键，避免复制/导入/套用模板触发全表唯一主键冲突。
+    /// </summary>
+    Task<FlowIdentityConflicts> FindConflictingFlowIdentitiesAsync(
+        Guid excludeProjectId,
+        IReadOnlyCollection<Guid> operatorIds,
+        IReadOnlyCollection<Guid> inputPortIds,
+        IReadOnlyCollection<Guid> outputPortIds,
+        IReadOnlyCollection<Guid> parameterIds) =>
+        Task.FromResult(FlowIdentityConflicts.Empty);
+}
+
+public sealed record FlowIdentityConflicts(
+    IReadOnlySet<Guid> OperatorIds,
+    IReadOnlySet<Guid> InputPortIds,
+    IReadOnlySet<Guid> OutputPortIds,
+    IReadOnlySet<Guid> ParameterIds)
+{
+    public static FlowIdentityConflicts Empty { get; } = new(
+        new HashSet<Guid>(),
+        new HashSet<Guid>(),
+        new HashSet<Guid>(),
+        new HashSet<Guid>());
+
+    public bool HasAny =>
+        OperatorIds.Count > 0 ||
+        InputPortIds.Count > 0 ||
+        OutputPortIds.Count > 0 ||
+        ParameterIds.Count > 0;
 }
