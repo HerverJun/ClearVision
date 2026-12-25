@@ -23,7 +23,7 @@ public sealed class StationLanDiscoveryResponder : BackgroundService
     };
 
     private static readonly TimeSpan DefaultAddressCacheTtl = TimeSpan.FromSeconds(10);
-    private static readonly string[] VirtualInterfaceKeywords =
+    private static readonly string[] TunnelOrNonLanKeywords =
     [
         "wintun",
         "clash",
@@ -38,6 +38,17 @@ public sealed class StationLanDiscoveryResponder : BackgroundService
         "v2ray",
         "nekobox",
         "tap-windows",
+        "npcap",
+        "bluetooth",
+        "teredo",
+        "isatap",
+        "6to4",
+        "loopback",
+        "pseudo"
+    ];
+
+    private static readonly string[] VirtualSwitchKeywords =
+    [
         "wsl",
         "vethernet",
         "hyper-v",
@@ -45,13 +56,6 @@ public sealed class StationLanDiscoveryResponder : BackgroundService
         "vmware",
         "docker",
         "podman",
-        "npcap",
-        "bluetooth",
-        "teredo",
-        "isatap",
-        "6to4",
-        "loopback",
-        "pseudo",
         "virtual"
     ];
 
@@ -174,7 +178,7 @@ public sealed class StationLanDiscoveryResponder : BackgroundService
         return _options.ListenMode == StationIngressListenMode.Lan;
     }
 
-    private StationDiscoveredStudioDto BuildAnnouncement(IPAddress remoteAddress)
+    internal StationDiscoveredStudioDto BuildAnnouncement(IPAddress remoteAddress)
     {
         var port = _options.Port > 0 ? _options.Port : 5000;
         var isLoopbackRequest = IPAddress.IsLoopback(remoteAddress);
@@ -279,7 +283,7 @@ public sealed class StationLanDiscoveryResponder : BackgroundService
         }
     }
 
-    internal static bool IsVirtualOrNonLanInterface(
+    internal static bool IsTunnelOrNonLanInterface(
         NetworkInterfaceType interfaceType,
         string? name,
         string? description)
@@ -293,7 +297,7 @@ public sealed class StationLanDiscoveryResponder : BackgroundService
             return true;
         }
 
-        if (ContainsVirtualKeyword(name) || ContainsVirtualKeyword(description))
+        if (ContainsKeyword(name, TunnelOrNonLanKeywords) || ContainsKeyword(description, TunnelOrNonLanKeywords))
         {
             return true;
         }
@@ -301,14 +305,24 @@ public sealed class StationLanDiscoveryResponder : BackgroundService
         return IsTunAdapterName(name);
     }
 
-    private static bool ContainsVirtualKeyword(string? value)
+    internal static bool IsVirtualOrNonLanInterface(
+        NetworkInterfaceType interfaceType,
+        string? name,
+        string? description)
+    {
+        return IsTunnelOrNonLanInterface(interfaceType, name, description) ||
+               ContainsKeyword(name, VirtualSwitchKeywords) ||
+               ContainsKeyword(description, VirtualSwitchKeywords);
+    }
+
+    private static bool ContainsKeyword(string? value, string[] keywords)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
             return false;
         }
 
-        foreach (var keyword in VirtualInterfaceKeywords)
+        foreach (var keyword in keywords)
         {
             if (value.Contains(keyword, StringComparison.OrdinalIgnoreCase))
             {
@@ -346,10 +360,74 @@ public sealed class StationLanDiscoveryResponder : BackgroundService
                trimmed.EndsWith("_tun", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static List<IPAddress> DiscoverLocalIpv4Addresses()
+    internal static List<IPAddress> OrderLocalIpv4Addresses(
+        IEnumerable<(NetworkInterfaceType InterfaceType, string? Name, string? Description, IPAddress Address)> entries)
     {
         var preferred = new List<IPAddress>();
-        var fallback = new List<IPAddress>();
+        var virtualLan = new List<IPAddress>();
+        var tunnelFallback = new List<IPAddress>();
+
+        foreach (var (interfaceType, name, description, address) in entries)
+        {
+            if (interfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+            {
+                continue;
+            }
+
+            if (address.AddressFamily != AddressFamily.InterNetwork ||
+                IPAddress.IsLoopback(address))
+            {
+                continue;
+            }
+
+            var bytes = address.GetAddressBytes();
+            if (bytes[0] == 169 && bytes[1] == 254)
+            {
+                continue; // Skip APIPA link-local addresses
+            }
+
+            List<IPAddress> bucket;
+            if (!IsVirtualOrNonLanInterface(interfaceType, name, description))
+            {
+                bucket = preferred;
+            }
+            else if (!IsTunnelOrNonLanInterface(interfaceType, name, description))
+            {
+                // Keep virtual switch/bridged LAN adapters (e.g. Hyper-V external vEthernet) after physical NICs
+                // so subnet matching can still select a reachable LAN endpoint when Wi-Fi is also active.
+                bucket = virtualLan;
+            }
+            else
+            {
+                bucket = tunnelFallback;
+            }
+
+            if (!bucket.Any(existing => existing.Equals(address)))
+            {
+                bucket.Add(address);
+            }
+        }
+
+        var ordered = new List<IPAddress>(preferred.Count + virtualLan.Count);
+        foreach (var address in preferred)
+        {
+            ordered.Add(address);
+        }
+
+        foreach (var address in virtualLan)
+        {
+            if (!ordered.Any(existing => existing.Equals(address)))
+            {
+                ordered.Add(address);
+            }
+        }
+
+        return ordered.Count > 0 ? ordered : tunnelFallback;
+    }
+
+    private static List<IPAddress> DiscoverLocalIpv4Addresses()
+    {
+        var entries = new List<(NetworkInterfaceType, string?, string?, IPAddress)>();
         try
         {
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
@@ -360,28 +438,9 @@ public sealed class StationLanDiscoveryResponder : BackgroundService
                     continue;
                 }
 
-                var isVirtual = IsVirtualOrNonLanInterface(nic.NetworkInterfaceType, nic.Name, nic.Description);
-                var bucket = isVirtual ? fallback : preferred;
-
                 foreach (var unicast in nic.GetIPProperties().UnicastAddresses)
                 {
-                    var address = unicast.Address;
-                    if (address.AddressFamily != AddressFamily.InterNetwork ||
-                        IPAddress.IsLoopback(address))
-                    {
-                        continue;
-                    }
-
-                    var bytes = address.GetAddressBytes();
-                    if (bytes[0] == 169 && bytes[1] == 254)
-                    {
-                        continue; // Skip APIPA link-local addresses
-                    }
-
-                    if (!bucket.Any(existing => existing.Equals(address)))
-                    {
-                        bucket.Add(address);
-                    }
+                    entries.Add((nic.NetworkInterfaceType, nic.Name, nic.Description, unicast.Address));
                 }
             }
         }
@@ -389,6 +448,6 @@ public sealed class StationLanDiscoveryResponder : BackgroundService
         {
         }
 
-        return preferred.Count > 0 ? preferred : fallback;
+        return OrderLocalIpv4Addresses(entries);
     }
 }

@@ -21,12 +21,11 @@ public sealed class StationLanDiscoveryClient
     private static readonly byte[] ProbeBytes =
         Encoding.UTF8.GetBytes(StationDiscoveryContractDefaults.DiscoveryProbeMagic);
 
-    private static readonly string[] VirtualInterfaceKeywords =
+    private static readonly string[] TunnelOrNonLanKeywords =
     [
         "wintun", "clash", "mihomo", "metacubex", "tailscale", "wireguard", "zerotier",
-        "radmin", "openvpn", "sing-box", "v2ray", "nekobox", "tap-windows", "wsl",
-        "vethernet", "hyper-v", "virtualbox", "vmware", "docker", "podman", "npcap",
-        "bluetooth", "teredo", "isatap", "6to4", "loopback", "pseudo", "virtual"
+        "radmin", "openvpn", "sing-box", "v2ray", "nekobox", "tap-windows", "npcap",
+        "bluetooth", "teredo", "isatap", "6to4", "loopback", "pseudo"
     ];
 
     public static string NormalizeStudioBaseUrlInput(string? rawInput, int defaultPort = 5000)
@@ -175,7 +174,7 @@ public sealed class StationLanDiscoveryClient
         results[key] = chosen;
     }
 
-    private static bool IsVirtualOrNonLanInterface(NetworkInterface nic)
+    private static bool IsTunnelOrNonLanInterface(NetworkInterface nic)
     {
         if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback
             or NetworkInterfaceType.Tunnel
@@ -187,7 +186,7 @@ public sealed class StationLanDiscoveryClient
 
         var name = nic.Name ?? string.Empty;
         var description = nic.Description ?? string.Empty;
-        foreach (var keyword in VirtualInterfaceKeywords)
+        foreach (var keyword in TunnelOrNonLanKeywords)
         {
             if (name.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
                 description.Contains(keyword, StringComparison.OrdinalIgnoreCase))
@@ -216,7 +215,7 @@ public sealed class StationLanDiscoveryClient
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (nic.OperationalStatus != OperationalStatus.Up ||
-                    IsVirtualOrNonLanInterface(nic))
+                    IsTunnelOrNonLanInterface(nic))
                 {
                     continue;
                 }

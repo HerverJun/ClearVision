@@ -598,6 +598,34 @@ public sealed class StationSimplePairingAndPushTests
         merged.Values.Single().CandidateBaseUrls.Should().Contain(["http://127.0.0.1:5000", "http://192.168.1.20:5000"]);
     }
 
+    [Fact]
+    public void LanDiscovery_OrderLocalIpv4Addresses_ShouldKeepVirtualSwitchAfterPreferredAndExcludeClashTun()
+    {
+        var ordered = StationLanDiscoveryResponder.OrderLocalIpv4Addresses(
+        [
+            ((NetworkInterfaceType)53, "Clash", "Meta TUN Adapter", IPAddress.Parse("198.18.0.1")),
+            (NetworkInterfaceType.Ethernet, "vEthernet (External Switch)", "Hyper-V Virtual Ethernet Adapter", IPAddress.Parse("192.168.10.2")),
+            (NetworkInterfaceType.Wireless80211, "WLAN", "Intel(R) Wi-Fi 6E AX211", IPAddress.Parse("10.0.0.5"))
+        ]);
+
+        ordered.Should().Equal(IPAddress.Parse("10.0.0.5"), IPAddress.Parse("192.168.10.2"));
+
+        var responder = new StationLanDiscoveryResponder(
+            Options.Create(new StationIngressOptions { Enabled = true, ListenMode = StationIngressListenMode.Lan, Port = 5000 }),
+            NullLogger<StationLanDiscoveryResponder>.Instance,
+            udpPort: 0,
+            bindAddress: IPAddress.Loopback,
+            localAddressProvider: () => ordered);
+
+        // Station on the Hyper-V external switch LAN subnet gets the matching vEthernet endpoint instead of Wi-Fi.
+        var stationLanAnnouncement = responder.BuildAnnouncement(IPAddress.Parse("192.168.10.25"));
+        stationLanAnnouncement.StudioBaseUrl.Should().Be("http://192.168.10.2:5000");
+
+        // Unrelated remote subnet falls back to the preferred physical NIC first.
+        var fallbackAnnouncement = responder.BuildAnnouncement(IPAddress.Parse("172.16.0.9"));
+        fallbackAnnouncement.StudioBaseUrl.Should().Be("http://10.0.0.5:5000");
+    }
+
     [Theory]
     [InlineData("192.168.1.10", "http://192.168.1.10:5000")]
     [InlineData("192.168.1.10:5055", "http://192.168.1.10:5055")]
