@@ -273,11 +273,27 @@ public sealed class StationCommunicationSettingsStore
                 Checkpoint(StationCommunicationPersistenceStage.OperationEntered, string.Empty);
                 RecoverIfNeededNoLock();
                 var snapshot = ReadSnapshotNoLock(runningIngress);
+                if (snapshot.Ingress.AuthMode == StationIngressAuthMode.TrustedLan)
+                {
+                    return new StationCommunicationTokenResult
+                    {
+                        Success = false,
+                        Operation = "regenerate",
+                        Message = "局域网免密直连模式不使用共享口令，请先切换为口令校验模式后再重新生成。",
+                        PublicMessage = "局域网免密直连模式不使用共享口令，请先切换为口令校验模式后再重新生成。",
+                        Errors =
+                        [
+                            new StationCommunicationValidationError("authMode", "TrustedLan mode does not use a shared token.")
+                        ]
+                    };
+                }
+
                 var generatedToken = GenerateToken(ResolveToken(snapshot));
                 var mode = InferMode(snapshot.Ingress, snapshot.Metadata);
                 var request = new StationCommunicationSettingsUpdateRequest
                 {
                     Mode = mode.ToString(),
+                    AuthMode = snapshot.Ingress.AuthMode.ToString(),
                     Port = snapshot.Ingress.Port,
                     LanHost = snapshot.Metadata.LanHost,
                     LocalStationSyncEnabled = snapshot.StationSync?.Enabled ?? mode != StationCommunicationMode.Disabled,
@@ -326,7 +342,7 @@ public sealed class StationCommunicationSettingsStore
         var stationSyncDocument = ReadStationSyncDocumentNoLock();
         var generationId = ValidatePublishedGeneration(studioDocument, stationSyncDocument);
         var ingress = CloneIngress(studioDocument.StationIngress ?? runningIngress);
-        var metadata = studioDocument.StationCommunication ?? BuildMetadata(InferMode(ingress, null), null, null);
+        var metadata = studioDocument.StationCommunication ?? BuildMetadata(InferMode(ingress, null), ingress.AuthMode, null, null);
         var stationSync = stationSyncDocument.StationSync == null
             ? null
             : CloneStationSync(stationSyncDocument.StationSync);
@@ -355,10 +371,21 @@ public sealed class StationCommunicationSettingsStore
             validationErrors.Add(new StationCommunicationValidationError("mode", "Mode must be Disabled, LocalLoopback, or LanController."));
         }
 
+        if (!TryParseAuthMode(request.AuthMode, snapshot.Ingress.AuthMode, out var authMode))
+        {
+            validationErrors.Add(new StationCommunicationValidationError("authMode", "AuthMode must be SharedToken or TrustedLan."));
+        }
+
         var requestedPort = request.Port ?? snapshot.Ingress.Port;
         if (requestedPort is < 1 or > 65535)
         {
             validationErrors.Add(new StationCommunicationValidationError("port", "Port must be between 1 and 65535."));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.SharedToken) &&
+            (request.SharedToken.Trim().Length < 4 || request.SharedToken.Trim().Length > 128))
+        {
+            validationErrors.Add(new StationCommunicationValidationError("sharedToken", "Shared token / passcode must be between 4 and 128 characters."));
         }
 
         if (validationErrors.Count > 0)
@@ -382,7 +409,9 @@ public sealed class StationCommunicationSettingsStore
             ? request.SharedToken.Trim()
             : ResolveToken(snapshot);
 
-        if (mode != StationCommunicationMode.Disabled && string.IsNullOrWhiteSpace(token))
+        if (mode != StationCommunicationMode.Disabled &&
+            authMode == StationIngressAuthMode.SharedToken &&
+            string.IsNullOrWhiteSpace(token))
         {
             token = GenerateToken();
         }
@@ -392,8 +421,9 @@ public sealed class StationCommunicationSettingsStore
         ingress.ListenMode = mode == StationCommunicationMode.LanController
             ? StationIngressListenMode.Lan
             : StationIngressListenMode.Loopback;
+        ingress.AuthMode = authMode;
         ingress.Port = port;
-        ingress.SharedToken = token;
+        ingress.SharedToken = authMode == StationIngressAuthMode.TrustedLan ? string.Empty : token;
         ingress.AllowInsecureDevelopment = false;
 
         var stationSync = CloneStationSync(snapshot.StationSync ?? new LocalStationSyncOptions());
@@ -402,9 +432,9 @@ public sealed class StationCommunicationSettingsStore
             ? string.Empty
             : $"http://127.0.0.1:{port}";
         stationSync.StudioHubUrl = string.Empty;
-        stationSync.SharedToken = token;
+        stationSync.SharedToken = authMode == StationIngressAuthMode.TrustedLan ? string.Empty : token;
 
-        var metadata = BuildMetadata(mode, lanHost, localStationSyncEnabled);
+        var metadata = BuildMetadata(mode, authMode, lanHost, localStationSyncEnabled);
         var studioDocument = new StudioStationCommunicationSettingsDocument
         {
             StationCommunication = metadata,
@@ -428,11 +458,12 @@ public sealed class StationCommunicationSettingsStore
         string message)
     {
         var mode = InferMode(snapshot.Ingress, snapshot.Metadata);
+        var authMode = snapshot.Ingress.AuthMode;
         var port = snapshot.Ingress.Port <= 0 ? 5000 : snapshot.Ingress.Port;
         var lanAddresses = DiscoverLanAddresses();
         var lanHost = NormalizeLanHost(snapshot.Metadata.LanHost, lanAddresses.FirstOrDefault());
         var localStationSyncEnabled = snapshot.StationSync?.Enabled ?? mode != StationCommunicationMode.Disabled;
-        var token = ResolveToken(snapshot);
+        var token = authMode == StationIngressAuthMode.TrustedLan ? string.Empty : ResolveToken(snapshot);
         var remoteBaseUrl = mode == StationCommunicationMode.LanController
             ? $"http://{FormatHostForUrl(lanHost)}:{port}"
             : string.Empty;
@@ -448,6 +479,7 @@ public sealed class StationCommunicationSettingsStore
             Message = message,
             GenerationId = snapshot.GenerationId ?? string.Empty,
             Mode = mode.ToString(),
+            AuthMode = authMode.ToString(),
             Port = port,
             LanHost = lanHost,
             LanAddresses = lanAddresses,
@@ -462,6 +494,7 @@ public sealed class StationCommunicationSettingsStore
             {
                 StudioEnabled = runningIngress.Enabled,
                 StudioListenMode = runningIngress.ListenMode.ToString(),
+                StudioAuthMode = runningIngress.AuthMode.ToString(),
                 StudioPort = runningIngress.Port,
                 StudioToken = BuildTokenInfo(runningIngress.SharedToken)
             },
@@ -480,6 +513,7 @@ public sealed class StationCommunicationSettingsStore
                 : localBaseUrl.TrimEnd('/') + StationSyncContractDefaults.HubPath,
             Diagnostics = BuildDiagnostics(
                 mode,
+                authMode,
                 token,
                 studioRestart,
                 stationRestart,
@@ -1450,18 +1484,73 @@ public sealed class StationCommunicationSettingsStore
         }
     }
 
+    public bool TryHotApplyToRunningIngress(StationIngressOptions runningIngress)
+    {
+        ArgumentNullException.ThrowIfNull(runningIngress);
+        lock (_operationGate)
+        {
+            var snapshot = ReadSnapshotNoLock(runningIngress);
+            var desired = snapshot.Ingress;
+            var portMatches = desired.Port == runningIngress.Port;
+            var listenModeHotSwitchable = runningIngress.BoundAnyIp ||
+                desired.ListenMode == runningIngress.ListenMode ||
+                desired.ListenMode == StationIngressListenMode.Loopback;
+            if (!portMatches || !listenModeHotSwitchable)
+            {
+                return false;
+            }
+
+            // Apply fields in a race-safe order: when tightening (disabling or restricting to loopback),
+            // restrict access first; when opening or keeping open, publish credentials/authMode before opening.
+            if (!desired.Enabled || desired.ListenMode == StationIngressListenMode.Loopback)
+            {
+                runningIngress.Enabled = desired.Enabled;
+                runningIngress.ListenMode = desired.ListenMode;
+                runningIngress.SharedToken = desired.SharedToken;
+                runningIngress.AllowInsecureDevelopment = desired.AllowInsecureDevelopment;
+                runningIngress.AuthMode = desired.AuthMode;
+            }
+            else
+            {
+                runningIngress.SharedToken = desired.SharedToken;
+                runningIngress.AllowInsecureDevelopment = desired.AllowInsecureDevelopment;
+                runningIngress.AuthMode = desired.AuthMode;
+                runningIngress.ListenMode = desired.ListenMode;
+                runningIngress.Enabled = desired.Enabled;
+            }
+            return true;
+        }
+    }
+
     private static StationCommunicationMetadata BuildMetadata(
         StationCommunicationMode mode,
+        StationIngressAuthMode authMode,
         string? lanHost,
         bool? localStationSyncEnabled)
     {
         return new StationCommunicationMetadata
         {
             Mode = mode,
+            AuthMode = authMode,
             LanHost = NormalizeLanHost(lanHost, null),
             LocalStationSyncEnabled = localStationSyncEnabled ?? mode != StationCommunicationMode.Disabled,
             UpdatedAtUtc = DateTimeOffset.UtcNow
         };
+    }
+
+    private static bool TryParseAuthMode(
+        string? value,
+        StationIngressAuthMode fallback,
+        out StationIngressAuthMode authMode)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            authMode = fallback;
+            return true;
+        }
+
+        return Enum.TryParse(value.Trim(), ignoreCase: true, out authMode) &&
+            Enum.IsDefined(typeof(StationIngressAuthMode), authMode);
     }
 
     private static bool TryParseMode(string? value, out StationCommunicationMode mode)
@@ -1647,6 +1736,7 @@ public sealed class StationCommunicationSettingsStore
 
     private static IReadOnlyList<string> BuildDiagnostics(
         StationCommunicationMode mode,
+        StationIngressAuthMode authMode,
         string token,
         bool requiresStudioRestart,
         bool requiresLocalStationRestart,
@@ -1665,11 +1755,11 @@ public sealed class StationCommunicationSettingsStore
         else
         {
             diagnostics.Add(requiresStudioRestart
-                ? "需要重启本机 Studio：保存的监听模式、端口或 token 尚未被当前 Studio 进程读取。"
-                : "本机 Studio 已按当前保存的监听模式、端口和 token 运行。");
+                ? "需要重启本机 Studio：监听端口或网卡绑定变化需重启 Studio 后生效。"
+                : "本机 Studio 已按当前保存的配置实时运行。");
             diagnostics.Add(requiresLocalStationRestart
-                ? "需要重启本机 Station：保存的本机 Station 同步地址或 token 尚未被本机 Station 读取。"
-                : "本机 Station 配置文件已被最近一次本机 Station 启动读取。");
+                ? "本机 Station 配置已更新（运行中的本机 Station 将自动热重载，如未自动重连可重启 Station）。"
+                : "本机 Station 配置文件已被最近一次本机 Station 读取。");
         }
 
         if (mode == StationCommunicationMode.Disabled && (requiresStudioRestart || requiresLocalStationRestart))
@@ -1679,14 +1769,25 @@ public sealed class StationCommunicationSettingsStore
 
         if (mode == StationCommunicationMode.LanController)
         {
-            diagnostics.Add(string.IsNullOrWhiteSpace(remoteBaseUrl)
-                ? "局域网总控模式需要填写一个其他电脑能访问到的本机局域网 IP。"
-                : $"另一台电脑的 Station 应填写 StudioBaseUrl={remoteBaseUrl}，并使用同一个 token。");
+            if (authMode == StationIngressAuthMode.TrustedLan)
+            {
+                diagnostics.Add(string.IsNullOrWhiteSpace(remoteBaseUrl)
+                    ? "局域网免密直连已开启：远端 Station 可直接扫描发现或填写 Studio 地址接入（无需 Token）。"
+                    : $"局域网免密直连已开启：远端 Station 可扫描自动发现，或直接填写 {remoteBaseUrl} 连接（无需 Token）。");
+            }
+            else
+            {
+                diagnostics.Add(string.IsNullOrWhiteSpace(remoteBaseUrl)
+                    ? "局域网总控模式需要填写一个其他电脑能访问到的本机局域网 IP。"
+                    : $"另一台电脑的 Station 应填写 StudioBaseUrl={remoteBaseUrl}，并使用同一个连接口令 / Token。");
+            }
         }
 
-        if (mode != StationCommunicationMode.Disabled && string.IsNullOrWhiteSpace(token))
+        if (mode != StationCommunicationMode.Disabled &&
+            authMode == StationIngressAuthMode.SharedToken &&
+            string.IsNullOrWhiteSpace(token))
         {
-            diagnostics.Add("必须先生成共享 token，Station 才能注册到 Studio。");
+            diagnostics.Add("当前已开启口令校验，必须先配置连接口令 / Token，Station 才能注册到 Studio。");
         }
 
         if (!requiresStudioRestart && !requiresLocalStationRestart)
@@ -1701,6 +1802,7 @@ public sealed class StationCommunicationSettingsStore
     {
         return left.Enabled == right.Enabled &&
             left.ListenMode == right.ListenMode &&
+            left.AuthMode == right.AuthMode &&
             left.Port == right.Port &&
             string.Equals(left.SharedToken ?? string.Empty, right.SharedToken ?? string.Empty, StringComparison.Ordinal) &&
             left.AllowInsecureDevelopment == right.AllowInsecureDevelopment;
@@ -1720,9 +1822,11 @@ public sealed class StationCommunicationSettingsStore
         {
             Enabled = source.Enabled,
             ListenMode = source.ListenMode,
+            AuthMode = source.AuthMode,
             Port = source.Port,
             SharedToken = source.SharedToken ?? string.Empty,
             AllowInsecureDevelopment = source.AllowInsecureDevelopment,
+            BoundAnyIp = source.BoundAnyIp,
             AllowMessagePack = source.AllowMessagePack,
             OfflineThresholdSeconds = source.OfflineThresholdSeconds,
             ResultBufferPerStation = source.ResultBufferPerStation,
@@ -1838,6 +1942,8 @@ public sealed class StationCommunicationMetadata
 {
     public StationCommunicationMode Mode { get; set; } = StationCommunicationMode.Disabled;
 
+    public StationIngressAuthMode AuthMode { get; set; } = StationIngressAuthMode.SharedToken;
+
     public string LanHost { get; set; } = string.Empty;
 
     public bool LocalStationSyncEnabled { get; set; }
@@ -1873,6 +1979,8 @@ public sealed class StationCommunicationSettingsUpdateRequest
 {
     public string? Mode { get; set; }
 
+    public string? AuthMode { get; set; }
+
     public int? Port { get; set; }
 
     public string? LanHost { get; set; }
@@ -1898,6 +2006,8 @@ public sealed class StationCommunicationSettingsView
     public string GenerationId { get; set; } = string.Empty;
 
     public string Mode { get; set; } = StationCommunicationMode.Disabled.ToString();
+
+    public string AuthMode { get; set; } = StationIngressAuthMode.SharedToken.ToString();
 
     public int Port { get; set; }
 
@@ -1947,6 +2057,8 @@ public sealed class StationCommunicationRunningView
     public bool StudioEnabled { get; set; }
 
     public string StudioListenMode { get; set; } = string.Empty;
+
+    public string StudioAuthMode { get; set; } = StationIngressAuthMode.SharedToken.ToString();
 
     public int StudioPort { get; set; }
 

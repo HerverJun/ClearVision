@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using ClearVision.Product.Runtime.Abstractions;
@@ -28,6 +29,21 @@ public sealed class StationIngressAuthService
         {
             failureReason = "Station ingress is disabled.";
             return false;
+        }
+
+        if (_options.ListenMode != StationIngressListenMode.Lan &&
+            context?.Connection.RemoteIpAddress is { } remoteAddress &&
+            !IPAddress.IsLoopback(remoteAddress))
+        {
+            failureReason = "Station ingress is restricted to local loopback connections.";
+            _logger.LogWarning("Rejected remote Station ingress invocation while in Loopback mode from {RemoteIpAddress}", remoteAddress);
+            return false;
+        }
+
+        if (_options.AuthMode == StationIngressAuthMode.TrustedLan)
+        {
+            failureReason = string.Empty;
+            return true;
         }
 
         if (string.IsNullOrWhiteSpace(_options.SharedToken) && !_options.AllowInsecureDevelopment)

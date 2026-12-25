@@ -47,6 +47,14 @@ public static class StationHubMethods
 }
 
 /// <summary>
+/// SignalR server-to-client push event names sent by Studio to connected Station clients.
+/// </summary>
+public static class StationHubClientEvents
+{
+    public const string CommandAvailable = nameof(CommandAvailable);
+}
+
+/// <summary>
 /// Studio-side online state for a Station.
 /// </summary>
 public enum StationOnlineState

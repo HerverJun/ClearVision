@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace ClearVision.Product.Station.Sync;
 
-public sealed class StationSyncSettingsStore
+public sealed class StationSyncSettingsStore : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -17,6 +17,9 @@ public sealed class StationSyncSettingsStore
     private readonly object _gate = new();
     private readonly StationSyncOptions _options;
     private readonly string _appliedMarkerPath;
+    private FileSystemWatcher? _watcher;
+    private System.Threading.Timer? _reloadDebounceTimer;
+    private bool _disposed;
 
     public StationSyncSettingsStore(IOptions<StationSyncOptions> options)
         : this(
@@ -83,6 +86,131 @@ public sealed class StationSyncSettingsStore
 
         ConnectionSettingsChanged?.Invoke(this, saved);
         return saved;
+    }
+
+    public void StartWatchingExternalChanges()
+    {
+        lock (_gate)
+        {
+            if (_disposed || _watcher != null)
+            {
+                return;
+            }
+
+            var directory = Path.GetDirectoryName(SettingsPath);
+            var fileName = Path.GetFileName(SettingsPath);
+            if (string.IsNullOrWhiteSpace(directory) || string.IsNullOrWhiteSpace(fileName))
+            {
+                return;
+            }
+
+            try
+            {
+                Directory.CreateDirectory(directory);
+                _reloadDebounceTimer = new System.Threading.Timer(
+                    static state => ((StationSyncSettingsStore)state!).HandleExternalFileChanged(),
+                    this,
+                    Timeout.Infinite,
+                    Timeout.Infinite);
+                _watcher = new FileSystemWatcher(directory, fileName)
+                {
+                    NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.CreationTime | NotifyFilters.Size,
+                    EnableRaisingEvents = true
+                };
+                _watcher.Changed += OnSettingsFileEvent;
+                _watcher.Created += OnSettingsFileEvent;
+                _watcher.Renamed += OnSettingsFileEvent;
+            }
+            catch
+            {
+                DisposeWatcherLocked();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            DisposeWatcherLocked();
+        }
+    }
+
+    private void OnSettingsFileEvent(object sender, FileSystemEventArgs e)
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _reloadDebounceTimer?.Change(300, Timeout.Infinite);
+        }
+    }
+
+    private void HandleExternalFileChanged()
+    {
+        StationSyncConnectionSettings? reloaded = null;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            try
+            {
+                var next = LoadConnectionSettingsCore();
+                var changed =
+                    next.Enabled != _options.Enabled ||
+                    !string.Equals(next.StudioBaseUrl, _options.StudioBaseUrl, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(next.StudioHubUrl, _options.StudioHubUrl, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(next.SharedToken, _options.SharedToken, StringComparison.Ordinal);
+                if (!changed)
+                {
+                    // File timestamp advanced (e.g. Studio saved LanHost change), while effective local Station
+                    // settings are unchanged: refresh applied marker so Studio clears any false restart banner.
+                    MarkSettingsAppliedCore();
+                    return;
+                }
+
+                ApplyToLiveOptions(next);
+                MarkSettingsAppliedCore();
+                reloaded = next;
+            }
+            catch
+            {
+                return;
+            }
+        }
+
+        if (reloaded != null)
+        {
+            ConnectionSettingsChanged?.Invoke(this, reloaded);
+        }
+    }
+
+    private void DisposeWatcherLocked()
+    {
+        if (_watcher != null)
+        {
+            _watcher.EnableRaisingEvents = false;
+            _watcher.Changed -= OnSettingsFileEvent;
+            _watcher.Created -= OnSettingsFileEvent;
+            _watcher.Renamed -= OnSettingsFileEvent;
+            _watcher.Dispose();
+            _watcher = null;
+        }
+
+        _reloadDebounceTimer?.Dispose();
+        _reloadDebounceTimer = null;
     }
 
     public StationSyncConnectionSettings ReloadConnectionSettings()

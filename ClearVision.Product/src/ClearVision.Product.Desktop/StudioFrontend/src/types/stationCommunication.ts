@@ -1,6 +1,29 @@
 export type StationCommunicationMode = 'Disabled' | 'LocalLoopback' | 'LanController';
 export type StationIngressListenMode = 'Loopback' | 'Lan';
+export type StationIngressAuthMode = 'TrustedLan' | 'SharedToken';
 export type StationCommunicationTokenOperation = 'reveal' | 'regenerate';
+
+export const STATION_AUTH_MODES: readonly StationIngressAuthMode[] = [
+  'TrustedLan',
+  'SharedToken',
+] as const;
+
+export const STATION_AUTH_MODE_META: Readonly<
+  Record<StationIngressAuthMode, { id: StationIngressAuthMode; label: string; badge: string; description: string }>
+> = {
+  TrustedLan: {
+    id: 'TrustedLan',
+    label: '局域网免密直连',
+    badge: '推荐内网',
+    description: '内网工站免 Token 直接连接（支持自动扫描发现），远端浏览器和管理接口仍保持隔离。',
+  },
+  SharedToken: {
+    id: 'SharedToken',
+    label: '共享口令 / Token 校验',
+    badge: '口令保护',
+    description: '工站接入须提供与 Studio 一致的连接口令（支持自定义短口令或 32 位随机 Token）。',
+  },
+};
 
 export const STATION_COMMUNICATION_MODES: readonly StationCommunicationMode[] = [
   'Disabled',
@@ -34,7 +57,7 @@ export const STATION_COMMUNICATION_MODE_META: Readonly<
     id: 'LanController',
     label: '局域网总控',
     badge: 'LAN',
-    description: 'Studio 监听局域网地址，远端 Station 可凭地址与 Token 接入。',
+    description: 'Studio 开放局域网工站接入，支持工站自动扫描发现与直连。',
   },
 };
 
@@ -47,6 +70,7 @@ export interface StationCommunicationTokenRequest { operation: StationCommunicat
 export interface StationCommunicationRunningView {
   studioEnabled: boolean;
   studioListenMode: StationIngressListenMode | string;
+  studioAuthMode: StationIngressAuthMode | string;
   studioPort: number;
   studioToken: StationCommunicationTokenView;
 }
@@ -56,6 +80,7 @@ export interface StationCommunicationSettingsView {
   message: string;
   generationId: string;
   mode: StationCommunicationMode;
+  authMode: StationIngressAuthMode;
   port: number;
   lanHost: string;
   lanAddresses: string[];
@@ -73,9 +98,11 @@ export interface StationCommunicationSettingsView {
 
 export interface StationCommunicationUpdateRequest {
   mode: StationCommunicationMode;
+  authMode: StationIngressAuthMode;
   port: number;
   lanHost: string;
   localStationSyncEnabled: boolean;
+  sharedToken?: string;
 }
 
 export interface StationCommunicationErrorPayload {
@@ -104,6 +131,12 @@ export function normalizeStationCommunicationMode(value: unknown): StationCommun
   return 'Disabled';
 }
 
+export function normalizeStationIngressAuthMode(value: unknown): StationIngressAuthMode {
+  const raw = String(value ?? '').trim().toLowerCase();
+  if (raw === 'trustedlan' || raw === '1') return 'TrustedLan';
+  return 'SharedToken';
+}
+
 export function normalizeStationCommunicationToken(raw: unknown): StationCommunicationTokenView {
   const src = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   return {
@@ -115,12 +148,12 @@ export function normalizeStationCommunicationToken(raw: unknown): StationCommuni
 
 export function createDefaultStationCommunicationSettings(): StationCommunicationSettingsView {
   return {
-    success: true, message: '', generationId: '', mode: 'Disabled', port: 5000, lanHost: '',
+    success: true, message: '', generationId: '', mode: 'Disabled', authMode: 'SharedToken', port: 5000, lanHost: '',
     lanAddresses: [], localStationSyncEnabled: false,
     token: { hasToken: false, mask: '', last4: '' },
     paths: { studio: '', localStation: '' },
     currentRunning: {
-      studioEnabled: false, studioListenMode: 'Loopback', studioPort: 5000,
+      studioEnabled: false, studioListenMode: 'Loopback', studioAuthMode: 'SharedToken', studioPort: 5000,
       studioToken: { hasToken: false, mask: '', last4: '' },
     },
     requiresRestart: { studio: false, localStation: false },
@@ -150,6 +183,7 @@ export function normalizeStationCommunicationSettings(raw: unknown): StationComm
     message: String(src.message ?? src.Message ?? ''),
     generationId: String(src.generationId ?? src.GenerationId ?? ''),
     mode: normalizeStationCommunicationMode(src.mode ?? src.Mode),
+    authMode: normalizeStationIngressAuthMode(src.authMode ?? src.AuthMode),
     port: readPort(src.port ?? src.Port, defaults.port),
     lanHost: String(src.lanHost ?? src.LanHost ?? '').trim(),
     lanAddresses: readStringList(src.lanAddresses ?? src.LanAddresses),
@@ -159,6 +193,7 @@ export function normalizeStationCommunicationSettings(raw: unknown): StationComm
     currentRunning: {
       studioEnabled: Boolean(running.studioEnabled ?? running.StudioEnabled ?? false),
       studioListenMode: String(running.studioListenMode ?? running.StudioListenMode ?? 'Loopback'),
+      studioAuthMode: String(running.studioAuthMode ?? running.StudioAuthMode ?? 'SharedToken'),
       studioPort: readPort(running.studioPort ?? running.StudioPort, defaults.port),
       studioToken: normalizeStationCommunicationToken(running.studioToken ?? running.StudioToken),
     },
@@ -189,6 +224,7 @@ export function normalizeStationCommunicationValidationErrors(raw: unknown): Sta
 export function toStationCommunicationDraft(settings: StationCommunicationSettingsView): StationCommunicationUpdateRequest {
   return {
     mode: settings.mode,
+    authMode: settings.authMode,
     port: settings.port,
     lanHost: settings.lanHost,
     localStationSyncEnabled: settings.mode === 'Disabled' ? false : settings.localStationSyncEnabled,

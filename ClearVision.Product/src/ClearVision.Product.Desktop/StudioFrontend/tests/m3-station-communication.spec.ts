@@ -13,6 +13,7 @@ function makeView(overrides: Partial<StationCommunicationSettingsView> = {}): St
     message: 'Station communication settings loaded.',
     generationId: 'gen-1',
     mode: 'LanController',
+    authMode: 'SharedToken',
     port: 5050,
     lanHost: '192.168.1.20',
     lanAddresses: ['192.168.1.20', '10.0.0.8'],
@@ -22,6 +23,7 @@ function makeView(overrides: Partial<StationCommunicationSettingsView> = {}): St
     currentRunning: {
       studioEnabled: true,
       studioListenMode: 'Loopback',
+      studioAuthMode: 'SharedToken',
       studioPort: 5000,
       studioToken: { hasToken: true, mask: '****1111', last4: '1111' },
     },
@@ -66,6 +68,7 @@ describe('stationCommunication store state contracts', () => {
     expect(res.currentRunning).toEqual({
       studioEnabled: true,
       studioListenMode: 'Loopback',
+      studioAuthMode: 'SharedToken',
       studioPort: 5000,
       studioToken: { hasToken: true, mask: '****1111', last4: '1111' },
     });
@@ -73,6 +76,7 @@ describe('stationCommunication store state contracts', () => {
     expect(store.settings.lanAddresses).toEqual(['192.168.1.20', '10.0.0.8']);
     expect(store.draft).toEqual({
       mode: 'LanController',
+      authMode: 'SharedToken',
       port: 5050,
       lanHost: '192.168.1.20',
       localStationSyncEnabled: true,
@@ -121,15 +125,20 @@ describe('stationCommunication store state contracts', () => {
     expect(store.draft.localStationSyncEnabled).toBe(false);
 
     const saved = await store.saveSettings({
-      mode: 'Disabled', port: 5050, lanHost: ' 192.168.1.20 ', localStationSyncEnabled: true,
+      mode: 'Disabled', authMode: 'TrustedLan', port: 5050, lanHost: ' 192.168.1.20 ', localStationSyncEnabled: true,
     });
     expect(saved.mode).toBe('Disabled');
     expect(store.validationErrors).toEqual([]);
     expect(putBodies[1]).toEqual({
-      mode: 'Disabled', port: 5050, lanHost: '192.168.1.20', localStationSyncEnabled: false,
+      mode: 'Disabled', authMode: 'TrustedLan', port: 5050, lanHost: '192.168.1.20', localStationSyncEnabled: false,
     });
     expect('sharedToken' in putBodies[1]!).toBe(false);
     expect('expectedRevision' in putBodies[1]!).toBe(false);
+
+    store.setAuthMode('SharedToken');
+    store.updateDraft({ mode: 'LanController', sharedToken: 'line-01' });
+    await store.saveSettings();
+    expect(putBodies[2]?.sharedToken).toBe('line-01');
   });
 
   it('auto-hides revealed/regenerated token after 60s and clears immediately on save and reset', async () => {

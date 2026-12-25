@@ -133,7 +133,9 @@ public sealed class StationStudioConnectionTester
             if (probe.Accepted)
             {
                 return StationStudioConnectionTestResult.Succeeded(
-                    "Studio 可达，SignalR 入口和 token 验证通过。",
+                    string.IsNullOrWhiteSpace(token)
+                        ? "Studio 可达，局域网免密直连验证通过。"
+                        : "Studio 可达，SignalR 入口和口令验证通过。",
                     healthReachable: true,
                     hubReachable: true);
             }

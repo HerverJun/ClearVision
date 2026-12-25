@@ -23,6 +23,7 @@ public sealed class StationHubClient : IAsyncDisposable
     private Func<Exception?, Task>? _closedHandler;
     private Func<Exception?, Task>? _reconnectingHandler;
     private Func<string?, Task>? _reconnectedHandler;
+    private Action<string?>? _commandAvailableHandler;
     private int _inFlightInvocations;
     private TaskCompletionSource _allInFlightCompleted = CreateCompletedTcs();
     private long _connectionEpoch;
@@ -71,6 +72,8 @@ public sealed class StationHubClient : IAsyncDisposable
     public string ConnectionState => _connection?.State.ToString() ?? "Disconnected";
 
     public long ConnectionEpoch => Interlocked.Read(ref _connectionEpoch);
+
+    public event Action<string?>? CommandAvailableReceived;
 
     public async Task<bool> EnsureConnectedAsync(CancellationToken cancellationToken)
     {
@@ -358,9 +361,12 @@ public sealed class StationHubClient : IAsyncDisposable
                     options.Transports = HttpTransportType.WebSockets | HttpTransportType.LongPolling;
                     options.WebSocketConfiguration = webSocketOptions => webSocketOptions.Proxy = null;
                     options.HttpMessageHandlerFactory = DisableSystemProxy;
-                    options.AccessTokenProvider = () => Task.FromResult<string?>(sharedToken);
-                    options.Headers[StationSyncContractDefaults.StationTokenHeaderName] = sharedToken;
-                    options.Headers["X-Station-Token"] = sharedToken;
+                    if (!string.IsNullOrWhiteSpace(sharedToken))
+                    {
+                        options.AccessTokenProvider = () => Task.FromResult<string?>(sharedToken);
+                        options.Headers[StationSyncContractDefaults.StationTokenHeaderName] = sharedToken;
+                        options.Headers["X-Station-Token"] = sharedToken;
+                    }
                 })
             .WithAutomaticReconnect()
             .Build();
@@ -416,13 +422,25 @@ public sealed class StationHubClient : IAsyncDisposable
             return Task.CompletedTask;
         };
 
+        _commandAvailableHandler = commandId =>
+        {
+            CommandAvailableReceived?.Invoke(commandId);
+        };
+
         connection.Closed += _closedHandler;
         connection.Reconnecting += _reconnectingHandler;
         connection.Reconnected += _reconnectedHandler;
+        connection.CommandAvailable += _commandAvailableHandler;
     }
 
     private void DetachConnectionEvents(IStationHubConnection connection)
     {
+        if (_commandAvailableHandler != null)
+        {
+            connection.CommandAvailable -= _commandAvailableHandler;
+            _commandAvailableHandler = null;
+        }
+
         if (_closedHandler != null)
         {
             connection.Closed -= _closedHandler;
@@ -612,12 +630,6 @@ public sealed class StationHubClient : IAsyncDisposable
         }
 
         var sharedToken = _options.SharedToken ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(sharedToken))
-        {
-            LastErrorMessage = "Station sync is enabled but SharedToken is empty.";
-            return null;
-        }
-
         return new ConnectionSignature(hubUrl.Trim(), sharedToken.Trim());
     }
 
@@ -634,6 +646,12 @@ internal interface IStationHubConnection : IAsyncDisposable
 
     event Func<string?, Task>? Reconnected;
 
+    event Action<string?>? CommandAvailable
+    {
+        add { }
+        remove { }
+    }
+
     Task StartAsync(CancellationToken cancellationToken);
 
     Task<T> InvokeAsync<T>(string methodName, object payload, CancellationToken cancellationToken);
@@ -644,13 +662,19 @@ internal interface IStationHubConnection : IAsyncDisposable
 internal sealed class SignalRStationHubConnection : IStationHubConnection
 {
     private readonly HubConnection _inner;
+    private readonly IDisposable _commandAvailableSubscription;
 
     public SignalRStationHubConnection(HubConnection inner)
     {
         _inner = inner;
+        _commandAvailableSubscription = _inner.On<string?>(
+            StationHubClientEvents.CommandAvailable,
+            commandId => CommandAvailable?.Invoke(commandId));
     }
 
     public HubConnectionState State => _inner.State;
+
+    public event Action<string?>? CommandAvailable;
 
     public event Func<Exception?, Task>? Closed
     {
@@ -687,6 +711,7 @@ internal sealed class SignalRStationHubConnection : IStationHubConnection
 
     public ValueTask DisposeAsync()
     {
+        _commandAvailableSubscription.Dispose();
         return _inner.DisposeAsync();
     }
 }

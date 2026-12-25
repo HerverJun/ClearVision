@@ -56,6 +56,13 @@ public static class StationCommunicationEndpoints
                 return Results.BadRequest(result);
             }
 
+            if (store.TryHotApplyToRunningIngress(runningIngressOptions.Value))
+            {
+                var liveView = store.GetSettings(runningIngressOptions.Value);
+                liveView.Message = "工站通讯配置已保存并实时生效。";
+                return Results.Ok(liveView);
+            }
+
             return Results.Ok(result.Settings);
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
@@ -94,6 +101,12 @@ public static class StationCommunicationEndpoints
                     }
 
                     return Results.BadRequest(result);
+                }
+
+                if (store.TryHotApplyToRunningIngress(runningIngressOptions.Value))
+                {
+                    result.Settings = store.GetSettings(runningIngressOptions.Value);
+                    result.Message = "共享口令 / Token 已更新并实时生效。";
                 }
 
                 return Results.Ok(result);

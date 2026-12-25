@@ -7,6 +7,7 @@ import {
   normalizeStationCommunicationSettings,
   normalizeStationCommunicationToken,
   normalizeStationCommunicationValidationErrors,
+  normalizeStationIngressAuthMode,
   toStationCommunicationDraft,
   type StationCommunicationMode,
   type StationCommunicationSettingsView,
@@ -15,6 +16,7 @@ import {
   type StationCommunicationTokenResponse,
   type StationCommunicationUpdateRequest,
   type StationCommunicationValidationError,
+  type StationIngressAuthMode,
 } from '@/types/stationCommunication';
 
 export const STATION_TOKEN_AUTO_HIDE_MS = 60_000;
@@ -39,9 +41,11 @@ export const useStationCommunicationStore = defineStore('stationCommunication', 
     const currentSync = draft.value.mode === 'Disabled' ? false : draft.value.localStationSyncEnabled;
     return (
       draft.value.mode !== saved.mode ||
+      draft.value.authMode !== saved.authMode ||
       draft.value.port !== saved.port ||
       draft.value.lanHost.trim() !== saved.lanHost.trim() ||
-      currentSync !== saved.localStationSyncEnabled
+      currentSync !== saved.localStationSyncEnabled ||
+      Boolean(draft.value.sharedToken?.trim())
     );
   });
 
@@ -88,9 +92,21 @@ export const useStationCommunicationStore = defineStore('stationCommunication', 
     validationErrors.value = [];
   }
 
+  function setAuthMode(authMode: StationIngressAuthMode): void {
+    const nextAuthMode = normalizeStationIngressAuthMode(authMode);
+    draft.value = {
+      ...draft.value,
+      authMode: nextAuthMode,
+      sharedToken: nextAuthMode === 'TrustedLan' ? undefined : draft.value.sharedToken,
+    };
+    validationErrors.value = [];
+  }
+
   function updateDraft(patch: Partial<StationCommunicationUpdateRequest>): void {
     const nextMode =
       patch.mode !== undefined ? normalizeStationCommunicationMode(patch.mode) : draft.value.mode;
+    const nextAuthMode =
+      patch.authMode !== undefined ? normalizeStationIngressAuthMode(patch.authMode) : draft.value.authMode;
     const nextSync =
       nextMode === 'Disabled'
         ? false
@@ -100,9 +116,15 @@ export const useStationCommunicationStore = defineStore('stationCommunication', 
 
     draft.value = {
       mode: nextMode,
+      authMode: nextAuthMode,
       port: patch.port !== undefined ? patch.port : draft.value.port,
       lanHost: patch.lanHost !== undefined ? patch.lanHost : draft.value.lanHost,
       localStationSyncEnabled: nextSync,
+      ...(patch.sharedToken !== undefined
+        ? (patch.sharedToken ? { sharedToken: patch.sharedToken } : {})
+        : draft.value.sharedToken
+          ? { sharedToken: draft.value.sharedToken }
+          : {}),
     };
     validationErrors.value = [];
   }
@@ -134,12 +156,16 @@ export const useStationCommunicationStore = defineStore('stationCommunication', 
   ): Promise<StationCommunicationSettingsView> {
     const source = override ? { ...draft.value, ...override } : draft.value;
     const mode = normalizeStationCommunicationMode(source.mode);
+    const authMode = normalizeStationIngressAuthMode(source.authMode);
     const parsedPort = Number(source.port);
+    const customToken = authMode === 'SharedToken' ? String(source.sharedToken ?? '').trim() : '';
     const payload: StationCommunicationUpdateRequest = {
       mode,
+      authMode,
       port: Number.isFinite(parsedPort) ? parsedPort : 0,
       lanHost: String(source.lanHost ?? '').trim(),
       localStationSyncEnabled: mode === 'Disabled' ? false : Boolean(source.localStationSyncEnabled),
+      ...(customToken ? { sharedToken: customToken } : {}),
     };
 
     saving.value = true;
@@ -234,6 +260,7 @@ export const useStationCommunicationStore = defineStore('stationCommunication', 
     dirty,
     getFieldErrors,
     setMode,
+    setAuthMode,
     updateDraft,
     discardDraft,
     hideRevealedToken,
