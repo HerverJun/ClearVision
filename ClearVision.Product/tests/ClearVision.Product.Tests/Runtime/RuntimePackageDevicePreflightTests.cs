@@ -1358,6 +1358,122 @@ public sealed class RuntimePackageDevicePreflightTests
         ]);
     }
 
+    [Fact]
+    public void ExtractAndEvaluate_ConnectedDynamicWriteInput_ShouldNotTreatLeftoverStaticPayloadAsMandatoryCount()
+    {
+        var judgeId = Guid.NewGuid();
+        var judgeOutPortId = Guid.NewGuid();
+        var mbId = Guid.NewGuid();
+        var mbDataPortId = Guid.NewGuid();
+        var s7Id = Guid.NewGuid();
+        var s7DataPortId = Guid.NewGuid();
+
+        var flow = new OperatorFlowDto
+        {
+            Id = Guid.NewGuid(),
+            Name = "dynamic-write-override",
+            Operators =
+            [
+                new OperatorDto
+                {
+                    Id = judgeId,
+                    Name = "结果判定",
+                    Type = OperatorType.ResultJudgment,
+                    IsEnabled = true,
+                    OutputPorts = [new PortDto { Id = judgeOutPortId, Name = "JudgmentValue", DataType = PortDataType.String }]
+                },
+                new OperatorDto
+                {
+                    Id = mbId,
+                    Name = "Modbus动态写",
+                    Type = OperatorType.ModbusCommunication,
+                    IsEnabled = true,
+                    InputPorts = [new PortDto { Id = mbDataPortId, Name = "Data", DataType = PortDataType.Any }],
+                    Parameters =
+                    [
+                        CreateParameter("ProfileId", "string", "plc-mb-dyn"),
+                        CreateParameter("RegisterAddress", "int", 10),
+                        CreateParameter("FunctionCode", "enum", "WriteMultiple"),
+                        CreateParameter("WriteValue", "string", "1,2,3")
+                    ]
+                },
+                new OperatorDto
+                {
+                    Id = s7Id,
+                    Name = "S7动态写",
+                    Type = OperatorType.SiemensS7Communication,
+                    IsEnabled = true,
+                    InputPorts = [new PortDto { Id = s7DataPortId, Name = "Data", DataType = PortDataType.Any }],
+                    Parameters =
+                    [
+                        CreateParameter("ProfileId", "string", "plc-s7-dyn"),
+                        CreateParameter("Address", "string", "DB1.DBB0"),
+                        CreateParameter("Operation", "enum", "Write"),
+                        CreateParameter("WriteValue", "string", "LONG_LEFTOVER_STATIC_TEXT")
+                    ]
+                }
+            ],
+            Connections =
+            [
+                new OperatorConnectionDto { Id = Guid.NewGuid(), SourceOperatorId = judgeId, SourcePortId = judgeOutPortId, TargetOperatorId = mbId, TargetPortId = mbDataPortId },
+                new OperatorConnectionDto { Id = Guid.NewGuid(), SourceOperatorId = judgeId, SourcePortId = judgeOutPortId, TargetOperatorId = s7Id, TargetPortId = s7DataPortId }
+            ]
+        };
+
+        var requirements = RuntimeDevicePreflightEvaluator.ExtractRequirements(flow, "pkg-dyn", "hash-dyn");
+        var mbBinding = requirements.RequiredPlcProfiles.Single(p => p.ProfileId == "plc-mb-dyn").RequiredBindings.Single();
+        mbBinding.MaxWriteElementCount.Should().Be(1);
+        mbBinding.MaxWriteStringByteLength.Should().Be(0);
+
+        var s7Binding = requirements.RequiredPlcProfiles.Single(p => p.ProfileId == "plc-s7-dyn").RequiredBindings.Single();
+        s7Binding.MaxWriteElementCount.Should().Be(1);
+        s7Binding.MaxWriteStringByteLength.Should().Be(0);
+
+        var singleElementStationConfig = new AppConfig
+        {
+            ExecutionResources = new ExecutionResourceProfilesConfig
+            {
+                PlcProfiles =
+                [
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-mb-dyn", Name = "MB Single", Enabled = true,
+                        Protocol = ExecutionPlcProtocols.ModbusTcp, Host = "127.0.0.1", Port = 502, UnitId = 1,
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding
+                            {
+                                Address = "10", DataType = "Int16", CanRead = false, CanWrite = true,
+                                MaxElementCount = 1, AllowedFunctionCodes = ["WriteMultiple"]
+                            }
+                        ]
+                    },
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-s7-dyn", Name = "S7 Single", Enabled = true,
+                        Protocol = ExecutionPlcProtocols.SiemensS7, Host = "127.0.0.1", Port = 102, CpuType = "S71200", Rack = 0, Slot = 1,
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding
+                            {
+                                Address = "DB1.DBB0", DataType = "String", CanRead = false, CanWrite = true,
+                                MaxElementCount = 1
+                            }
+                        ]
+                    }
+                ]
+            }
+        };
+        singleElementStationConfig.Normalize();
+
+        RuntimeDevicePreflightEvaluator.EvaluatePlc(requirements, singleElementStationConfig).IsReady.Should().BeTrue();
+
+        var cfgSvc = Substitute.For<IConfigurationService>();
+        cfgSvc.GetCurrent().Returns(singleElementStationConfig);
+        var resolver = new ServerExecutionResourceProfileResolver(cfgSvc);
+        RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, resolver).IsReady.Should().BeTrue();
+    }
+
     private static OperatorDto CreateOperatorDto(
         string name,
         OperatorType type,

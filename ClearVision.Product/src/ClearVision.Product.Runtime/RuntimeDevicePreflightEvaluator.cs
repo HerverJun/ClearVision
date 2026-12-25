@@ -1189,7 +1189,9 @@ public static class RuntimeDevicePreflightEvaluator
         var needWrite = string.Equals(normalizedOperation, "Write", StringComparison.OrdinalIgnoreCase);
         var readElementCount = needRead ? ParsePositiveIntOrDefault(op.GetParameterString("Length"), 1) : 0;
         var writeElementCount = needWrite ? 1 : 0;
-        var writeStringByteLength = needWrite ? ComputeAsciiByteLength(op.GetRawParameterString("WriteValue")) : 0;
+        var writeStringByteLength = needWrite && !op.HasConnectedWriteInput
+            ? ComputeAsciiByteLength(op.GetRawParameterString("WriteValue"))
+            : 0;
 
         AddPlcBindingRequirement(
             plcMap,
@@ -1226,11 +1228,11 @@ public static class RuntimeDevicePreflightEvaluator
         var needRead = TryNormalizeModbusFunction(functionCode, out validFc) && !IsModbusWrite(validFc);
         var operation = needWrite ? "Write" : needRead ? "Read" : rawFunctionCode;
         var readElementCount = needRead ? ParsePositiveIntOrDefault(op.GetParameterString("RegisterCount"), 1) : 0;
-        var rawWriteValue = needWrite ? op.GetRawParameterString("WriteValue") : null;
+        var rawWriteValue = needWrite && !op.HasConnectedWriteInput ? op.GetRawParameterString("WriteValue") : null;
         var writeElementCount = needWrite
-            ? EstimateModbusWriteElementCount(functionCode, rawWriteValue)
+            ? (op.HasConnectedWriteInput ? 1 : EstimateModbusWriteElementCount(functionCode, rawWriteValue))
             : 0;
-        var writeStringByteLength = needWrite ? ComputeAsciiByteLength(rawWriteValue) : 0;
+        var writeStringByteLength = needWrite && !op.HasConnectedWriteInput ? ComputeAsciiByteLength(rawWriteValue) : 0;
 
         AddPlcBindingRequirement(
             plcMap,
@@ -1400,15 +1402,45 @@ public static class RuntimeDevicePreflightEvaluator
         try
         {
             var entityFlow = flow.ToEntity();
-            return NestedExecutionFlowCatalog.EnumerateEnabledOperators(entityFlow)
-                .Select(OperatorScanItem.FromEntity)
-                .ToList();
+            var output = new List<OperatorScanItem>();
+            CollectEnabledOperatorsFromEntity(entityFlow, 0, output);
+            return output;
         }
         catch
         {
             var fallback = new List<OperatorScanItem>();
             CollectEnabledOperatorsFromDto(flow, 0, fallback);
             return fallback;
+        }
+    }
+
+    private static void CollectEnabledOperatorsFromEntity(OperatorFlow flow, int depth, List<OperatorScanItem> output)
+    {
+        if (depth > MaxSubGraphDepth)
+        {
+            return;
+        }
+
+        var enabledIds = flow.Operators
+            .Where(o => o.IsEnabled)
+            .Select(o => o.Id)
+            .ToHashSet();
+
+        foreach (var op in flow.Operators)
+        {
+            if (!op.IsEnabled)
+            {
+                continue;
+            }
+
+            var hasConnectedWriteInput = HasConnectedWriteInput(flow, op, enabledIds);
+            output.Add(OperatorScanItem.FromEntity(op, hasConnectedWriteInput));
+            if (OperatorTypeAliasResolver.Resolve(op.Type) == OperatorType.ForEach &&
+                NestedExecutionFlowCatalog.TryResolveForEachSubGraph(op, out var subGraph, out _, out _) &&
+                subGraph != null)
+            {
+                CollectEnabledOperatorsFromEntity(subGraph, depth + 1, output);
+            }
         }
     }
 
@@ -1419,6 +1451,11 @@ public static class RuntimeDevicePreflightEvaluator
             return;
         }
 
+        var enabledIds = flow.Operators
+            .Where(o => o != null && o.IsEnabled)
+            .Select(o => o.Id)
+            .ToHashSet();
+
         foreach (var op in flow.Operators)
         {
             if (op == null || !op.IsEnabled)
@@ -1426,7 +1463,8 @@ public static class RuntimeDevicePreflightEvaluator
                 continue;
             }
 
-            output.Add(OperatorScanItem.FromDto(op));
+            var hasConnectedWriteInput = HasConnectedWriteInput(flow, op, enabledIds);
+            output.Add(OperatorScanItem.FromDto(op, hasConnectedWriteInput));
             if (OperatorTypeAliasResolver.Resolve(op.Type) == OperatorType.ForEach &&
                 TryParseSubGraphDto(op, out var subGraph) &&
                 subGraph != null)
@@ -1435,6 +1473,54 @@ public static class RuntimeDevicePreflightEvaluator
             }
         }
     }
+
+    private static bool HasConnectedWriteInput(OperatorFlow flow, Operator op, HashSet<Guid> enabledIds)
+    {
+        foreach (var conn in flow.Connections)
+        {
+            if (conn.TargetOperatorId != op.Id || !enabledIds.Contains(conn.SourceOperatorId))
+            {
+                continue;
+            }
+
+            var targetPort = op.InputPorts.FirstOrDefault(p => p.Id == conn.TargetPortId);
+            if (targetPort == null || IsDynamicWriteInputPort(targetPort.Name))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasConnectedWriteInput(OperatorFlowDto flow, OperatorDto op, HashSet<Guid> enabledIds)
+    {
+        if (flow.Connections == null)
+        {
+            return false;
+        }
+
+        foreach (var conn in flow.Connections)
+        {
+            if (conn == null || conn.TargetOperatorId != op.Id || !enabledIds.Contains(conn.SourceOperatorId))
+            {
+                continue;
+            }
+
+            var targetPort = op.InputPorts?.FirstOrDefault(p => p.Id == conn.TargetPortId);
+            if (targetPort == null || IsDynamicWriteInputPort(targetPort.Name))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsDynamicWriteInputPort(string? portName) =>
+        string.Equals(portName, "Data", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(portName, "Value", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(portName, "JudgmentValue", StringComparison.OrdinalIgnoreCase);
 
     private static bool TryParseSubGraphDto(OperatorDto forEachOperator, out OperatorFlowDto? subGraph)
     {
@@ -1636,33 +1722,37 @@ public static class RuntimeDevicePreflightEvaluator
         private OperatorScanItem(
             OperatorType type,
             string displayName,
-            IReadOnlyList<(string Name, object? Value, object? DefaultValue)> parameters)
+            IReadOnlyList<(string Name, object? Value, object? DefaultValue)> parameters,
+            bool hasConnectedWriteInput)
         {
             Type = type;
             DisplayName = displayName;
             _parameters = parameters;
+            HasConnectedWriteInput = hasConnectedWriteInput;
         }
 
         public OperatorType Type { get; }
 
         public string DisplayName { get; }
 
-        public static OperatorScanItem FromEntity(Operator op)
+        public bool HasConnectedWriteInput { get; }
+
+        public static OperatorScanItem FromEntity(Operator op, bool hasConnectedWriteInput)
         {
             var displayName = string.IsNullOrWhiteSpace(op.Name) ? op.Id.ToString("N") : op.Name.Trim();
             var parameters = op.Parameters
                 .Select(p => (p.Name, p.GetValue(), p.DefaultValue))
                 .ToArray();
-            return new OperatorScanItem(op.Type, displayName, parameters);
+            return new OperatorScanItem(op.Type, displayName, parameters, hasConnectedWriteInput);
         }
 
-        public static OperatorScanItem FromDto(OperatorDto op)
+        public static OperatorScanItem FromDto(OperatorDto op, bool hasConnectedWriteInput)
         {
             var displayName = string.IsNullOrWhiteSpace(op.Name) ? op.Id.ToString("N") : op.Name.Trim();
             var parameters = (op.Parameters ?? [])
                 .Select(p => (p.Name, p.Value, p.DefaultValue))
                 .ToArray();
-            return new OperatorScanItem(op.Type, displayName, parameters);
+            return new OperatorScanItem(op.Type, displayName, parameters, hasConnectedWriteInput);
         }
 
         public string? GetParameterString(params string[] candidateNames) =>
