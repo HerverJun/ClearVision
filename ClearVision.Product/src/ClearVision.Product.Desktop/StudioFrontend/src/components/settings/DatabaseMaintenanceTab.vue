@@ -30,6 +30,7 @@ const retentionDaysInput = ref('');
 const retentionDaysError = ref('');
 const confirmMode = ref<'restore' | 'cleanup' | null>(null);
 const pendingRetentionDays = ref<number | undefined>(undefined);
+const pendingRetentionUsesDefault = ref(false);
 
 const canReadStatus = computed(() => auth.hasCapability(Capabilities.DATABASE_STATUS_READ));
 const canBackup = computed(() => auth.hasCapability(Capabilities.DATABASE_BACKUP));
@@ -138,7 +139,8 @@ function openCleanupConfirm(): void {
   retentionDaysError.value = '';
   const raw = retentionDaysInput.value.trim();
   if (!raw) {
-    pendingRetentionDays.value = undefined;
+    pendingRetentionDays.value = effectiveDefaultCleanupDays.value;
+    pendingRetentionUsesDefault.value = true;
     errorBanner.value = '';
     confirmMode.value = 'cleanup';
     return;
@@ -149,8 +151,15 @@ function openCleanupConfirm(): void {
     return;
   }
   pendingRetentionDays.value = parsed;
+  pendingRetentionUsesDefault.value = false;
   errorBanner.value = '';
   confirmMode.value = 'cleanup';
+}
+
+function handleResetCommitted(): void {
+  if (canReadStatus.value) {
+    void handleLoadStatus();
+  }
 }
 
 function handleDialogOpenChange(nextOpen: boolean): void {
@@ -398,7 +407,7 @@ onMounted(() => {
     </div>
 
     <!-- 全局危险操作区：恢复默认设置 -->
-    <SystemResetCard />
+    <SystemResetCard @reset-committed="handleResetCommitted" />
 
     <!-- Reka Dialog 二次确认框 -->
     <DialogRoot :open="confirmMode !== null" @update:open="handleDialogOpenChange">
@@ -437,9 +446,9 @@ onMounted(() => {
                 <div class="text-xs text-fg-subtle">保留策略</div>
                 <div class="mt-1 font-semibold text-fg" data-testid="db-confirm-cleanup-retention">
                   {{
-                    pendingRetentionDays !== undefined
-                      ? `保留最近 ${pendingRetentionDays} 天数据`
-                      : `按系统默认保留最近 ${effectiveDefaultCleanupDays} 天数据`
+                    pendingRetentionUsesDefault
+                      ? `按系统默认保留最近 ${pendingRetentionDays} 天数据`
+                      : `保留最近 ${pendingRetentionDays} 天数据`
                   }}
                 </div>
               </div>

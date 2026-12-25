@@ -156,6 +156,65 @@ describe('M4A-1 DatabaseMaintenanceTab & store contracts', () => {
     expect(posts[1]).toEqual({ url: 'http://localhost:5000/api/settings/database/cleanup', body: { retentionDays: 14 } });
   });
 
+  it('submits the exact displayed default retention days on blank cleanup and refreshes status after system reset', async () => {
+    const auth = useAuthStore();
+    auth.user = {
+      ...auth.user!,
+      capabilities: [...ALL_DB_CAPS, Capabilities.SETTINGS_UPDATE, Capabilities.SETTINGS_RESET],
+    };
+    let serverDefaultDays = 365;
+    let statusGets = 0;
+    const cleanupPayloads: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      if (method === 'GET' && url.endsWith('/settings/database/status')) {
+        statusGets += 1;
+        return jsonRes(makeStatus({ state: 'Healthy', issues: [], defaultCleanupRetentionDays: serverDefaultDays }));
+      }
+      if (method === 'GET' && url.endsWith('/settings')) {
+        return jsonRes({ revision: 6, general: { softwareTitle: 'ClearVision' }, security: { passwordMinLength: 8 } });
+      }
+      if (method === 'POST' && url.endsWith('/settings/reset')) {
+        serverDefaultDays = 30;
+        return jsonRes({
+          message: '已恢复默认值',
+          revision: 7,
+          resetScope: ['appConfig', 'aiModels'],
+          config: { revision: 7, general: { softwareTitle: 'ClearVision' }, security: { passwordMinLength: 6 } },
+        });
+      }
+      if (method === 'POST' && url.endsWith('/settings/database/cleanup')) {
+        cleanupPayloads.push(body);
+        return jsonRes({ retentionDays: (body as { retentionDays?: number })?.retentionDays ?? 30, cutoffUtc: '2026-11-05T00:00:00Z', deletedRows: { InspectionResults: 3 } });
+      }
+      return jsonRes({}, 404);
+    }));
+
+    wrapper = mount(DatabaseMaintenanceTab, { attachTo: document.body });
+    await flushPromises();
+    expect(statusGets).toBe(1);
+
+    // 留空打开确认弹窗时捕获展示的 365 天，即便此时服务端默认值被其他会话改小，仍显式按确认的 365 天提交
+    clickTestId('btn-db-cleanup');
+    await nextTick();
+    expect(byTestId('db-confirm-cleanup-retention')?.textContent).toContain('365 天');
+    serverDefaultDays = 30;
+    await clickAndFlush('btn-db-confirm-submit');
+    expect(cleanupPayloads[0]).toEqual({ retentionDays: 365 });
+
+    // 在同页执行全局「恢复默认设置」后，自动刷新数据库状态，默认保留天数更新为 30
+    const statusGetsBeforeReset = statusGets;
+    clickTestId('btn-general-reset-all');
+    await nextTick();
+    await clickAndFlush('btn-general-reset-confirm');
+    expect(statusGets).toBeGreaterThan(statusGetsBeforeReset);
+    clickTestId('btn-db-cleanup');
+    await nextTick();
+    expect(byTestId('db-confirm-cleanup-retention')?.textContent).toContain('30 天');
+  });
+
   it('displays 503/400 errors, shows missing-backup message on restore 404, and resets store cleanly', async () => {
     let mode: 'ok' | '503' | '400' | '404' = '503';
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

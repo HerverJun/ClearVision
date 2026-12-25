@@ -20,6 +20,10 @@ import UiButton from '@/components/ui/UiButton.vue';
 const CAMERA_RUNTIME_CONFLICT_NOTICE =
   '当前存在活跃的相机采集或预览，请先停止相机采集后再恢复默认设置。';
 
+const emit = defineEmits<{
+  'reset-committed': [];
+}>();
+
 const auth = useAuthStore();
 const generalStore = useGeneralSettingsStore();
 
@@ -75,12 +79,14 @@ async function handleConfirmResetAll(): Promise<void> {
   try {
     const result = await generalStore.resetAll();
     resetConfirmOpen.value = false;
+    emit('reset-committed');
     pushToast(result.message, 'success');
   } catch (err) {
     resetConfirmOpen.value = false;
     if (isStaleSessionError(err)) return;
     if (err instanceof ApiError && err.status === 503 && err.payload?.appConfigCommitted === true) {
       partialResetBanner.value = formatPartialResetNotice(err);
+      emit('reset-committed');
       pushToast(partialResetBanner.value, 'warning', 6000);
       return;
     }
