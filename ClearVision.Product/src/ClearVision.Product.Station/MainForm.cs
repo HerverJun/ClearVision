@@ -37,6 +37,7 @@ public sealed class MainForm : Form
     private readonly AntdUI.Button _loadLastGoodButton;
     private readonly AntdUI.Button _chooseImageButton;
     private readonly AntdUI.Button _runSingleButton;
+    private readonly AntdUI.Button _chooseFolderButton;
     private readonly AntdUI.Button _runFolderButton;
     private readonly AntdUI.Button _stopButton;
     private readonly AntdUI.Button _hardwareSettingsButton;
@@ -101,7 +102,7 @@ public sealed class MainForm : Form
         Text = "ClearVision 工作站";
         Width = 1360;
         Height = 880;
-        MinimumSize = new Size(1060, 720);
+        MinimumSize = new Size(1120, 720);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         StationTheme.ConfigureWindowChrome(this, StationTheme.Surface);
@@ -110,6 +111,7 @@ public sealed class MainForm : Form
         _loadLastGoodButton = StationTheme.CreateButton("上次可用", AntdUI.TTypeMini.Default, async (_, _) => await LoadLastGoodPackageAsync(), ghost: true);
         _chooseImageButton = StationTheme.CreateButton("选择图片", AntdUI.TTypeMini.Default, (_, _) => ChooseImage());
         _runSingleButton = StationTheme.CreateButton("单张测试", AntdUI.TTypeMini.Default, async (_, _) => await RunSingleAsync());
+        _chooseFolderButton = StationTheme.CreateButton("选择目录", AntdUI.TTypeMini.Default, (_, _) => ChooseFolder(), ghost: true);
         _runFolderButton = StationTheme.CreateButton("启动系统", AntdUI.TTypeMini.Primary, async (_, _) => await RunFolderAsync());
         _stopButton = StationTheme.CreateButton("停止", AntdUI.TTypeMini.Error, async (_, _) => await StopAsync());
         _hardwareSettingsButton = StationTheme.CreateButton("现场设置", AntdUI.TTypeMini.Default, (_, _) => ShowHardwareSettingsDialog(), ghost: true);
@@ -243,6 +245,7 @@ public sealed class MainForm : Form
         leftActions.Controls.Add(CreateToolbarDivider());
         leftActions.Controls.Add(_chooseImageButton);
         leftActions.Controls.Add(_runSingleButton);
+        leftActions.Controls.Add(_chooseFolderButton);
         leftActions.Controls.Add(_runFolderButton);
         leftActions.Controls.Add(_stopButton);
 
@@ -725,7 +728,10 @@ public sealed class MainForm : Form
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = "请选择用于批量运行的图片文件夹"
+            Description = "请选择用于批量运行的图片文件夹",
+            InitialDirectory = !string.IsNullOrWhiteSpace(_selectedFolderPath) && Directory.Exists(_selectedFolderPath)
+                ? _selectedFolderPath
+                : string.Empty
         };
 
         if (dialog.ShowDialog(this) != DialogResult.OK)
@@ -894,6 +900,10 @@ public sealed class MainForm : Form
 
             _primaryOutputsCard.UpdateOutputs(result.PrimaryOutputs);
         }
+        else
+        {
+            _primaryOutputsCard.ClearOutputs("本次运行未产生主输出");
+        }
 
         var previewBytes = result.OutputImageBytes ?? result.SourceImageBytes;
         if (previewBytes is { Length: > 0 })
@@ -968,6 +978,7 @@ public sealed class MainForm : Form
         _loadLastGoodButton.Enabled = !running && _capabilities.AllowLocalPackagePicker && hasLastGood;
         _chooseImageButton.Enabled = !running && _capabilities.ShowOfflineInputButtons;
         _runSingleButton.Enabled = hasPackage && !running && _capabilities.ShowOfflineInputButtons;
+        _chooseFolderButton.Enabled = !running;
         _runFolderButton.Enabled = hasPackage && !running;
         _stopButton.Enabled = running;
         _hardwareSettingsButton.Enabled = !running && _capabilities.AllowHardwareSettings;
