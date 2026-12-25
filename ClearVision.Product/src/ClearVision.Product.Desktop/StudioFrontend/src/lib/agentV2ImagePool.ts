@@ -19,6 +19,21 @@ export function createAgentV2ImagePool() {
     if (url) localObjectUrls.add(url);
   }
 
+  async function createLocalPreviewUrl(file: Blob): Promise<string> {
+    let source: Blob = file;
+    if (typeof file.arrayBuffer === 'function') {
+      try {
+        const buffer = await file.arrayBuffer();
+        source = new Blob([buffer], { type: file.type || 'image/png' });
+      } catch {
+        source = file;
+      }
+    }
+    const url = URL.createObjectURL(source);
+    trackLocalUrl(url);
+    return url;
+  }
+
   function revokeLocalUrl(url?: string): void {
     if (!url) return;
     localObjectUrls.delete(url);
@@ -63,5 +78,5 @@ export function createAgentV2ImagePool() {
     return await flight;
   }
 
-  return { trackLocalUrl, revokeLocalUrl, releaseUnreferencedLocal, revokeAll, loadAuthenticatedImage };
+  return { trackLocalUrl, createLocalPreviewUrl, revokeLocalUrl, releaseUnreferencedLocal, revokeAll, loadAuthenticatedImage };
 }

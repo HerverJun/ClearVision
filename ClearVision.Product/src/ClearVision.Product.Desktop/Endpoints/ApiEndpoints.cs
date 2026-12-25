@@ -809,104 +809,7 @@ public static class ApiEndpoints
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
 
         // 【第二优先级】启动实时检测
-        app.MapPost("/api/inspection/realtime/start", async (
-            StartRealtimeInspectionRequest request,
-            HttpContext context,
-            Core.Services.IInspectionService service,
-            WebMessageHandler webMessageHandler,
-            CancellationToken cancellationToken) =>
-        {
-            try
-            {
-                var authority = BuildExecutionRequestAuthority(
-                    context,
-                    request.ExpectedProjectRevision,
-                    request.ConfirmationId,
-                    request.AuditId);
-                // 根据运行模式选择启动方式
-                var runMode = request.RunMode?.ToLower() ?? "camera";
-                var requestFlow = request.FlowData?.ToEntity();
-
-                if (runMode == "flow" && requestFlow != null)
-                {
-                    // 流程驱动模式
-                    await service.StartRealtimeInspectionFlowAsync(
-                        request.ProjectId,
-                        requestFlow,
-                        request.CameraId,
-                        authority,
-                        cancellationToken,
-                        result => webMessageHandler.NotifyInspectionResult(result, request.ProjectId));
-
-                    return Results.Ok(new
-                    {
-                        Message = "实时检测已启动 (流程驱动模式)",
-                        ProjectId = request.ProjectId,
-                        RunMode = "flow",
-                        CameraId = request.CameraId
-                    });
-                }
-                else if (requestFlow?.Operators?.Count > 0)
-                {
-                    // 相机驱动模式也必须使用前端当前流程，避免画布参数更新后仍执行持久化旧流程。
-                    await service.StartRealtimeInspectionFlowAsync(
-                        request.ProjectId,
-                        requestFlow,
-                        request.CameraId,
-                        authority,
-                        cancellationToken,
-                        result => webMessageHandler.NotifyInspectionResult(result, request.ProjectId));
-
-                    return Results.Ok(new
-                    {
-                        Message = "实时检测已启动 (相机驱动模式)",
-                        ProjectId = request.ProjectId,
-                        RunMode = "camera",
-                        CameraId = request.CameraId
-                    });
-                }
-                else
-                {
-                    // 相机驱动模式
-                    await service.StartRealtimeInspectionAsync(
-                        request.ProjectId,
-                        request.CameraId,
-                        authority,
-                        cancellationToken,
-                        result => webMessageHandler.NotifyInspectionResult(result, request.ProjectId));
-
-                    return Results.Ok(new
-                    {
-                        Message = "实时检测已启动 (相机驱动模式)",
-                        ProjectId = request.ProjectId,
-                        RunMode = "camera",
-                        CameraId = request.CameraId
-                    });
-                }
-            }
-            catch (ExecutionAdmissionService.ExecutionAdmissionRejectedException ex)
-            {
-                return ToAdmissionFailure(ex.Admission);
-            }
-            catch (InvalidOperationException ex)
-            {
-                if (TryParseStableError(ex.Message, out var code, out var message))
-                {
-                    if (code.StartsWith("WORKFLOW_ARTIFACT_", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return Results.Conflict(new { Code = code, Error = message });
-                    }
-
-                    return Results.BadRequest(new { Code = code, Error = message });
-                }
-
-                return Results.Conflict(new { Error = ex.Message });
-            }
-            catch (Exception ex)
-            {
-                return Results.BadRequest(new { Error = ex.Message });
-            }
-        });
+        MapRealtimeInspectionStartEndpoint(app);
 
         // 【第二优先级】停止实时检测（产线操作员亦需可随时停止正在运行的连续检测）
         app.MapPost("/api/inspection/realtime/stop", async (
@@ -1921,6 +1824,105 @@ public static class ApiEndpoints
         // 决策配置校验与候选端口提取仅依赖算子与输出端口定义，故意跳过 Connections，
         // 避免画布草稿阶段存在悬空或不完备连线时阻断最终判定配置弹窗。
         return flow;
+    }
+
+    internal static void MapRealtimeInspectionStartEndpoint(IEndpointRouteBuilder app)
+    {
+        app.MapPost("/api/inspection/realtime/start", async (
+            StartRealtimeInspectionRequest request,
+            HttpContext context,
+            Core.Services.IInspectionService service,
+            WebMessageHandler webMessageHandler,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var authority = BuildExecutionRequestAuthority(
+                    context,
+                    request.ExpectedProjectRevision,
+                    request.ConfirmationId,
+                    request.AuditId);
+                var runMode = request.RunMode?.ToLower() ?? "camera";
+                var requestFlow = request.FlowData?.ToEntity();
+
+                if (runMode == "flow" && requestFlow != null)
+                {
+                    await service.StartRealtimeInspectionFlowAsync(
+                        request.ProjectId,
+                        requestFlow,
+                        request.CameraId,
+                        authority,
+                        cancellationToken,
+                        result => webMessageHandler.NotifyInspectionResult(result, request.ProjectId));
+
+                    return Results.Ok(new
+                    {
+                        Message = "实时检测已启动 (流程驱动模式)",
+                        ProjectId = request.ProjectId,
+                        RunMode = "flow",
+                        CameraId = request.CameraId
+                    });
+                }
+                else if (requestFlow?.Operators?.Count > 0)
+                {
+                    await service.StartRealtimeInspectionFlowAsync(
+                        request.ProjectId,
+                        requestFlow,
+                        request.CameraId,
+                        authority,
+                        cancellationToken,
+                        result => webMessageHandler.NotifyInspectionResult(result, request.ProjectId));
+
+                    return Results.Ok(new
+                    {
+                        Message = "实时检测已启动 (相机驱动模式)",
+                        ProjectId = request.ProjectId,
+                        RunMode = "camera",
+                        CameraId = request.CameraId
+                    });
+                }
+                else
+                {
+                    await service.StartRealtimeInspectionAsync(
+                        request.ProjectId,
+                        request.CameraId,
+                        authority,
+                        cancellationToken,
+                        result => webMessageHandler.NotifyInspectionResult(result, request.ProjectId));
+
+                    var isFlowMode = string.Equals(runMode, "flow", StringComparison.OrdinalIgnoreCase);
+                    return Results.Ok(new
+                    {
+                        Message = isFlowMode ? "实时检测已启动 (流程驱动模式)" : "实时检测已启动 (相机驱动模式)",
+                        ProjectId = request.ProjectId,
+                        RunMode = isFlowMode ? "flow" : "camera",
+                        CameraId = request.CameraId
+                    });
+                }
+            }
+            catch (ExecutionAdmissionService.ExecutionAdmissionRejectedException ex)
+            {
+                return ToAdmissionFailure(ex.Admission);
+            }
+            catch (InvalidOperationException ex)
+            {
+                if (TryParseStableError(ex.Message, out var code, out var message))
+                {
+                    if (code.StartsWith("WORKFLOW_ARTIFACT_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return Results.Conflict(new { Code = code, Error = message });
+                    }
+
+                    return Results.BadRequest(new { Code = code, Error = message });
+                }
+
+                return Results.Conflict(new { Error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                return Results.BadRequest(new { Error = ex.Message });
+            }
+        });
     }
 
     private static bool TryDecodeImageUpload(

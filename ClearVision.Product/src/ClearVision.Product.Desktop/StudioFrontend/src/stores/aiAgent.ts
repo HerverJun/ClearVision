@@ -178,8 +178,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     return record;
   }
   async function uploadAttachmentFile(file: File): Promise<AgentV2Attachment> {
-    const localUrl = URL.createObjectURL(file);
-    imagePool.trackLocalUrl(localUrl);
+    const localUrl = await imagePool.createLocalPreviewUrl(file);
     try {
       return await registerAttachment((sid, projectId) => uploadAgentV2AttachmentFile(sid, file, { projectId }), localUrl);
     } catch (error) {

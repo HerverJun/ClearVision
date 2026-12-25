@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { ShieldCheck } from 'lucide-vue-next';
+import { ref } from 'vue';
+import { Download, ShieldCheck } from 'lucide-vue-next';
+import { apiClient, describeApiError } from '@/lib/apiClient';
+import UiButton from '@/components/ui/UiButton.vue';
 import {
+  extractStationDiagnosticsDownload,
   formatRelativeTime,
   getStationAuditActionLabel,
   getStationCommandStatusLabel,
@@ -17,6 +21,39 @@ defineProps<{
   audits: StationAuditRecord[];
   nowMs: number;
 }>();
+
+const downloadingCommandId = ref<string | null>(null);
+const downloadErrorByCommand = ref<Record<string, string>>({});
+
+function getDiagnosticsDownload(cmd: StationCommandRecord) {
+  if (cmd.status.toLowerCase() !== 'succeeded') return null;
+  return extractStationDiagnosticsDownload(cmd.resultMessage);
+}
+
+async function handleDownloadDiagnostics(cmd: StationCommandRecord): Promise<void> {
+  const info = getDiagnosticsDownload(cmd);
+  if (!info || downloadingCommandId.value === cmd.commandId) return;
+  downloadingCommandId.value = cmd.commandId;
+  delete downloadErrorByCommand.value[cmd.commandId];
+  try {
+    const { blob } = await apiClient.getBlob(info.apiPath);
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = info.fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } catch (error) {
+    downloadErrorByCommand.value[cmd.commandId] = describeApiError(error, '下载诊断日志包失败');
+  } finally {
+    if (downloadingCommandId.value === cmd.commandId) downloadingCommandId.value = null;
+  }
+}
 
 function commandStatusClass(status: string): string {
   const s = status.toLowerCase();
@@ -87,6 +124,21 @@ function formatTime(iso: string | null | undefined): string {
         <span v-if="cmd.errorCode" class="mr-1.5 font-mono text-ng-soft-fg">[{{ cmd.errorCode }}]</span>
         {{ cmd.resultMessage || '' }}
       </p>
+      <div v-if="getDiagnosticsDownload(cmd)" class="mt-2.5 flex flex-wrap items-center gap-2">
+        <UiButton
+          size="xs"
+          variant="secondary"
+          :disabled="downloadingCommandId === cmd.commandId"
+          data-testid="btn-download-diagnostics-bundle"
+          @click="handleDownloadDiagnostics(cmd)"
+        >
+          <Download class="size-3" />
+          {{ downloadingCommandId === cmd.commandId ? '下载中...' : '下载诊断日志包' }}
+        </UiButton>
+        <span v-if="downloadErrorByCommand[cmd.commandId]" class="text-xs text-ng-soft-fg">
+          {{ downloadErrorByCommand[cmd.commandId] }}
+        </span>
+      </div>
     </article>
   </section>
 

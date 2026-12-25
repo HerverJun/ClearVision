@@ -156,7 +156,9 @@ internal static class StationTheme
         EventHandler? onClick = null,
         int height = 32,
         bool ghost = false,
-        string? iconSvg = null)
+        string? iconSvg = null,
+        Padding? padding = null,
+        Padding? margin = null)
     {
         var button = new AntdUI.Button
         {
@@ -169,8 +171,8 @@ internal static class StationTheme
             Font = BodyFont,
             AutoSize = true,
             AutoSizeMode = AntdUI.TAutoSize.Width,
-            Padding = new Padding(12, 0, 12, 0),
-            Margin = new Padding(0, 0, 6, 0),
+            Padding = padding ?? new Padding(12, 0, 12, 0),
+            Margin = margin ?? new Padding(0, 0, 6, 0),
             BorderWidth = type == AntdUI.TTypeMini.Default ? 1f : 0f,
             DefaultBack = Surface,
             DefaultBorderColor = BorderStrong,
