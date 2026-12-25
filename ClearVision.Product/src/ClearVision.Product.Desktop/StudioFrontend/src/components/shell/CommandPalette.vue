@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   DialogContent,
@@ -11,36 +11,28 @@ import {
 } from 'reka-ui';
 import {
   Bot,
-  Cable,
-  Camera,
   CornerDownLeft,
-  Cpu,
-  Database,
   FolderKanban,
-  HardDrive,
   History,
   Maximize2,
   Moon,
-  Network,
   Play,
   PlusCircle,
-  Radio,
   Save,
   Search,
   Server,
-  Settings,
-  ShieldCheck,
-  SlidersHorizontal,
   Sun,
-  Users,
   Workflow,
-  type LucideIcon,
 } from 'lucide-vue-next';
 import { searchOperators } from '@/engine/shared/operatorSearch.js';
 import { getOperatorTypeDisplayName } from '@/engine/shared/operatorDisplayNames.js';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectsStore } from '@/stores/projects';
 import { useWorkspaceStore } from '@/stores/workspace';
+import {
+  SETTINGS_COMMAND_ENTRIES,
+  canAccessSettingsTab,
+} from '@/lib/settingsCatalog';
 import { getCurrentTheme } from '@/lib/theme';
 
 interface CommandEntry {
@@ -49,7 +41,7 @@ interface CommandEntry {
   label: string;
   subtitle?: string;
   keywords?: string;
-  icon: LucideIcon;
+  icon: Component;
   shortcut?: string;
   run: () => void;
 }
@@ -187,29 +179,22 @@ const baseEntries = computed<CommandEntry[]>(() => {
     }
   );
 
-  const settingsTabs: Array<{ id: string; label: string; sub: string; icon: LucideIcon; kw: string }> = [
-    { id: 'general', label: '设置 · 常规设置', sub: '软件标题、外观主题与重置', icon: SlidersHorizontal, kw: 'general theme zhuti' },
-    { id: 'camera', label: '设置 · 相机管理', sub: '设备发现、绑定、参数与标定', icon: Camera, kw: 'camera xiangji 相机' },
-    { id: 'plc', label: '设置 · PLC 通讯', sub: 'Modbus/S7/MC/FINS 协议与地址映射', icon: Cpu, kw: 'plc modbus s7 fins' },
-    { id: 'tcp', label: '设置 · TCP 通讯', sub: '客户端/服务端配置与收发调试', icon: Network, kw: 'tcp socket' },
-    { id: 'resources', label: '设置 · 设备资源 Profile', sub: 'Modbus / 通用 PLC 白名单与串口 Profile', icon: Cable, kw: 'resources profile modbus serial 串口 白名单 资源' },
-    { id: 'station', label: '设置 · 工站通讯', sub: '监听入口、本机同步与 Token', icon: Radio, kw: 'station token' },
-    { id: 'runtime', label: '设置 · 生产运行保护', sub: '连续 NG 停机与缺料超时保护', icon: ShieldCheck, kw: 'runtime ng baohu' },
-    { id: 'storage', label: '设置 · 文件存储', sub: '图像保存目录与磁盘空间检测', icon: HardDrive, kw: 'storage disk cunchu' },
-    { id: 'ai', label: '设置 · AI 模型', sub: '服务商、模型发现与路由配置', icon: Settings, kw: 'ai model llm' },
-    { id: 'users', label: '设置 · 用户管理', sub: '账号角色与登录安全策略', icon: Users, kw: 'users role yonghu' },
-    { id: 'database', label: '设置 · 数据库维护', sub: '健康检查、备份恢复与清理', icon: Database, kw: 'database sqlite backup' },
-  ];
-
-  for (const tab of settingsTabs) {
+  for (const item of SETTINGS_COMMAND_ENTRIES) {
+    if (auth.isAuthenticated && !canAccessSettingsTab(item.tab, auth.hasCapability)) {
+      continue;
+    }
     list.push({
-      id: `settings-${tab.id}`,
+      id: item.id,
       group: '系统设置',
-      label: tab.label,
-      subtitle: tab.sub,
-      keywords: `settings shezhi 设置 ${tab.kw}`,
-      icon: tab.icon,
-      run: () => void router.push({ name: 'settings', query: { tab: tab.id } }),
+      label: item.label,
+      subtitle: item.subtitle,
+      keywords: item.keywords,
+      icon: item.icon,
+      run: () =>
+        void router.push({
+          name: 'settings',
+          query: item.section ? { tab: item.tab, section: item.section } : { tab: item.tab },
+        }),
     });
   }
 

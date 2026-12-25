@@ -21,6 +21,7 @@ const errorBanner = ref('');
 
 const canUpdateSettings = computed(() => auth.hasCapability(Capabilities.STATION_COMMUNICATION_UPDATE));
 const canManageToken = computed(() => auth.hasCapability(Capabilities.STATION_COMMUNICATION_TOKEN_MANAGE));
+const canAccessStationSettings = computed(() => !auth.isAuthenticated || canUpdateSettings.value);
 const isDraftDisabled = computed(() => store.draft.mode === 'Disabled');
 const isDraftTrustedLan = computed(() => store.draft.authMode === 'TrustedLan');
 const savedModeMeta = computed(() => STATION_COMMUNICATION_MODE_META[store.settings.mode]);
@@ -82,7 +83,9 @@ async function handleSave(): Promise<void> {
 }
 
 onMounted(() => {
-  void handleLoad();
+  if (canAccessStationSettings.value) {
+    void handleLoad();
+  }
 });
 
 onBeforeUnmount(() => {

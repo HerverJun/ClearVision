@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   AlertCircle,
   AlertTriangle,
@@ -34,13 +34,35 @@ import type {
 
 type CommSection = 'plc' | 'tcp' | 'serial';
 
+const props = defineProps<{
+  section?: CommSection;
+}>();
+
+const emit = defineEmits<{
+  'update:section': [section: CommSection];
+}>();
+
 const auth = useAuthStore();
 const store = useCommunicationProfilesStore();
 
-const activeSection = ref<CommSection>('plc');
+const activeSection = ref<CommSection>(props.section ?? 'plc');
 const loadError = ref('');
 const conflictMessage = ref('');
 const validationErrors = ref<string[]>([]);
+
+watch(
+  () => props.section,
+  (next) => {
+    if (next && next !== activeSection.value) {
+      activeSection.value = next;
+    }
+  }
+);
+
+function selectSection(next: CommSection): void {
+  activeSection.value = next;
+  emit('update:section', next);
+}
 
 const canEdit = computed(() => auth.hasCapability(Capabilities.SETTINGS_UPDATE));
 const canTestPlc = computed(
@@ -48,6 +70,9 @@ const canTestPlc = computed(
 );
 const canOperateTcp = computed(
   () => auth.hasCapability(Capabilities.TCP_CONNECTIONS_OPERATE) || canEdit.value
+);
+const canAccessProfiles = computed(
+  () => !auth.isAuthenticated || canEdit.value || canTestPlc.value || canOperateTcp.value
 );
 
 const selectedTcp = computed(() => store.selectedTcpProfile);
@@ -166,7 +191,7 @@ function handleRemoveSelectedTcp(): void {
 }
 
 onMounted(() => {
-  if (!store.loaded || !store.dirty) {
+  if (canAccessProfiles.value && (!store.loaded || !store.dirty)) {
     void handleLoad();
   }
 });
@@ -281,7 +306,7 @@ onBeforeUnmount(() => {
         data-testid="comm-subtab-plc"
         class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer"
         :class="activeSection === 'plc' ? 'bg-action text-action-fg shadow-xs' : 'text-fg-muted hover:bg-toolbar hover:text-fg'"
-        @click="activeSection = 'plc'"
+        @click="selectSection('plc')"
       >
         <Cpu class="size-3.5" />
         <span>PLC / Modbus</span>
@@ -296,7 +321,7 @@ onBeforeUnmount(() => {
         data-testid="comm-subtab-tcp"
         class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer"
         :class="activeSection === 'tcp' ? 'bg-action text-action-fg shadow-xs' : 'text-fg-muted hover:bg-toolbar hover:text-fg'"
-        @click="activeSection = 'tcp'"
+        @click="selectSection('tcp')"
       >
         <Network class="size-3.5" />
         <span>TCP 通讯</span>
@@ -311,7 +336,7 @@ onBeforeUnmount(() => {
         data-testid="comm-subtab-serial"
         class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer"
         :class="activeSection === 'serial' ? 'bg-action text-action-fg shadow-xs' : 'text-fg-muted hover:bg-toolbar hover:text-fg'"
-        @click="activeSection = 'serial'"
+        @click="selectSection('serial')"
       >
         <Cable class="size-3.5" />
         <span>串口通讯</span>
@@ -405,7 +430,6 @@ onBeforeUnmount(() => {
           :saving="store.saving"
           @update="handleUpdateSelectedTcp"
           @remove="handleRemoveSelectedTcp"
-          @save="handleSave"
         />
         <TcpDebugConsole
           :profile="selectedTcp"

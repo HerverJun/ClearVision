@@ -1,22 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
-  DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle,
-} from 'reka-ui';
-import {
-  AlertTriangle, KeyRound, Loader2, Lock, RefreshCw, RotateCcw, Save, SlidersHorizontal, X,
+  AlertTriangle,
+  Loader2,
+  Lock,
+  Moon,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  SlidersHorizontal,
+  Sun,
 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
-import {
-  isCameraRuntimeConflictError,
-  useGeneralSettingsStore,
-} from '@/stores/generalSettings';
-import { ApiError, describeApiError, isPersistenceConflictError, isStaleSessionError } from '@/lib/apiClient';
+import { useGeneralSettingsStore } from '@/stores/generalSettings';
+import { describeApiError, isPersistenceConflictError, isStaleSessionError } from '@/lib/apiClient';
 import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
-import { applyStudioTheme, type StudioTheme } from '@/lib/theme';
+import { getCurrentTheme, setStudioTheme, type StudioTheme } from '@/lib/theme';
 import { MAX_SOFTWARE_TITLE_LENGTH } from '@/types/generalSettings';
-import ChangePasswordDialog from '@/components/shell/ChangePasswordDialog.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
 
@@ -29,70 +30,35 @@ const auth = useAuthStore();
 const generalStore = useGeneralSettingsStore();
 
 const errorBanner = ref('');
-const partialResetBanner = ref('');
-const changePasswordOpen = ref(false);
-const resetConfirmOpen = ref(false);
-
-const CAMERA_RUNTIME_CONFLICT_NOTICE =
-  '当前存在活跃的相机采集或预览，请先停止相机采集后再恢复默认设置。';
+const currentTheme = ref<StudioTheme>(getCurrentTheme());
 
 const canUpdateSettings = computed(() => auth.hasCapability(Capabilities.SETTINGS_UPDATE));
-const canResetSettings = computed(() => auth.hasCapability(Capabilities.SETTINGS_RESET));
 const isReadOnly = computed(() => !canUpdateSettings.value || generalStore.safeSubset);
-const partialResetPending = computed(() => Boolean(partialResetBanner.value));
-const busy = computed(() => generalStore.loading || generalStore.saving || generalStore.resetting);
-const formDisabled = computed(
-  () => isReadOnly.value || partialResetPending.value || generalStore.saving || generalStore.resetting
-);
+const busy = computed(() => generalStore.loading || generalStore.saving);
+const formDisabled = computed(() => isReadOnly.value || generalStore.saving);
 const canSave = computed(
   () =>
     !isReadOnly.value &&
-    !partialResetPending.value &&
-    generalStore.loaded &&
-    generalStore.revision !== null &&
-    !busy.value
-);
-const canTriggerReset = computed(
-  () =>
-    canResetSettings.value &&
-    !partialResetPending.value &&
     generalStore.loaded &&
     generalStore.revision !== null &&
     !busy.value
 );
 const titleLength = computed(() => generalStore.draft.softwareTitle.trim().length);
-const minimumPasswordLength = computed(() => auth.passwordPolicy.minimumLength);
 
-function formatPartialResetNotice(err: ApiError): string {
-  const rawRev = err.payload?.appConfigRevision;
-  const revNum = typeof rawRev === 'number' && Number.isFinite(rawRev) ? rawRev : null;
-  const revText = revNum !== null ? `（已落盘至 rev #${revNum}）` : '';
-  const detail =
-    typeof err.payload?.publicMessage === 'string' && err.payload.publicMessage.trim()
-      ? `：${err.payload.publicMessage.trim()}`
-      : '';
-  return `应用配置（常规设置、相机、通讯、运行保护、文件存储与安全策略）已重置落盘${revText}，仅 AI 模型配置重置失败${detail}，请先刷新最新配置再复核。`;
+function syncLocalTheme(): void {
+  currentTheme.value = getCurrentTheme();
+}
+
+function handleThemeSelect(value: string): void {
+  currentTheme.value = setStudioTheme(value === 'dark' ? 'dark' : 'light');
 }
 
 async function handleLoadSettings(): Promise<void> {
   errorBanner.value = '';
-  const isPartialReset = partialResetPending.value;
   try {
-    const refreshed = await generalStore.load({ preserveDirtyFields: !isPartialReset });
-    if (isPartialReset) {
-      applyStudioTheme(refreshed.theme);
-      partialResetBanner.value = '';
-    } else {
-      try {
-        if (window.localStorage.getItem('cv_theme') === null) {
-          applyStudioTheme(refreshed.theme, { persist: false });
-        }
-      } catch {
-        // ignore storage access failure
-      }
-      if (generalStore.dirty) {
-        pushToast('已同步最新服务端配置并仅保留您编辑过的字段，请复核后再保存。', 'info', 4500);
-      }
+    await generalStore.load({ preserveDirtyFields: true });
+    if (generalStore.dirty) {
+      pushToast('已同步最新服务端配置并保留您编辑过的软件标题，请复核后再保存。', 'info', 4500);
     }
   } catch (err) {
     if (isStaleSessionError(err)) return;
@@ -128,42 +94,14 @@ async function handleSaveSettings(): Promise<void> {
   }
 }
 
-function handleResetDialogChange(next: boolean): void {
-  if (generalStore.resetting && !next) return;
-  resetConfirmOpen.value = next;
-}
-
-async function handleConfirmResetAll(): Promise<void> {
-  errorBanner.value = '';
-  try {
-    const result = await generalStore.resetAll();
-    resetConfirmOpen.value = false;
-    pushToast(result.message, 'success');
-  } catch (err) {
-    resetConfirmOpen.value = false;
-    if (isStaleSessionError(err)) return;
-    if (err instanceof ApiError && err.status === 503 && err.payload?.appConfigCommitted === true) {
-      partialResetBanner.value = formatPartialResetNotice(err);
-      pushToast(partialResetBanner.value, 'warning', 6000);
-      return;
-    }
-    if (isCameraRuntimeConflictError(err)) {
-      errorBanner.value = CAMERA_RUNTIME_CONFLICT_NOTICE;
-      pushToast(CAMERA_RUNTIME_CONFLICT_NOTICE, 'error');
-      return;
-    }
-    if (isPersistenceConflictError(err)) {
-      pushToast('常规设置存在版本冲突，当前输入已保留，请先刷新最新配置。', 'warning', 5000);
-      return;
-    }
-    const message = describeApiError(err, '恢复默认设置失败');
-    errorBanner.value = message;
-    pushToast(message, 'error');
-  }
-}
-
 onMounted(() => {
+  syncLocalTheme();
+  window.addEventListener('cv:theme-changed', syncLocalTheme);
   void handleLoadSettings();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('cv:theme-changed', syncLocalTheme);
 });
 </script>
 
@@ -183,7 +121,7 @@ onMounted(() => {
               未保存修改
             </span>
           </div>
-          <p class="text-xs text-fg-muted">配置软件全局标题、界面主题与启动兼容项，并管理当前账号密码或重置默认配置。</p>
+          <p class="text-xs text-fg-muted">配置系统顶部展示的软件标题与当前终端的外观主题偏好。</p>
         </div>
 
         <UiButton variant="ghost" size="xs" :disabled="busy" data-testid="btn-general-reload" @click="handleLoadSettings()">
@@ -201,8 +139,8 @@ onMounted(() => {
         <p class="mt-0.5 opacity-90">
           {{
             generalStore.safeSubset
-              ? '当前接口仅返回安全配置子集，常规设置项仅供只读查看；修改与恢复默认需要管理员权限。'
-              : '当前账号缺少系统设置修改权限（settings.update），常规设置项已禁用编辑。'
+              ? '软件标题需要管理员权限修改；下方本机外观主题偏好可随时自由切换。'
+              : '当前账号缺少系统设置修改权限（settings.update），软件标题已禁用编辑。'
           }}
         </p>
       </div>
@@ -214,22 +152,10 @@ onMounted(() => {
         <AlertTriangle class="mt-0.5 size-4 shrink-0 text-ng" />
         <div>
           <p class="font-semibold">常规设置存在版本冲突（服务端已更新至 rev #{{ generalStore.conflictRevision }}）</p>
-          <p class="mt-0.5 opacity-90">您的当前输入已保留，尚未覆盖服务端内容。点击「刷新最新配置」将同步服务端最新基线并仅保留您编辑过的字段，请复核后再保存。</p>
+          <p class="mt-0.5 opacity-90">您的当前输入已保留，尚未覆盖服务端内容。点击「刷新最新配置」同步基线后再保存。</p>
         </div>
       </div>
       <UiButton variant="danger" size="xs" :disabled="busy" data-testid="btn-general-refresh-latest" @click="handleLoadSettings()">
-        <RefreshCw class="size-3.5" :class="generalStore.loading && 'animate-spin'" />
-        <span>刷新最新配置</span>
-      </UiButton>
-    </div>
-
-    <!-- 503 部分重置成功提示横幅 -->
-    <div v-if="partialResetBanner" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn/35 bg-warn-soft px-4 py-3 text-xs text-warn-soft-fg" role="alert" data-testid="general-partial-reset-banner">
-      <div class="flex min-w-0 items-start gap-2">
-        <AlertTriangle class="mt-0.5 size-4 shrink-0 text-warn" />
-        <span>{{ partialResetBanner }}</span>
-      </div>
-      <UiButton variant="secondary" size="xs" :disabled="busy" data-testid="btn-general-partial-refresh" @click="handleLoadSettings()">
         <RefreshCw class="size-3.5" :class="generalStore.loading && 'animate-spin'" />
         <span>刷新最新配置</span>
       </UiButton>
@@ -241,67 +167,29 @@ onMounted(() => {
       <span>{{ errorBanner }}</span>
     </div>
 
-    <!-- 基础配置表单 -->
+    <!-- 基础配置：软件标题（服务端持久化） -->
     <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">
-      <h3 class="mb-3 text-[13px] font-semibold text-fg">基础配置</h3>
+      <h3 class="mb-3 text-[13px] font-semibold text-fg">站点标识</h3>
 
-      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div class="grid gap-1">
-          <div class="flex items-baseline justify-between gap-2">
-            <label for="general-software-title" class="text-xs font-medium text-fg-muted">软件标题</label>
-            <span class="font-mono text-xs tabular-nums text-fg-subtle">{{ titleLength }} / {{ MAX_SOFTWARE_TITLE_LENGTH }}</span>
-          </div>
-          <input
-            id="general-software-title"
-            type="text"
-            :maxlength="MAX_SOFTWARE_TITLE_LENGTH"
-            :value="generalStore.draft.softwareTitle"
-            :disabled="formDisabled"
-            placeholder="ClearVision 检测站"
-            data-testid="general-software-title-input"
-            class="h-9 rounded-md border border-border bg-surface px-2.5 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
-            @input="generalStore.updateDraft({ softwareTitle: ($event.target as HTMLInputElement).value })"
-          />
-          <p class="text-xs text-fg-subtle">允许 1 - {{ MAX_SOFTWARE_TITLE_LENGTH }} 个字符，将显示在系统顶部全局标题栏上。</p>
+      <div class="grid max-w-xl gap-1">
+        <div class="flex items-baseline justify-between gap-2">
+          <label for="general-software-title" class="text-xs font-medium text-fg-muted">软件标题</label>
+          <span class="font-mono text-xs tabular-nums text-fg-subtle">{{ titleLength }} / {{ MAX_SOFTWARE_TITLE_LENGTH }}</span>
         </div>
-
-        <div class="grid gap-1">
-          <span class="text-xs font-medium text-fg-muted">界面主题</span>
-          <UiSelect
-            :model-value="generalStore.draft.theme"
-            :options="THEME_OPTIONS"
-            :disabled="formDisabled"
-            aria-label="界面主题"
-            test-id="general-theme-select"
-            trigger-class="bg-surface"
-            @update:model-value="(v) => generalStore.updateDraft({ theme: v as StudioTheme })"
-          />
-          <p class="text-xs text-fg-subtle">保存成功后立即应用并同步当前窗口主题。</p>
-        </div>
+        <input
+          id="general-software-title"
+          type="text"
+          :maxlength="MAX_SOFTWARE_TITLE_LENGTH"
+          :value="generalStore.draft.softwareTitle"
+          :disabled="formDisabled"
+          placeholder="ClearVision 检测站"
+          data-testid="general-software-title-input"
+          class="h-9 rounded-md border border-border bg-surface px-2.5 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+          @input="generalStore.updateDraft({ softwareTitle: ($event.target as HTMLInputElement).value })"
+        />
+        <p class="text-xs text-fg-subtle">允许 1 - {{ MAX_SOFTWARE_TITLE_LENGTH }} 个字符，将显示在系统顶部全局标题栏与浏览器标签页。</p>
       </div>
 
-      <!-- 开机自启（只读禁用兼容项） -->
-      <div class="mt-4 border-t border-border/70 pt-3">
-        <label class="flex items-start gap-2.5 text-xs text-fg-muted">
-          <input
-            id="general-auto-start"
-            type="checkbox"
-            :checked="generalStore.config.autoStart"
-            disabled
-            data-testid="general-auto-start-checkbox"
-            class="mt-0.5 size-3.5 accent-action opacity-60"
-          />
-          <span class="space-y-0.5">
-            <span class="flex flex-wrap items-center gap-1.5 font-medium text-fg">
-              <span>开机自动启动软件</span>
-              <span class="rounded border border-border bg-toolbar px-1.5 py-0.25 text-xs font-normal text-fg-subtle">只读兼容项</span>
-            </span>
-            <span class="block text-xs text-fg-subtle">暂未启用，需安装器支持，不写 Windows 启动项；旧配置值仅作只读展示，保存时不提交此字段。</span>
-          </span>
-        </label>
-      </div>
-
-      <!-- 单一保存操作栏 -->
       <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
         <p class="text-xs text-fg-subtle">仅保存常规设置，不会覆盖其他系统配置。</p>
         <div class="flex flex-wrap items-center gap-2">
@@ -325,100 +213,27 @@ onMounted(() => {
       </div>
     </section>
 
-    <!-- 独立操作区：账号密码与恢复默认设置 -->
-    <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">
-      <h3 class="mb-3 text-[13px] font-semibold text-fg">账号安全与配置重置</h3>
+    <!-- 外观偏好（本机前端单一真相源，实时生效，全角色可用） -->
+    <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card" data-testid="general-appearance-section">
+      <div class="mb-3 flex items-center gap-2">
+        <Sun v-if="currentTheme === 'light'" class="size-4 text-action" />
+        <Moon v-else class="size-4 text-action" />
+        <h3 class="text-[13px] font-semibold text-fg">本机外观偏好</h3>
+        <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 text-xs text-fg-muted">即时生效</span>
+      </div>
 
-      <div class="divide-y divide-border/70">
-        <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5">
-          <div class="min-w-0 space-y-0.5">
-            <p class="text-xs font-medium text-fg">修改当前账号密码</p>
-            <p class="text-xs text-fg-subtle">
-              当前账号：{{ auth.user?.username || '--' }}（{{ auth.roleLabel }}）
-              <span v-if="minimumPasswordLength">· 密码最小长度 {{ minimumPasswordLength }} 位</span>
-              ；修改成功后当前会话会立即失效并需重新登录。
-            </p>
-          </div>
-          <UiButton variant="secondary" size="sm" data-testid="btn-general-change-password" @click="changePasswordOpen = true">
-            <KeyRound class="size-3.5" />
-            <span>修改当前账号密码</span>
-          </UiButton>
-        </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-3 pt-3.5">
-          <div class="min-w-0 space-y-0.5">
-            <p class="text-xs font-medium text-ng-soft-fg">恢复默认设置</p>
-            <p class="text-xs text-fg-subtle">将重置软件标题与界面主题、相机绑定与触发、PLC/TCP 通讯、生产运行保护、文件存储策略、安全策略与 AI 模型配置；不会重置用户账号与工站通讯。</p>
-          </div>
-          <UiButton
-            variant="danger"
-            size="sm"
-            :disabled="!canTriggerReset"
-            :title="canResetSettings ? '将系统设置与 AI 模型配置恢复默认值' : '当前账号缺少恢复默认设置权限（settings.reset）'"
-            data-testid="btn-general-reset-all"
-            @click="resetConfirmOpen = true"
-          >
-            <Loader2 v-if="generalStore.resetting" class="size-3.5 animate-spin" />
-            <RotateCcw v-else class="size-3.5" />
-            <span>{{ generalStore.resetting ? '恢复中...' : '恢复默认设置' }}</span>
-          </UiButton>
-        </div>
+      <div class="grid max-w-xl gap-1">
+        <span class="text-xs font-medium text-fg-muted">界面主题</span>
+        <UiSelect
+          :model-value="currentTheme"
+          :options="THEME_OPTIONS"
+          aria-label="界面主题"
+          test-id="general-theme-select"
+          trigger-class="bg-surface"
+          @update:model-value="handleThemeSelect"
+        />
+        <p class="text-xs text-fg-subtle">仅保存在当前浏览器本地偏好中，与顶栏明暗按钮及命令面板实时同步，不影响其他配置版本。</p>
       </div>
     </section>
-
-    <!-- 复用全局改密弹窗 -->
-    <ChangePasswordDialog v-model:open="changePasswordOpen" />
-
-    <!-- 恢复默认设置二次确认弹窗 -->
-    <DialogRoot :open="resetConfirmOpen" @update:open="handleResetDialogChange">
-      <DialogPortal>
-        <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
-        <DialogContent
-          class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
-          data-testid="general-reset-confirm-dialog"
-        >
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex items-center gap-2.5">
-              <span class="grid size-8 shrink-0 place-items-center rounded-lg border border-ng/30 bg-ng-soft text-ng">
-                <AlertTriangle class="size-4" />
-              </span>
-              <DialogTitle class="text-sm font-semibold text-fg">确认恢复默认设置</DialogTitle>
-            </div>
-            <DialogClose as-child>
-              <button
-                type="button"
-                :disabled="generalStore.resetting"
-                aria-label="关闭"
-                class="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-fg-subtle hover:bg-surface-2 hover:text-fg disabled:opacity-40"
-              >
-                <X class="size-4" />
-              </button>
-            </DialogClose>
-          </div>
-
-          <DialogDescription as="div" class="mt-3 space-y-2 text-xs leading-relaxed text-fg-muted">
-            <p>此操作将立即重置以下配置并写入本机配置文件，当前未保存的修改将会丢失：</p>
-            <ul class="list-disc space-y-1 pl-4 text-xs text-fg">
-              <li>软件标题与界面主题、相机绑定与触发、PLC/TCP 通讯</li>
-              <li>生产运行保护、文件存储策略与 AI 模型配置</li>
-              <li><strong>安全策略（密码最小长度恢复为 6 位、登录失败锁定阈值恢复为 5 次）</strong></li>
-            </ul>
-            <p class="rounded-md border border-border bg-toolbar px-3 py-2 text-xs text-fg-subtle">
-              说明：不会重置用户账号与密码，也不会重置工站通讯及共享 Token（Station 专用配置）。
-            </p>
-          </DialogDescription>
-
-          <div class="mt-5 flex items-center justify-end gap-2">
-            <UiButton variant="secondary" size="sm" :disabled="generalStore.resetting" data-testid="btn-general-reset-cancel" @click="resetConfirmOpen = false">
-              取消
-            </UiButton>
-            <UiButton variant="danger" size="sm" :disabled="generalStore.resetting" data-testid="btn-general-reset-confirm" @click="handleConfirmResetAll">
-              <Loader2 v-if="generalStore.resetting" class="size-3.5 animate-spin" />
-              <span>{{ generalStore.resetting ? '恢复中...' : '确认恢复默认' }}</span>
-            </UiButton>
-          </div>
-        </DialogContent>
-      </DialogPortal>
-    </DialogRoot>
   </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Eye, EyeOff, Loader2, Moon, Sun } from 'lucide-vue-next';
 import ClearVisionLogo from '@/components/ui/ClearVisionLogo.vue';
@@ -87,6 +87,19 @@ function setNotice(message: string, tone: AuthNoticeTone = 'error'): void {
   noticeMessage.value = message;
   noticeTone.value = tone;
 }
+
+function handleThemeChanged(): void {
+  theme.value = getCurrentTheme();
+}
+
+onMounted(() => {
+  theme.value = getCurrentTheme();
+  window.addEventListener('cv:theme-changed', handleThemeChanged);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('cv:theme-changed', handleThemeChanged);
+});
 
 function handleToggleTheme(): void {
   theme.value = toggleStudioTheme();

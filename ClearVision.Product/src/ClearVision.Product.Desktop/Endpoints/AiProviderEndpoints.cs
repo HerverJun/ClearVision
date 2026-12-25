@@ -65,7 +65,7 @@ public static class AiProviderEndpoints
 
         app.MapPut("/api/ai/providers/{id}", (string id, AiProviderRequest request, AiConfigStore store, HttpContext context) =>
         {
-            var keyMode = SettingsEndpoints.ResolveApiKeyUpdateMode(request.ApiKeyOperation, request.ApiKey);
+            var keyMode = AiModelEndpoints.ResolveApiKeyUpdateMode(request.ApiKeyOperation, request.ApiKey);
             if (keyMode == AiApiKeyUpdateMode.Replace && TryValidateApiKeyFormat(request.ApiKey, out var keyError))
                 return Results.BadRequest(new { Error = keyError });
             var existingForUrl = store.GetProviderById(id);
@@ -210,7 +210,7 @@ public static class AiProviderEndpoints
 
                 return Results.Ok(new
                 {
-                    added = added.Select(SettingsEndpoints.ToAiModelResponse),
+                    added = added.Select(AiModelEndpoints.ToAiModelResponse),
                     skipped = requested.Count - added.Count
                 });
             }
@@ -277,9 +277,9 @@ public static class AiProviderEndpoints
             AuthMode = string.IsNullOrWhiteSpace(request.AuthMode) ? null : request.AuthMode.Trim(),
             AuthHeaderName = string.IsNullOrWhiteSpace(request.AuthHeaderName) ? null : request.AuthHeaderName.Trim(),
             ApiKey = request.ApiKey?.Trim() ?? string.Empty,
-            ExtraHeaders = SettingsEndpoints.CloneStringMap(request.ExtraHeaders),
-            ExtraQuery = SettingsEndpoints.CloneStringMap(request.ExtraQuery),
-            ExtraBody = SettingsEndpoints.CloneJsonMap(request.ExtraBody)
+            ExtraHeaders = AiModelEndpoints.CloneStringMap(request.ExtraHeaders),
+            ExtraQuery = AiModelEndpoints.CloneStringMap(request.ExtraQuery),
+            ExtraBody = AiModelEndpoints.CloneJsonMap(request.ExtraBody)
         };
 
         if (!string.IsNullOrWhiteSpace(request.ApiFormat))

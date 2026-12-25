@@ -186,6 +186,36 @@ public class SettingsThemeEndpointTests
         host.ConfigurationService.MutationCount.Should().Be(0);
     }
 
+    [Fact]
+    public async Task UpdateSettings_WithGeneralScopeTitleOnly_ShouldPreserveThemeAndIgnoreOtherSections()
+    {
+        var initialConfig = CreateRichSettingsConfig();
+        initialConfig.General.Theme = GeneralConfig.ThemeLight;
+        await using var host = await SettingsThemeTestHost.CreateAsync(initialConfig);
+
+        using var response = await host.Client.PutAsJsonAsync("/api/settings", new
+        {
+            expectedRevision = initialConfig.Revision,
+            saveScope = "general",
+            general = new
+            {
+                softwareTitle = "标题单字段更新"
+            },
+            storage = new
+            {
+                imageSavePath = "",
+                retentionDays = -1
+            }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var committed = host.ConfigurationService.GetCurrent();
+        committed.General.SoftwareTitle.Should().Be("标题单字段更新");
+        committed.General.Theme.Should().Be(GeneralConfig.ThemeLight);
+        committed.Storage.ImageSavePath.Should().Be(initialConfig.Storage.ImageSavePath);
+        committed.Storage.RetentionDays.Should().Be(initialConfig.Storage.RetentionDays);
+    }
+
     private sealed class SettingsThemeTestHost : IAsyncDisposable
     {
         private readonly WebApplication _app;

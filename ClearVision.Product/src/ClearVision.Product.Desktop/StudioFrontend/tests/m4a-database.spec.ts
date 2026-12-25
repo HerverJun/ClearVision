@@ -27,7 +27,7 @@ function makeStatus(overrides: Partial<VisionDatabaseStatus> = {}): VisionDataba
     issues: ['Pending migration 006_add_index', '2 foreign key violations detected'],
     databaseSizeBytes: 2 * 1024 * 1024, walSizeBytes: 512 * 1024,
     backupRootDirectory: 'C:\\Data\\database-backups', packageRootDirectory: 'C:\\Data\\packages',
-    packageFileCount: 7, ...overrides,
+    packageFileCount: 7, defaultCleanupRetentionDays: 30, ...overrides,
   };
 }
 
@@ -57,6 +57,7 @@ describe('M4A-1 DatabaseMaintenanceTab & store contracts', () => {
     expect(byTestId('db-size-summary')?.textContent).toContain('2.0 MB / WAL 512.0 KB');
     expect(byTestId('db-fk-violations')?.textContent?.trim()).toBe('2');
     expect(byTestId('db-issues-list')?.textContent).toContain('Pending migration 006_add_index');
+    expect(byTestId('system-reset-card')).not.toBeNull();
     expect(KNOWN_DATABASE_TABLES).toHaveLength(12);
     KNOWN_DATABASE_TABLES.forEach((t, i) =>
       expect(byTestId(`db-table-count-${t.key}`)?.textContent).toContain(String((i + 1) * 10)));
@@ -98,11 +99,12 @@ describe('M4A-1 DatabaseMaintenanceTab & store contracts', () => {
     await clickAndFlush('btn-db-refresh');
     expect(byTestId('db-status-refresh-warning')).toBeNull();
 
-    // 清理 POST 成功，状态 GET 失败：同样仅横幅提示且无重复 warning toast
+    // 清理 POST 成功，状态 GET 失败：同样仅横幅提示且无重复 warning toast，且确认框明确展示默认保留天数
     failStatusGet = true;
     clearToasts();
     clickTestId('btn-db-cleanup');
     await nextTick();
+    expect(byTestId('db-confirm-cleanup-retention')?.textContent).toContain('30 天');
     await clickAndFlush('btn-db-confirm-submit');
     expect([byTestId('db-error-banner'), byTestId('db-cleanup-result')?.textContent?.includes('共删除 9 行'), byTestId('db-status-refresh-warning')?.textContent?.includes('刷新状态')]).toEqual([null, true, true]);
     expect(useToasts().items.filter((t) => t.tone === 'warning')).toHaveLength(0);

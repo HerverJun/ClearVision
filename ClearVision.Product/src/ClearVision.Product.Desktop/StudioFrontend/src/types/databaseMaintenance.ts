@@ -46,6 +46,7 @@ export const KNOWN_DATABASE_TABLES: readonly DatabaseTableMeta[] = Object.freeze
 
 export const MIN_CLEANUP_RETENTION_DAYS = 1;
 export const MAX_CLEANUP_RETENTION_DAYS = 3650;
+export const FALLBACK_CLEANUP_RETENTION_DAYS = 30;
 
 export interface VisionDatabaseStatus {
   databasePath: string;
@@ -65,6 +66,7 @@ export interface VisionDatabaseStatus {
   backupRootDirectory: string;
   packageRootDirectory: string;
   packageFileCount: number;
+  defaultCleanupRetentionDays?: number;
 }
 
 export interface VisionDatabaseBackupResult {

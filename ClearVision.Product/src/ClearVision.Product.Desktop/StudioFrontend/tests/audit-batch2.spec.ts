@@ -27,7 +27,7 @@ describe('Audit Batch 2 pure logic & cross-view routing contracts', () => {
     expect(getOperatorTypeDisplayName('Thresholding', { includeType: true })).toContain('Thresholding');
   });
 
-  it('CommandPalette includes resources settings tab and updates theme label reactively', async () => {
+  it('CommandPalette uses unified communication deep links and updates theme label reactively', async () => {
     applyStudioTheme('light', { persist: false });
     const router = createRouter({
       history: createMemoryHistory(),
@@ -51,11 +51,14 @@ describe('Audit Batch 2 pure logic & cross-view routing contracts', () => {
     });
     await flushPromises();
 
-    // 搜索第 11 个设置页（设备资源 Profile）
+    // 搜索串口 / 资源：命中真实设备通讯子页签而非失效旧路由
     const input = wrapper.get('[data-testid="command-palette-input"]');
-    await input.setValue('设备资源');
+    await input.setValue('串口');
     await nextTick();
-    expect(wrapper.text()).toContain('设置 · 设备资源 Profile');
+    expect(wrapper.text()).toContain('设置 · 串口通讯 Profile');
+    await wrapper.get('[data-testid="cmd-item-settings-communication-serial"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe('/settings?tab=communication&section=serial');
 
     // 搜索主题并验证切换后文案实时响应
     await input.setValue('主题');
