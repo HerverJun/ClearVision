@@ -1,0 +1,747 @@
+using System.Text.Json;
+using ClearVision.Product.Application.DTOs;
+using ClearVision.Product.Core.Decisions;
+using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Interfaces;
+using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Core.Services;
+using ClearVision.Product.Infrastructure.Services;
+using ClearVision.Product.Runtime;
+using ClearVision.Product.Runtime.Abstractions;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+
+namespace ClearVision.Product.Tests.Runtime;
+
+[TestClassification(
+    TestDomain.Runtime,
+    TestPurpose.Regression,
+    TestLane.Pr,
+    TestEvidenceType.Contract,
+    TestOracleType.Contract,
+    TestResourceRequirement.None,
+    TestExpectedDuration.Fast,
+    TestFlakyPolicy.Blocking,
+    "runtime")]
+public sealed class RuntimePackageDevicePreflightTests
+{
+    [Fact]
+    public async Task ExportAndLoad_ShouldPersistAndReloadLogicalDeviceRequirementsIncludingNestedForEach()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var nestedSubGraph = new OperatorFlowDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "nested-loop",
+                Operators =
+                [
+                    CreateOperatorDto(
+                        "SubCamera",
+                        OperatorType.ImageAcquisition,
+                        CreateParameter("SourceType", "enum", "Camera|相机"),
+                        CreateParameter("CameraId", "cameraBinding", "cam-side")),
+                    CreateOperatorDto(
+                        "SubOmronWrite",
+                        OperatorType.OmronFinsCommunication,
+                        CreateParameter("ProfileId", "string", "plc-omron"),
+                        CreateParameter("Address", "string", "DM200"),
+                        CreateParameter("Operation", "enum", "Write|写入")),
+                    CreateOperatorDto(
+                        "SubTcpReceive",
+                        OperatorType.TcpCommunication,
+                        CreateParameter("ProfileId", "string", "tcp-scanner"),
+                        CreateParameter("Operation", "enum", "ReceiveOnly|仅接收")),
+                    CreateOperatorDto(
+                        "SubDisabledPlc",
+                        OperatorType.SiemensS7Communication,
+                        isEnabled: false,
+                        CreateParameter("ProfileId", "string", "plc-disabled-nested"),
+                        CreateParameter("Address", "string", "DB9.DBW0"),
+                        CreateParameter("Operation", "enum", "Read"))
+                ]
+            };
+
+            var project = new ProjectDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "preflight-full-flow",
+                Flow = new OperatorFlowDto
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "main",
+                    Operators =
+                    [
+                        CreateOperatorDto(
+                            "TopCameraA",
+                            OperatorType.ImageAcquisition,
+                            CreateParameter("SourceType", "enum", "Camera"),
+                            CreateParameter("CameraId", "cameraBinding", "cam-top")),
+                        CreateOperatorDto(
+                            "TopCameraB",
+                            OperatorType.ImageAcquisition,
+                            CreateParameter("SourceType", "enum", "Camera"),
+                            CreateParameter("CameraId", "cameraBinding", "cam-top")),
+                        CreateOperatorDto(
+                            "FileInput",
+                            OperatorType.ImageAcquisition,
+                            CreateParameter("SourceType", "enum", "File"),
+                            CreateParameter("CameraId", "cameraBinding", "cam-ignored-file")),
+                        CreateOperatorDto(
+                            "S7Read",
+                            OperatorType.SiemensS7Communication,
+                            CreateParameter("ProfileId", "string", "plc-s7"),
+                            CreateParameter("Address", "string", "DB1.DBW100"),
+                            CreateParameter("Operation", "enum", "Read")),
+                        CreateOperatorDto(
+                            "S7Write",
+                            OperatorType.SiemensS7Communication,
+                            CreateParameter("ProfileId", "string", "plc-s7"),
+                            CreateParameter("Address", "string", "DB1.DBW100"),
+                            CreateParameter("Operation", "enum", "Write")),
+                        CreateOperatorDto(
+                            "McRead",
+                            OperatorType.MitsubishiMcCommunication,
+                            CreateParameter("ProfileId", "string", "plc-mc"),
+                            CreateParameter("Address", "string", "D100"),
+                            CreateParameter("Operation", "enum", "Read")),
+                        CreateOperatorDto(
+                            "ModbusRead",
+                            OperatorType.ModbusCommunication,
+                            CreateParameter("ProfileId", "string", "plc-modbus"),
+                            CreateParameter("RegisterAddress", "int", 100),
+                            CreateParameter("FunctionCode", "enum", "ReadHolding|读取保持寄存器(03)")),
+                        CreateOperatorDto(
+                            "ModbusWrite",
+                            OperatorType.ModbusCommunication,
+                            CreateParameter("ProfileId", "string", "plc-modbus"),
+                            CreateParameter("RegisterAddress", "int", 100),
+                            CreateParameter("FunctionCode", "enum", "WriteSingle")),
+                        CreateOperatorDto(
+                            "TcpSend",
+                            OperatorType.TcpCommunication,
+                            CreateParameter("ProfileId", "string", "tcp-scanner"),
+                            CreateParameter("Operation", "enum", "SendOnly")),
+                        CreateOperatorDto(
+                            "DisabledCamera",
+                            OperatorType.ImageAcquisition,
+                            isEnabled: false,
+                            CreateParameter("SourceType", "enum", "Camera"),
+                            CreateParameter("CameraId", "cameraBinding", "cam-disabled")),
+                        CreateOperatorDto(
+                            "LoopSubGraph",
+                            OperatorType.ForEach,
+                            CreateParameter("SubGraph", "string", JsonSerializer.Serialize(nestedSubGraph)))
+                    ]
+                }
+            };
+
+            AttachValidFinalDecision(project.Flow);
+
+            var export = await CreateExporter().ExportAsync(new RuntimePackageExportRequest
+            {
+                Project = project,
+                TargetRootDirectory = root
+            });
+
+            var stationProfilePath = Path.Combine(export.PackageRootPath, "field", "station-profile.json");
+            File.Exists(stationProfilePath).Should().BeTrue();
+
+            var rawJson = await File.ReadAllTextAsync(stationProfilePath);
+            using (var doc = JsonDocument.Parse(rawJson))
+            {
+                doc.RootElement.TryGetProperty("stationId", out _).Should().BeTrue();
+                doc.RootElement.TryGetProperty("lineName", out _).Should().BeTrue();
+                doc.RootElement.TryGetProperty("notes", out _).Should().BeTrue();
+                doc.RootElement.GetProperty("schemaVersion").GetInt32().Should().Be(1);
+                doc.RootElement.GetProperty("packageId").GetString().Should().Be(export.Manifest.PackageId);
+                doc.RootElement.GetProperty("flowHash").GetString().Should().Be(export.Manifest.FlowHash);
+            }
+
+            rawJson.Should().NotContain("127.0.0.1");
+            rawJson.Should().NotContain("192.168.");
+
+            var loader = new RuntimePackageLoader(
+                new RuntimePackageValidator(),
+                NullLogger<RuntimePackageLoader>.Instance);
+            var loaded = await loader.LoadAsync(export.PackageRootPath);
+
+            loaded.DeviceRequirements.Should().NotBeNull();
+            var req = loaded.DeviceRequirements!;
+            req.SchemaVersion.Should().Be(1);
+            req.PackageId.Should().Be(export.Manifest.PackageId);
+            req.FlowHash.Should().Be(export.Manifest.FlowHash);
+
+            req.RequiredCameras.Should().HaveCount(2);
+            req.RequiredCameras.Single(c => c.CameraId == "cam-top").NodeNames
+                .Should().ContainInOrder("TopCameraA", "TopCameraB");
+            req.RequiredCameras.Single(c => c.CameraId == "cam-side").NodeNames
+                .Should().ContainSingle().Which.Should().Be("SubCamera");
+            req.RequiredCameras.Should().NotContain(c => c.CameraId == "cam-ignored-file" || c.CameraId == "cam-disabled");
+
+            req.RequiredPlcProfiles.Should().HaveCount(4);
+            var s7 = req.RequiredPlcProfiles.Single(p => p.ProfileId == "plc-s7");
+            s7.Protocol.Should().Be(ExecutionPlcProtocols.SiemensS7);
+            s7.RequiredBindings.Should().ContainSingle().Which.Should().BeEquivalentTo(new RuntimeRequiredPlcBinding
+            {
+                Address = "DB1.DBW100",
+                Operation = "ReadWrite",
+                NeedRead = true,
+                NeedWrite = true,
+                FunctionCode = string.Empty
+            });
+
+            var mc = req.RequiredPlcProfiles.Single(p => p.ProfileId == "plc-mc");
+            mc.Protocol.Should().Be(ExecutionPlcProtocols.MitsubishiMc);
+            mc.RequiredBindings.Should().ContainSingle(b => b.Address == "D100" && b.NeedRead && !b.NeedWrite);
+
+            var omron = req.RequiredPlcProfiles.Single(p => p.ProfileId == "plc-omron");
+            omron.Protocol.Should().Be(ExecutionPlcProtocols.OmronFins);
+            omron.RequiredBindings.Should().ContainSingle(b => b.Address == "DM200" && !b.NeedRead && b.NeedWrite);
+
+            var modbus = req.RequiredPlcProfiles.Single(p => p.ProfileId == "plc-modbus");
+            modbus.Protocol.Should().Be(ExecutionPlcProtocols.ModbusTcp);
+            modbus.RequiredBindings.Should().HaveCount(2);
+            modbus.RequiredBindings.Should().Contain(b => b.Address == "100" && b.FunctionCode == "ReadHolding" && b.NeedRead && !b.NeedWrite);
+            modbus.RequiredBindings.Should().Contain(b => b.Address == "100" && b.FunctionCode == "WriteSingle" && !b.NeedRead && b.NeedWrite);
+
+            req.RequiredTcpProfiles.Should().ContainSingle(p => p.ProfileId == "tcp-scanner")
+                .Which.RequiredOperations.Should().BeEquivalentTo(["ReceiveOnly", "SendOnly"]);
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+        }
+    }
+
+    [Theory]
+    [InlineData("legacy-placeholder")]
+    [InlineData("missing-file")]
+    [InlineData("malformed-json")]
+    public async Task LoadAsync_LegacyOrMalformedStationProfile_ShouldRemainCompatibleAndFallbackToFlowExtraction(string mode)
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var project = new ProjectDto
+            {
+                Id = Guid.NewGuid(),
+                Name = $"legacy-{mode}",
+                Flow = new OperatorFlowDto
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "main",
+                    Operators =
+                    [
+                        CreateOperatorDto(
+                            "Cam1",
+                            OperatorType.ImageAcquisition,
+                            CreateParameter("SourceType", "enum", "Camera"),
+                            CreateParameter("CameraId", "cameraBinding", "cam-legacy")),
+                        CreateOperatorDto(
+                            "Plc1",
+                            OperatorType.SiemensS7Communication,
+                            CreateParameter("ProfileId", "string", "plc-legacy"),
+                            CreateParameter("Address", "string", "DB1.DBW0"),
+                            CreateParameter("Operation", "enum", "Read"))
+                    ]
+                }
+            };
+
+            AttachValidFinalDecision(project.Flow);
+
+            var export = await CreateExporter().ExportAsync(new RuntimePackageExportRequest
+            {
+                Project = project,
+                TargetRootDirectory = root
+            });
+
+            var stationProfilePath = Path.Combine(export.PackageRootPath, "field", "station-profile.json");
+            if (mode == "legacy-placeholder")
+            {
+                await File.WriteAllTextAsync(
+                    stationProfilePath,
+                    """{"stationId":"","lineName":"","notes":"Reserved for field deployment. Station MVP may ignore this file."}""");
+            }
+            else if (mode == "missing-file")
+            {
+                File.Delete(stationProfilePath);
+            }
+            else
+            {
+                await File.WriteAllTextAsync(stationProfilePath, "{ not-valid-json");
+            }
+
+            var loader = new RuntimePackageLoader(
+                new RuntimePackageValidator(),
+                NullLogger<RuntimePackageLoader>.Instance);
+            var loaded = await loader.LoadAsync(export.PackageRootPath);
+
+            loaded.DeviceRequirements.Should().BeNull();
+
+            var evaluation = RuntimeDevicePreflightEvaluator.Evaluate(loaded, new AppConfig());
+            evaluation.IsReady.Should().BeFalse();
+            evaluation.Issues.Should().Contain(issue => issue.ResourceType == "Camera" && issue.ResourceId == "cam-legacy" && issue.Code == "CAMERA_NOT_FOUND");
+            evaluation.Issues.Should().Contain(issue => issue.ResourceType == "PLC" && issue.ResourceId == "plc-legacy" && issue.Code == "PLC_PROFILE_NOT_FOUND");
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public void Evaluate_WhenAllCamerasPlcAndTcpRequirementsAreSatisfied_ShouldReturnReady()
+    {
+        var requirements = new RuntimeStationProfileRequirements
+        {
+            SchemaVersion = 1,
+            RequiredCameras =
+            [
+                new RuntimeRequiredCamera { CameraId = "cam-top", NodeNames = ["TopCam"] }
+            ],
+            RequiredPlcProfiles =
+            [
+                new RuntimeRequiredPlcProfile
+                {
+                    ProfileId = "plc-s7",
+                    Protocol = ExecutionPlcProtocols.SiemensS7,
+                    RequiredBindings =
+                    [
+                        new RuntimeRequiredPlcBinding
+                        {
+                            Address = "DB1.DBW100",
+                            Operation = "ReadWrite",
+                            NeedRead = true,
+                            NeedWrite = true
+                        }
+                    ]
+                },
+                new RuntimeRequiredPlcProfile
+                {
+                    ProfileId = "plc-modbus",
+                    Protocol = ExecutionPlcProtocols.ModbusTcp,
+                    RequiredBindings =
+                    [
+                        new RuntimeRequiredPlcBinding
+                        {
+                            Address = "00100",
+                            Operation = "Read",
+                            NeedRead = true,
+                            NeedWrite = false,
+                            FunctionCode = "ReadHolding"
+                        },
+                        new RuntimeRequiredPlcBinding
+                        {
+                            Address = "100",
+                            Operation = "Write",
+                            NeedRead = false,
+                            NeedWrite = true,
+                            FunctionCode = "WriteSingle"
+                        }
+                    ]
+                }
+            ],
+            RequiredTcpProfiles =
+            [
+                new RuntimeRequiredTcpProfile
+                {
+                    ProfileId = "tcp-robot",
+                    RequiredOperations = ["SendAndReceive", "SendOnly"]
+                },
+                new RuntimeRequiredTcpProfile
+                {
+                    ProfileId = "tcp-open-all",
+                    RequiredOperations = ["ReceiveOnly"]
+                }
+            ]
+        };
+
+        var config = CreateReadyConfig();
+        var result = RuntimeDevicePreflightEvaluator.Evaluate(requirements, config);
+
+        result.IsReady.Should().BeTrue();
+        result.Issues.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Evaluate_CameraIssues_ShouldReportMissingDisabledAndMissingSerialNumber()
+    {
+        var requirements = new RuntimeStationProfileRequirements
+        {
+            RequiredCameras =
+            [
+                new RuntimeRequiredCamera { CameraId = "", NodeNames = ["BlankCam"] },
+                new RuntimeRequiredCamera { CameraId = "cam-missing", NodeNames = ["MissingCam"] },
+                new RuntimeRequiredCamera { CameraId = "cam-disabled", NodeNames = ["DisabledCam"] },
+                new RuntimeRequiredCamera { CameraId = "cam-no-sn", NodeNames = ["NoSnCam"] }
+            ]
+        };
+
+        var config = new AppConfig
+        {
+            Cameras =
+            [
+                new CameraBindingConfig { Id = "cam-disabled", IsEnabled = false, SerialNumber = "SN-001" },
+                new CameraBindingConfig { Id = "cam-no-sn", IsEnabled = true, SerialNumber = "   " }
+            ]
+        };
+
+        var result = RuntimeDevicePreflightEvaluator.Evaluate(requirements, config);
+
+        result.IsReady.Should().BeFalse();
+        result.Issues.Select(i => (i.ResourceType, i.ResourceId, i.Code)).Should().BeEquivalentTo(
+        [
+            ("Camera", "(unspecified)", "CAMERA_ID_MISSING"),
+            ("Camera", "cam-missing", "CAMERA_NOT_FOUND"),
+            ("Camera", "cam-disabled", "CAMERA_DISABLED"),
+            ("Camera", "cam-no-sn", "CAMERA_SERIAL_MISSING")
+        ]);
+    }
+
+    [Fact]
+    public void Evaluate_PlcAndTcpIssues_ShouldReportProfileProtocolAddressPermissionAndOperationGaps()
+    {
+        var requirements = new RuntimeStationProfileRequirements
+        {
+            RequiredPlcProfiles =
+            [
+                new RuntimeRequiredPlcProfile { ProfileId = "plc-missing", Protocol = ExecutionPlcProtocols.SiemensS7 },
+                new RuntimeRequiredPlcProfile { ProfileId = "plc-disabled", Protocol = ExecutionPlcProtocols.SiemensS7 },
+                new RuntimeRequiredPlcProfile { ProfileId = "plc-wrong-proto", Protocol = ExecutionPlcProtocols.MitsubishiMc },
+                new RuntimeRequiredPlcProfile
+                {
+                    ProfileId = "plc-s7",
+                    Protocol = ExecutionPlcProtocols.SiemensS7,
+                    RequiredBindings =
+                    [
+                        new RuntimeRequiredPlcBinding { Address = "DB1.DBW999", Operation = "Read", NeedRead = true },
+                        new RuntimeRequiredPlcBinding { Address = "DB1.DBW100", Operation = "Write", NeedWrite = true }
+                    ]
+                },
+                new RuntimeRequiredPlcProfile
+                {
+                    ProfileId = "plc-modbus",
+                    Protocol = ExecutionPlcProtocols.ModbusTcp,
+                    RequiredBindings =
+                    [
+                        new RuntimeRequiredPlcBinding
+                        {
+                            Address = "100",
+                            Operation = "Write",
+                            NeedWrite = true,
+                            FunctionCode = "WriteMultiple"
+                        }
+                    ]
+                }
+            ],
+            RequiredTcpProfiles =
+            [
+                new RuntimeRequiredTcpProfile { ProfileId = "tcp-missing", RequiredOperations = ["SendOnly"] },
+                new RuntimeRequiredTcpProfile { ProfileId = "tcp-disabled", RequiredOperations = ["SendOnly"] },
+                new RuntimeRequiredTcpProfile { ProfileId = "tcp-restricted", RequiredOperations = ["SendOnly", "ReceiveOnly"] }
+            ]
+        };
+
+        var config = new AppConfig
+        {
+            ExecutionResources = new ExecutionResourceProfilesConfig
+            {
+                PlcProfiles =
+                [
+                    new PlcExecutionResourceProfile { Id = "plc-disabled", Enabled = false, Protocol = ExecutionPlcProtocols.SiemensS7 },
+                    new PlcExecutionResourceProfile { Id = "plc-wrong-proto", Enabled = true, Protocol = ExecutionPlcProtocols.SiemensS7 },
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-s7",
+                        Enabled = true,
+                        Protocol = ExecutionPlcProtocols.SiemensS7,
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding { Address = "DB1.DBW100", CanRead = true, CanWrite = false }
+                        ]
+                    },
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-modbus",
+                        Enabled = true,
+                        Protocol = ExecutionPlcProtocols.ModbusTcp,
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding
+                            {
+                                Address = "100",
+                                CanRead = true,
+                                CanWrite = false,
+                                AllowedFunctionCodes = ["ReadHolding"]
+                            }
+                        ]
+                    }
+                ],
+                TcpProfiles =
+                [
+                    new TcpCommunicationProfile { Id = "tcp-disabled", Enabled = false },
+                    new TcpCommunicationProfile
+                    {
+                        Id = "tcp-restricted",
+                        Enabled = true,
+                        AllowedOperations = ["SendOnly"]
+                    }
+                ]
+            }
+        };
+
+        var result = RuntimeDevicePreflightEvaluator.Evaluate(requirements, config);
+
+        result.IsReady.Should().BeFalse();
+        result.Issues.Select(i => (i.ResourceType, i.ResourceId, i.Code)).Should().BeEquivalentTo(
+        [
+            ("PLC", "plc-missing", "PLC_PROFILE_NOT_FOUND"),
+            ("PLC", "plc-disabled", "PLC_PROFILE_DISABLED"),
+            ("PLC", "plc-wrong-proto", "PLC_PROTOCOL_MISMATCH"),
+            ("PLC", "plc-s7:DB1.DBW999", "PLC_ADDRESS_NOT_ALLOWED"),
+            ("PLC", "plc-s7:DB1.DBW100", "PLC_WRITE_NOT_ALLOWED"),
+            ("PLC", "plc-modbus:100", "PLC_FUNCTION_CODE_NOT_ALLOWED"),
+            ("PLC", "plc-modbus:100", "PLC_WRITE_NOT_ALLOWED"),
+            ("TCP", "tcp-missing", "TCP_PROFILE_NOT_FOUND"),
+            ("TCP", "tcp-disabled", "TCP_PROFILE_DISABLED"),
+            ("TCP", "tcp-restricted:ReceiveOnly", "TCP_OPERATION_NOT_ALLOWED")
+        ]);
+    }
+
+    [Fact]
+    public void EvaluatePlcWithResolver_ShouldDetectMissingAddressAndUnauthorizedWriteThroughServerResolver()
+    {
+        var config = CreateReadyConfig();
+        config.ExecutionResources.PlcProfiles.Single(p => p.Id == "plc-s7").Bindings.Single().CanWrite = false;
+        config.ExecutionResources.PlcProfiles.Single(p => p.Id == "plc-modbus").Bindings.Single().AllowedFunctionCodes = ["ReadHolding"];
+
+        var configService = Substitute.For<IConfigurationService>();
+        configService.GetCurrent().Returns(config);
+        var resolver = new ServerExecutionResourceProfileResolver(configService);
+
+        var requirements = new RuntimeStationProfileRequirements
+        {
+            RequiredPlcProfiles =
+            [
+                new RuntimeRequiredPlcProfile
+                {
+                    ProfileId = "plc-s7",
+                    Protocol = ExecutionPlcProtocols.SiemensS7,
+                    RequiredBindings =
+                    [
+                        new RuntimeRequiredPlcBinding { Address = "DB1.DBW100", Operation = "ReadWrite", NeedRead = true, NeedWrite = true },
+                        new RuntimeRequiredPlcBinding { Address = "DB2.DBW0", Operation = "Read", NeedRead = true }
+                    ]
+                },
+                new RuntimeRequiredPlcProfile
+                {
+                    ProfileId = "plc-modbus",
+                    Protocol = ExecutionPlcProtocols.ModbusTcp,
+                    RequiredBindings =
+                    [
+                        new RuntimeRequiredPlcBinding { Address = "100", Operation = "Write", NeedWrite = true, FunctionCode = "WriteSingle" }
+                    ]
+                }
+            ]
+        };
+
+        var result = RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, resolver);
+
+        result.IsReady.Should().BeFalse();
+        result.Issues.Select(i => (i.ResourceId, i.Code)).Should().BeEquivalentTo(
+        [
+            ("plc-s7:DB1.DBW100", "PLC_WRITE_NOT_ALLOWED"),
+            ("plc-s7:DB2.DBW0", "PLC_ADDRESS_NOT_ALLOWED"),
+            ("plc-modbus:100", "PLC_OPERATION_NOT_ALLOWED")
+        ]);
+        RuntimeDevicePreflightEvaluator.FormatCompactSummary(result).Should().Contain("等 3 项");
+    }
+
+    private static AppConfig CreateReadyConfig()
+    {
+        return new AppConfig
+        {
+            Cameras =
+            [
+                new CameraBindingConfig
+                {
+                    Id = "cam-top",
+                    DisplayName = "Top Camera",
+                    IsEnabled = true,
+                    SerialNumber = "SN-TOP-001"
+                }
+            ],
+            ExecutionResources = new ExecutionResourceProfilesConfig
+            {
+                PlcProfiles =
+                [
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-s7",
+                        Enabled = true,
+                        Protocol = ExecutionPlcProtocols.SiemensS7,
+                        Host = "127.0.0.1",
+                        Port = 102,
+                        CpuType = "S71200",
+                        Rack = 0,
+                        Slot = 1,
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding
+                            {
+                                Address = "db1.dbw100",
+                                CanRead = true,
+                                CanWrite = true,
+                                MaxElementCount = 10
+                            }
+                        ]
+                    },
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-modbus",
+                        Enabled = true,
+                        Protocol = ExecutionPlcProtocols.ModbusTcp,
+                        Host = "127.0.0.1",
+                        Port = 502,
+                        UnitId = 1,
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding
+                            {
+                                Address = "100",
+                                CanRead = true,
+                                CanWrite = true,
+                                MaxElementCount = 10,
+                                AllowedFunctionCodes = ["ReadHolding", "WriteSingle"]
+                            }
+                        ]
+                    }
+                ],
+                TcpProfiles =
+                [
+                    new TcpCommunicationProfile
+                    {
+                        Id = "tcp-robot",
+                        Enabled = true,
+                        AllowedOperations = ["SendAndReceive", "SendOnly"]
+                    },
+                    new TcpCommunicationProfile
+                    {
+                        Id = "tcp-open-all",
+                        Enabled = true,
+                        AllowedOperations = []
+                    }
+                ]
+            }
+        };
+    }
+
+    private static RuntimePackageExporter CreateExporter()
+    {
+        var factory = Substitute.For<IOperatorFactory>();
+        factory.GetSupportedOperatorTypes().Returns(
+        [
+            OperatorType.ImageAcquisition,
+            OperatorType.SiemensS7Communication,
+            OperatorType.MitsubishiMcCommunication,
+            OperatorType.OmronFinsCommunication,
+            OperatorType.ModbusCommunication,
+            OperatorType.TcpCommunication,
+            OperatorType.ForEach,
+            OperatorType.ResultJudgment
+        ]);
+        return new RuntimePackageExporter(
+            factory,
+            NullLogger<RuntimePackageExporter>.Instance);
+    }
+
+    private static void AttachValidFinalDecision(OperatorFlowDto flow)
+    {
+        var judge = CreateOperatorDto("FinalJudge", OperatorType.ResultJudgment);
+        var portId = Guid.NewGuid();
+        judge.OutputPorts.Add(new PortDto
+        {
+            Id = portId,
+            Name = "IsOk",
+            Direction = PortDirection.Output,
+            DataType = PortDataType.Boolean,
+            IsRequired = false
+        });
+        flow.Operators.Add(judge);
+        flow.DecisionConfiguration = new DecisionConfiguration
+        {
+            FinalDecisionBinding = new FinalDecisionBinding
+            {
+                SourceOperatorId = judge.Id,
+                SourceOutputPortId = portId,
+                SourceOutputName = "IsOk",
+                DataType = DecisionValueType.Boolean,
+                Rule = DecisionInterpretationRule.Boolean,
+                TrueMeansOk = true
+            }
+        };
+    }
+
+    private static OperatorDto CreateOperatorDto(
+        string name,
+        OperatorType type,
+        params ParameterDto[] parameters) =>
+        CreateOperatorDto(name, type, isEnabled: true, parameters);
+
+    private static OperatorDto CreateOperatorDto(
+        string name,
+        OperatorType type,
+        bool isEnabled,
+        params ParameterDto[] parameters)
+    {
+        return new OperatorDto
+        {
+            Id = Guid.NewGuid(),
+            Name = name,
+            Type = type,
+            IsEnabled = isEnabled,
+            Parameters = parameters.ToList()
+        };
+    }
+
+    private static ParameterDto CreateParameter(string name, string dataType, object? value)
+    {
+        return new ParameterDto
+        {
+            Id = Guid.NewGuid(),
+            Name = name,
+            DisplayName = name,
+            DataType = dataType,
+            Value = value,
+            DefaultValue = value
+        };
+    }
+
+    private static string CreateTempDirectory()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(),
+            "ClearVisionPreflightTests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static void SafeDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch
+        {
+        }
+    }
+}

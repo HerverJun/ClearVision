@@ -34,6 +34,8 @@ public sealed class RuntimePackage
 
     public StationUiProfile? StationUiProfile { get; init; }
 
+    public RuntimeStationProfileRequirements? DeviceRequirements { get; init; }
+
     public IRuntimeAssetContext AssetContext { get; internal set; } = RuntimeAssetContext.Empty;
 
     public ExecutionSnapshot? ExecutionSnapshot { get; internal set; }

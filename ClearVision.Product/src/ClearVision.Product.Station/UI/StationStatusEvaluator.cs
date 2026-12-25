@@ -1,5 +1,6 @@
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Cameras;
+using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Outcomes;
@@ -25,53 +26,115 @@ internal static class StationStatusEvaluator
             return new("未评估", AntdUI.TState.Default, "加载运行包后显示相机连接状态");
         }
 
-        var imageOp = package.Flow.Operators.FirstOrDefault(op => op.Type == OperatorType.ImageAcquisition);
-        if (imageOp == null)
+        var requirements = RuntimeDevicePreflightEvaluator.GetOrExtractRequirements(package);
+        if (requirements.RequiredCameras.Count == 0)
         {
-            return new("未使用", AntdUI.TState.Default, "当前流程未包含图像采集算子");
-        }
+            var imageOp = StationUiCapabilityResolver.EnumerateEnabledOperators(package.Flow)
+                .FirstOrDefault(op => OperatorTypeAliasResolver.Resolve(op.Type) == OperatorType.ImageAcquisition);
+            if (imageOp == null)
+            {
+                return new("未使用", AntdUI.TState.Default, "当前流程未包含图像采集算子");
+            }
 
-        var sourceType = StationUiCapabilityResolver.GetImageAcquisitionSourceType(imageOp);
-        if (sourceType.Equals("File", StringComparison.OrdinalIgnoreCase))
-        {
-            return new("文件模式", AntdUI.TState.Primary, "当前流程使用图片文件输入");
-        }
+            var sourceType = StationUiCapabilityResolver.GetImageAcquisitionSourceType(imageOp);
+            if (sourceType.Equals("File", StringComparison.OrdinalIgnoreCase))
+            {
+                return new("文件模式", AntdUI.TState.Primary, "当前流程使用图片文件输入");
+            }
 
-        var bindings = cameraManager.GetBindings() ?? [];
-        var bindingId = StationUiCapabilityResolver.GetParameterString(imageOp, "CameraId", string.Empty);
-        var boundCamera = bindings.FirstOrDefault(binding =>
-            string.Equals(binding.Id, bindingId, StringComparison.OrdinalIgnoreCase));
-        var camera = !string.IsNullOrWhiteSpace(boundCamera?.SerialNumber)
-            ? cameraManager.GetCamera(boundCamera.SerialNumber)
-            : null;
-
-        if (camera?.IsConnected == true)
-        {
-            return new("已连接", AntdUI.TState.Success, $"绑定：{boundCamera?.DisplayName ?? bindingId}");
-        }
-
-        if (string.IsNullOrWhiteSpace(bindingId))
-        {
             return new("未配置", AntdUI.TState.Warn, "流程为相机模式，但尚未指定相机绑定");
         }
 
-        return new("未连接", AntdUI.TState.Error, $"绑定：{boundCamera?.DisplayName ?? bindingId}");
+        var bindings = cameraManager.GetBindings() ?? [];
+        var preflight = RuntimeDevicePreflightEvaluator.EvaluateCameras(requirements, bindings);
+        if (!preflight.IsReady)
+        {
+            var statusText = preflight.Issues.All(issue => issue.Code == "CAMERA_ID_MISSING")
+                ? "未配置"
+                : "配置缺失";
+            return new(
+                statusText,
+                AntdUI.TState.Warn,
+                RuntimeDevicePreflightEvaluator.FormatCompactSummary(preflight));
+        }
+
+        var connectedCount = 0;
+        string? singleDisplayName = null;
+        foreach (var required in requirements.RequiredCameras)
+        {
+            var boundCamera = bindings.FirstOrDefault(binding =>
+                string.Equals(binding.Id, required.CameraId, StringComparison.OrdinalIgnoreCase));
+            singleDisplayName ??= boundCamera?.DisplayName ?? required.CameraId;
+            var camera = !string.IsNullOrWhiteSpace(boundCamera?.SerialNumber)
+                ? cameraManager.GetCamera(boundCamera.SerialNumber)
+                : null;
+            if (camera?.IsConnected == true)
+            {
+                connectedCount += 1;
+            }
+        }
+
+        var totalRequired = requirements.RequiredCameras.Count;
+        if (connectedCount == totalRequired)
+        {
+            var detail = totalRequired == 1
+                ? $"绑定：{singleDisplayName}"
+                : $"已连接 {connectedCount} / {totalRequired} 台相机";
+            return new("已连接", AntdUI.TState.Success, detail);
+        }
+
+        if (connectedCount > 0)
+        {
+            return new("部分连接", AntdUI.TState.Processing, $"已连接 {connectedCount} / {totalRequired} 台相机");
+        }
+
+        var offlineDetail = totalRequired == 1
+            ? $"绑定：{singleDisplayName}"
+            : $"共 {totalRequired} 台相机未连接";
+        return new("未连接", AntdUI.TState.Error, offlineDetail);
     }
 
     public static DeviceStatusSnapshot EvaluatePlcStatus(
         RuntimePackage? package,
         IExecutionResourceProfileResolver? profileResolver,
-        ICommunicationLifecycleCoordinator? lifecycleCoordinator)
+        ICommunicationLifecycleCoordinator? lifecycleCoordinator,
+        AppConfig? localConfig = null)
     {
         if (package?.Flow == null)
         {
             return new("未评估", AntdUI.TState.Default, "加载运行包后显示 PLC 连接情况");
         }
 
+        var requirements = RuntimeDevicePreflightEvaluator.GetOrExtractRequirements(package);
         var plcOperators = StationUiCapabilityResolver.EnumerateEnabledPlcOperators(package.Flow);
-        if (plcOperators.Count == 0)
+        if (requirements.RequiredPlcProfiles.Count == 0 && plcOperators.Count == 0)
         {
             return new("未使用", AntdUI.TState.Default, "当前流程未包含启用的 PLC 算子");
+        }
+
+        if (requirements.RequiredPlcProfiles.Count > 0)
+        {
+            RuntimeDevicePreflightResult? preflight = null;
+            if (localConfig != null)
+            {
+                preflight = RuntimeDevicePreflightEvaluator.EvaluatePlc(requirements, localConfig);
+            }
+            else if (profileResolver != null)
+            {
+                preflight = RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, profileResolver);
+            }
+
+            if (preflight is { IsReady: false })
+            {
+                var statusText = preflight.Issues.All(issue =>
+                    issue.Code is "PLC_PROFILE_ID_MISSING" or "PLC_PROFILE_NOT_FOUND")
+                    ? "未配置"
+                    : "预检缺失";
+                return new(
+                    statusText,
+                    AntdUI.TState.Warn,
+                    RuntimeDevicePreflightEvaluator.FormatCompactSummary(preflight));
+            }
         }
 
         var snapshot = GetCombinedPlcConnectionStates(lifecycleCoordinator);
@@ -94,7 +157,7 @@ internal static class StationStatusEvaluator
 
         if (referencedKeys.Count == 0)
         {
-            return new("未配置", AntdUI.TState.Warn, $"含 {plcOperators.Count} 个 PLC 算子，Profile 未配置");
+            return new("未配置", AntdUI.TState.Warn, $"含 {Math.Max(plcOperators.Count, requirements.RequiredPlcProfiles.Count)} 个 PLC 依赖，Profile 未配置");
         }
 
         var onlineCount = 0;
@@ -140,7 +203,33 @@ internal static class StationStatusEvaluator
         return new("已连接", AntdUI.TState.Success, $"在线 {onlineCount} / 总计 {referencedKeys.Count}");
     }
 
-    public static (string Name, Color NameColor, string Detail) EvaluatePackageSummary(RuntimePackage? package)
+    public static DeviceStatusSnapshot EvaluateDevicePreflight(RuntimePackage? package, AppConfig? localConfig)
+    {
+        if (package?.Flow == null)
+        {
+            return new("未评估", AntdUI.TState.Default, "加载运行包后执行设备与点位预检");
+        }
+
+        if (localConfig == null)
+        {
+            return new("未配置", AntdUI.TState.Warn, "本地设备配置尚未加载，无法执行预检");
+        }
+
+        var result = RuntimeDevicePreflightEvaluator.Evaluate(package, localConfig);
+        if (result.IsReady)
+        {
+            return new("预检通过", AntdUI.TState.Success, "所需相机、PLC 与 TCP 权限已就绪");
+        }
+
+        return new(
+            $"缺失 {result.Issues.Count} 项",
+            AntdUI.TState.Warn,
+            RuntimeDevicePreflightEvaluator.FormatCompactSummary(result));
+    }
+
+    public static (string Name, Color NameColor, string Detail) EvaluatePackageSummary(
+        RuntimePackage? package,
+        AppConfig? localConfig = null)
     {
         if (package?.Flow == null)
         {
@@ -156,6 +245,15 @@ internal static class StationStatusEvaluator
         var shortFlowHash = flowHash[..Math.Min(10, flowHash.Length)];
         var detail = $"流程：{flowName} · 算子 {flow.Operators.Count} / 连线 {flow.Connections.Count}" +
             $"{Environment.NewLine}Hash：{shortFlowHash}";
+
+        if (localConfig != null)
+        {
+            var preflight = RuntimeDevicePreflightEvaluator.Evaluate(package, localConfig);
+            if (!preflight.IsReady)
+            {
+                detail += $"{Environment.NewLine}预检缺失({preflight.Issues.Count})：{RuntimeDevicePreflightEvaluator.FormatCompactSummary(preflight)}";
+            }
+        }
 
         return (package.Manifest.PackageName, StationTheme.TextPrimary, detail);
     }

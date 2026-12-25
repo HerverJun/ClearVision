@@ -1,6 +1,12 @@
 import type { AgentV2Attachment, AgentV2Turn } from '@/types/agentV2';
 import type { ProjectFlowData } from '@/types/studio';
 
+export {
+  analyzeFlowHardwareDiff,
+  preservePrimaryCameraBindingInFlow,
+  type FlowHardwareDiffResult,
+} from '@/lib/agentV2ApplyGuard';
+
 export interface AgentV2UnavailabilityBanner {
   title: string;
   detail: string;

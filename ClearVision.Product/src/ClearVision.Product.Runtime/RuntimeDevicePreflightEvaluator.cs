@@ -1,0 +1,1156 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using ClearVision.Product.Application.DTOs;
+using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Services;
+using ClearVision.Product.Runtime.Abstractions;
+
+namespace ClearVision.Product.Runtime;
+
+/// <summary>
+/// Pure-managed extractor and evaluator for logical camera, PLC and TCP profile
+/// requirements declared in a RuntimePackage against local Station AppConfig.
+/// </summary>
+public static class RuntimeDevicePreflightEvaluator
+{
+    private const int MaxSubGraphDepth = NestedExecutionFlowCatalog.MaximumNestingDepth;
+
+    private static readonly JsonSerializerOptions FallbackSubGraphJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: true) }
+    };
+
+    /// <summary>
+    /// Extracts logical device and communication requirements from all enabled operators
+    /// in the flow, including nested ForEach subgraphs. Contains no secrets or physical endpoints.
+    /// </summary>
+    public static RuntimeStationProfileRequirements ExtractRequirements(
+        OperatorFlowDto flow,
+        string? packageId = null,
+        string? flowHash = null)
+    {
+        ArgumentNullException.ThrowIfNull(flow);
+
+        var requirements = new RuntimeStationProfileRequirements
+        {
+            SchemaVersion = 1,
+            PackageId = (packageId ?? string.Empty).Trim(),
+            FlowHash = (flowHash ?? string.Empty).Trim()
+        };
+
+        var enabledOperators = EnumerateEnabledOperators(flow);
+        var cameraMap = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var plcMap = new Dictionary<(string ProfileId, string Protocol), Dictionary<(string Address, string FunctionCode), RuntimeRequiredPlcBinding>>(
+            new ProfileProtocolKeyComparer());
+        var tcpMap = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var op in enabledOperators)
+        {
+            var type = OperatorTypeAliasResolver.Resolve(op.Type);
+            switch (type)
+            {
+                case OperatorType.ImageAcquisition:
+                    CollectCameraRequirement(op, cameraMap);
+                    break;
+                case OperatorType.SiemensS7Communication:
+                    CollectStandardPlcRequirement(op, ExecutionPlcProtocols.SiemensS7, plcMap);
+                    break;
+                case OperatorType.MitsubishiMcCommunication:
+                    CollectStandardPlcRequirement(op, ExecutionPlcProtocols.MitsubishiMc, plcMap);
+                    break;
+                case OperatorType.OmronFinsCommunication:
+                    CollectStandardPlcRequirement(op, ExecutionPlcProtocols.OmronFins, plcMap);
+                    break;
+                case OperatorType.ModbusCommunication:
+                    CollectModbusRequirement(op, plcMap);
+                    break;
+                case OperatorType.TcpCommunication:
+                    CollectTcpRequirement(op, tcpMap);
+                    break;
+            }
+        }
+
+        requirements.RequiredCameras = cameraMap
+            .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => new RuntimeRequiredCamera
+            {
+                CameraId = pair.Key,
+                NodeNames = pair.Value
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList()
+            })
+            .ToList();
+
+        requirements.RequiredPlcProfiles = plcMap
+            .OrderBy(pair => pair.Key.ProfileId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(pair => pair.Key.Protocol, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => new RuntimeRequiredPlcProfile
+            {
+                ProfileId = pair.Key.ProfileId,
+                Protocol = pair.Key.Protocol,
+                RequiredBindings = pair.Value.Values
+                    .OrderBy(binding => binding.Address, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(binding => binding.FunctionCode, StringComparer.OrdinalIgnoreCase)
+                    .ToList()
+            })
+            .ToList();
+
+        requirements.RequiredTcpProfiles = tcpMap
+            .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => new RuntimeRequiredTcpProfile
+            {
+                ProfileId = pair.Key,
+                RequiredOperations = pair.Value
+                    .OrderBy(opName => opName, StringComparer.OrdinalIgnoreCase)
+                    .ToList()
+            })
+            .ToList();
+
+        return requirements;
+    }
+
+    /// <summary>
+    /// Returns the package's persisted DeviceRequirements when present, or falls back
+    /// to extracting requirements live from PackageFlow / Flow for backward compatibility.
+    /// </summary>
+    public static RuntimeStationProfileRequirements GetOrExtractRequirements(RuntimePackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        if (package.DeviceRequirements != null)
+        {
+            return package.DeviceRequirements;
+        }
+
+        var sourceFlow = package.PackageFlow ?? package.Flow;
+        return ExtractRequirements(sourceFlow, package.Manifest?.PackageId, package.Manifest?.FlowHash);
+    }
+
+    /// <summary>
+    /// Evaluates a loaded RuntimePackage against local AppConfig, with automatic fallback
+    /// extraction when loading legacy packages without persisted requirements.
+    /// </summary>
+    public static RuntimeDevicePreflightResult Evaluate(RuntimePackage package, AppConfig localConfig)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentNullException.ThrowIfNull(localConfig);
+        return Evaluate(GetOrExtractRequirements(package), localConfig);
+    }
+
+    /// <summary>
+    /// Evaluates logical device and point requirements against local Station AppConfig.
+    /// Does not mutate localConfig.
+    /// </summary>
+    public static RuntimeDevicePreflightResult Evaluate(
+        RuntimeStationProfileRequirements requirements,
+        AppConfig localConfig)
+    {
+        ArgumentNullException.ThrowIfNull(requirements);
+        ArgumentNullException.ThrowIfNull(localConfig);
+
+        var issues = new List<RuntimeDevicePreflightIssue>();
+        EvaluateCamerasCore(requirements.RequiredCameras, localConfig.Cameras, issues);
+        EvaluatePlcCore(requirements.RequiredPlcProfiles, localConfig.ExecutionResources?.PlcProfiles, issues);
+        EvaluateTcpCore(requirements.RequiredTcpProfiles, localConfig.ExecutionResources?.TcpProfiles, issues);
+
+        return issues.Count == 0
+            ? RuntimeDevicePreflightResult.Ready
+            : new RuntimeDevicePreflightResult(false, issues);
+    }
+
+    public static RuntimeDevicePreflightResult EvaluateCameras(
+        RuntimeStationProfileRequirements requirements,
+        IEnumerable<CameraBindingConfig>? localCameras)
+    {
+        ArgumentNullException.ThrowIfNull(requirements);
+        var issues = new List<RuntimeDevicePreflightIssue>();
+        EvaluateCamerasCore(requirements.RequiredCameras, localCameras, issues);
+        return issues.Count == 0
+            ? RuntimeDevicePreflightResult.Ready
+            : new RuntimeDevicePreflightResult(false, issues);
+    }
+
+    public static RuntimeDevicePreflightResult EvaluatePlc(
+        RuntimeStationProfileRequirements requirements,
+        AppConfig localConfig)
+    {
+        ArgumentNullException.ThrowIfNull(requirements);
+        ArgumentNullException.ThrowIfNull(localConfig);
+        var issues = new List<RuntimeDevicePreflightIssue>();
+        EvaluatePlcCore(requirements.RequiredPlcProfiles, localConfig.ExecutionResources?.PlcProfiles, issues);
+        return issues.Count == 0
+            ? RuntimeDevicePreflightResult.Ready
+            : new RuntimeDevicePreflightResult(false, issues);
+    }
+
+    /// <summary>
+    /// Evaluates PLC requirements using an IExecutionResourceProfileResolver when callers
+    /// do not hold a direct AppConfig snapshot.
+    /// </summary>
+    public static RuntimeDevicePreflightResult EvaluatePlcWithResolver(
+        RuntimeStationProfileRequirements requirements,
+        IExecutionResourceProfileResolver profileResolver)
+    {
+        ArgumentNullException.ThrowIfNull(requirements);
+        ArgumentNullException.ThrowIfNull(profileResolver);
+
+        var issues = new List<RuntimeDevicePreflightIssue>();
+        foreach (var requiredProfile in requirements.RequiredPlcProfiles ?? [])
+        {
+            var profileId = (requiredProfile.ProfileId ?? string.Empty).Trim();
+            var expectedProtocol = NormalizePlcProtocolOrOriginal(requiredProfile.Protocol);
+            if (string.IsNullOrWhiteSpace(profileId))
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "PLC",
+                    expectedProtocol,
+                    "PLC_PROFILE_ID_MISSING",
+                    $"流程中的 {expectedProtocol} PLC 算子未指定 ProfileId。"));
+                continue;
+            }
+
+            var endpointResolution = profileResolver.ResolvePlcEndpoint(profileId);
+            if (!endpointResolution.Resolved || endpointResolution.Resource == null)
+            {
+                issues.Add(MapPlcResolverFailure(profileId, string.Empty, endpointResolution.Code, endpointResolution.Message));
+                continue;
+            }
+
+            if (TryNormalizePlcProtocol(expectedProtocol, out var normalizedExpected) &&
+                TryNormalizePlcProtocol(endpointResolution.Resource.Protocol, out var normalizedActual) &&
+                !string.Equals(normalizedActual, normalizedExpected, StringComparison.Ordinal))
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "PLC",
+                    profileId,
+                    "PLC_PROTOCOL_MISMATCH",
+                    $"PLC Profile '{profileId}' 协议为 {normalizedActual}，但流程要求 {normalizedExpected}。"));
+                continue;
+            }
+
+            foreach (var binding in requiredProfile.RequiredBindings ?? [])
+            {
+                var address = (binding.Address ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(address))
+                {
+                    issues.Add(new RuntimeDevicePreflightIssue(
+                        "PLC",
+                        profileId,
+                        "PLC_ADDRESS_MISSING",
+                        $"PLC Profile '{profileId}' 存在未配置地址的算子引用。"));
+                    continue;
+                }
+
+                if (string.Equals(expectedProtocol, ExecutionPlcProtocols.ModbusTcp, StringComparison.OrdinalIgnoreCase))
+                {
+                    var fc = (binding.FunctionCode ?? string.Empty).Trim();
+                    var resolution = profileResolver.ResolvePlc(
+                        profileId,
+                        new PlcExecutionResourceRequest(ExecutionPlcProtocols.ModbusTcp, address, fc));
+                    if (!resolution.Resolved)
+                    {
+                        issues.Add(MapPlcResolverFailure(profileId, address, resolution.Code, resolution.Message, fc));
+                    }
+
+                    continue;
+                }
+
+                var (needRead, needWrite) = ResolveReadWriteDemand(binding);
+                if (needRead)
+                {
+                    var readResolution = profileResolver.ResolvePlc(
+                        profileId,
+                        new PlcExecutionResourceRequest(expectedProtocol, address, "Read"));
+                    if (!readResolution.Resolved)
+                    {
+                        issues.Add(MapPlcResolverFailure(profileId, address, readResolution.Code, readResolution.Message, "Read"));
+                        if (IsProfileLevelFailureCode(readResolution.Code) ||
+                            string.Equals(readResolution.Code, "RESOURCE_PLC_ADDRESS_NOT_AUTHORIZED", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+                    }
+                }
+
+                if (needWrite)
+                {
+                    var writeResolution = profileResolver.ResolvePlc(
+                        profileId,
+                        new PlcExecutionResourceRequest(expectedProtocol, address, "Write"));
+                    if (!writeResolution.Resolved)
+                    {
+                        issues.Add(MapPlcResolverFailure(profileId, address, writeResolution.Code, writeResolution.Message, "Write"));
+                    }
+                }
+            }
+        }
+
+        return issues.Count == 0
+            ? RuntimeDevicePreflightResult.Ready
+            : new RuntimeDevicePreflightResult(false, issues);
+    }
+
+    public static string FormatCompactSummary(RuntimeDevicePreflightResult result, int maxItems = 2)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        if (result.IsReady || result.Issues.Count == 0)
+        {
+            return "全部设备与点位预检通过";
+        }
+
+        var takeCount = Math.Max(1, maxItems);
+        var head = string.Join("；", result.Issues.Take(takeCount).Select(issue => issue.Message));
+        return result.Issues.Count > takeCount
+            ? $"{head} 等 {result.Issues.Count} 项"
+            : head;
+    }
+
+    private static void EvaluateCamerasCore(
+        IEnumerable<RuntimeRequiredCamera>? requiredCameras,
+        IEnumerable<CameraBindingConfig>? localCameras,
+        List<RuntimeDevicePreflightIssue> issues)
+    {
+        var configuredCameras = (localCameras ?? [])
+            .OfType<CameraBindingConfig>()
+            .ToList();
+
+        foreach (var required in requiredCameras ?? [])
+        {
+            var cameraId = (required.CameraId ?? string.Empty).Trim();
+            var nodeHint = required.NodeNames is { Count: > 0 }
+                ? $"（节点：{string.Join("、", required.NodeNames)}）"
+                : string.Empty;
+
+            if (string.IsNullOrWhiteSpace(cameraId))
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "Camera",
+                    "(unspecified)",
+                    "CAMERA_ID_MISSING",
+                    $"相机采图节点未指定 CameraId{nodeHint}。"));
+                continue;
+            }
+
+            var matches = configuredCameras
+                .Where(cam => string.Equals((cam.Id ?? string.Empty).Trim(), cameraId, StringComparison.OrdinalIgnoreCase))
+                .Take(2)
+                .ToArray();
+
+            if (matches.Length == 0)
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "Camera",
+                    cameraId,
+                    "CAMERA_NOT_FOUND",
+                    $"缺少本地相机绑定 '{cameraId}'{nodeHint}。"));
+                continue;
+            }
+
+            if (matches.Length > 1)
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "Camera",
+                    cameraId,
+                    "CAMERA_AMBIGUOUS",
+                    $"本地相机绑定 '{cameraId}' 存在重复配置。"));
+                continue;
+            }
+
+            var camera = matches[0];
+            if (!camera.IsEnabled)
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "Camera",
+                    cameraId,
+                    "CAMERA_DISABLED",
+                    $"相机绑定 '{cameraId}' 已被禁用。"));
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(camera.SerialNumber))
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "Camera",
+                    cameraId,
+                    "CAMERA_SERIAL_MISSING",
+                    $"相机绑定 '{cameraId}' 尚未绑定物理序列号 (SerialNumber)。"));
+            }
+        }
+    }
+
+    private static void EvaluatePlcCore(
+        IEnumerable<RuntimeRequiredPlcProfile>? requiredPlcProfiles,
+        IEnumerable<PlcExecutionResourceProfile>? localPlcProfiles,
+        List<RuntimeDevicePreflightIssue> issues)
+    {
+        var configuredProfiles = (localPlcProfiles ?? [])
+            .OfType<PlcExecutionResourceProfile>()
+            .ToList();
+
+        foreach (var required in requiredPlcProfiles ?? [])
+        {
+            var profileId = (required.ProfileId ?? string.Empty).Trim();
+            var expectedRawProtocol = (required.Protocol ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(profileId))
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "PLC",
+                    string.IsNullOrWhiteSpace(expectedRawProtocol) ? "(unspecified)" : expectedRawProtocol,
+                    "PLC_PROFILE_ID_MISSING",
+                    "流程中的 PLC 算子未指定 ProfileId。"));
+                continue;
+            }
+
+            var matches = configuredProfiles
+                .Where(profile => string.Equals((profile.Id ?? string.Empty).Trim(), profileId, StringComparison.OrdinalIgnoreCase))
+                .Take(2)
+                .ToArray();
+
+            if (matches.Length == 0)
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "PLC",
+                    profileId,
+                    "PLC_PROFILE_NOT_FOUND",
+                    $"缺少本地 PLC Profile '{profileId}'。"));
+                continue;
+            }
+
+            if (matches.Length > 1)
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "PLC",
+                    profileId,
+                    "PLC_PROFILE_AMBIGUOUS",
+                    $"本地 PLC Profile '{profileId}' 存在重复配置。"));
+                continue;
+            }
+
+            var profile = matches[0];
+            if (!profile.Enabled)
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "PLC",
+                    profileId,
+                    "PLC_PROFILE_DISABLED",
+                    $"PLC Profile '{profileId}' 已被禁用。"));
+                continue;
+            }
+
+            if (!TryNormalizePlcProtocol(expectedRawProtocol, out var expectedProtocol))
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "PLC",
+                    profileId,
+                    "PLC_PROTOCOL_INVALID",
+                    $"流程声明了不受支持的 PLC 协议 '{expectedRawProtocol}'。"));
+                continue;
+            }
+
+            if (!TryNormalizePlcProtocol(profile.Protocol, out var actualProtocol) ||
+                !string.Equals(actualProtocol, expectedProtocol, StringComparison.Ordinal))
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "PLC",
+                    profileId,
+                    "PLC_PROTOCOL_MISMATCH",
+                    $"PLC Profile '{profileId}' 协议为 '{profile.Protocol}'，与流程要求的 '{expectedProtocol}' 不匹配。"));
+                continue;
+            }
+
+            var configuredBindings = (profile.Bindings ?? [])
+                .OfType<PlcExecutionResourceBinding>()
+                .ToList();
+
+            foreach (var requiredBinding in required.RequiredBindings ?? [])
+            {
+                EvaluatePlcBinding(profileId, expectedProtocol, requiredBinding, configuredBindings, issues);
+            }
+        }
+    }
+
+    private static void EvaluatePlcBinding(
+        string profileId,
+        string protocol,
+        RuntimeRequiredPlcBinding requiredBinding,
+        IReadOnlyList<PlcExecutionResourceBinding> configuredBindings,
+        List<RuntimeDevicePreflightIssue> issues)
+    {
+        var address = (requiredBinding.Address ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(address))
+        {
+            issues.Add(new RuntimeDevicePreflightIssue(
+                "PLC",
+                profileId,
+                "PLC_ADDRESS_MISSING",
+                $"PLC Profile '{profileId}' 存在未配置点位地址的算子引用。"));
+            return;
+        }
+
+        var bindingMatches = configuredBindings
+            .Where(binding => BindingAddressMatches(binding.Address, address, protocol))
+            .Take(2)
+            .ToArray();
+
+        var resourceKey = $"{profileId}:{address}";
+        if (bindingMatches.Length == 0)
+        {
+            issues.Add(new RuntimeDevicePreflightIssue(
+                "PLC",
+                resourceKey,
+                "PLC_ADDRESS_NOT_ALLOWED",
+                $"PLC Profile '{profileId}' 白名单缺少点位 '{address}'。"));
+            return;
+        }
+
+        if (bindingMatches.Length > 1)
+        {
+            issues.Add(new RuntimeDevicePreflightIssue(
+                "PLC",
+                resourceKey,
+                "PLC_ADDRESS_AMBIGUOUS",
+                $"PLC Profile '{profileId}' 中点位 '{address}' 存在重复定义。"));
+            return;
+        }
+
+        var configured = bindingMatches[0];
+        var (needRead, needWrite) = ResolveReadWriteDemand(requiredBinding);
+
+        if (protocol == ExecutionPlcProtocols.ModbusTcp)
+        {
+            var rawFc = (requiredBinding.FunctionCode ?? string.Empty).Trim();
+            if (!TryNormalizeModbusFunction(rawFc, out var normalizedFc))
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "PLC",
+                    resourceKey,
+                    "PLC_FUNCTION_CODE_INVALID",
+                    $"Modbus 点位 '{profileId}:{address}' 指定了无效功能码 '{rawFc}'。"));
+            }
+            else
+            {
+                var isWriteFc = IsModbusWrite(normalizedFc);
+                if (!needRead && !needWrite)
+                {
+                    needWrite = isWriteFc;
+                    needRead = !isWriteFc;
+                }
+
+                var allowedCodes = configured.AllowedFunctionCodes ?? [];
+                var fcAllowed = allowedCodes.Any(code =>
+                    TryNormalizeModbusFunction(code, out var normalizedAllowed)
+                        ? string.Equals(normalizedAllowed, normalizedFc, StringComparison.Ordinal)
+                        : string.Equals(code?.Trim(), normalizedFc, StringComparison.OrdinalIgnoreCase));
+                if (!fcAllowed)
+                {
+                    issues.Add(new RuntimeDevicePreflightIssue(
+                        "PLC",
+                        resourceKey,
+                        "PLC_FUNCTION_CODE_NOT_ALLOWED",
+                        $"Modbus 点位 '{profileId}:{address}' 未授权功能码 '{normalizedFc}'。"));
+                }
+            }
+        }
+
+        if (needRead && !configured.CanRead)
+        {
+            issues.Add(new RuntimeDevicePreflightIssue(
+                "PLC",
+                resourceKey,
+                "PLC_READ_NOT_ALLOWED",
+                $"PLC 点位 '{profileId}:{address}' 未开启读权限 (CanRead)。"));
+        }
+
+        if (needWrite && !configured.CanWrite)
+        {
+            issues.Add(new RuntimeDevicePreflightIssue(
+                "PLC",
+                resourceKey,
+                "PLC_WRITE_NOT_ALLOWED",
+                $"PLC 点位 '{profileId}:{address}' 未开启写权限 (CanWrite)。"));
+        }
+    }
+
+    private static void EvaluateTcpCore(
+        IEnumerable<RuntimeRequiredTcpProfile>? requiredTcpProfiles,
+        IEnumerable<TcpCommunicationProfile>? localTcpProfiles,
+        List<RuntimeDevicePreflightIssue> issues)
+    {
+        var configuredProfiles = (localTcpProfiles ?? [])
+            .OfType<TcpCommunicationProfile>()
+            .ToList();
+
+        foreach (var required in requiredTcpProfiles ?? [])
+        {
+            var profileId = (required.ProfileId ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(profileId))
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "TCP",
+                    "(unspecified)",
+                    "TCP_PROFILE_ID_MISSING",
+                    "流程中的 TCP 通信算子未指定 ProfileId。"));
+                continue;
+            }
+
+            var matches = configuredProfiles
+                .Where(profile => string.Equals((profile.Id ?? string.Empty).Trim(), profileId, StringComparison.OrdinalIgnoreCase))
+                .Take(2)
+                .ToArray();
+
+            if (matches.Length == 0)
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "TCP",
+                    profileId,
+                    "TCP_PROFILE_NOT_FOUND",
+                    $"缺少本地 TCP Profile '{profileId}'。"));
+                continue;
+            }
+
+            if (matches.Length > 1)
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "TCP",
+                    profileId,
+                    "TCP_PROFILE_AMBIGUOUS",
+                    $"本地 TCP Profile '{profileId}' 存在重复配置。"));
+                continue;
+            }
+
+            var profile = matches[0];
+            if (!profile.Enabled)
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "TCP",
+                    profileId,
+                    "TCP_PROFILE_DISABLED",
+                    $"TCP Profile '{profileId}' 已被禁用。"));
+                continue;
+            }
+
+            foreach (var operation in required.RequiredOperations ?? [])
+            {
+                var trimmedOperation = (operation ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(trimmedOperation))
+                {
+                    continue;
+                }
+
+                if (!profile.IsOperationAllowed(trimmedOperation))
+                {
+                    issues.Add(new RuntimeDevicePreflightIssue(
+                        "TCP",
+                        $"{profileId}:{trimmedOperation}",
+                        "TCP_OPERATION_NOT_ALLOWED",
+                        $"TCP Profile '{profileId}' 未授权操作 '{trimmedOperation}'。"));
+                }
+            }
+        }
+    }
+
+    private static void CollectCameraRequirement(
+        OperatorScanItem op,
+        Dictionary<string, List<string>> cameraMap)
+    {
+        var rawSourceType = op.GetParameterString("SourceType", "sourceType");
+        var sourceType = NormalizeOptionValue(rawSourceType, "File");
+        if (!string.Equals(sourceType, "Camera", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var cameraId = op.GetParameterString("CameraId", "CameraBindingId", "cameraId") ?? string.Empty;
+        if (!cameraMap.TryGetValue(cameraId, out var nodeNames))
+        {
+            nodeNames = [];
+            cameraMap[cameraId] = nodeNames;
+        }
+
+        nodeNames.Add(op.DisplayName);
+    }
+
+    private static void CollectStandardPlcRequirement(
+        OperatorScanItem op,
+        string protocol,
+        Dictionary<(string ProfileId, string Protocol), Dictionary<(string Address, string FunctionCode), RuntimeRequiredPlcBinding>> plcMap)
+    {
+        var profileId = op.GetParameterString("ProfileId") ?? string.Empty;
+        var address = op.GetParameterString("Address") ?? string.Empty;
+        var rawOperation = NormalizeOptionValue(op.GetParameterString("Operation"), "Read");
+        var normalizedOperation = rawOperation.ToUpperInvariant() switch
+        {
+            "READ" => "Read",
+            "WRITE" => "Write",
+            _ => rawOperation
+        };
+
+        var needRead = string.Equals(normalizedOperation, "Read", StringComparison.OrdinalIgnoreCase);
+        var needWrite = string.Equals(normalizedOperation, "Write", StringComparison.OrdinalIgnoreCase);
+
+        AddPlcBindingRequirement(
+            plcMap,
+            profileId,
+            protocol,
+            address,
+            normalizedOperation,
+            needRead,
+            needWrite,
+            functionCode: string.Empty);
+    }
+
+    private static void CollectModbusRequirement(
+        OperatorScanItem op,
+        Dictionary<(string ProfileId, string Protocol), Dictionary<(string Address, string FunctionCode), RuntimeRequiredPlcBinding>> plcMap)
+    {
+        var rawProtocol = NormalizeOptionValue(op.GetParameterString("Protocol"), string.Empty);
+        if (string.Equals(rawProtocol, "RTU", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var profileId = op.GetParameterString("ProfileId") ?? string.Empty;
+        var address = NormalizeModbusAddress(op.GetParameterString("RegisterAddress", "Address"));
+        var rawFunctionCode = NormalizeOptionValue(op.GetParameterString("FunctionCode"), "ReadHolding");
+        var functionCode = TryNormalizeModbusFunction(rawFunctionCode, out var normalizedFc)
+            ? normalizedFc
+            : rawFunctionCode;
+
+        var needWrite = TryNormalizeModbusFunction(functionCode, out var validFc) && IsModbusWrite(validFc);
+        var needRead = TryNormalizeModbusFunction(functionCode, out validFc) && !IsModbusWrite(validFc);
+        var operation = needWrite ? "Write" : needRead ? "Read" : rawFunctionCode;
+
+        AddPlcBindingRequirement(
+            plcMap,
+            profileId,
+            ExecutionPlcProtocols.ModbusTcp,
+            address,
+            operation,
+            needRead,
+            needWrite,
+            functionCode);
+    }
+
+    private static void CollectTcpRequirement(
+        OperatorScanItem op,
+        Dictionary<string, HashSet<string>> tcpMap)
+    {
+        var profileId = op.GetParameterString("ProfileId") ?? string.Empty;
+        var rawOperation = NormalizeOptionValue(
+            op.GetParameterString("Operation"),
+            TcpCommunicationProfile.OperationSendAndReceive);
+        var operation = TcpCommunicationProfile.TryNormalizeOperation(rawOperation, out var normalized)
+            ? normalized
+            : rawOperation;
+
+        if (!tcpMap.TryGetValue(profileId, out var operations))
+        {
+            operations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            tcpMap[profileId] = operations;
+        }
+
+        if (!string.IsNullOrWhiteSpace(operation))
+        {
+            operations.Add(operation);
+        }
+    }
+
+    private static void AddPlcBindingRequirement(
+        Dictionary<(string ProfileId, string Protocol), Dictionary<(string Address, string FunctionCode), RuntimeRequiredPlcBinding>> plcMap,
+        string profileId,
+        string protocol,
+        string address,
+        string operation,
+        bool needRead,
+        bool needWrite,
+        string functionCode)
+    {
+        var profileKey = (profileId, protocol);
+        if (!plcMap.TryGetValue(profileKey, out var bindings))
+        {
+            bindings = new Dictionary<(string Address, string FunctionCode), RuntimeRequiredPlcBinding>(
+                new AddressFunctionKeyComparer());
+            plcMap[profileKey] = bindings;
+        }
+
+        var bindingKey = (address, functionCode);
+        if (bindings.TryGetValue(bindingKey, out var existing))
+        {
+            existing.NeedRead |= needRead;
+            existing.NeedWrite |= needWrite;
+            existing.Operation = FormatCombinedOperation(existing.NeedRead, existing.NeedWrite, existing.Operation);
+        }
+        else
+        {
+            bindings[bindingKey] = new RuntimeRequiredPlcBinding
+            {
+                Address = address,
+                Operation = FormatCombinedOperation(needRead, needWrite, operation),
+                NeedRead = needRead,
+                NeedWrite = needWrite,
+                FunctionCode = functionCode
+            };
+        }
+    }
+
+    private static string FormatCombinedOperation(bool needRead, bool needWrite, string fallback)
+    {
+        if (needRead && needWrite)
+        {
+            return "ReadWrite";
+        }
+
+        if (needRead)
+        {
+            return "Read";
+        }
+
+        if (needWrite)
+        {
+            return "Write";
+        }
+
+        return fallback;
+    }
+
+    private static (bool NeedRead, bool NeedWrite) ResolveReadWriteDemand(RuntimeRequiredPlcBinding binding)
+    {
+        var needRead = binding.NeedRead;
+        var needWrite = binding.NeedWrite;
+        if (!needRead && !needWrite && !string.IsNullOrWhiteSpace(binding.Operation))
+        {
+            switch (binding.Operation.Trim().ToUpperInvariant())
+            {
+                case "READ":
+                    needRead = true;
+                    break;
+                case "WRITE":
+                    needWrite = true;
+                    break;
+                case "READWRITE":
+                    needRead = true;
+                    needWrite = true;
+                    break;
+            }
+        }
+
+        return (needRead, needWrite);
+    }
+
+    private static List<OperatorScanItem> EnumerateEnabledOperators(OperatorFlowDto flow)
+    {
+        try
+        {
+            var entityFlow = flow.ToEntity();
+            return NestedExecutionFlowCatalog.EnumerateEnabledOperators(entityFlow)
+                .Select(OperatorScanItem.FromEntity)
+                .ToList();
+        }
+        catch
+        {
+            var fallback = new List<OperatorScanItem>();
+            CollectEnabledOperatorsFromDto(flow, 0, fallback);
+            return fallback;
+        }
+    }
+
+    private static void CollectEnabledOperatorsFromDto(OperatorFlowDto flow, int depth, List<OperatorScanItem> output)
+    {
+        if (depth > MaxSubGraphDepth || flow.Operators == null)
+        {
+            return;
+        }
+
+        foreach (var op in flow.Operators)
+        {
+            if (op == null || !op.IsEnabled)
+            {
+                continue;
+            }
+
+            output.Add(OperatorScanItem.FromDto(op));
+            if (OperatorTypeAliasResolver.Resolve(op.Type) == OperatorType.ForEach &&
+                TryParseSubGraphDto(op, out var subGraph) &&
+                subGraph != null)
+            {
+                CollectEnabledOperatorsFromDto(subGraph, depth + 1, output);
+            }
+        }
+    }
+
+    private static bool TryParseSubGraphDto(OperatorDto forEachOperator, out OperatorFlowDto? subGraph)
+    {
+        subGraph = null;
+        var param = forEachOperator.Parameters?.FirstOrDefault(item =>
+            string.Equals(item.Name, "SubGraph", StringComparison.OrdinalIgnoreCase));
+        var raw = param?.Value ?? param?.DefaultValue;
+        if (raw == null)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (raw is OperatorFlowDto direct)
+            {
+                subGraph = direct;
+                return true;
+            }
+
+            if (raw is string text && !string.IsNullOrWhiteSpace(text))
+            {
+                subGraph = JsonSerializer.Deserialize<OperatorFlowDto>(text, FallbackSubGraphJsonOptions);
+                return subGraph != null;
+            }
+
+            if (raw is JsonElement element)
+            {
+                if (element.ValueKind == JsonValueKind.String)
+                {
+                    var nested = element.GetString();
+                    if (!string.IsNullOrWhiteSpace(nested))
+                    {
+                        subGraph = JsonSerializer.Deserialize<OperatorFlowDto>(nested, FallbackSubGraphJsonOptions);
+                        return subGraph != null;
+                    }
+                }
+                else if (element.ValueKind == JsonValueKind.Object)
+                {
+                    subGraph = element.Deserialize<OperatorFlowDto>(FallbackSubGraphJsonOptions);
+                    return subGraph != null;
+                }
+            }
+        }
+        catch
+        {
+            return false;
+        }
+
+        return false;
+    }
+
+    private static RuntimeDevicePreflightIssue MapPlcResolverFailure(
+        string profileId,
+        string address,
+        string resolverCode,
+        string resolverMessage,
+        string? operationOrFunctionCode = null)
+    {
+        var resourceId = string.IsNullOrWhiteSpace(address) ? profileId : $"{profileId}:{address}";
+        return (resolverCode ?? string.Empty).Trim().ToUpperInvariant() switch
+        {
+            "RESOURCE_PLC_PROFILE_NOT_FOUND" => new("PLC", profileId, "PLC_PROFILE_NOT_FOUND", $"缺少本地 PLC Profile '{profileId}'。"),
+            "RESOURCE_PLC_PROFILE_AMBIGUOUS" => new("PLC", profileId, "PLC_PROFILE_AMBIGUOUS", $"本地 PLC Profile '{profileId}' 存在重复配置。"),
+            "RESOURCE_PLC_PROFILE_DISABLED" => new("PLC", profileId, "PLC_PROFILE_DISABLED", $"PLC Profile '{profileId}' 已被禁用。"),
+            "RESOURCE_PLC_PROTOCOL_MISMATCH" => new("PLC", profileId, "PLC_PROTOCOL_MISMATCH", $"PLC Profile '{profileId}' 协议不匹配。"),
+            "RESOURCE_PLC_PROTOCOL_INVALID" => new("PLC", profileId, "PLC_PROTOCOL_INVALID", $"PLC Profile '{profileId}' 协议无效。"),
+            "RESOURCE_PLC_PROFILE_INVALID" => new("PLC", profileId, "PLC_PROFILE_INVALID", $"PLC Profile '{profileId}' 配置不完整。"),
+            "RESOURCE_PLC_ADDRESS_NOT_AUTHORIZED" => new("PLC", resourceId, "PLC_ADDRESS_NOT_ALLOWED", $"PLC Profile '{profileId}' 白名单缺少点位 '{address}'。"),
+            "RESOURCE_PLC_ADDRESS_AMBIGUOUS" => new("PLC", resourceId, "PLC_ADDRESS_AMBIGUOUS", $"PLC Profile '{profileId}' 中点位 '{address}' 存在重复定义。"),
+            "RESOURCE_PLC_OPERATION_NOT_AUTHORIZED" => new(
+                "PLC",
+                resourceId,
+                string.Equals(operationOrFunctionCode, "Read", StringComparison.OrdinalIgnoreCase)
+                    ? "PLC_READ_NOT_ALLOWED"
+                    : string.Equals(operationOrFunctionCode, "Write", StringComparison.OrdinalIgnoreCase)
+                        ? "PLC_WRITE_NOT_ALLOWED"
+                        : "PLC_OPERATION_NOT_ALLOWED",
+                string.IsNullOrWhiteSpace(operationOrFunctionCode)
+                    ? $"PLC 点位 '{profileId}:{address}' 操作权限不足。"
+                    : $"PLC 点位 '{profileId}:{address}' 未授权 '{operationOrFunctionCode}' 操作。"),
+            _ => new(
+                "PLC",
+                resourceId,
+                string.IsNullOrWhiteSpace(resolverCode) ? "PLC_PREFLIGHT_FAILED" : resolverCode,
+                string.IsNullOrWhiteSpace(resolverMessage) ? $"PLC '{resourceId}' 预检失败。" : resolverMessage)
+        };
+    }
+
+    private static bool IsProfileLevelFailureCode(string? code)
+    {
+        return (code ?? string.Empty).Trim().ToUpperInvariant() is
+            "RESOURCE_CONFIGURATION_UNAVAILABLE" or
+            "RESOURCE_PLC_PROFILE_REQUIRED" or
+            "RESOURCE_PLC_PROFILE_NOT_FOUND" or
+            "RESOURCE_PLC_PROFILE_AMBIGUOUS" or
+            "RESOURCE_PLC_PROFILE_DISABLED" or
+            "RESOURCE_PLC_PROTOCOL_MISMATCH" or
+            "RESOURCE_PLC_PROTOCOL_INVALID" or
+            "RESOURCE_PLC_PROFILE_INVALID";
+    }
+
+    private static bool BindingAddressMatches(string? configuredAddress, string requestedAddress, string protocol)
+    {
+        if (protocol != ExecutionPlcProtocols.ModbusTcp)
+        {
+            return string.Equals(configuredAddress?.Trim(), requestedAddress.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        return int.TryParse(configuredAddress?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var configured) &&
+               int.TryParse(requestedAddress.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var requested) &&
+               configured is >= 0 and <= ushort.MaxValue &&
+               requested is >= 0 and <= ushort.MaxValue &&
+               configured == requested;
+    }
+
+    private static string NormalizeModbusAddress(string? raw)
+    {
+        var trimmed = (raw ?? string.Empty).Trim();
+        if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numeric) &&
+            numeric is >= 0 and <= ushort.MaxValue)
+        {
+            return numeric.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return trimmed;
+    }
+
+    private static string NormalizePlcProtocolOrOriginal(string? value) =>
+        TryNormalizePlcProtocol(value, out var normalized) ? normalized : (value ?? string.Empty).Trim();
+
+    private static bool TryNormalizePlcProtocol(string? value, out string protocol)
+    {
+        protocol = (value ?? string.Empty).Trim().ToUpperInvariant() switch
+        {
+            "S7" or "SIEMENSS7" => ExecutionPlcProtocols.SiemensS7,
+            "MC" or "MITSUBISHIMC" => ExecutionPlcProtocols.MitsubishiMc,
+            "FINS" or "OMRONFINS" => ExecutionPlcProtocols.OmronFins,
+            "MODBUS" or "MODBUSTCP" or "MODBUS_TCP" => ExecutionPlcProtocols.ModbusTcp,
+            _ => string.Empty
+        };
+        return protocol.Length > 0;
+    }
+
+    private static bool TryNormalizeModbusFunction(string? value, out string functionCode)
+    {
+        functionCode = (value ?? string.Empty).Trim().ToUpperInvariant() switch
+        {
+            "READCOILS" => "ReadCoils",
+            "READDISCRETEINPUTS" => "ReadDiscreteInputs",
+            "READHOLDING" => "ReadHolding",
+            "READINPUTREGISTERS" => "ReadInputRegisters",
+            "WRITESINGLE" => "WriteSingle",
+            "WRITEMULTIPLE" => "WriteMultiple",
+            _ => string.Empty
+        };
+        return functionCode.Length > 0;
+    }
+
+    private static bool IsModbusWrite(string functionCode) =>
+        functionCode.Equals("WriteSingle", StringComparison.OrdinalIgnoreCase) ||
+        functionCode.Equals("WriteMultiple", StringComparison.OrdinalIgnoreCase);
+
+    private static string NormalizeOptionValue(string? value, string fallback)
+    {
+        var trimmed = string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+        var separatorIndex = trimmed.IndexOf('|', StringComparison.Ordinal);
+        return separatorIndex >= 0 ? trimmed[..separatorIndex].Trim() : trimmed;
+    }
+
+    private static string? NormalizeScalar(object? value)
+    {
+        return value switch
+        {
+            null => null,
+            string text when string.IsNullOrWhiteSpace(text) => null,
+            string text => text.Trim(),
+            JsonElement { ValueKind: JsonValueKind.String } element when string.IsNullOrWhiteSpace(element.GetString()) => null,
+            JsonElement { ValueKind: JsonValueKind.String } element => element.GetString()?.Trim(),
+            JsonElement { ValueKind: JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False } element => element.ToString(),
+            JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } => null,
+            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture)?.Trim(),
+            _ => value.ToString()?.Trim()
+        };
+    }
+
+    private readonly struct OperatorScanItem
+    {
+        private readonly IReadOnlyList<(string Name, object? Value, object? DefaultValue)> _parameters;
+
+        private OperatorScanItem(
+            OperatorType type,
+            string displayName,
+            IReadOnlyList<(string Name, object? Value, object? DefaultValue)> parameters)
+        {
+            Type = type;
+            DisplayName = displayName;
+            _parameters = parameters;
+        }
+
+        public OperatorType Type { get; }
+
+        public string DisplayName { get; }
+
+        public static OperatorScanItem FromEntity(Operator op)
+        {
+            var displayName = string.IsNullOrWhiteSpace(op.Name) ? op.Id.ToString("N") : op.Name.Trim();
+            var parameters = op.Parameters
+                .Select(p => (p.Name, p.GetValue(), p.DefaultValue))
+                .ToArray();
+            return new OperatorScanItem(op.Type, displayName, parameters);
+        }
+
+        public static OperatorScanItem FromDto(OperatorDto op)
+        {
+            var displayName = string.IsNullOrWhiteSpace(op.Name) ? op.Id.ToString("N") : op.Name.Trim();
+            var parameters = (op.Parameters ?? [])
+                .Select(p => (p.Name, p.Value, p.DefaultValue))
+                .ToArray();
+            return new OperatorScanItem(op.Type, displayName, parameters);
+        }
+
+        public string? GetParameterString(params string[] candidateNames)
+        {
+            foreach (var name in candidateNames)
+            {
+                foreach (var param in _parameters)
+                {
+                    if (!string.Equals(param.Name, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var current = NormalizeScalar(param.Value);
+                    if (!string.IsNullOrWhiteSpace(current))
+                    {
+                        return current;
+                    }
+
+                    var fallback = NormalizeScalar(param.DefaultValue);
+                    if (!string.IsNullOrWhiteSpace(fallback))
+                    {
+                        return fallback;
+                    }
+                }
+            }
+
+            return null;
+        }
+    }
+
+    private sealed class ProfileProtocolKeyComparer : IEqualityComparer<(string ProfileId, string Protocol)>
+    {
+        public bool Equals((string ProfileId, string Protocol) x, (string ProfileId, string Protocol) y) =>
+            StringComparer.OrdinalIgnoreCase.Equals(x.ProfileId, y.ProfileId) &&
+            StringComparer.OrdinalIgnoreCase.Equals(x.Protocol, y.Protocol);
+
+        public int GetHashCode((string ProfileId, string Protocol) obj) =>
+            HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.ProfileId ?? string.Empty),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Protocol ?? string.Empty));
+    }
+
+    private sealed class AddressFunctionKeyComparer : IEqualityComparer<(string Address, string FunctionCode)>
+    {
+        public bool Equals((string Address, string FunctionCode) x, (string Address, string FunctionCode) y) =>
+            StringComparer.OrdinalIgnoreCase.Equals(x.Address, y.Address) &&
+            StringComparer.OrdinalIgnoreCase.Equals(x.FunctionCode, y.FunctionCode);
+
+        public int GetHashCode((string Address, string FunctionCode) obj) =>
+            HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Address ?? string.Empty),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.FunctionCode ?? string.Empty));
+    }
+}
