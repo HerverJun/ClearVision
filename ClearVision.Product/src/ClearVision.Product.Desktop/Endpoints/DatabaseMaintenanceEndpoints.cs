@@ -1,0 +1,188 @@
+// DatabaseMaintenanceEndpoints.cs
+// 数据库健康检查、备份、恢复、修复与历史数据清理端点
+
+using ClearVision.Product.Core.Interfaces;
+using ClearVision.Product.Desktop.Data;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+
+namespace ClearVision.Product.Desktop.Endpoints;
+
+public static class DatabaseMaintenanceEndpoints
+{
+    public const int DefaultCleanupRetentionDays = 30;
+    public const int MinCleanupRetentionDays = 1;
+    public const int MaxCleanupRetentionDays = 3650;
+
+    public static IEndpointRouteBuilder MapDatabaseMaintenanceEndpoints(this IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/settings/database/status", async (
+            [FromServices] VisionDatabaseMaintenanceService databaseMaintenance,
+            [FromServices] IConfigurationService configService,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var status = await databaseMaintenance.GetStatusAsync(cancellationToken);
+                status.DefaultCleanupRetentionDays = ResolveDefaultCleanupRetentionDays(configService);
+                return Results.Ok(status);
+            }
+            catch (VisionDatabaseMaintenanceException ex)
+            {
+                return BuildPersistenceError(ex);
+            }
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
+
+        app.MapPost("/api/settings/database/repair", async (
+            [FromServices] VisionDatabaseMaintenanceService databaseMaintenance,
+            [FromServices] IConfigurationService configService,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var status = await databaseMaintenance.RepairAsync(cancellationToken);
+                status.DefaultCleanupRetentionDays = ResolveDefaultCleanupRetentionDays(configService);
+                return Results.Ok(status);
+            }
+            catch (VisionDatabaseMaintenanceException ex)
+            {
+                return BuildPersistenceError(ex);
+            }
+            catch (Exception ex) when (IsClientError(ex))
+            {
+                return BuildClientError(ex);
+            }
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
+
+        app.MapPost("/api/settings/database/backup", async (
+            [FromServices] VisionDatabaseMaintenanceService databaseMaintenance,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                return Results.Ok(await databaseMaintenance.CreateBackupAsync("manual", cancellationToken));
+            }
+            catch (VisionDatabaseMaintenanceException ex)
+            {
+                return BuildPersistenceError(ex);
+            }
+            catch (Exception ex) when (IsClientError(ex))
+            {
+                return BuildClientError(ex);
+            }
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
+
+        app.MapPost("/api/settings/database/restore", async (
+            [FromBody] VisionDatabaseRestoreRequest request,
+            [FromServices] VisionDatabaseMaintenanceService databaseMaintenance,
+            [FromServices] IConfigurationService configService,
+            CancellationToken cancellationToken) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.BackupPath))
+            {
+                return Results.BadRequest(new { Error = "BackupPath is required." });
+            }
+
+            try
+            {
+                var result = await databaseMaintenance.RestoreBackupAsync(request.BackupPath, cancellationToken);
+                if (result.Status != null)
+                {
+                    result.Status.DefaultCleanupRetentionDays = ResolveDefaultCleanupRetentionDays(configService);
+                }
+
+                return Results.Ok(result);
+            }
+            catch (VisionDatabaseMaintenanceException ex)
+            {
+                return BuildPersistenceError(ex);
+            }
+            catch (Exception ex) when (IsClientError(ex))
+            {
+                return BuildClientError(ex);
+            }
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
+
+        app.MapPost("/api/settings/database/cleanup", async (
+            [FromBody] VisionDatabaseCleanupRequest request,
+            [FromServices] VisionDatabaseMaintenanceService databaseMaintenance,
+            [FromServices] IConfigurationService configService,
+            CancellationToken cancellationToken) =>
+        {
+            if (request.RetentionDays.HasValue &&
+                request.RetentionDays.Value is < MinCleanupRetentionDays or > MaxCleanupRetentionDays)
+            {
+                return Results.BadRequest(new
+                {
+                    Error = $"RetentionDays must be between {MinCleanupRetentionDays} and {MaxCleanupRetentionDays}."
+                });
+            }
+
+            var retentionDays = request.RetentionDays
+                ?? ResolveDefaultCleanupRetentionDays(configService);
+            try
+            {
+                return Results.Ok(await databaseMaintenance.CleanupHistoryAsync(retentionDays, cancellationToken));
+            }
+            catch (VisionDatabaseMaintenanceException ex)
+            {
+                return BuildPersistenceError(ex);
+            }
+            catch (Exception ex) when (IsClientError(ex))
+            {
+                return BuildClientError(ex);
+            }
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
+
+        return app;
+    }
+
+    internal static int ResolveDefaultCleanupRetentionDays(IConfigurationService configService)
+    {
+        var configured = configService.GetCurrent().Storage?.RetentionDays;
+        return configured is >= MinCleanupRetentionDays and <= MaxCleanupRetentionDays
+            ? configured.Value
+            : DefaultCleanupRetentionDays;
+    }
+
+    private static bool IsClientError(Exception ex)
+    {
+        return ex is ArgumentException
+            or InvalidOperationException
+            or FileNotFoundException
+            or DirectoryNotFoundException
+            or InvalidDataException;
+    }
+
+    private static IResult BuildClientError(Exception ex)
+    {
+        if (ex is FileNotFoundException fileNotFound)
+        {
+            return Results.NotFound(new
+            {
+                Error = fileNotFound.Message,
+                FileName = fileNotFound.FileName
+            });
+        }
+
+        return Results.BadRequest(new { Error = ex.Message });
+    }
+
+    private static IResult BuildPersistenceError(VisionDatabaseMaintenanceException ex) =>
+        Results.Json(new
+        {
+            errorCode = ex.ErrorCode,
+            publicMessage = ex.PublicMessage,
+            retryable = ex.Retryable,
+            recoveryRequired = ex.RecoveryRequired,
+            stage = ex.Stage,
+            metadataOnly = true
+        }, statusCode: StatusCodes.Status503ServiceUnavailable);
+}

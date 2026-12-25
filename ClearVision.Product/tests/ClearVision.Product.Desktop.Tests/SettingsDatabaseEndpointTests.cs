@@ -127,6 +127,28 @@ public sealed class SettingsDatabaseEndpointTests
         GetProperty(liveDatabasePayload, "error").GetString().Should().Contain("live database file");
     }
 
+    [Fact]
+    public async Task DatabaseCleanup_WhenStorageRetentionIsZero_ShouldFallbackToSafeDefaultAndRejectExplicitZero()
+    {
+        await using var host = await SettingsDatabaseEndpointTestHost.CreateAsync(retentionDays: 0);
+
+        using var statusResponse = await host.Client.GetAsync("/api/settings/database/status");
+        statusResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var status = await ReadJsonAsync(statusResponse);
+        GetProperty(status, "defaultCleanupRetentionDays").GetInt32().Should().Be(DatabaseMaintenanceEndpoints.DefaultCleanupRetentionDays);
+
+        using var fallbackCleanupResponse = await host.Client.PostAsJsonAsync("/api/settings/database/cleanup", new VisionDatabaseCleanupRequest());
+        fallbackCleanupResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var fallbackCleanup = await ReadJsonAsync(fallbackCleanupResponse);
+        GetProperty(fallbackCleanup, "retentionDays").GetInt32().Should().Be(DatabaseMaintenanceEndpoints.DefaultCleanupRetentionDays);
+
+        using var explicitZeroResponse = await host.Client.PostAsJsonAsync("/api/settings/database/cleanup", new VisionDatabaseCleanupRequest
+        {
+            RetentionDays = 0
+        });
+        explicitZeroResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
     {
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

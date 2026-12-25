@@ -1916,6 +1916,8 @@ public sealed class VisionDatabaseStatus
     public string PackageRootDirectory { get; init; } = string.Empty;
 
     public int PackageFileCount { get; init; }
+
+    public int? DefaultCleanupRetentionDays { get; set; }
 }
 
 public sealed class VisionDatabaseBackupResult
@@ -1972,6 +1974,8 @@ public sealed class VisionDatabaseBackupManifest
     public bool PackageRootExisted { get; init; }
 
     public int PackageFileCount { get; init; }
+
+    public int? DefaultCleanupRetentionDays { get; set; }
 }
 
 public sealed class VisionDatabaseCleanupRequest

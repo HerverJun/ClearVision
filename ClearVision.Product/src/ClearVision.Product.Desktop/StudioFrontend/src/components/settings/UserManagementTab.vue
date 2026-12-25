@@ -38,6 +38,7 @@ const localFieldErrors = ref<Record<SecurityFieldKey, string>>({
   loginFailureLockoutCount: '',
 });
 
+const canReadUsers = computed(() => !auth.isAuthenticated || auth.hasCapability(Capabilities.USERS_READ));
 const canCreateUsers = computed(() => auth.hasCapability(Capabilities.USERS_CREATE));
 const canUpdateUsers = computed(() => auth.hasCapability(Capabilities.USERS_UPDATE));
 const canDeleteUsers = computed(() => auth.hasCapability(Capabilities.USERS_DELETE));
@@ -232,7 +233,9 @@ async function handleSaveSecurityPolicy(): Promise<void> {
 }
 
 onMounted(() => {
-  void handleLoadAll();
+  if (canReadUsers.value) {
+    void handleLoadAll();
+  }
 });
 </script>
 
@@ -279,7 +282,12 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="mt-4 overflow-x-auto rounded-md border border-border">
+      <div v-if="!canReadUsers" class="mt-3 flex items-start gap-2 rounded-md border border-info/30 bg-info-soft px-3 py-2 text-xs text-info-soft-fg" role="status" data-testid="users-permission-banner">
+        <Lock class="mt-0.5 size-3.5 shrink-0 text-info" />
+        <span>当前账号缺少用户管理查看权限（users.read），仅管理员可查看和维护系统账号。</span>
+      </div>
+
+      <div v-else class="mt-4 overflow-x-auto rounded-md border border-border">
         <table class="w-full border-collapse text-left text-[13px]" data-testid="users-table">
           <thead>
             <tr class="border-b border-border bg-toolbar text-xs font-medium text-fg-muted">
@@ -385,7 +393,7 @@ onMounted(() => {
         </UiButton>
       </div>
 
-      <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
         <div class="grid gap-1">
           <label for="security-password-min-length" class="text-xs font-medium text-fg-muted">
             密码最小长度（{{ MIN_PASSWORD_LENGTH }} - {{ MAX_PASSWORD_LENGTH }} 位）
@@ -418,21 +426,6 @@ onMounted(() => {
             允许范围 {{ MIN_LOGIN_FAILURE_LOCKOUT_COUNT }} - {{ MAX_LOGIN_FAILURE_LOCKOUT_COUNT }} 次；连续输错达到上限后锁定账号 {{ LOGIN_LOCKOUT_DURATION_MINUTES }} 分钟。
           </p>
           <p v-for="(msg, idx) in getFieldErrors('loginFailureLockoutCount')" :key="idx" class="text-xs text-ng-soft-fg" data-testid="security-lockout-count-error">{{ msg }}</p>
-        </div>
-
-        <div class="grid gap-1">
-          <div class="flex items-center justify-between gap-2">
-            <label for="security-session-timeout" class="text-xs font-medium text-fg-muted">会话自动超时（分钟）</label>
-            <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 text-xs text-fg-subtle">桌面端不适用</span>
-          </div>
-          <input
-            id="security-session-timeout" type="number" :value="usersStore.security.sessionTimeoutMinutes"
-            disabled data-testid="security-session-timeout"
-            class="h-9 rounded-md border border-border bg-toolbar px-2.5 font-mono text-[13px] tabular-nums text-fg-subtle opacity-70 cursor-not-allowed"
-          />
-          <p class="text-xs leading-relaxed text-fg-subtle">
-            历史兼容只读项，桌面端不适用；会话在程序运行期间保持有效，保存时不会提交此字段。
-          </p>
         </div>
       </div>
 

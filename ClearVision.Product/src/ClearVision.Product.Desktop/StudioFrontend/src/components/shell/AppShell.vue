@@ -20,7 +20,6 @@ import {
 import { useAuthStore } from '@/stores/auth';
 import { useGeneralSettingsStore } from '@/stores/generalSettings';
 import { useWorkspaceStore } from '@/stores/workspace';
-import { Capabilities } from '@/lib/permissions';
 import { STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
 import { getCurrentTheme, toggleStudioTheme } from '@/lib/theme';
 import AccountMenu from '@/components/shell/AccountMenu.vue';
@@ -77,6 +76,9 @@ onMounted(() => {
   theme.value = getCurrentTheme();
   window.addEventListener('cv:theme-changed', handleThemeChanged);
   window.addEventListener('keydown', handleGlobalKeydown);
+  if (auth.isAuthenticated && !generalStore.loaded && !generalStore.loading) {
+    void generalStore.hydrateFromShell().catch(() => {});
+  }
 });
 
 onBeforeUnmount(() => {
@@ -85,9 +87,7 @@ onBeforeUnmount(() => {
 });
 
 function handleToggleTheme(): void {
-  const next = toggleStudioTheme();
-  theme.value = next;
-  void generalStore.syncThemeFromShell(next, auth.hasCapability(Capabilities.SETTINGS_UPDATE));
+  theme.value = toggleStudioTheme();
 }
 </script>
 

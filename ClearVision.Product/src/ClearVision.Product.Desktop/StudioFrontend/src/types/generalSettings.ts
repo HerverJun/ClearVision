@@ -1,7 +1,7 @@
-import type { StudioTheme } from '@/lib/theme';
+import { DEFAULT_STUDIO_THEME, type StudioTheme } from '@/lib/theme';
 
 export const DEFAULT_SOFTWARE_TITLE = 'ClearVision 检测站';
-export const DEFAULT_GENERAL_THEME: StudioTheme = 'dark';
+export const DEFAULT_GENERAL_THEME: StudioTheme = DEFAULT_STUDIO_THEME;
 export const MAX_SOFTWARE_TITLE_LENGTH = 80;
 
 export interface GeneralSettingsConfig {
@@ -12,7 +12,6 @@ export interface GeneralSettingsConfig {
 
 export interface GeneralSettingsDraft {
   softwareTitle: string;
-  theme: StudioTheme;
 }
 
 export interface GeneralSettingsResponse {
@@ -79,11 +78,10 @@ export function createDefaultGeneralSettings(): GeneralSettingsConfig {
 }
 
 export function extractGeneralSettingsDraft(
-  config: Pick<GeneralSettingsConfig, 'softwareTitle' | 'theme'>
+  config: Pick<GeneralSettingsConfig, 'softwareTitle'>
 ): GeneralSettingsDraft {
   return {
     softwareTitle: config.softwareTitle,
-    theme: config.theme,
   };
 }
 

@@ -1,38 +1,26 @@
 // SettingsEndpoints.cs
-// 设置功能 API 端点
-// 作者：蘅芜君
+// 应用全局配置读写、主题兼容更新、重置与磁盘空间检测端点（并聚合注册子领域端点）
 
 using System;
-using System.Buffers.Binary;
-using System.Diagnostics;
-using System.IO.Ports;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
-using System.Net.Http;
-using System.Security.Claims;
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using ClearVision.Product.Application.Security;
+using System.Threading;
 using ClearVision.Product.Application.Services;
-using ClearVision.Product.Core.Cameras;
-using ClearVision.Product.Core.Continuous;
 using ClearVision.Product.Core.Entities;
-using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
-using ClearVision.Product.Desktop.Data;
 using ClearVision.Product.Desktop.Services;
-using ClearVision.Product.Desktop.Triggers;
 using ClearVision.Product.Infrastructure.AI;
-using ClearVision.Product.Infrastructure.Cameras;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Win32;
 
 namespace ClearVision.Product.Desktop.Endpoints;
 
 /// <summary>
-/// 设置功能 API 端点
+/// 应用设置核心 API 端点，并作为向后兼容的聚合入口委托注册数据库维护、AI 模型/服务商、相机与触发输入端点。
 /// </summary>
 public static class SettingsEndpoints
 {
@@ -51,26 +39,18 @@ public static class SettingsEndpoints
             {
                 return AppConfigEndpointResults.ReadFailure(
                     read,
-                    IsAdmin(context) ? null : ToSafeSettingsResponse);
+                    ClearVisionPermissionPolicies.IsAdmin(context) ? null : ToSafeSettingsResponse);
             }
 
             var config = read.Config;
-            if (IsAdmin(context))
-            {
-                return Results.Ok(config);
-            }
-
-            return Results.Ok(ToSafeSettingsResponse(config));
+            return ClearVisionPermissionPolicies.IsAdmin(context)
+                ? Results.Ok(config)
+                : Results.Ok(ToSafeSettingsResponse(config));
         });
 
         // 更新配置
         app.MapPut("/api/settings", async (JsonElement request, IConfigurationService configService, HttpContext context) =>
         {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
             if (!TryGetExpectedRevision(request, out var expectedRevision))
             {
                 return AppConfigEndpointResults.ExpectedRevisionFailure();
@@ -103,7 +83,7 @@ public static class SettingsEndpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
 
-        // 更新主题配置（避免回写整份配置造成并发覆盖）
+        // 更新主题配置（保留以兼容旧客户端与既有 API 契约）
         app.MapPut("/api/settings/theme", async (ThemeUpdateRequest request, IConfigurationService configService) =>
         {
             if (!request.ExpectedRevision.HasValue)
@@ -140,11 +120,6 @@ public static class SettingsEndpoints
             AiConfigStore aiConfigStore,
             HttpContext context) =>
         {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
             var reset = await cameraConfigurationCoordinator.ResetAsync(request.ExpectedRevision, context.RequestAborted);
             if (!reset.IsSuccess)
             {
@@ -184,7 +159,7 @@ public static class SettingsEndpoints
                 message = "系统配置和 AI 模型配置已恢复默认值",
                 config = defaultConfig,
                 revision = defaultConfig.Revision,
-                aiModels = defaultModels.Select(ToAiModelResponse),
+                aiModels = defaultModels.Select(AiModelEndpoints.ToAiModelResponse),
                 resetScope = new[] { "appConfig", "aiModels" }
             });
         })
@@ -237,903 +212,13 @@ public static class SettingsEndpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
 
-        app.MapGet("/api/settings/database/status", async (
-            [FromServices] VisionDatabaseMaintenanceService databaseMaintenance,
-            CancellationToken cancellationToken) =>
-        {
-            try
-            {
-                return Results.Ok(await databaseMaintenance.GetStatusAsync(cancellationToken));
-            }
-            catch (VisionDatabaseMaintenanceException ex)
-            {
-                return BuildDatabaseMaintenancePersistenceError(ex);
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
-        app.MapPost("/api/settings/database/repair", async (
-            [FromServices] VisionDatabaseMaintenanceService databaseMaintenance,
-            HttpContext context,
-            CancellationToken cancellationToken) =>
-        {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
-            try
-            {
-                return Results.Ok(await databaseMaintenance.RepairAsync(cancellationToken));
-            }
-            catch (VisionDatabaseMaintenanceException ex)
-            {
-                return BuildDatabaseMaintenancePersistenceError(ex);
-            }
-            catch (Exception ex) when (IsDatabaseMaintenanceClientError(ex))
-            {
-                return BuildDatabaseMaintenanceError(ex);
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
-        app.MapPost("/api/settings/database/backup", async (
-            [FromServices] VisionDatabaseMaintenanceService databaseMaintenance,
-            HttpContext context,
-            CancellationToken cancellationToken) =>
-        {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
-            try
-            {
-                return Results.Ok(await databaseMaintenance.CreateBackupAsync("manual", cancellationToken));
-            }
-            catch (VisionDatabaseMaintenanceException ex)
-            {
-                return BuildDatabaseMaintenancePersistenceError(ex);
-            }
-            catch (Exception ex) when (IsDatabaseMaintenanceClientError(ex))
-            {
-                return BuildDatabaseMaintenanceError(ex);
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
-        app.MapPost("/api/settings/database/restore", async (
-            [FromBody] VisionDatabaseRestoreRequest request,
-            [FromServices] VisionDatabaseMaintenanceService databaseMaintenance,
-            HttpContext context,
-            CancellationToken cancellationToken) =>
-        {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
-            if (string.IsNullOrWhiteSpace(request.BackupPath))
-            {
-                return Results.BadRequest(new { Error = "BackupPath is required." });
-            }
-
-            try
-            {
-                return Results.Ok(await databaseMaintenance.RestoreBackupAsync(request.BackupPath, cancellationToken));
-            }
-            catch (VisionDatabaseMaintenanceException ex)
-            {
-                return BuildDatabaseMaintenancePersistenceError(ex);
-            }
-            catch (Exception ex) when (IsDatabaseMaintenanceClientError(ex))
-            {
-                return BuildDatabaseMaintenanceError(ex);
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
-        app.MapPost("/api/settings/database/cleanup", async (
-            [FromBody] VisionDatabaseCleanupRequest request,
-            [FromServices] VisionDatabaseMaintenanceService databaseMaintenance,
-            [FromServices] IConfigurationService configService,
-            HttpContext context,
-            CancellationToken cancellationToken) =>
-        {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
-            var retentionDays = request.RetentionDays
-                ?? configService.GetCurrent().Storage?.RetentionDays
-                ?? 30;
-            try
-            {
-                return Results.Ok(await databaseMaintenance.CleanupHistoryAsync(retentionDays, cancellationToken));
-            }
-            catch (VisionDatabaseMaintenanceException ex)
-            {
-                return BuildDatabaseMaintenancePersistenceError(ex);
-            }
-            catch (Exception ex) when (IsDatabaseMaintenanceClientError(ex))
-            {
-                return BuildDatabaseMaintenanceError(ex);
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
-        // ==================== AI 多模型管理 API ====================
-
-        // 获取所有模型（不含 ApiKey）
-        app.MapGet("/api/ai/models", (AiConfigStore configStore, HttpContext context) =>
-        {
-            var models = configStore.GetAll();
-            var result = IsAdmin(context)
-                ? models.Select(ToAiModelResponse)
-                : models.Select(ToSafeAiModelResponse);
-            return Results.Ok(result);
-        });
-
-        app.MapGet("/api/ai/routing", (AiConfigStore configStore) =>
-        {
-            var routing = configStore.GetRoleRouting();
-            return Results.Ok(new
-            {
-                activeModelId = routing.ActiveModelId
-            });
-        });
-
-        app.MapPut("/api/ai/routing", (AiRoleRoutingRequest request, AiConfigStore configStore, HttpContext context) =>
-        {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
-            try
-            {
-                var updated = configStore.UpdateRoleRouting(new AiRoleRoutingUpdate(
-                    ActiveModelId: request.ActiveModelId));
-                return Results.Ok(new
-                {
-                    activeModelId = updated.ActiveModelId
-                });
-            }
-            catch (AiConfigPersistenceException ex)
-            {
-                return BuildAiConfigPersistenceError(ex);
-            }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-            {
-                return Results.BadRequest(new { Error = ex.Message });
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
+        app.MapDatabaseMaintenanceEndpoints();
+        app.MapAiModelEndpoints();
         app.MapAiProviderEndpoints();
-
-        app.MapPost("/api/ai/models", (AiModelCreateRequest request, AiConfigStore configStore, HttpContext context) =>
-        {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
-            try
-            {
-                var model = new AiModelConfig
-                {
-                    Id = $"model_{Guid.NewGuid():N}",
-                    Name = request.Name ?? "新建模型",
-                    DisplayName = request.DisplayName,
-                    Provider = request.Provider ?? AiModelConfig.GetLegacyProviderByProtocol(request.Protocol),
-                    ProviderId = request.ProviderId,
-                    ApiKey = request.ApiKey ?? "",
-                    Model = request.Model ?? string.Empty,
-                    BaseUrl = string.IsNullOrWhiteSpace(request.BaseUrl) ? null : request.BaseUrl,
-                    TimeoutMs = request.TimeoutMs > 0 ? request.TimeoutMs : 120000,
-                    Protocol = request.Protocol,
-                    WireApi = request.WireApi,
-                    AuthMode = request.AuthMode,
-                    AuthHeaderName = request.AuthHeaderName,
-                    ExtraHeaders = CloneStringMap(request.ExtraHeaders),
-                    ExtraQuery = CloneStringMap(request.ExtraQuery),
-                    ExtraBody = CloneJsonMap(request.ExtraBody),
-                    RoleBindings = CloneStringList(request.RoleBindings),
-                    ModelRole = request.ModelRole,
-                    Priority = request.Priority,
-                    Remark = request.Remark,
-                    IsActive = false,
-                    IsEnabled = request.IsEnabled ?? true,
-                    Capabilities = request.Capabilities?.Clone(),
-                    Reasoning = request.Reasoning?.Clone()
-                };
-                configStore.Add(model);
-                return Results.Ok(new { Message = "模型已创建", model.Id });
-            }
-            catch (AiConfigPersistenceException ex)
-            {
-                return BuildAiConfigPersistenceError(ex);
-            }
-            catch (Exception ex)
-            {
-                return Results.BadRequest(new { Error = ex.Message });
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
-        // 更新指定模型（仅更新模型自身属性，不写穿服务商连接）
-        app.MapPut("/api/ai/models/{id}", (string id, AiModelUpdateRequest request, AiConfigStore configStore, HttpContext context) =>
-        {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
-            try
-            {
-                var updated = new AiModelConfig
-                {
-                    Name = request.Name ?? string.Empty,
-                    DisplayName = request.DisplayName,
-                    ProviderId = request.ProviderId,
-                    BaseUrl = string.IsNullOrWhiteSpace(request.BaseUrl) ? null : request.BaseUrl.Trim(),
-                    Model = request.Model ?? string.Empty,
-                    TimeoutMs = request.TimeoutMs,
-                    WireApi = request.WireApi,
-                    ExtraBody = CloneJsonMap(request.ExtraBody),
-                    RoleBindings = CloneStringList(request.RoleBindings),
-                    ModelRole = request.ModelRole,
-                    Priority = request.Priority,
-                    Remark = request.Remark,
-                    IsEnabled = request.IsEnabled ?? false,
-                    Capabilities = request.Capabilities?.Clone(),
-                    Reasoning = request.Reasoning?.Clone()
-                };
-                var result = configStore.Update(
-                    id,
-                    updated,
-                    updateIsEnabled: request.IsEnabled.HasValue,
-                    updateExtraBody: request.ExtraBody != null);
-                if (result == null)
-                    return Results.NotFound(new { Error = $"模型 {id} 不存在" });
-
-                return Results.Ok(new { Message = "模型已更新", model = ToAiModelResponse(result) });
-            }
-            catch (AiConfigPersistenceException ex)
-            {
-                return BuildAiConfigPersistenceError(ex);
-            }
-            catch (Exception ex)
-            {
-                return Results.BadRequest(new { Error = ex.Message });
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
-        // 删除指定模型
-        app.MapDelete("/api/ai/models/{id}", (string id, AiConfigStore configStore, HttpContext context) =>
-        {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
-            try
-            {
-                var ok = configStore.Delete(id);
-                return ok
-                    ? Results.Ok(new { Message = "模型已删除" })
-                    : Results.NotFound(new { Error = $"模型 {id} 不存在" });
-            }
-            catch (AiConfigPersistenceException ex)
-            {
-                return BuildAiConfigPersistenceError(ex);
-            }
-            catch (Exception ex)
-            {
-                return Results.BadRequest(new { Error = ex.Message });
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
-        // 设为激活模型
-        app.MapPost("/api/ai/models/{id}/activate", (string id, AiConfigStore configStore, HttpContext context) =>
-        {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
-            try
-            {
-                var ok = configStore.SetActive(id);
-                return ok
-                    ? Results.Ok(new { Message = "已切换激活模型" })
-                    : Results.NotFound(new { Error = $"模型 {id} 不存在" });
-            }
-            catch (AiConfigPersistenceException ex)
-            {
-                return BuildAiConfigPersistenceError(ex);
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
-        // 测试指定模型的连接（使用所属服务商的真实 Key，不影响全局 active 状态）
-        app.MapPost("/api/ai/models/{id}/test", async (string id, AiConfigStore configStore, AiApiClient apiClient, HttpContext context) =>
-        {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
-            var model = configStore.GetById(id);
-            if (model == null)
-            {
-                return Results.NotFound(BuildAiModelConnectionResult(
-                    connectionOk: false,
-                    statusCode: null,
-                    errorCode: "model_config_not_found",
-                    latencyMs: 0,
-                    sanitizedMessage: $"Model config {id} not found.",
-                    provider: string.Empty,
-                    modelName: string.Empty,
-                    protocol: string.Empty,
-                    wireApi: string.Empty));
-            }
-
-            var testResult = await TestAiModelConnectionAsync(model, apiClient, context.RequestAborted);
-            try
-            {
-                configStore.UpdateTestStatus(
-                    id,
-                    testResult.ConnectionOk ? "ok" : "failed",
-                    DateTimeOffset.UtcNow,
-                    testResult.LatencyMs);
-            }
-            catch (AiConfigPersistenceException ex)
-            {
-                return BuildAiConfigPersistenceError(ex);
-            }
-
-            return Results.Ok(testResult);
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
-        // AI model connection tests only call the configured LLM endpoint and do not touch RuntimePreview, Station, camera, PLC, or deployment.
-        // ==================== 相机管理 API ====================
-
-        // 搜索在线相机设备
-        app.MapGet("/api/cameras/discover", async (ClearVision.Product.Core.Cameras.ICameraManager cameraManager) =>
-        {
-            var devices = await cameraManager.EnumerateCamerasAsync();
-            return Results.Ok(devices);
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
-
-        // 仅通过华睿 SDK 搜索在线相机
-        app.MapGet("/api/cameras/discover/huaray", (ClearVision.Product.Core.Cameras.ICameraManager cameraManager) =>
-        {
-            var devices = CameraProviderFactory.DiscoverHuarayOnly();
-            var mapped = MapDiscoveredDevices(devices, cameraManager).ToList();
-            var diagnostics = BuildHuarayDiagnostics(mapped.Count);
-            return Results.Ok(new { devices = mapped, diagnostics });
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
-
-        // 仅通过海康 SDK 搜索在线相机
-        app.MapGet("/api/cameras/discover/hikvision", (ClearVision.Product.Core.Cameras.ICameraManager cameraManager) =>
-        {
-            var devices = CameraProviderFactory.DiscoverHikvisionOnly();
-            return Results.Ok(MapDiscoveredDevices(devices, cameraManager));
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
-
-        // 获取已配置的相机绑定列表
-        app.MapGet("/api/cameras/bindings", async (ClearVision.Product.Core.Cameras.ICameraManager cameraManager) =>
-        {
-            var bindings = cameraManager.GetBindings();
-            var discoveredDevices = await cameraManager.EnumerateCamerasAsync();
-            var duplicateIds = discoveredDevices
-                .Where(device => !string.IsNullOrWhiteSpace(device.CameraId))
-                .GroupBy(device => device.CameraId, StringComparer.OrdinalIgnoreCase)
-                .Where(group => group.Count() > 1)
-                .Select(group => group.Key)
-                .ToArray();
-            if (duplicateIds.Length > 0)
-            {
-                return Results.Conflict(new
-                {
-                    code = "CAMERA_DUPLICATE_DEVICE_ID",
-                    error = $"检测到重复的相机设备 ID: {string.Join(", ", duplicateIds)}"
-                });
-            }
-
-            var discoveredLookup = discoveredDevices
-                .Where(device => !string.IsNullOrWhiteSpace(device.CameraId))
-                .ToDictionary(
-                    device => device.CameraId,
-                    device => device,
-                    StringComparer.OrdinalIgnoreCase);
-
-            var payload = bindings.Select(binding =>
-            {
-                binding.Normalize();
-                var serialNumber = binding.SerialNumber?.Trim() ?? string.Empty;
-                var runtimeCamera = string.IsNullOrWhiteSpace(serialNumber)
-                    ? null
-                    : cameraManager.GetCamera(serialNumber);
-                var isDiscovered = !string.IsNullOrWhiteSpace(serialNumber)
-                    && discoveredLookup.TryGetValue(serialNumber, out _);
-
-                var connectionStatus = ResolveBindingConnectionStatus(binding, runtimeCamera, isDiscovered);
-
-                return new
-                {
-                    binding.Id,
-                    binding.DisplayName,
-                    DeviceId = serialNumber,
-                    binding.SerialNumber,
-                    binding.IpAddress,
-                    binding.Manufacturer,
-                    binding.ModelName,
-                    binding.InterfaceType,
-                    binding.IsEnabled,
-                    binding.ExposureTimeUs,
-                    binding.GainDb,
-                    binding.PixelFormat,
-                    binding.TriggerMode,
-                    binding.HardwareTriggerSource,
-                    binding.SoftwareTriggerSource,
-                    binding.EnterPhotoelectricDebounceMs,
-                    binding.EnterPhotoelectricTimeoutMs,
-                    binding.IgnoreEnterTriggerWhileBusy,
-                    binding.EnterPhotoelectricDeviceId,
-                    binding.SerialPhotoelectricPortName,
-                    binding.SerialPhotoelectricBaudRate,
-                    binding.SerialPhotoelectricDebounceMs,
-                    binding.SerialPhotoelectricTimeoutMs,
-                    binding.IgnoreSerialPhotoelectricTriggerWhileBusy,
-                    binding.TargetFrameRateFps,
-                    ConnectionStatus = connectionStatus
-                };
-            });
-
-            return Results.Ok(payload);
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
-
-        // 更新相机绑定配置
-        app.MapPut("/api/cameras/bindings", async (
-            ClearVision.Product.Application.DTOs.UpdateCameraBindingsRequest request,
-            [FromServices] CameraConfigurationCoordinator cameraConfigurationCoordinator,
-            HttpContext context) =>
-        {
-            if (!ClearVisionPermissionPolicies.IsEngineerOrAdmin(context))
-            {
-                return Results.Json(new { error = "HardwareOperationPermissionRequired" }, statusCode: StatusCodes.Status403Forbidden);
-            }
-
-            var result = await cameraConfigurationCoordinator.SaveAsync(request, context.RequestAborted);
-            if (!result.IsSuccess)
-            {
-                return AppConfigEndpointResults.CameraFailure(result);
-            }
-
-            return Results.Ok(new
-            {
-                Message = result.Mutation!.IsNoOp ? "相机配置未发生变化" : "相机配置已保存",
-                revision = result.Revision,
-                noOp = result.Mutation.IsNoOp,
-                bindings = result.Mutation.Config!.Cameras,
-                activeCameraId = result.Mutation.Config.ActiveCameraId
-            });
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
-
-        // 使用绑定参数执行手动软触发抓图（仅用于预览）
-        app.MapPost("/api/cameras/soft-trigger-capture", async (
-            CameraSoftTriggerCaptureRequest request,
-            HttpContext context,
-            [FromServices]
-            ClearVision.Product.Core.Cameras.ICameraManager cameraManager,
-            [FromServices]
-            ITriggerInputService triggerInputService,
-            [FromServices]
-            ISerialPhotoelectricTriggerInputService serialPhotoelectricTriggerInputService) =>
-        {
-            if (string.IsNullOrWhiteSpace(request.CameraBindingId))
-            {
-                return Results.BadRequest(new { Error = "CameraBindingId is required." });
-            }
-
-            try
-            {
-                var binding = cameraManager.GetBindings()
-                    .FirstOrDefault(b => b.Id.Equals(request.CameraBindingId, StringComparison.OrdinalIgnoreCase));
-                if (binding == null)
-                {
-                    return Results.NotFound(new { Error = $"Camera binding not found: {request.CameraBindingId}" });
-                }
-
-                binding.Normalize();
-                if (CameraTriggerModeExtensions.Normalize(binding.TriggerMode) != CameraTriggerMode.Software)
-                {
-                    return Results.BadRequest(new
-                    {
-                        Error = "当前相机绑定不是 Software 触发模式，请使用共享帧流预览/取图接口。"
-                    });
-                }
-
-                await using var cameraLease = await cameraManager.AcquireByBindingLeaseAsync(
-                    request.CameraBindingId,
-                    context.RequestAborted);
-                var camera = cameraLease.Camera;
-
-                await camera.SetExposureTimeAsync(binding.ExposureTimeUs);
-                await camera.SetGainAsync(binding.GainDb);
-                if (camera is IIndustrialCamera industrialCamera)
-                {
-                    await industrialCamera.SetPixelFormatAsync(CameraPixelFormatExtensions.Normalize(binding.PixelFormat));
-                }
-
-                if (binding.UsesEnterPhotoelectricTrigger())
-                {
-                    var triggerOptions = binding.ToEnterPhotoelectricTriggerOptions() with
-                    {
-                        AcceptPendingSignalsAfterUtc = NormalizeUtc(request.AcceptPendingEnterSignalAfterUtc)
-                    };
-
-                    await triggerInputService.WaitForEnterPhotoelectricAsync(
-                        triggerOptions,
-                        context.RequestAborted);
-                }
-                else if (binding.UsesSerialPhotoelectricTrigger())
-                {
-                    var triggerOptions = binding.ToSerialPhotoelectricTriggerOptions() with
-                    {
-                        AcceptPendingSignalsAfterUtc = NormalizeUtc(request.AcceptPendingEnterSignalAfterUtc)
-                    };
-
-                    await serialPhotoelectricTriggerInputService.WaitForSerialPhotoelectricAsync(
-                        triggerOptions,
-                        context.RequestAborted);
-                }
-
-                // 软触发采图序列已内聚在 AcquireSingleFrameAsync 中
-                // （切到软件触发 → 复用或启动采集流 → ExecuteSoftwareTrigger → GetFrame；仅在 SDK 不允许热切模式时兜底停启）
-
-                var frameBytes = await camera.AcquireSingleFrameAsync();
-                if (!TryReadPngDimensions(frameBytes, out var width, out var height))
-                {
-                    return Results.BadRequest(new { Error = "Camera frame metadata parse failed." });
-                }
-
-                context.Response.Headers["X-Image-Width"] = width.ToString();
-                context.Response.Headers["X-Image-Height"] = height.ToString();
-                context.Response.Headers["X-Camera-Id"] = request.CameraBindingId;
-                context.Response.Headers["X-Trigger-Mode"] = "Software";
-                context.Response.Headers["X-Trigger-Source"] = binding.SoftwareTriggerSource;
-
-                return Results.File(
-                    frameBytes,
-                    contentType: "image/png",
-                    fileDownloadName: null);
-            }
-            catch (Exception ex)
-            {
-                return Results.BadRequest(new { Error = ex.Message });
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
-
-        app.MapGet("/api/trigger-input/diagnostics", ([FromServices] ITriggerInputService triggerInputService) =>
-        {
-            return Results.Ok(triggerInputService.GetDiagnostics());
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
-
-        app.MapGet("/api/trigger-input/serial-photoelectric-ports", () =>
-        {
-            return Results.Ok(BuildSerialPhotoelectricPortList());
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
-
-        app.MapPost("/api/trigger-input/test-serial-photoelectric", async (
-            SerialPhotoelectricTestRequest request,
-            [FromServices]
-            IConfigurationService configService,
-            [FromServices]
-            ISerialPhotoelectricTriggerInputService serialPhotoelectricTriggerInputService,
-            HttpContext context) =>
-        {
-            if (request.UnsupportedFields is { Count: > 0 })
-            {
-                return Results.BadRequest(new
-                {
-                    success = false,
-                    errorCode = "SERIAL_PHOTOELECTRIC_RAW_TARGET_FORBIDDEN",
-                    message = "客户端串口目标或测试参数不能授予硬件访问权限；请仅提交已保存的 CameraBindingId 与 expectedRevision。"
-                });
-            }
-
-            var bindingId = (request.CameraBindingId ?? string.Empty).Trim();
-            if (string.IsNullOrWhiteSpace(bindingId))
-            {
-                return Results.BadRequest(new
-                {
-                    success = false,
-                    errorCode = "SERIAL_PHOTOELECTRIC_BINDING_REQUIRED",
-                    message = "CameraBindingId is required."
-                });
-            }
-
-            if (!request.ExpectedRevision.HasValue)
-            {
-                return AppConfigEndpointResults.ExpectedRevisionFailure();
-            }
-
-            var configRead = await configService.ReadAsync(context.RequestAborted);
-            if (!configRead.IsHealthy || configRead.Config == null)
-            {
-                return AppConfigEndpointResults.ReadFailure(configRead);
-            }
-
-            var config = configRead.Config;
-            if (config.Revision != request.ExpectedRevision.Value)
-            {
-                return Results.Json(new
-                {
-                    success = false,
-                    errorCode = "SERIAL_PHOTOELECTRIC_BINDING_REVISION_STALE",
-                    message = "串口光电测试绑定已被更新，请刷新配置后重试。",
-                    expectedRevision = request.ExpectedRevision.Value,
-                    actualRevision = config.Revision,
-                    revision = config.Revision
-                }, statusCode: StatusCodes.Status409Conflict);
-            }
-
-            var binding = (config.Cameras ?? [])
-                .FirstOrDefault(candidate => candidate.Id.Equals(bindingId, StringComparison.OrdinalIgnoreCase));
-            if (binding == null)
-            {
-                return Results.NotFound(new
-                {
-                    success = false,
-                    errorCode = "SERIAL_PHOTOELECTRIC_BINDING_NOT_FOUND",
-                    message = "CameraBindingId does not reference a saved camera binding."
-                });
-            }
-
-            if (!binding.IsEnabled ||
-                !binding.UsesSerialPhotoelectricTrigger() ||
-                !System.Text.RegularExpressions.Regex.IsMatch(
-                    binding.SerialPhotoelectricPortName ?? string.Empty,
-                    "^COM[0-9]+$",
-                    System.Text.RegularExpressions.RegexOptions.IgnoreCase) ||
-                binding.SerialPhotoelectricBaudRate <= 0 ||
-                binding.SerialPhotoelectricDebounceMs < CameraSoftwareTriggerSourceExtensions.MinEnterPhotoelectricDebounceMs ||
-                binding.SerialPhotoelectricDebounceMs > CameraSoftwareTriggerSourceExtensions.MaxEnterPhotoelectricDebounceMs ||
-                binding.SerialPhotoelectricTimeoutMs < CameraSoftwareTriggerSourceExtensions.MinEnterPhotoelectricTimeoutMs ||
-                binding.SerialPhotoelectricTimeoutMs > CameraSoftwareTriggerSourceExtensions.MaxEnterPhotoelectricTimeoutMs)
-            {
-                return Results.BadRequest(new
-                {
-                    success = false,
-                    errorCode = "SERIAL_PHOTOELECTRIC_BINDING_INVALID",
-                    message = "已保存的相机绑定未启用或不是有效的串口光电触发 profile。"
-                });
-            }
-
-            try
-            {
-                var triggerOptions = binding.ToSerialPhotoelectricTriggerOptions() with
-                {
-                    AcceptPendingSignalsAfterUtc = DateTime.UtcNow
-                };
-                var result = await serialPhotoelectricTriggerInputService.WaitForSerialPhotoelectricAsync(
-                    triggerOptions,
-                    context.RequestAborted);
-
-                return Results.Ok(new
-                {
-                    Message = "串口光电测试成功",
-                    result.Source,
-                    PortName = result.DeviceId,
-                    result.TimestampUtc
-                });
-            }
-            catch (Exception ex)
-            {
-                return Results.BadRequest(new { Error = ex.Message });
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
-
-        app.MapPost("/api/trigger-input/learn-enter-device", async (
-            TriggerDeviceLearnRequest request,
-            [FromServices]
-            ITriggerInputService triggerInputService,
-            CancellationToken cancellationToken) =>
-        {
-            var timeoutMs = Math.Clamp(request.TimeoutMs <= 0 ? 10000 : request.TimeoutMs, 1000, 60000);
-            try
-            {
-                var result = await triggerInputService.LearnEnterPhotoelectricDeviceAsync(
-                    TimeSpan.FromMilliseconds(timeoutMs),
-                    cancellationToken);
-                return Results.Ok(result);
-            }
-            catch (Exception ex)
-            {
-                return Results.BadRequest(new { Error = ex.Message });
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
-
-        app.MapPost("/api/cameras/continuous-preview/start", async (
-            CameraContinuousPreviewStartRequest request,
-            HttpContext context,
-            [FromServices]
-            ICameraFrameStreamCoordinator streamCoordinator,
-            CancellationToken cancellationToken) =>
-        {
-            if (string.IsNullOrWhiteSpace(request.CameraBindingId))
-            {
-                return Results.BadRequest(new { Error = "CameraBindingId is required." });
-            }
-
-            var ownerHash = ResolveContinuousPreviewOwnerHash(context);
-            if (string.IsNullOrWhiteSpace(ownerHash))
-            {
-                return Results.Unauthorized();
-            }
-
-            try
-            {
-                var session = await streamCoordinator.StartPreviewSessionAsync(
-                    request.CameraBindingId,
-                    ownerHash,
-                    cancellationToken);
-                return Results.Ok(new
-                {
-                    session.SessionId,
-                    session.CameraBindingId,
-                    TriggerMode = session.TriggerMode.ToConfigValue(),
-                    session.TargetFrameRateFps,
-                    session.ExpiresAtUtc,
-                    session.HeartbeatIntervalMs
-                });
-            }
-            catch (Exception ex)
-            {
-                return Results.BadRequest(new { Error = ex.Message });
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
-
-        app.MapGet("/api/cameras/continuous-preview/frame/{sessionId}", async (
-            string sessionId,
-            HttpContext context,
-            [FromServices]
-            ICameraFrameStreamCoordinator streamCoordinator,
-            CancellationToken cancellationToken) =>
-        {
-            if (string.IsNullOrWhiteSpace(sessionId))
-            {
-                return Results.BadRequest(new { Error = "SessionId is required." });
-            }
-
-            var ownerHash = ResolveContinuousPreviewOwnerHash(context);
-            if (string.IsNullOrWhiteSpace(ownerHash))
-            {
-                return Results.Unauthorized();
-            }
-
-            try
-            {
-                var frame = await streamCoordinator.WaitForPreviewFrameAsync(
-                    sessionId,
-                    ownerHash,
-                    cancellationToken);
-                context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
-                context.Response.Headers.Pragma = "no-cache";
-                context.Response.Headers.Expires = "0";
-                context.Response.Headers["X-Image-Width"] = frame.Width.ToString();
-                context.Response.Headers["X-Image-Height"] = frame.Height.ToString();
-                context.Response.Headers["X-Camera-Id"] = frame.CameraBindingId;
-                context.Response.Headers["X-Frame-Sequence"] = frame.Sequence.ToString();
-                return Results.File(frame.ImageData, frame.ContentType, fileDownloadName: null);
-            }
-            catch (KeyNotFoundException ex)
-            {
-                return Results.NotFound(new { Error = ex.Message });
-            }
-            catch (Exception ex)
-            {
-                return Results.BadRequest(new { Error = ex.Message });
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
-
-        app.MapPost("/api/cameras/continuous-preview/heartbeat", async (
-            CameraContinuousPreviewStopRequest request,
-            HttpContext context,
-            [FromServices]
-            ICameraFrameStreamCoordinator streamCoordinator,
-            CancellationToken cancellationToken) =>
-        {
-            if (string.IsNullOrWhiteSpace(request.SessionId))
-            {
-                return Results.BadRequest(new { Error = "SessionId is required." });
-            }
-
-            var ownerHash = ResolveContinuousPreviewOwnerHash(context);
-            if (string.IsNullOrWhiteSpace(ownerHash))
-            {
-                return Results.Unauthorized();
-            }
-
-            var heartbeat = await streamCoordinator.HeartbeatPreviewSessionAsync(
-                request.SessionId,
-                ownerHash,
-                cancellationToken);
-            return heartbeat == null
-                ? Results.NotFound(new { Error = "Continuous preview session was not found." })
-                : Results.Ok(new
-                {
-                    heartbeat.SessionId,
-                    heartbeat.ExpiresAtUtc
-                });
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
-
-        app.MapPost("/api/cameras/continuous-preview/stop", async (
-            CameraContinuousPreviewStopRequest request,
-            HttpContext context,
-            [FromServices]
-            ICameraFrameStreamCoordinator streamCoordinator) =>
-        {
-            if (string.IsNullOrWhiteSpace(request.SessionId))
-            {
-                return Results.BadRequest(new { Error = "SessionId is required." });
-            }
-
-            var ownerHash = ResolveContinuousPreviewOwnerHash(context);
-            if (string.IsNullOrWhiteSpace(ownerHash))
-            {
-                return Results.Unauthorized();
-            }
-
-            return await streamCoordinator.StopPreviewSessionAsync(request.SessionId, ownerHash)
-                ? Results.Ok(new { Message = "Continuous preview session stopped." })
-                : Results.NotFound(new { Error = "Continuous preview session was not found." });
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
+        app.MapCameraEndpoints();
+        app.MapTriggerInputEndpoints();
 
         return app;
-    }
-
-    private static string ResolveContinuousPreviewOwnerHash(HttpContext context)
-    {
-        string? userId = null;
-        if (context.Items.TryGetValue("CurrentUser", out var userObj))
-        {
-            userId = userObj switch
-            {
-                ClearVision.Product.Application.Services.UserSession user => user.UserId,
-                ClearVision.Product.Desktop.Middleware.UserSession user => user.UserId,
-                _ => null
-            };
-        }
-
-        if (string.IsNullOrWhiteSpace(userId))
-        {
-            userId = context.User?.FindFirstValue(ClaimTypes.NameIdentifier);
-        }
-
-        return AuthenticatedOwnerResolver.ResolveOwnerHash(userId);
     }
 
     private static AppConfig MergeSettingsUpdate(AppConfig currentConfig, JsonElement request)
@@ -1186,7 +271,7 @@ public static class SettingsEndpoints
         }
 
         // Camera bindings are owned by /api/cameras/bindings; keep the existing protection for full settings PUT.
-        currentConfig.Cameras = NormalizeBindings(CloneBindings(currentConfig.Cameras));
+        currentConfig.Cameras = CameraEndpoints.NormalizeClonedBindings(currentConfig.Cameras);
         currentConfig.ActiveCameraId = currentConfig.ActiveCameraId ?? string.Empty;
         currentConfig.Normalize();
         return currentConfig;
@@ -1206,88 +291,58 @@ public static class SettingsEndpoints
     private static void MergeGeneralConfig(GeneralConfig target, GeneralConfig source, JsonElement section)
     {
         if (TryGetJsonProperty(section, "softwareTitle", out _))
-        {
             target.SoftwareTitle = source.SoftwareTitle;
-        }
 
         if (TryGetJsonProperty(section, "theme", out _))
-        {
             target.Theme = source.Theme;
-        }
 
         if (TryGetJsonProperty(section, "autoStart", out _))
-        {
             target.AutoStart = source.AutoStart;
-        }
     }
 
     private static void MergeStorageConfig(StorageConfig target, StorageConfig source, JsonElement section)
     {
         if (TryGetJsonProperty(section, "imageSavePath", out _))
-        {
             target.ImageSavePath = source.ImageSavePath;
-        }
 
         if (TryGetJsonProperty(section, "savePolicy", out _))
-        {
             target.SavePolicy = source.SavePolicy;
-        }
 
         if (TryGetJsonProperty(section, "retentionDays", out _))
-        {
             target.RetentionDays = source.RetentionDays;
-        }
 
         if (TryGetJsonProperty(section, "minFreeSpaceGb", out _))
-        {
             target.MinFreeSpaceGb = source.MinFreeSpaceGb;
-        }
     }
 
     private static void MergeRuntimeConfig(RuntimeConfig target, RuntimeConfig source, JsonElement section)
     {
         if (TryGetJsonProperty(section, "autoRun", out _))
-        {
             target.AutoRun = source.AutoRun;
-        }
 
         if (TryGetJsonProperty(section, "stopOnConsecutiveNg", out _))
-        {
             target.StopOnConsecutiveNg = source.StopOnConsecutiveNg;
-        }
 
         if (TryGetJsonProperty(section, "missingMaterialTimeoutSeconds", out _))
-        {
             target.MissingMaterialTimeoutSeconds = source.MissingMaterialTimeoutSeconds;
-        }
 
         if (TryGetJsonProperty(section, "applyProtectionRules", out _))
-        {
             target.ApplyProtectionRules = source.ApplyProtectionRules;
-        }
 
         if (TryGetJsonProperty(section, "runtimePreviewPilot", out _))
-        {
             target.RuntimePreviewPilot = source.RuntimePreviewPilot;
-        }
     }
 
     private static void MergeSecurityConfig(SecurityConfig target, SecurityConfig source, JsonElement section)
     {
         if (TryGetJsonProperty(section, "passwordMinLength", out _))
-        {
             target.PasswordMinLength = source.PasswordMinLength;
-        }
 
         if (TryGetJsonProperty(section, "sessionTimeoutMinutes", out _))
-        {
             target.SessionTimeoutMinutes = source.SessionTimeoutMinutes;
-        }
 
         if (TryGetJsonProperty(section, "loginFailureLockoutCount", out _))
-        {
             target.LoginFailureLockoutCount = source.LoginFailureLockoutCount;
-        }
     }
 
     private static bool TryGetJsonProperty(JsonElement element, string propertyName, out JsonElement value)
@@ -1331,7 +386,11 @@ public static class SettingsEndpoints
         AppConfig candidate)
     {
         var errors = new List<AppConfigValidationError>();
-        if (TryGetJsonProperty(request, "general", out _))
+        var scope = TryGetJsonProperty(request, "saveScope", out var scopeElement)
+            ? scopeElement.GetString()
+            : null;
+
+        if (ShouldMergeSection(request, scope, "general") && TryGetJsonProperty(request, "general", out _))
         {
             if (string.IsNullOrWhiteSpace(candidate.General.SoftwareTitle))
             {
@@ -1343,7 +402,7 @@ public static class SettingsEndpoints
             }
         }
 
-        if (TryGetJsonProperty(request, "storage", out _))
+        if (ShouldMergeSection(request, scope, "storage") && TryGetJsonProperty(request, "storage", out _))
         {
             if (string.IsNullOrWhiteSpace(candidate.Storage.ImageSavePath))
             {
@@ -1361,7 +420,7 @@ public static class SettingsEndpoints
             }
         }
 
-        if (TryGetJsonProperty(request, "runtime", out _))
+        if (ShouldMergeSection(request, scope, "runtime") && TryGetJsonProperty(request, "runtime", out _))
         {
             if (candidate.Runtime.StopOnConsecutiveNg is < 0 or > 100000)
             {
@@ -1374,7 +433,7 @@ public static class SettingsEndpoints
             }
         }
 
-        if (TryGetJsonProperty(request, "security", out _))
+        if (ShouldMergeSection(request, scope, "security", "users") && TryGetJsonProperty(request, "security", out _))
         {
             if (candidate.Security.PasswordMinLength is < 6 or > 128)
             {
@@ -1390,8 +449,6 @@ public static class SettingsEndpoints
         return errors;
     }
 
-    private static bool IsAdmin(HttpContext context) => ClearVisionPermissionPolicies.IsAdmin(context);
-
     private static object ToSafeSettingsResponse(AppConfig config)
     {
         config.Normalize();
@@ -1405,617 +462,6 @@ public static class SettingsEndpoints
                 config.General.Theme
             }
         };
-    }
-
-    private static bool IsDatabaseMaintenanceClientError(Exception ex)
-    {
-        return ex is ArgumentException
-            or InvalidOperationException
-            or FileNotFoundException
-            or DirectoryNotFoundException
-            or InvalidDataException;
-    }
-
-    private static IResult BuildAiConfigPersistenceError(AiConfigPersistenceException ex) =>
-        Results.Json(new
-        {
-            errorCode = ex.ErrorCode,
-            publicMessage = ex.PublicMessage,
-            retryable = ex.Retryable,
-            stage = ex.Stage,
-            metadataOnly = true
-        }, statusCode: StatusCodes.Status503ServiceUnavailable);
-
-    private static IResult BuildDatabaseMaintenanceError(Exception ex)
-    {
-        if (ex is FileNotFoundException fileNotFound)
-        {
-            return Results.NotFound(new
-            {
-                Error = fileNotFound.Message,
-                FileName = fileNotFound.FileName
-            });
-        }
-
-        return Results.BadRequest(new { Error = ex.Message });
-    }
-
-    private static IResult BuildDatabaseMaintenancePersistenceError(VisionDatabaseMaintenanceException ex) =>
-        Results.Json(new
-        {
-            errorCode = ex.ErrorCode,
-            publicMessage = ex.PublicMessage,
-            retryable = ex.Retryable,
-            recoveryRequired = ex.RecoveryRequired,
-            stage = ex.Stage,
-            metadataOnly = true
-        }, statusCode: StatusCodes.Status503ServiceUnavailable);
-
-    internal static bool IsSuccessfulAiHealthCheck(string? content)
-    {
-        if (string.IsNullOrWhiteSpace(content))
-            return false;
-
-        var trimmed = StripMarkdownJsonFence(content.Trim());
-        try
-        {
-            using var document = JsonDocument.Parse(trimmed);
-            var root = document.RootElement;
-            return root.ValueKind == JsonValueKind.Object &&
-                root.TryGetProperty("ok", out var ok) &&
-                ok.ValueKind == JsonValueKind.True;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
-
-    private static string StripMarkdownJsonFence(string text)
-    {
-        if (!text.StartsWith("```", StringComparison.Ordinal))
-            return text;
-
-        var firstNewLine = text.IndexOf('\n');
-        if (firstNewLine < 0)
-            return text;
-
-        var closingFence = text.LastIndexOf("```", StringComparison.Ordinal);
-        if (closingFence <= firstNewLine)
-            return text;
-
-        return text[(firstNewLine + 1)..closingFence].Trim();
-    }
-
-    private static async Task<AiModelTestConnectionResult> TestAiModelConnectionAsync(
-        AiModelConfig model,
-        AiApiClient apiClient,
-        CancellationToken cancellationToken)
-    {
-        var protocol = AiModelConfig.NormalizeProtocol(model.Protocol, model.Provider);
-        var wireApi = AiModelConfig.NormalizeWireApi(model.WireApi);
-        var authMode = AiModelConfig.NormalizeAuthMode(model.AuthMode, protocol);
-        var timeoutMs = Math.Clamp(model.TimeoutMs <= 0 ? 120_000 : model.TimeoutMs, 1_000, 300_000);
-
-        if (authMode != AiModelConfig.AuthModeNone && string.IsNullOrWhiteSpace(model.ApiKey))
-        {
-            return BuildAiModelConnectionResult(
-                false,
-                null,
-                "missing_api_key",
-                0,
-                "API key is required for this auth mode.",
-                model.Provider,
-                model.Model,
-                protocol,
-                wireApi);
-        }
-
-        if (string.IsNullOrWhiteSpace(model.BaseUrl))
-        {
-            var requiresExplicitBaseUrl =
-                protocol != AiModelConfig.ProtocolOllamaNative
-                && (!string.IsNullOrWhiteSpace(model.ProviderId)
-                    || !string.Equals((model.Provider ?? string.Empty).Trim(), "OpenAI", StringComparison.OrdinalIgnoreCase));
-            if (requiresExplicitBaseUrl)
-            {
-                return BuildAiModelConnectionResult(
-                    false,
-                    null,
-                    "base_url_error",
-                    0,
-                    "未配置上游连接地址 (BaseUrl)，请先填写并保存有效的绝对 URL。",
-                    model.Provider,
-                    model.Model,
-                    protocol,
-                    wireApi);
-            }
-        }
-        else if (!AiEndpointResolver.TryValidateHttpBaseUrl(model.BaseUrl, allowEmpty: false, out var urlError))
-        {
-            return BuildAiModelConnectionResult(
-                false,
-                null,
-                "base_url_error",
-                0,
-                urlError,
-                model.Provider,
-                model.Model,
-                protocol,
-                wireApi);
-        }
-
-        var stopwatch = Stopwatch.StartNew();
-        try
-        {
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(timeoutMs));
-            var options = model.ToGenerationOptions();
-            options.MaxRetries = 0;
-            options.MaxTokens = 128;
-            options.Temperature = 0;
-            options.AllowReasoningJsonFallback = false;
-
-            var response = await apiClient.StreamCompleteAsync(
-                "You are a connection health-check assistant. Respond only with valid JSON.",
-                new List<ChatMessage> { new("user", "Reply with a JSON object exactly: {\"ok\": true}") },
-                _ => { },
-                options,
-                timeoutCts.Token);
-
-            stopwatch.Stop();
-            if (!IsSuccessfulAiHealthCheck(response.Content))
-            {
-                return BuildAiModelConnectionResult(
-                    false,
-                    null,
-                    "bad_response",
-                    Elapsed(stopwatch),
-                    "AI response did not match the expected JSON health-check shape; 不是预期的 JSON health-check 响应.",
-                    model.Provider,
-                    model.Model,
-                    protocol,
-                    wireApi);
-            }
-
-            return BuildAiModelConnectionResult(
-                true,
-                200,
-                "ok",
-                Elapsed(stopwatch),
-                "Connection succeeded.",
-                model.Provider,
-                model.Model,
-                protocol,
-                wireApi);
-        }
-        catch (HttpRequestException ex)
-        {
-            stopwatch.Stop();
-            var statusCode = ex.StatusCode.HasValue ? (int?)ex.StatusCode.Value : null;
-            return BuildAiModelConnectionResult(
-                false,
-                statusCode,
-                ClassifyHttpConnectionError(statusCode),
-                Elapsed(stopwatch),
-                AiSecretSanitizer.RedactException(ex),
-                model.Provider,
-                model.Model,
-                protocol,
-                wireApi);
-        }
-        catch (Exception ex) when (ex is TaskCanceledException or OperationCanceledException)
-        {
-            stopwatch.Stop();
-            return BuildAiModelConnectionResult(
-                false,
-                null,
-                "timeout",
-                Elapsed(stopwatch),
-                "Connection test timed out.",
-                model.Provider,
-                model.Model,
-                protocol,
-                wireApi);
-        }
-        catch (Exception ex)
-        {
-            stopwatch.Stop();
-            return BuildAiModelConnectionResult(
-                false,
-                null,
-                ClassifyNonHttpConnectionError(ex),
-                Elapsed(stopwatch),
-                AiSecretSanitizer.RedactException(ex),
-                model.Provider,
-                model.Model,
-                protocol,
-                wireApi);
-        }
-    }
-
-    private static AiModelTestConnectionResult BuildAiModelConnectionResult(
-        bool connectionOk,
-        int? statusCode,
-        string errorCode,
-        int latencyMs,
-        string sanitizedMessage,
-        string provider,
-        string modelName,
-        string protocol,
-        string wireApi)
-    {
-        var safeMessage = AiSecretSanitizer.Redact(sanitizedMessage);
-        return new AiModelTestConnectionResult
-        {
-            ConnectionOk = connectionOk,
-            Success = connectionOk,
-            StatusCode = statusCode,
-            ErrorCode = errorCode,
-            LatencyMs = latencyMs,
-            SanitizedMessage = safeMessage,
-            Message = safeMessage,
-            Provider = provider,
-            ModelName = modelName,
-            Protocol = protocol,
-            WireApi = wireApi
-        };
-    }
-
-    private static string ClassifyHttpConnectionError(int? statusCode)
-    {
-        return statusCode switch
-        {
-            401 or 403 => "auth_failed",
-            404 => "model_not_found",
-            >= 500 => "provider_error",
-            _ => "http_error"
-        };
-    }
-
-    private static string ClassifyNonHttpConnectionError(Exception exception)
-    {
-        var message = exception.Message;
-        if (exception is UriFormatException ||
-            message.Contains("url", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("uri", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("baseurl", StringComparison.OrdinalIgnoreCase))
-        {
-            return "base_url_error";
-        }
-
-        return "response_format_error";
-    }
-
-    private static int Elapsed(Stopwatch stopwatch)
-    {
-        return (int)Math.Clamp(stopwatch.ElapsedMilliseconds, 0, int.MaxValue);
-    }
-
-    internal static AiApiKeyUpdateMode ResolveApiKeyUpdateMode(string? apiKeyOperation, string? apiKey)
-    {
-        var normalized = string.IsNullOrWhiteSpace(apiKeyOperation)
-            ? (string.IsNullOrWhiteSpace(apiKey) ? "keep" : "replace")
-            : apiKeyOperation.Trim().ToLowerInvariant().Replace("_", "-");
-
-        return normalized switch
-        {
-            "clear" => AiApiKeyUpdateMode.Clear,
-            "replace" or "new" => string.IsNullOrWhiteSpace(apiKey) ? AiApiKeyUpdateMode.Keep : AiApiKeyUpdateMode.Replace,
-            "keep" => AiApiKeyUpdateMode.Keep,
-            _ => string.IsNullOrWhiteSpace(apiKey) ? AiApiKeyUpdateMode.Keep : AiApiKeyUpdateMode.Replace
-        };
-    }
-
-    private static object ToSafeAiModelResponse(AiModelConfig m) => new
-    {
-        m.Id,
-        displayName = string.IsNullOrWhiteSpace(m.DisplayName) ? m.Name : m.DisplayName,
-        m.Provider,
-        m.Model,
-        m.ModelRole,
-        m.IsEnabled,
-        m.IsActive,
-        m.Capabilities
-    };
-
-    internal static object ToAiModelResponse(AiModelConfig m) => new
-    {
-        m.Id,
-        m.Name,
-        m.DisplayName,
-        m.Provider,
-        m.ProviderId,
-        hasApiKey = !string.IsNullOrWhiteSpace(m.ApiKey),
-        apiKeyMasked = AiSecretSanitizer.MaskApiKey(!string.IsNullOrWhiteSpace(m.ApiKey)),
-        m.Model,
-        baseUrl = AiSecretSanitizer.Redact(m.BaseUrl ?? ""),
-        m.TimeoutMs,
-        m.IsActive,
-        m.IsEnabled,
-        m.Protocol,
-        m.WireApi,
-        m.AuthMode,
-        m.AuthHeaderName,
-        ExtraHeaders = MaskSensitiveStringMap(m.ExtraHeaders),
-        ExtraQuery = MaskSensitiveStringMap(m.ExtraQuery),
-        ExtraBody = MaskSensitiveJsonMap(m.ExtraBody),
-        ModelExtraBody = MaskSensitiveJsonMap(m.ModelExtraBody),
-        m.RoleBindings,
-        m.ModelRole,
-        m.Priority,
-        m.Remark,
-        m.CreatedAt,
-        m.UpdatedAt,
-        m.LastTestStatus,
-        m.LastTestAt,
-        m.LastTestLatencyMs,
-        m.Capabilities,
-        m.Reasoning,
-        supportsAgentV2 = string.Equals(AiModelConfig.NormalizeProtocol(m.Protocol, m.Provider), AiModelConfig.ProtocolOpenAiCompatible, StringComparison.OrdinalIgnoreCase)
-    };
-
-    internal static Dictionary<string, string>? MaskSensitiveStringMap(Dictionary<string, string>? values)
-    {
-        if (values == null)
-        {
-            return null;
-        }
-
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in values)
-        {
-            result[item.Key] = IsSensitiveAiConfigKey(item.Key)
-                ? "<redacted>"
-                : AiSecretSanitizer.Redact(item.Value);
-        }
-
-        return result;
-    }
-
-    internal static Dictionary<string, JsonElement>? MaskSensitiveJsonMap(Dictionary<string, JsonElement>? values)
-    {
-        if (values == null)
-        {
-            return null;
-        }
-
-        var result = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in values)
-        {
-            result[item.Key] = IsSensitiveAiConfigKey(item.Key)
-                ? JsonSerializer.SerializeToElement("<redacted>")
-                : RedactJsonElement(item.Value);
-        }
-
-        return result;
-    }
-
-    private static JsonElement RedactJsonElement(JsonElement value)
-    {
-        var redactedRaw = AiSecretSanitizer.Redact(value.GetRawText());
-        try
-        {
-            return JsonSerializer.Deserialize<JsonElement>(redactedRaw).Clone();
-        }
-        catch (JsonException)
-        {
-            return JsonSerializer.SerializeToElement(AiSecretSanitizer.Redact(value.ToString()));
-        }
-    }
-
-    private static bool IsSensitiveAiConfigKey(string? key)
-    {
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            return false;
-        }
-
-        var normalized = key.Trim()
-            .Replace("_", "-", StringComparison.Ordinal)
-            .ToLowerInvariant();
-        return normalized is "authorization"
-            or "x-api-key"
-            or "ocp-apim-subscription-key"
-            or "api-key"
-            or "apikey"
-            or "api-key-id"
-            or "token"
-            or "access-token"
-            or "refresh-token"
-            or "secret"
-            or "client-secret"
-            or "password"
-            or "signature"
-            or "sig" ||
-            normalized.Contains("auth", StringComparison.Ordinal) ||
-            normalized.Contains("credential", StringComparison.Ordinal) ||
-            normalized.Contains("subscription-key", StringComparison.Ordinal) ||
-            normalized.Contains("token", StringComparison.Ordinal) ||
-            normalized.Contains("secret", StringComparison.Ordinal) ||
-            normalized.Contains("password", StringComparison.Ordinal) ||
-            normalized.Contains("api-key", StringComparison.Ordinal) ||
-            normalized.Contains("apikey", StringComparison.Ordinal);
-    }
-
-    private static IEnumerable<CameraInfo> MapDiscoveredDevices(
-        IEnumerable<CameraDeviceInfo> devices,
-        ClearVision.Product.Core.Cameras.ICameraManager cameraManager)
-    {
-        return devices.Select(d => new CameraInfo
-        {
-            CameraId = d.SerialNumber,
-            Name = string.IsNullOrEmpty(d.UserDefinedName) ? d.Model : d.UserDefinedName,
-            IpAddress = d.IpAddress,
-            Manufacturer = d.Manufacturer,
-            Model = d.Model,
-            ConnectionType = d.InterfaceType,
-            IsConnected = cameraManager.GetCamera(d.SerialNumber) != null
-        });
-    }
-
-    private static string ResolveBindingConnectionStatus(
-        CameraBindingConfig binding,
-        ICamera? runtimeCamera,
-        bool isDiscovered)
-    {
-        if (!binding.IsEnabled)
-        {
-            return "Disabled";
-        }
-
-        if (string.IsNullOrWhiteSpace(binding.SerialNumber))
-        {
-            return "Unbound";
-        }
-
-        if (runtimeCamera?.IsConnected == true)
-        {
-            return "Connected";
-        }
-
-        return isDiscovered ? "Online" : "Offline";
-    }
-
-    private static List<CameraBindingConfig> NormalizeBindings(IEnumerable<CameraBindingConfig>? bindings)
-    {
-        return (bindings ?? Enumerable.Empty<CameraBindingConfig>())
-            .Select(binding =>
-            {
-                binding.Normalize();
-                return binding;
-            })
-            .ToList();
-    }
-
-    private static IEnumerable<CameraBindingConfig> CloneBindings(IEnumerable<CameraBindingConfig>? bindings)
-    {
-        return (bindings ?? Enumerable.Empty<CameraBindingConfig>()).Select(binding => new CameraBindingConfig
-        {
-            Id = binding.Id,
-            DisplayName = binding.DisplayName,
-            SerialNumber = binding.SerialNumber,
-            IpAddress = binding.IpAddress,
-            Manufacturer = binding.Manufacturer,
-            ModelName = binding.ModelName,
-            InterfaceType = binding.InterfaceType,
-            IsEnabled = binding.IsEnabled,
-            ExposureTimeUs = binding.ExposureTimeUs,
-            GainDb = binding.GainDb,
-            PixelFormat = binding.PixelFormat,
-            TriggerMode = binding.TriggerMode,
-            HardwareTriggerSource = binding.HardwareTriggerSource,
-            SoftwareTriggerSource = binding.SoftwareTriggerSource,
-            EnterPhotoelectricDebounceMs = binding.EnterPhotoelectricDebounceMs,
-            EnterPhotoelectricTimeoutMs = binding.EnterPhotoelectricTimeoutMs,
-            IgnoreEnterTriggerWhileBusy = binding.IgnoreEnterTriggerWhileBusy,
-            EnterPhotoelectricDeviceId = binding.EnterPhotoelectricDeviceId,
-            SerialPhotoelectricPortName = binding.SerialPhotoelectricPortName,
-            SerialPhotoelectricBaudRate = binding.SerialPhotoelectricBaudRate,
-            SerialPhotoelectricDebounceMs = binding.SerialPhotoelectricDebounceMs,
-            SerialPhotoelectricTimeoutMs = binding.SerialPhotoelectricTimeoutMs,
-            IgnoreSerialPhotoelectricTriggerWhileBusy = binding.IgnoreSerialPhotoelectricTriggerWhileBusy,
-            TargetFrameRateFps = binding.TargetFrameRateFps,
-            ContinuousInspection = CloneContinuousInspection(binding.ContinuousInspection)
-        });
-    }
-
-    private static ContinuousInspectionConfig CloneContinuousInspection(ContinuousInspectionConfig? config)
-    {
-        config ??= new ContinuousInspectionConfig();
-        return new ContinuousInspectionConfig
-        {
-            Mode = config.Mode,
-            HardwareProfile = config.HardwareProfile,
-            TargetFps = config.TargetFps,
-            BufferCapacity = config.BufferCapacity,
-            DetectEveryNFrames = config.DetectEveryNFrames,
-            PreEventFrames = config.PreEventFrames,
-            PostEventFrames = config.PostEventFrames,
-            MinConsensusFrames = config.MinConsensusFrames,
-            ConsensusThreshold = config.ConsensusThreshold,
-            SchedulerQueueLength = config.SchedulerQueueLength,
-            MaxLatencyMs = config.MaxLatencyMs,
-            SaveReplayOnNgOnly = config.SaveReplayOnNgOnly,
-            ShadowOutputDisabled = config.ShadowOutputDisabled
-        };
-    }
-
-    private static object BuildHuarayDiagnostics(int deviceCount)
-    {
-        var sdkLoaded = MindVisionCamera.IsSdkLoaded;
-        var sdkPath = MindVisionCamera.SdkAssemblyLocation;
-        var sdkLoadError = MindVisionCamera.LastSdkLoadError;
-        var enumerateDetail = MindVisionCamera.LastEnumerateError;
-
-        string message;
-        if (deviceCount > 0)
-        {
-            message = $"华睿搜索成功，发现 {deviceCount} 台设备。";
-        }
-        else if (!sdkLoaded)
-        {
-            message = string.IsNullOrWhiteSpace(sdkLoadError)
-                ? "华睿 SDK 未加载成功，请检查 MVSDK_Net.dll。"
-                : $"华睿 SDK 未加载成功：{sdkLoadError}";
-        }
-        else if (!string.IsNullOrWhiteSpace(enumerateDetail))
-        {
-            message = $"华睿 SDK 已加载，但枚举结果为空：{enumerateDetail}";
-        }
-        else
-        {
-            message = "华睿 SDK 已加载，但未发现设备。请检查相机供电、网线与网卡网段。";
-        }
-
-        return new
-        {
-            sdkLoaded,
-            sdkPath,
-            sdkLoadError,
-            enumerateDetail,
-            message
-        };
-    }
-
-    private static bool TryReadPngDimensions(byte[] pngBytes, out int width, out int height)
-    {
-        width = 0;
-        height = 0;
-
-        if (pngBytes.Length < 24)
-        {
-            return false;
-        }
-
-        ReadOnlySpan<byte> pngSignature = stackalloc byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };
-        ReadOnlySpan<byte> ihdrChunkType = stackalloc byte[] { 73, 72, 68, 82 };
-
-        if (!pngBytes.AsSpan(0, 8).SequenceEqual(pngSignature))
-        {
-            return false;
-        }
-
-        if (!pngBytes.AsSpan(12, 4).SequenceEqual(ihdrChunkType))
-        {
-            return false;
-        }
-
-        width = BinaryPrimitives.ReadInt32BigEndian(pngBytes.AsSpan(16, 4));
-        height = BinaryPrimitives.ReadInt32BigEndian(pngBytes.AsSpan(20, 4));
-        return width > 0 && height > 0;
-    }
-
-    private static DateTime? NormalizeUtc(DateTime? value)
-    {
-        if (!value.HasValue)
-        {
-            return null;
-        }
-
-        return value.Value.Kind == DateTimeKind.Unspecified
-            ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc)
-            : value.Value.ToUniversalTime();
     }
 
     private static bool TryBuildDiskUsage(string? targetPath, out DiskUsageInfo usage, out string error)
@@ -2118,9 +564,7 @@ public static class SettingsEndpoints
                 try
                 {
                     if (File.Exists(probePath))
-                    {
                         File.Delete(probePath);
-                    }
                 }
                 catch
                 {
@@ -2137,17 +581,13 @@ public static class SettingsEndpoints
                !Directory.Exists(nearestExistingDirectory))
         {
             if (File.Exists(nearestExistingDirectory))
-            {
                 return false;
-            }
 
             nearestExistingDirectory = Path.GetDirectoryName(nearestExistingDirectory);
         }
 
         if (string.IsNullOrWhiteSpace(nearestExistingDirectory))
-        {
             return false;
-        }
 
         string? probePath = null;
         try
@@ -2167,9 +607,7 @@ public static class SettingsEndpoints
                 try
                 {
                     if (Directory.Exists(probePath))
-                    {
                         Directory.Delete(probePath, recursive: true);
-                    }
                 }
                 catch
                 {
@@ -2178,361 +616,7 @@ public static class SettingsEndpoints
             }
         }
     }
-
-    private static IReadOnlyList<SerialPhotoelectricPortInfo> BuildSerialPhotoelectricPortList()
-    {
-        var friendlyNames = ReadSerialPortFriendlyNamesFromRegistry();
-        var portNames = SerialPort.GetPortNames()
-            .Select(port => port.Trim().ToUpperInvariant())
-            .Where(IsComPortName)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(port => ExtractComPortNumber(port))
-            .ThenBy(port => port, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
-        var candidates = portNames
-            .Select(port =>
-            {
-                var displayName = friendlyNames.TryGetValue(port, out var friendlyName)
-                    ? friendlyName
-                    : port;
-                return new SerialPhotoelectricPortCandidate(
-                    port,
-                    displayName,
-                    ScoreSerialPhotoelectricPort(displayName));
-            })
-            .ToArray();
-
-        var recommended = candidates
-            .Where(candidate => candidate.Score > 0)
-            .OrderByDescending(candidate => candidate.Score)
-            .ThenBy(candidate => ExtractComPortNumber(candidate.PortName))
-            .FirstOrDefault();
-
-        recommended ??= candidates.Length == 1
-            ? candidates[0]
-            : candidates
-                .Where(candidate => !LooksLikeBluetoothSerialPort(candidate.DisplayName))
-                .OrderBy(candidate => ExtractComPortNumber(candidate.PortName))
-                .FirstOrDefault();
-
-        var recommendedPortName = recommended?.PortName;
-        return candidates
-            .Select(candidate => new SerialPhotoelectricPortInfo(
-                candidate.PortName,
-                candidate.DisplayName,
-                string.Equals(candidate.PortName, recommendedPortName, StringComparison.OrdinalIgnoreCase)))
-            .ToArray();
-    }
-
-    private static Dictionary<string, string> ReadSerialPortFriendlyNamesFromRegistry()
-    {
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var roots = new[]
-        {
-            @"SYSTEM\CurrentControlSet\Enum\USB",
-            @"SYSTEM\CurrentControlSet\Enum\BTHENUM",
-            @"SYSTEM\CurrentControlSet\Enum\FTDIBUS",
-            @"SYSTEM\CurrentControlSet\Enum\SERENUM",
-            @"SYSTEM\CurrentControlSet\Enum\ROOT"
-        };
-
-        foreach (var rootPath in roots)
-        {
-            try
-            {
-                using var root = Registry.LocalMachine.OpenSubKey(rootPath);
-                if (root != null)
-                {
-                    ReadSerialPortFriendlyNamesFromRegistry(root, result, depth: 0);
-                }
-            }
-            catch
-            {
-                // Registry access can fail for some device classes; other roots still provide useful matches.
-            }
-        }
-
-        return result;
-    }
-
-    private static void ReadSerialPortFriendlyNamesFromRegistry(
-        RegistryKey key,
-        Dictionary<string, string> result,
-        int depth)
-    {
-        if (depth > 8)
-        {
-            return;
-        }
-
-        try
-        {
-            if (key.GetValue("FriendlyName") is string friendlyName &&
-                TryExtractComPortName(friendlyName, out var portName))
-            {
-                result[portName] = friendlyName;
-            }
-
-            foreach (var subKeyName in key.GetSubKeyNames())
-            {
-                try
-                {
-                    using var subKey = key.OpenSubKey(subKeyName);
-                    if (subKey != null)
-                    {
-                        ReadSerialPortFriendlyNamesFromRegistry(subKey, result, depth + 1);
-                    }
-                }
-                catch
-                {
-                    // Ignore individual device keys that cannot be opened.
-                }
-            }
-        }
-        catch
-        {
-            // Ignore registry branches that cannot be enumerated.
-        }
-    }
-
-    private static bool TryExtractComPortName(string friendlyName, out string portName)
-    {
-        portName = string.Empty;
-        var start = friendlyName.LastIndexOf("(COM", StringComparison.OrdinalIgnoreCase);
-        if (start < 0)
-        {
-            return false;
-        }
-
-        var end = friendlyName.IndexOf(')', start);
-        if (end <= start + 1)
-        {
-            return false;
-        }
-
-        var candidate = friendlyName.Substring(start + 1, end - start - 1).Trim().ToUpperInvariant();
-        if (!IsComPortName(candidate))
-        {
-            return false;
-        }
-
-        portName = candidate;
-        return true;
-    }
-
-    private static bool IsComPortName(string value)
-    {
-        if (value.Length <= 3 || !value.StartsWith("COM", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        for (var index = 3; index < value.Length; index++)
-        {
-            if (!char.IsDigit(value[index]))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static int ExtractComPortNumber(string portName)
-    {
-        return int.TryParse(portName.AsSpan(3), out var number) ? number : int.MaxValue;
-    }
-
-    private static int ScoreSerialPhotoelectricPort(string displayName)
-    {
-        var normalized = displayName.ToLowerInvariant();
-        if (LooksLikeBluetoothSerialPort(normalized))
-        {
-            return -100;
-        }
-
-        var score = 0;
-        if (normalized.Contains("ch340", StringComparison.OrdinalIgnoreCase) ||
-            normalized.Contains("ch341", StringComparison.OrdinalIgnoreCase))
-        {
-            score += 120;
-        }
-
-        if (normalized.Contains("usb-serial", StringComparison.OrdinalIgnoreCase) ||
-            normalized.Contains("usb serial", StringComparison.OrdinalIgnoreCase))
-        {
-            score += 100;
-        }
-
-        if (normalized.Contains("cp210", StringComparison.OrdinalIgnoreCase) ||
-            normalized.Contains("ftdi", StringComparison.OrdinalIgnoreCase))
-        {
-            score += 90;
-        }
-
-        if (normalized.Contains("usb", StringComparison.OrdinalIgnoreCase))
-        {
-            score += 70;
-        }
-
-        if (normalized.Contains("serial", StringComparison.OrdinalIgnoreCase) ||
-            normalized.Contains("串行", StringComparison.OrdinalIgnoreCase))
-        {
-            score += 10;
-        }
-
-        return score;
-    }
-
-    private static bool LooksLikeBluetoothSerialPort(string displayName)
-    {
-        return displayName.Contains("bluetooth", StringComparison.OrdinalIgnoreCase) ||
-               displayName.Contains("蓝牙", StringComparison.OrdinalIgnoreCase) ||
-               displayName.Contains("bthenum", StringComparison.OrdinalIgnoreCase);
-    }
-
-    internal static Dictionary<string, string>? CloneStringMap(Dictionary<string, string>? source)
-    {
-        if (source == null)
-            return null;
-
-        return source.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
-    }
-
-    internal static Dictionary<string, JsonElement>? CloneJsonMap(Dictionary<string, JsonElement>? source)
-    {
-        if (source == null)
-            return null;
-
-        var result = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
-        foreach (var kv in source)
-        {
-            result[kv.Key] = kv.Value.Clone();
-        }
-
-        return result;
-    }
-
-    private static List<string>? CloneStringList(List<string>? source)
-    {
-        if (source == null)
-            return null;
-
-        return new List<string>(source);
-    }
-
-    private sealed class AiModelTestConnectionResult
-    {
-        public bool ConnectionOk { get; init; }
-        public bool Success { get; init; }
-        public int? StatusCode { get; init; }
-        public string ErrorCode { get; init; } = string.Empty;
-        public int LatencyMs { get; init; }
-        public string SanitizedMessage { get; init; } = string.Empty;
-        public string Message { get; init; } = string.Empty;
-        public string Provider { get; init; } = string.Empty;
-        public string ModelName { get; init; } = string.Empty;
-        public string Protocol { get; init; } = string.Empty;
-        public string WireApi { get; init; } = string.Empty;
-    }
 }
-
-/// <summary>创建模型请求</summary>
-public class AiModelCreateRequest
-{
-    public string? Name { get; set; }
-    public string? DisplayName { get; set; }
-    public string? Provider { get; set; }
-    public string? ProviderId { get; set; }
-    public string? ApiKey { get; set; }
-    public string? ApiKeyOperation { get; set; }
-    public string? Model { get; set; }
-    public string? BaseUrl { get; set; }
-    public int TimeoutMs { get; set; }
-    public string? Protocol { get; set; }
-    public string? WireApi { get; set; }
-    public string? AuthMode { get; set; }
-    public string? AuthHeaderName { get; set; }
-    public Dictionary<string, string>? ExtraHeaders { get; set; }
-    public Dictionary<string, string>? ExtraQuery { get; set; }
-    public Dictionary<string, JsonElement>? ExtraBody { get; set; }
-    public AiReasoningSettings? Reasoning { get; set; }
-    public List<string>? RoleBindings { get; set; }
-    public string? ModelRole { get; set; }
-    public int? Priority { get; set; }
-    public bool? IsEnabled { get; set; }
-    public string? Remark { get; set; }
-    public AiModelCapabilities? Capabilities { get; set; }
-}
-
-/// <summary>更新模型请求（仅模型自身属性，不修改服务商连接）</summary>
-public class AiModelUpdateRequest
-{
-    public string? Name { get; set; }
-    public string? DisplayName { get; set; }
-    public string? ProviderId { get; set; }
-    public string? Model { get; set; }
-    public string? BaseUrl { get; set; }
-    public int TimeoutMs { get; set; }
-    public string? WireApi { get; set; }
-    public Dictionary<string, JsonElement>? ExtraBody { get; set; }
-    public AiReasoningSettings? Reasoning { get; set; }
-    public List<string>? RoleBindings { get; set; }
-    public string? ModelRole { get; set; }
-    public int? Priority { get; set; }
-    public bool? IsEnabled { get; set; }
-    public string? Remark { get; set; }
-    public AiModelCapabilities? Capabilities { get; set; }
-}
-
-public class AiRoleRoutingRequest
-{
-    public string? ActiveModelId { get; set; }
-}
-
-/// <summary>软触发抓图请求</summary>
-public class CameraSoftTriggerCaptureRequest
-{
-    public string CameraBindingId { get; set; } = string.Empty;
-
-    public DateTime? AcceptPendingEnterSignalAfterUtc { get; set; }
-}
-
-public class CameraContinuousPreviewStartRequest
-{
-    public string CameraBindingId { get; set; } = string.Empty;
-}
-
-public class CameraContinuousPreviewStopRequest
-{
-    public string SessionId { get; set; } = string.Empty;
-}
-
-public class TriggerDeviceLearnRequest
-{
-    public int TimeoutMs { get; set; } = 10000;
-}
-
-public class SerialPhotoelectricTestRequest
-{
-    public string? CameraBindingId { get; set; }
-
-    public long? ExpectedRevision { get; set; }
-
-    [JsonExtensionData]
-    public Dictionary<string, JsonElement>? UnsupportedFields { get; set; }
-}
-
-public sealed record SerialPhotoelectricPortInfo(
-    string PortName,
-    string DisplayName,
-    bool IsRecommended);
-
-internal sealed record SerialPhotoelectricPortCandidate(
-    string PortName,
-    string DisplayName,
-    int Score);
 
 public sealed class ThemeUpdateRequest
 {

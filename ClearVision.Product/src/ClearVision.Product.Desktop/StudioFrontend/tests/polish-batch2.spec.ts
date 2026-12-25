@@ -30,7 +30,7 @@ describe('UI polish batch 2', () => {
     expect(wrapper.classes()).not.toContain('disabled:opacity-45');
   });
 
-  it('renders all 9 compact settings tabs without footer filler hint', async () => {
+  it('renders 3 grouped sections covering all 9 compact settings tabs without footer filler hint', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/settings', name: 'settings', component: SettingsView }],
@@ -41,6 +41,7 @@ describe('UI polish batch 2', () => {
       global: { plugins: [router], stubs: { GeneralSettingsTab: { template: '<div />' } } },
     });
     await flushPromises();
+    expect(wrapper.findAll('[data-testid^="settings-nav-group-"]')).toHaveLength(3);
     expect(wrapper.findAll('[data-testid^="settings-tab-"]')).toHaveLength(9);
     expect(wrapper.find('[data-testid="settings-footer-hint"]').exists()).toBe(false);
     wrapper.unmount();

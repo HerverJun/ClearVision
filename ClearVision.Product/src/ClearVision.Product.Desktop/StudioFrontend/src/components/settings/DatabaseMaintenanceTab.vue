@@ -11,7 +11,9 @@ import { ApiError, describeApiError, isStaleSessionError } from '@/lib/apiClient
 import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
+import SystemResetCard from '@/components/settings/SystemResetCard.vue';
 import {
+  FALLBACK_CLEANUP_RETENTION_DAYS,
   formatDatabaseBytes, getCleanupDeletedTotal, getDatabaseStateMeta,
   KNOWN_DATABASE_TABLES, MAX_CLEANUP_RETENTION_DAYS, MIN_CLEANUP_RETENTION_DAYS,
 } from '@/types/databaseMaintenance';
@@ -28,6 +30,7 @@ const retentionDaysInput = ref('');
 const retentionDaysError = ref('');
 const confirmMode = ref<'restore' | 'cleanup' | null>(null);
 const pendingRetentionDays = ref<number | undefined>(undefined);
+const pendingRetentionUsesDefault = ref(false);
 
 const canReadStatus = computed(() => auth.hasCapability(Capabilities.DATABASE_STATUS_READ));
 const canBackup = computed(() => auth.hasCapability(Capabilities.DATABASE_BACKUP));
@@ -56,6 +59,12 @@ const cleanupNonZeroEntries = computed(() =>
   Object.entries(dbStore.lastCleanupResult?.deletedRows ?? {}).filter(([, count]) => count > 0)
 );
 const confirmBusy = computed(() => dbStore.restoring || dbStore.cleaning);
+const effectiveDefaultCleanupDays = computed(() => {
+  const days = dbStore.status?.defaultCleanupRetentionDays;
+  return typeof days === 'number' && Number.isInteger(days) && days >= MIN_CLEANUP_RETENTION_DAYS
+    ? days
+    : FALLBACK_CLEANUP_RETENTION_DAYS;
+});
 const statusRefreshNotice = computed(() => {
   if (!dbStore.statusRefreshError) return '';
   const reason = describeApiError(dbStore.statusRefreshError, '状态接口请求失败');
@@ -130,7 +139,8 @@ function openCleanupConfirm(): void {
   retentionDaysError.value = '';
   const raw = retentionDaysInput.value.trim();
   if (!raw) {
-    pendingRetentionDays.value = undefined;
+    pendingRetentionDays.value = effectiveDefaultCleanupDays.value;
+    pendingRetentionUsesDefault.value = true;
     errorBanner.value = '';
     confirmMode.value = 'cleanup';
     return;
@@ -141,8 +151,15 @@ function openCleanupConfirm(): void {
     return;
   }
   pendingRetentionDays.value = parsed;
+  pendingRetentionUsesDefault.value = false;
   errorBanner.value = '';
   confirmMode.value = 'cleanup';
+}
+
+function handleResetCommitted(): void {
+  if (canReadStatus.value) {
+    void handleLoadStatus();
+  }
 }
 
 function handleDialogOpenChange(nextOpen: boolean): void {
@@ -190,13 +207,13 @@ onMounted(() => {
         <div class="min-w-0 space-y-1">
           <div class="flex flex-wrap items-center gap-2">
             <Database class="size-4 shrink-0 text-action" />
-            <h2 class="text-base font-semibold text-fg">数据库维护</h2>
+            <h2 class="text-base font-semibold text-fg">系统维护</h2>
             <span class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium" :class="stateBadge.classes" data-testid="db-state-badge">
               <span class="size-1.5 rounded-full" :class="stateBadge.dot" />
               <span>{{ stateBadge.text }}</span>
             </span>
           </div>
-          <p class="text-xs text-fg-muted">SQLite 架构健康检查、手动备份恢复与历史记录清理。</p>
+          <p class="text-xs text-fg-muted">SQLite 数据库健康检查、手动备份恢复、历史记录清理与系统恢复默认设置。</p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -366,7 +383,7 @@ onMounted(() => {
                 :min="MIN_CLEANUP_RETENTION_DAYS"
                 :max="MAX_CLEANUP_RETENTION_DAYS"
                 :disabled="!canCleanup || dbStore.busy"
-                placeholder="留空按后端存储策略默认天数"
+                :placeholder="`留空默认保留 ${effectiveDefaultCleanupDays} 天`"
                 data-testid="db-cleanup-days-input"
                 :class="[INPUT_CLS, 'w-56 font-mono tabular-nums placeholder:font-sans placeholder:text-fg-subtle', retentionDaysError && 'border-ng']"
                 @input="retentionDaysInput = ($event.target as HTMLInputElement).value; retentionDaysError = ''"
@@ -388,6 +405,9 @@ onMounted(() => {
         </div>
       </section>
     </div>
+
+    <!-- 全局危险操作区：恢复默认设置 -->
+    <SystemResetCard @reset-committed="handleResetCommitted" />
 
     <!-- Reka Dialog 二次确认框 -->
     <DialogRoot :open="confirmMode !== null" @update:open="handleDialogOpenChange">
@@ -425,7 +445,11 @@ onMounted(() => {
               <div class="rounded-md border border-border bg-toolbar px-3 py-2.5">
                 <div class="text-xs text-fg-subtle">保留策略</div>
                 <div class="mt-1 font-semibold text-fg" data-testid="db-confirm-cleanup-retention">
-                  {{ pendingRetentionDays !== undefined ? `保留最近 ${pendingRetentionDays} 天数据` : '按后端存储策略默认保留天数执行' }}
+                  {{
+                    pendingRetentionUsesDefault
+                      ? `按系统默认保留最近 ${pendingRetentionDays} 天数据`
+                      : `保留最近 ${pendingRetentionDays} 天数据`
+                  }}
                 </div>
               </div>
               <div class="flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-warn-soft-fg">

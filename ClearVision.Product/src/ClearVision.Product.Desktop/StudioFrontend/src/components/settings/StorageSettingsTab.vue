@@ -318,18 +318,6 @@ onMounted(() => {
           <p v-for="(msg, idx) in getFieldErrors('storage.retentionDays')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
         </div>
       </div>
-
-      <!-- 只读兼容项：minFreeSpaceGb -->
-      <div class="rounded-md border border-border/80 bg-toolbar/60 px-3 py-2.5" data-testid="storage-min-free-space-readonly">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="text-xs font-medium text-fg-muted">磁盘低空间预警阈值</span>
-            <span class="rounded border border-border bg-surface px-1.5 py-0.5 text-xs text-fg-subtle">历史兼容 · 只读</span>
-          </div>
-          <span class="font-mono text-xs font-semibold tabular-nums text-fg">{{ storageStore.config.minFreeSpaceGb }} GB</span>
-        </div>
-        <p class="mt-1 text-xs text-fg-subtle">暂未启用且不开放编辑，保存存储配置时不会提交该字段，仅保留历史配置兼容展示。</p>
-      </div>
     </section>
 
     <!-- 底部操作栏：单一主保存按钮 -->

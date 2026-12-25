@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Copy, Save, Trash2 } from 'lucide-vue-next';
+import { Copy, Trash2 } from 'lucide-vue-next';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiSelect from '@/components/ui/UiSelect.vue';
@@ -24,7 +24,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   update: [patch: Partial<TcpCommunicationProfile>];
   remove: [];
-  save: [];
 }>();
 
 const isServer = computed(() => props.profile.mode === 'Server');
@@ -352,17 +351,7 @@ async function copyProfileId(): Promise<void> {
         <span>删除 Profile</span>
       </UiButton>
 
-      <UiButton
-        variant="primary"
-        size="sm"
-        :disabled="!canUpdateProfiles || saving"
-        :title="canUpdateProfiles ? '保存全部通讯 Profile 配置' : '需要管理员权限'"
-        data-testid="btn-save-tcp-profiles"
-        @click="emit('save')"
-      >
-        <Save class="size-3.5" />
-        <span>{{ saving ? '保存中...' : '保存配置' }}</span>
-      </UiButton>
+      <span class="text-xs text-fg-subtle">修改后请点击页面顶部「保存配置」统一提交。</span>
     </div>
   </section>
 </template>

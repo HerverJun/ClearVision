@@ -38,6 +38,14 @@ const canEditBindings = computed(() => auth.hasCapability(Capabilities.CAMERA_BI
 const canPreview = computed(() => auth.hasCapability(Capabilities.CAMERA_PREVIEW_OPERATE));
 const canCapture = computed(() => auth.hasCapability(Capabilities.CAMERA_CAPTURE));
 const canOperateTrigger = computed(() => auth.hasCapability(Capabilities.TRIGGER_INPUT_OPERATE));
+const canAccessCamera = computed(
+  () =>
+    !auth.isAuthenticated ||
+    canEditBindings.value ||
+    canPreview.value ||
+    canCapture.value ||
+    canOperateTrigger.value
+);
 
 const boundSerials = computed(() => cameraStore.bindings.map((b) => b.serialNumber));
 
@@ -219,6 +227,7 @@ async function handlePlanarCalibrationSaved(payload: PlanarSavedEventPayload): P
 }
 
 onMounted(() => {
+  if (!canAccessCamera.value) return;
   void refreshBindings();
   if (canOperateTrigger.value) {
     void handleRefreshSerialPorts(true);

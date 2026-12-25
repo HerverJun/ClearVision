@@ -1,13 +1,17 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { apiClient, ApiError, isPersistenceConflictError } from '@/lib/apiClient';
-import { applyStudioTheme, type StudioTheme } from '@/lib/theme';
+import { useAiModelsStore } from '@/stores/aiModels';
 import { useAuthStore } from '@/stores/auth';
+import { useCameraStore } from '@/stores/camera';
+import { useCommunicationProfilesStore } from '@/stores/communicationProfiles';
+import { useRuntimeSettingsStore } from '@/stores/runtimeSettings';
+import { useStorageSettingsStore } from '@/stores/storageSettings';
+import { useUsersStore } from '@/stores/users';
 import {
   createDefaultGeneralSettings,
   extractGeneralSettingsDraft,
   normalizeGeneralSettings,
-  normalizeGeneralTheme,
   readSettingsRevision,
   type GeneralSettingsConfig,
   type GeneralSettingsDraft,
@@ -38,12 +42,11 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
   const saving = ref(false);
   const resetting = ref(false);
   const conflictRevision = ref<number | null>(null);
+  let stateVersion = 0;
+  let activeLoadSeq = 0;
 
   const dirty = computed(
-    () =>
-      loaded.value &&
-      (draft.value.softwareTitle !== config.value.softwareTitle ||
-        draft.value.theme !== config.value.theme)
+    () => loaded.value && draft.value.softwareTitle !== config.value.softwareTitle
   );
 
   function requireRevision(): number {
@@ -75,17 +78,29 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
     };
   }
 
+  function invalidateDependentSettingsStores(): void {
+    useCameraStore().reset();
+    useCommunicationProfilesStore().reset();
+    useRuntimeSettingsStore().reset();
+    useStorageSettingsStore().reset();
+    useUsersStore().reset();
+    useAiModelsStore().reset();
+  }
+
   async function load(options?: { preserveDirtyFields?: boolean }): Promise<GeneralSettingsConfig> {
+    const seq = ++stateVersion;
+    activeLoadSeq = seq;
     loading.value = true;
     try {
       const response = await apiClient.get<GeneralSettingsResponse>('/settings');
+      if (seq !== stateVersion) {
+        return config.value;
+      }
       const normalized = normalizeGeneralSettings(response?.general);
       const shouldMergeDirty = Boolean(options?.preserveDirtyFields && loaded.value);
       const titleDirty = shouldMergeDirty && draft.value.softwareTitle !== config.value.softwareTitle;
-      const themeDirty = shouldMergeDirty && draft.value.theme !== config.value.theme;
       const nextDraft: GeneralSettingsDraft = {
         softwareTitle: titleDirty ? draft.value.softwareTitle : normalized.softwareTitle,
-        theme: themeDirty ? draft.value.theme : normalized.theme,
       };
 
       config.value = normalized;
@@ -98,7 +113,38 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       syncAuthPasswordPolicy(response?.security?.passwordMinLength);
       return normalized;
     } finally {
-      loading.value = false;
+      if (activeLoadSeq === seq) {
+        loading.value = false;
+      }
+    }
+  }
+
+  async function hydrateFromShell(): Promise<void> {
+    if (loaded.value || loading.value) return;
+    const seq = ++stateVersion;
+    activeLoadSeq = seq;
+    loading.value = true;
+    try {
+      const response = await apiClient.get<GeneralSettingsResponse>('/settings');
+      if (seq !== stateVersion || loaded.value) {
+        return;
+      }
+      if (!response?.general || typeof response.general !== 'object') {
+        return;
+      }
+      const normalized = normalizeGeneralSettings(response.general);
+      config.value = normalized;
+      draft.value = extractGeneralSettingsDraft(normalized);
+      revision.value = readSettingsRevision(response);
+      safeSubset.value = Boolean(response.safeSubset);
+      loaded.value = true;
+      conflictRevision.value = null;
+      applySoftwareTitle(normalized.softwareTitle);
+      syncAuthPasswordPolicy(response.security?.passwordMinLength);
+    } finally {
+      if (activeLoadSeq === seq) {
+        loading.value = false;
+      }
     }
   }
 
@@ -112,7 +158,6 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
         saveScope: 'general',
         general: {
           softwareTitle: draft.value.softwareTitle.trim(),
-          theme: draft.value.theme,
         },
       };
       const response = await apiClient.put<SaveGeneralSettingsResponse>('/settings', payload);
@@ -123,6 +168,7 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       const savedGeneral = normalizeGeneralSettings(rawGeneral);
       const nextRevision = readSettingsRevision(response) ?? expectedRevision;
 
+      stateVersion += 1;
       config.value = savedGeneral;
       draft.value = extractGeneralSettingsDraft(savedGeneral);
       revision.value = nextRevision;
@@ -130,7 +176,6 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       loaded.value = true;
       conflictRevision.value = null;
       applySoftwareTitle(savedGeneral.softwareTitle);
-      applyStudioTheme(savedGeneral.theme);
 
       const noOp = Boolean(response?.noOp);
       const message =
@@ -160,6 +205,7 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       const nextGeneral = normalizeGeneralSettings(rawGeneral);
       const nextRevision = readSettingsRevision(response) ?? expectedRevision;
 
+      stateVersion += 1;
       config.value = nextGeneral;
       draft.value = extractGeneralSettingsDraft(nextGeneral);
       revision.value = nextRevision;
@@ -167,8 +213,8 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       loaded.value = true;
       conflictRevision.value = null;
       applySoftwareTitle(nextGeneral.softwareTitle);
-      applyStudioTheme(nextGeneral.theme);
       syncAuthPasswordPolicy(response?.config?.security?.passwordMinLength, 6);
+      invalidateDependentSettingsStores();
 
       const message = response?.message ?? '系统配置和 AI 模型配置已恢复默认值。';
       const resetScope = Array.isArray(response?.resetScope) ? response.resetScope : [];
@@ -176,6 +222,8 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
     } catch (error) {
       if (isPersistenceConflictError(error) && error instanceof ApiError) {
         conflictRevision.value = readSettingsRevision(error.payload) ?? revision.value;
+      } else if (error instanceof ApiError && error.status === 503 && error.payload?.appConfigCommitted === true) {
+        invalidateDependentSettingsStores();
       }
       throw error;
     } finally {
@@ -183,28 +231,9 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
     }
   }
 
-  async function syncThemeFromShell(nextTheme: StudioTheme, canPersist: boolean): Promise<void> {
-    if (!loaded.value || dirty.value) return;
-    const normalized = normalizeGeneralTheme(nextTheme);
-    config.value = { ...config.value, theme: normalized };
-    draft.value = { ...draft.value, theme: normalized };
-    if (!canPersist || revision.value === null) return;
-    try {
-      const res = await apiClient.put<{ theme?: string; revision?: number }>('/settings/theme', {
-        theme: normalized,
-        expectedRevision: revision.value,
-      });
-      const nextRev = readSettingsRevision(res);
-      if (nextRev !== null) revision.value = nextRev;
-    } catch {
-      // 顶栏主题切换已即时生效，持久化冲突时静默跳过，交由常规设置保存处理
-    }
-  }
-
   function updateDraft(patch: Partial<GeneralSettingsDraft>): void {
     draft.value = {
       softwareTitle: patch.softwareTitle ?? draft.value.softwareTitle,
-      theme: patch.theme !== undefined ? normalizeGeneralTheme(patch.theme) : draft.value.theme,
     };
   }
 
@@ -214,6 +243,8 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
   }
 
   function reset(): void {
+    stateVersion += 1;
+    activeLoadSeq = stateVersion;
     const defaults = createDefaultGeneralSettings();
     config.value = defaults;
     draft.value = extractGeneralSettingsDraft(defaults);
@@ -238,9 +269,9 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
     conflictRevision,
     dirty,
     load,
+    hydrateFromShell,
     save,
     resetAll,
-    syncThemeFromShell,
     updateDraft,
     discardChanges,
     reset,
