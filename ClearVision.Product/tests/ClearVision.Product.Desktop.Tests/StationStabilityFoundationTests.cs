@@ -2,6 +2,10 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using ClearVision.Product.Core.Cameras;
+using ClearVision.Product.Application.DTOs;
+using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Desktop.Endpoints;
@@ -282,6 +286,141 @@ public sealed class StationStabilityFoundationTests
             if (Directory.Exists(diagDir))
             {
                 Directory.Delete(diagDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task StationHardwareSettingsService_MissingOrUnauthorizedTcpProfile_ShouldFailPreflightUntilAuthorized()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ClearVisionStationTcpPreflightTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var configPath = Path.Combine(root, "station-config.json");
+            var configService = new JsonConfigurationService(
+                NullLogger<JsonConfigurationService>.Instance,
+                configPath);
+            var commService = new CommunicationProfileService(
+                configService,
+                NSubstitute.Substitute.For<ICommunicationLifecycleCoordinator>(),
+                NullLogger<CommunicationProfileService>.Instance);
+            var cameraManager = NSubstitute.Substitute.For<ICameraManager>();
+            var hardwareService = new StationHardwareSettingsService(
+                configService,
+                cameraManager,
+                commService,
+                NullLogger<StationHardwareSettingsService>.Instance);
+
+            var initial = await hardwareService.LoadAsync();
+            var package = new RuntimePackage
+            {
+                RootPath = root,
+                Manifest = new RuntimePackageManifest
+                {
+                    PackageId = "pkg-tcp-preflight",
+                    PackageName = "TCP PreFlight Package",
+                    FlowHash = "abcdef1234567890"
+                },
+                Flow = new OperatorFlowDto
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "tcp-flow",
+                    Operators =
+                    [
+                        new OperatorDto
+                        {
+                            Id = Guid.NewGuid(),
+                            Name = "MES上报",
+                            Type = OperatorType.TcpCommunication,
+                            IsEnabled = true,
+                            Parameters =
+                            [
+                                new ParameterDto { Name = "ProfileId", DataType = "string", Value = "tcp-mes" },
+                                new ParameterDto { Name = "Operation", DataType = "enum", Value = "SendAndReceive" }
+                            ]
+                        }
+                    ]
+                },
+                FlowBytes = [],
+                RuntimeProfile = new RuntimeProfile(),
+                ValidationReport = new RuntimeValidationReport(),
+                ParameterSchema = new RuntimeParameterSchema(),
+                DefaultSiteProfile = new RuntimeSiteProfile(),
+                GlobalVariables = new ProjectGlobalVariableSchema(),
+                DeviceRequirements = new RuntimeStationProfileRequirements
+                {
+                    SchemaVersion = 1,
+                    PackageId = "pkg-tcp-preflight",
+                    FlowHash = "abcdef1234567890",
+                    RequiredTcpProfiles =
+                    [
+                        new RuntimeRequiredTcpProfile
+                        {
+                            ProfileId = "tcp-mes",
+                            RequiredOperations = ["SendAndReceive"]
+                        }
+                    ]
+                }
+            };
+
+            // 1. 未配置 TCP Profile 时，工作站预检必须报缺失
+            var missing = hardwareService.EvaluateDevicePreflight(package);
+            missing.IsReady.Should().BeFalse();
+            missing.Issues.Should().Contain(i => i.Code == "TCP_PROFILE_NOT_FOUND" && i.ResourceId == "tcp-mes");
+            RuntimeDevicePreflightEvaluator.FormatCompactSummary(missing).Should().Contain("tcp-mes");
+
+            // 2. 配置了 TCP Profile 但未授权 SendAndReceive 时，预检报未授权
+            var savedUnauthorized = await hardwareService.SaveCommunicationProfilesAsync(
+                [],
+                [
+                    new TcpCommunicationProfile
+                    {
+                        Id = "tcp-mes",
+                        Name = "MES通道",
+                        Enabled = true,
+                        Mode = TcpCommunicationProfile.ModeClient,
+                        RemoteHost = "127.0.0.1",
+                        RemotePort = 19001,
+                        AllowedOperations = ["ReceiveOnly"]
+                    }
+                ],
+                [],
+                initial.Revision);
+
+            var unauthorized = hardwareService.EvaluateDevicePreflight(package);
+            unauthorized.IsReady.Should().BeFalse();
+            unauthorized.Issues.Should().Contain(i => i.Code == "TCP_OPERATION_NOT_AUTHORIZED" && i.ResourceId == "tcp-mes");
+
+            // 3. 补齐授权后，GetCurrentConfig 与预检立即可用
+            await hardwareService.SaveCommunicationProfilesAsync(
+                [],
+                [
+                    new TcpCommunicationProfile
+                    {
+                        Id = "tcp-mes",
+                        Name = "MES通道",
+                        Enabled = true,
+                        Mode = TcpCommunicationProfile.ModeClient,
+                        RemoteHost = "127.0.0.1",
+                        RemotePort = 19001,
+                        AllowedOperations = ["SendAndReceive"]
+                    }
+                ],
+                [],
+                savedUnauthorized.Revision);
+
+            hardwareService.GetCurrentConfig().ExecutionResources.TcpProfiles
+                .Should().ContainSingle(p => p.Id == "tcp-mes");
+            var ready = hardwareService.EvaluateDevicePreflight(package);
+            ready.IsReady.Should().BeTrue();
+            ready.Issues.Should().BeEmpty();
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
             }
         }
     }

@@ -20,6 +20,10 @@ internal sealed class DeviceOverviewCard : UserControl
     private readonly AntdUI.Badge _plcBadge;
     private readonly Label _plcDetailLabel;
 
+    private readonly TableLayoutPanel _preflightRow;
+    private readonly AntdUI.Badge _preflightBadge;
+    private readonly Label _preflightDetailLabel;
+
     private readonly Panel _packageDivider;
     private readonly Label _packageNameLabel;
     private readonly Label _packageDetailLabel;
@@ -40,7 +44,7 @@ internal sealed class DeviceOverviewCard : UserControl
         {
             Dock = DockStyle.Top,
             ColumnCount = 1,
-            RowCount = 6,
+            RowCount = 7,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.Transparent,
@@ -48,7 +52,7 @@ internal sealed class DeviceOverviewCard : UserControl
             Padding = new Padding(0)
         };
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (var i = 0; i < 6; i += 1)
+        for (var i = 0; i < 7; i += 1)
         {
             stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -82,6 +86,8 @@ internal sealed class DeviceOverviewCard : UserControl
 
         (_cameraRow, _cameraBadge, _cameraDetailLabel) = CreateStatusRow("现场相机");
         (_plcRow, _plcBadge, _plcDetailLabel) = CreateStatusRow("PLC 通讯");
+        (_preflightRow, _preflightBadge, _preflightDetailLabel) = CreateStatusRow("设备预检");
+        _preflightRow.Visible = false;
 
         _packageDivider = new Panel
         {
@@ -147,8 +153,9 @@ internal sealed class DeviceOverviewCard : UserControl
         stack.Controls.Add(_stateDetailLabel, 0, 1);
         stack.Controls.Add(_cameraRow, 0, 2);
         stack.Controls.Add(_plcRow, 0, 3);
-        stack.Controls.Add(_packageDivider, 0, 4);
-        stack.Controls.Add(packageBlock, 0, 5);
+        stack.Controls.Add(_preflightRow, 0, 4);
+        stack.Controls.Add(_packageDivider, 0, 5);
+        stack.Controls.Add(packageBlock, 0, 6);
 
         _shell.Controls.Add(stack);
         Controls.Add(_shell);
@@ -161,6 +168,10 @@ internal sealed class DeviceOverviewCard : UserControl
         {
             _cameraRow.Visible = plan.ShowCameraStatus;
             _plcRow.Visible = plan.ShowPlcStatus;
+            if (!plan.HasPackage)
+            {
+                _preflightRow.Visible = false;
+            }
 
             _assetTagsPanel.Controls.Clear();
             if (plan.HasPackage)
@@ -237,6 +248,26 @@ internal sealed class DeviceOverviewCard : UserControl
 
         StationTheme.SetBadgeIfChanged(_plcBadge, statusText, state);
         StationTheme.SetLabelIfChanged(_plcDetailLabel, detailText);
+    }
+
+    public void UpdateDevicePreflight(bool visible, string statusText, AntdUI.TState state, string detailText)
+    {
+        var visibilityChanged = _preflightRow.Visible != visible;
+        if (visibilityChanged)
+        {
+            _preflightRow.Visible = visible;
+        }
+
+        if (visible)
+        {
+            StationTheme.SetBadgeIfChanged(_preflightBadge, statusText, state);
+            StationTheme.SetLabelIfChanged(_preflightDetailLabel, detailText);
+        }
+
+        if (visibilityChanged)
+        {
+            _shell.SyncAutoHeight();
+        }
     }
 
     public void UpdatePackageSummary(string packageName, Color nameColor, string detailText)

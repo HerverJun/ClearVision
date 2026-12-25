@@ -203,6 +203,24 @@ internal static class StationStatusEvaluator
         return new("已连接", AntdUI.TState.Success, $"在线 {onlineCount} / 总计 {referencedKeys.Count}");
     }
 
+    public static bool ShouldShowDevicePreflight(RuntimePackage? package, AppConfig? localConfig)
+    {
+        if (package?.Flow == null)
+        {
+            return false;
+        }
+
+        var requirements = RuntimeDevicePreflightEvaluator.GetOrExtractRequirements(package);
+        if (requirements.RequiredCameras.Count > 0 ||
+            requirements.RequiredPlcProfiles.Count > 0 ||
+            requirements.RequiredTcpProfiles.Count > 0)
+        {
+            return true;
+        }
+
+        return localConfig != null && !RuntimeDevicePreflightEvaluator.Evaluate(package, localConfig).IsReady;
+    }
+
     public static DeviceStatusSnapshot EvaluateDevicePreflight(RuntimePackage? package, AppConfig? localConfig)
     {
         if (package?.Flow == null)

@@ -3,6 +3,8 @@ using System.Text.RegularExpressions;
 using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Interfaces;
+using ClearVision.Product.Runtime;
+using ClearVision.Product.Runtime.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Station;
@@ -33,6 +35,14 @@ public sealed class StationHardwareSettingsService
         _cameraManager = cameraManager ?? throw new ArgumentNullException(nameof(cameraManager));
         _communicationProfileService = communicationProfileService ?? throw new ArgumentNullException(nameof(communicationProfileService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    }
+
+    public AppConfig GetCurrentConfig() => _configurationService.GetCurrent();
+
+    public RuntimeDevicePreflightResult EvaluateDevicePreflight(RuntimePackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        return RuntimeDevicePreflightEvaluator.Evaluate(package, _configurationService.GetCurrent());
     }
 
     public static string ResolveHardwareConfigPath(string? localAppDataRoot = null, string? legacyBaseDirectory = null)

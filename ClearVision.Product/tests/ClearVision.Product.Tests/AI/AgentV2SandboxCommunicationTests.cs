@@ -1090,6 +1090,91 @@ public sealed class AgentV2SandboxCommunicationTests
         }
     }
 
+    [Fact]
+    public async Task RunAsync_ExternalSignalTriggerWithInvalidUpstreamSignal_ShouldFailWithoutActivatingDownstream()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var samplePath = await CreateDummySampleFileAsync(tempDir);
+            var factory = new OperatorFactory();
+            var resolver = CreateResolver(plcProfiles:
+            [
+                new PlcExecutionResourceProfile
+                {
+                    Id = "mc-str-sig",
+                    Name = "三菱字符串信号通道",
+                    Enabled = true,
+                    Protocol = ExecutionPlcProtocols.MitsubishiMc,
+                    Host = "127.0.0.1",
+                    Port = 5000,
+                    ByteOrder = "Default",
+                    Bindings =
+                    [
+                        new PlcExecutionResourceBinding
+                        {
+                            Address = "D100",
+                            Name = "条码字符串",
+                            DataType = "String",
+                            CanRead = true,
+                            CanWrite = false,
+                            MaxElementCount = 16
+                        }
+                    ]
+                }
+            ]);
+
+            using var rawEngine = new FlowExecutionService(
+                [new ConditionalBranchOperator(NullLogger<ConditionalBranchOperator>.Instance)],
+                NullLogger<FlowExecutionService>.Instance,
+                new VariableContext());
+            var governedExec = new GovernedFlowExecutionService(rawEngine);
+
+            var flow = new OperatorFlow("InvalidExternalSignalTriggerFlow");
+            var plcRead = factory.CreateOperator(OperatorType.MitsubishiMcCommunication, "读条码字", 0, 0);
+            plcRead.UpdateParameter("ProfileId", "mc-str-sig");
+            plcRead.UpdateParameter("Address", "D100");
+            plcRead.UpdateParameter("Operation", "Read");
+            plcRead.UpdateParameter("Length", 4);
+
+            var trig = factory.CreateOperator(OperatorType.TriggerModule, "外部信号触发", 150, 0);
+            trig.UpdateParameter("TriggerMode", "ExternalSignal");
+
+            var branch = factory.CreateOperator(OperatorType.ConditionalBranch, "触发门控", 300, 0);
+            branch.UpdateParameter("Condition", "IsTrue");
+
+            flow.AddOperator(plcRead);
+            flow.AddOperator(trig);
+            flow.AddOperator(branch);
+            ConnectByName(flow, plcRead, "Value", trig, "Signal");
+            ConnectByName(flow, trig, "Triggered", branch, "Value");
+
+            var state = new AgentV2SessionState(tempDir) { CurrentFlow = flow };
+            RegisterAliases(state, ("plc_read", plcRead), ("trig", trig), ("branch", branch));
+
+            var sandboxRunner = new AgentV2SandboxRunner(governedExec, resolver);
+            // plc_read 返回不可解析为工业布尔的字符串 "INVALID_SIGNAL"，且未给 trig 提供 mock 覆盖，应明确判定触发失败
+            using var mockDoc = JsonDocument.Parse("""{"plc_read": "INVALID_SIGNAL"}""");
+            var mockInputs = mockDoc.RootElement.EnumerateObject()
+                .ToDictionary(p => p.Name, p => p.Value.Clone(), StringComparer.OrdinalIgnoreCase);
+            var record = await sandboxRunner.RunAsync(
+                state,
+                flow,
+                samplePath,
+                mockIoInputs: mockInputs);
+
+            record.IsSuccess.Should().BeFalse();
+            record.ErrorMessage.Should().Contain("TRIGGER_INVALID_SIGNAL");
+            record.Nodes.Should().NotContain(n => n.NodeAlias == "branch");
+            var trigSim = record.CommunicationSimulations!.Single(r => r.NodeAlias == "trig");
+            trigSim.IsSuccess.Should().BeFalse();
+        }
+        finally
+        {
+            TryDeleteDir(tempDir);
+        }
+    }
+
     private sealed class StubManagedAcquisitionExecutor : IOperatorExecutor
     {
         public OperatorType OperatorType => OperatorType.ImageAcquisition;

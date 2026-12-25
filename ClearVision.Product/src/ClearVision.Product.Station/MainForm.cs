@@ -578,6 +578,7 @@ public sealed class MainForm : Form
             StationTheme.SetLabelIfChanged(_selectedPathLabel, $"当前选择：{resolvedPackagePath}");
             AppendLog($"运行包加载成功：{_loadedPackage.Manifest.PackageName}");
             AppendLog($"现场参数 Profile：Revision {_activeSiteProfile.Revision}，{_activeSiteProfile.Overrides.Count} 项覆盖。");
+            LogDevicePreflightWarningIfNeeded(_loadedPackage);
         }
         catch (Exception ex)
         {
@@ -852,6 +853,7 @@ public sealed class MainForm : Form
         if (packageChanged)
         {
             ApplyCapabilitiesForCurrentPackage();
+            LogDevicePreflightWarningIfNeeded(_loadedPackage);
         }
 
         RefreshProjectVariableMonitor();
@@ -922,6 +924,8 @@ public sealed class MainForm : Form
             : $"当前图片：{Path.GetFileName(_selectedImagePath)}";
         _overviewCard.UpdateRuntimeState(snapshot.State, stateDetail);
 
+        var localConfig = _hardwareSettingsService.GetCurrentConfig();
+
         if (_capabilities.ShowCameraStatus)
         {
             var cam = StationStatusEvaluator.EvaluateCameraStatus(_loadedPackage, _cameraManager);
@@ -930,11 +934,22 @@ public sealed class MainForm : Form
 
         if (_capabilities.ShowPlcStatus)
         {
-            var plc = StationStatusEvaluator.EvaluatePlcStatus(_loadedPackage, _profileResolver, _lifecycleCoordinator);
+            var plc = StationStatusEvaluator.EvaluatePlcStatus(_loadedPackage, _profileResolver, _lifecycleCoordinator, localConfig);
             _overviewCard.UpdatePlcStatus(plc.StatusText, plc.State, plc.DetailText);
         }
 
-        var pkgSummary = StationStatusEvaluator.EvaluatePackageSummary(_loadedPackage);
+        var showPreflight = StationStatusEvaluator.ShouldShowDevicePreflight(_loadedPackage, localConfig);
+        if (showPreflight)
+        {
+            var preflight = StationStatusEvaluator.EvaluateDevicePreflight(_loadedPackage, localConfig);
+            _overviewCard.UpdateDevicePreflight(true, preflight.StatusText, preflight.State, preflight.DetailText);
+        }
+        else
+        {
+            _overviewCard.UpdateDevicePreflight(false, string.Empty, AntdUI.TState.Default, string.Empty);
+        }
+
+        var pkgSummary = StationStatusEvaluator.EvaluatePackageSummary(_loadedPackage, localConfig);
         _overviewCard.UpdatePackageSummary(pkgSummary.Name, pkgSummary.NameColor, pkgSummary.Detail);
 
         _metricsCard.UpdateProduction(snapshot.SessionOutcomeStatistics);
@@ -1143,6 +1158,20 @@ public sealed class MainForm : Form
             _studioConnectionTester);
         dialog.ShowDialog(this);
         RefreshHeaderCards();
+    }
+
+    private void LogDevicePreflightWarningIfNeeded(RuntimePackage? package)
+    {
+        if (package?.Flow == null)
+        {
+            return;
+        }
+
+        var preflight = _hardwareSettingsService.EvaluateDevicePreflight(package);
+        if (!preflight.IsReady)
+        {
+            AppendLog($"设备预检告警（缺失 {preflight.Issues.Count} 项）：{RuntimeDevicePreflightEvaluator.FormatCompactSummary(preflight)}");
+        }
     }
 
     private void ShowHardwareSettingsDialog()

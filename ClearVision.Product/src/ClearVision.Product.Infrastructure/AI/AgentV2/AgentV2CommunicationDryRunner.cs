@@ -710,9 +710,11 @@ public sealed class AgentV2CommunicationDryRunner
             usedMock = true;
         }
         else if (mode == TriggerModuleMode.ExternalSignal && inputs != null &&
-                 TryGetInputCaseInsensitive(inputs, "Signal", out var signalRaw) &&
-                 OperatorValueConverter.TryParseIndustrialBoolean(signalRaw, out var parsedSignal))
+                 TryGetInputCaseInsensitive(inputs, "Signal", out var signalRaw))
         {
+            if (!OperatorValueConverter.TryParseIndustrialBoolean(signalRaw, out var parsedSignal))
+                return FailOutcome(alias, op.Name, opTypeName, "DryRun", "Trigger", string.Empty, "Trigger", mode.ToString(), "Trigger",
+                    $"TRIGGER_INVALID_SIGNAL: ExternalSignal 模式下上游 Signal 无法解析为工业布尔值: '{signalRaw}'。", noteOverride);
             triggered = parsedSignal;
         }
 

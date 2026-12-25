@@ -667,6 +667,37 @@ public sealed class AgentV2CommunicationDryRunnerTests
         mockFalseOut.Outputs["TriggerCount"].Should().Be(0);
     }
 
+    [Fact]
+    public void Simulate_TriggerModuleExternalSignal_WithInvalidSuppliedSignal_ShouldFail()
+    {
+        var runner = new AgentV2CommunicationDryRunner();
+        var op = CreateOperator("外部触发", OperatorType.TriggerModule, ("TriggerMode", "ExternalSignal"));
+
+        var invalidOut = runner.Simulate(
+            op,
+            "n_ext_trig",
+            new Dictionary<string, object> { ["Signal"] = "NOT_A_BOOL" });
+        invalidOut.Record.IsSuccess.Should().BeFalse();
+        invalidOut.Record.ErrorMessage.Should().Contain("TRIGGER_INVALID_SIGNAL");
+        invalidOut.Outputs.Should().BeNull();
+
+        var validFalseOut = runner.Simulate(
+            op,
+            "n_ext_trig",
+            new Dictionary<string, object> { ["Signal"] = "0" });
+        validFalseOut.Record.IsSuccess.Should().BeTrue();
+        validFalseOut.Outputs!["Triggered"].Should().Be(false);
+        validFalseOut.Outputs["TriggerCount"].Should().Be(0);
+
+        var validTrueOut = runner.Simulate(
+            op,
+            "n_ext_trig",
+            new Dictionary<string, object> { ["Signal"] = "OK" });
+        validTrueOut.Record.IsSuccess.Should().BeTrue();
+        validTrueOut.Outputs!["Triggered"].Should().Be(true);
+        validTrueOut.Outputs["TriggerCount"].Should().Be(1);
+    }
+
     // ─── 测试辅助构造器 ───────────────────────────────────────
 
     private static IExecutionResourceProfileResolver CreateResolver(
