@@ -19,14 +19,17 @@ internal readonly record struct DeviceStatusSnapshot(string StatusText, AntdUI.T
 /// </summary>
 internal static class StationStatusEvaluator
 {
-    public static DeviceStatusSnapshot EvaluateCameraStatus(RuntimePackage? package, ICameraManager cameraManager)
+    public static DeviceStatusSnapshot EvaluateCameraStatus(
+        RuntimePackage? package,
+        ICameraManager cameraManager,
+        RuntimeSiteProfile? activeSiteProfile = null)
     {
         if (package?.Flow == null)
         {
             return new("未评估", AntdUI.TState.Default, "加载运行包后显示相机连接状态");
         }
 
-        var requirements = RuntimeDevicePreflightEvaluator.GetOrExtractRequirements(package);
+        var requirements = RuntimeDevicePreflightEvaluator.GetOrExtractRequirements(package, activeSiteProfile);
         if (requirements.RequiredCameras.Count == 0)
         {
             var imageOp = StationUiCapabilityResolver.EnumerateEnabledOperators(package.Flow)
@@ -98,14 +101,15 @@ internal static class StationStatusEvaluator
         RuntimePackage? package,
         IExecutionResourceProfileResolver? profileResolver,
         ICommunicationLifecycleCoordinator? lifecycleCoordinator,
-        AppConfig? localConfig = null)
+        AppConfig? localConfig = null,
+        RuntimeSiteProfile? activeSiteProfile = null)
     {
         if (package?.Flow == null)
         {
             return new("未评估", AntdUI.TState.Default, "加载运行包后显示 PLC 连接情况");
         }
 
-        var requirements = RuntimeDevicePreflightEvaluator.GetOrExtractRequirements(package);
+        var requirements = RuntimeDevicePreflightEvaluator.GetOrExtractRequirements(package, activeSiteProfile);
         var plcOperators = StationUiCapabilityResolver.EnumerateEnabledPlcOperators(package.Flow);
         if (requirements.RequiredPlcProfiles.Count == 0 && plcOperators.Count == 0)
         {
@@ -203,14 +207,17 @@ internal static class StationStatusEvaluator
         return new("已连接", AntdUI.TState.Success, $"在线 {onlineCount} / 总计 {referencedKeys.Count}");
     }
 
-    public static bool ShouldShowDevicePreflight(RuntimePackage? package, AppConfig? localConfig)
+    public static bool ShouldShowDevicePreflight(
+        RuntimePackage? package,
+        AppConfig? localConfig,
+        RuntimeSiteProfile? activeSiteProfile = null)
     {
         if (package?.Flow == null)
         {
             return false;
         }
 
-        var requirements = RuntimeDevicePreflightEvaluator.GetOrExtractRequirements(package);
+        var requirements = RuntimeDevicePreflightEvaluator.GetOrExtractRequirements(package, activeSiteProfile);
         if (requirements.RequiredCameras.Count > 0 ||
             requirements.RequiredPlcProfiles.Count > 0 ||
             requirements.RequiredTcpProfiles.Count > 0)
@@ -218,10 +225,13 @@ internal static class StationStatusEvaluator
             return true;
         }
 
-        return localConfig != null && !RuntimeDevicePreflightEvaluator.Evaluate(package, localConfig).IsReady;
+        return localConfig != null && !RuntimeDevicePreflightEvaluator.Evaluate(package, localConfig, activeSiteProfile).IsReady;
     }
 
-    public static DeviceStatusSnapshot EvaluateDevicePreflight(RuntimePackage? package, AppConfig? localConfig)
+    public static DeviceStatusSnapshot EvaluateDevicePreflight(
+        RuntimePackage? package,
+        AppConfig? localConfig,
+        RuntimeSiteProfile? activeSiteProfile = null)
     {
         if (package?.Flow == null)
         {
@@ -233,7 +243,7 @@ internal static class StationStatusEvaluator
             return new("未配置", AntdUI.TState.Warn, "本地设备配置尚未加载，无法执行预检");
         }
 
-        var result = RuntimeDevicePreflightEvaluator.Evaluate(package, localConfig);
+        var result = RuntimeDevicePreflightEvaluator.Evaluate(package, localConfig, activeSiteProfile);
         if (result.IsReady)
         {
             return new("预检通过", AntdUI.TState.Success, "所需相机、PLC 与 TCP 权限已就绪");
@@ -247,7 +257,8 @@ internal static class StationStatusEvaluator
 
     public static (string Name, Color NameColor, string Detail) EvaluatePackageSummary(
         RuntimePackage? package,
-        AppConfig? localConfig = null)
+        AppConfig? localConfig = null,
+        RuntimeSiteProfile? activeSiteProfile = null)
     {
         if (package?.Flow == null)
         {
@@ -266,7 +277,7 @@ internal static class StationStatusEvaluator
 
         if (localConfig != null)
         {
-            var preflight = RuntimeDevicePreflightEvaluator.Evaluate(package, localConfig);
+            var preflight = RuntimeDevicePreflightEvaluator.Evaluate(package, localConfig, activeSiteProfile);
             if (!preflight.IsReady)
             {
                 detail += $"{Environment.NewLine}预检缺失({preflight.Issues.Count})：{RuntimeDevicePreflightEvaluator.FormatCompactSummary(preflight)}";

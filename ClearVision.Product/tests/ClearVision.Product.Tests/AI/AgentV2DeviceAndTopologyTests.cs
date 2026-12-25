@@ -6,6 +6,7 @@ using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.Services;
+using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.AI.AgentV2;
 using ClearVision.Product.Infrastructure.Cameras;
 using ClearVision.Product.Infrastructure.Operators;
@@ -774,6 +775,65 @@ public sealed class AgentV2DeviceAndTopologyTests
             using var flow2Doc = JsonDocument.Parse(tools.GetCurrentFlow());
             flow2Doc.RootElement.GetProperty("decisionConfiguration").ValueKind.Should().Be(JsonValueKind.Null);
             flow2Doc.RootElement.GetProperty("nodes")[0].GetProperty("isIoNode").GetBoolean().Should().BeFalse();
+        }
+        finally
+        {
+            TryDeleteDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void EditFlowTopology_WithDisabledUncheckedPlcWriteNode_ShouldNotBlockUnrelatedEdits()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var (tools, state, factory, cameraManager, _) = CreateHarness(tempDir);
+            using var cameraScope = cameraManager;
+
+            var flow = new OperatorFlow("ImportedWithDisabledWrite");
+            var acq = factory.CreateOperator(OperatorType.ImageAcquisition, "采图", 0, 0);
+            var blob = factory.CreateOperator(OperatorType.BlobAnalysis, "斑点分析", 150, 0);
+            var disabledWrite = factory.CreateOperator(OperatorType.ModbusCommunication, "已禁用写节点", 300, 0);
+            disabledWrite.UpdateParameter("ProfileId", "plc-mb-1");
+            disabledWrite.UpdateParameter("FunctionCode", "WriteSingle");
+            disabledWrite.UpdateParameter("RegisterAddress", 100);
+            disabledWrite.UpdateParameter("WriteValue", "1");
+            disabledWrite.Disable();
+
+            flow.AddOperator(acq);
+            flow.AddOperator(blob);
+            flow.AddOperator(disabledWrite);
+            flow.AddConnection(new OperatorConnection(
+                acq.Id,
+                acq.OutputPorts.Single(p => p.Name == "Image").Id,
+                blob.Id,
+                blob.InputPorts.Single(p => p.Name == "Image").Id));
+            flow.AddConnection(new OperatorConnection(
+                blob.Id,
+                blob.OutputPorts.Single(p => p.Name == "BlobCount").Id,
+                disabledWrite.Id,
+                disabledWrite.InputPorts.Single(p => p.Name == "Data").Id));
+
+            state.CurrentFlow = flow;
+            state.AliasToNodeId["acq"] = acq.Id;
+            state.NodeIdToAlias[acq.Id] = "acq";
+            state.AliasToNodeId["blob"] = blob.Id;
+            state.NodeIdToAlias[blob.Id] = "blob";
+            state.AliasToNodeId["disabled_plc"] = disabledWrite.Id;
+            state.NodeIdToAlias[disabledWrite.Id] = "disabled_plc";
+
+            var editJson = """
+                {
+                  "updateParameters": {
+                    "blob": { "MinArea": 320 }
+                  }
+                }
+                """;
+            using var doc = JsonDocument.Parse(tools.EditFlowTopology(editJson));
+            doc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue(doc.RootElement.GetRawText());
+            state.CurrentFlow.Operators.Single(o => o.Id == blob.Id)
+                .Parameters.Single(p => p.Name == "MinArea").GetValue().Should().Be(320);
         }
         finally
         {

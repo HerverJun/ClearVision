@@ -5,6 +5,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Infrastructure.Services;
 using ClearVision.Product.Runtime;
@@ -944,6 +945,173 @@ public sealed class RuntimePackageDevicePreflightTests
             .Should().Contain(i => i.ResourceId == "plc-s7-str:DB1.DBB0" && i.Code == "PLC_ELEMENT_COUNT_EXCEEDED");
         RuntimeDevicePreflightEvaluator.EvaluatePlcWithResolver(requirements, resolver).Issues
             .Should().Contain(i => i.ResourceId == "plc-s7-str:DB1.DBB0" && i.Code == "PLC_ELEMENT_COUNT_EXCEEDED");
+    }
+
+    [Fact]
+    public void Evaluate_WithActiveSiteProfileLengthOverride_ShouldReflectEffectiveFlowRequirements()
+    {
+        var mcOpId = Guid.NewGuid();
+        var package = new RuntimePackage
+        {
+            RootPath = Path.GetTempPath(),
+            Manifest = new RuntimePackageManifest
+            {
+                PackageId = "pkg-override-preflight",
+                PackageName = "Override PreFlight Package",
+                FlowHash = "overridehash123"
+            },
+            Flow = new OperatorFlowDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "mc-override-flow",
+                Operators =
+                [
+                    new OperatorDto
+                    {
+                        Id = mcOpId,
+                        Name = "读配方",
+                        Type = OperatorType.MitsubishiMcCommunication,
+                        IsEnabled = true,
+                        Parameters =
+                        [
+                            CreateParameter("ProfileId", "string", "plc-mc-ov"),
+                            CreateParameter("Address", "string", "D100"),
+                            CreateParameter("Operation", "enum", "Read"),
+                            CreateParameter("Length", "int", 1)
+                        ]
+                    }
+                ]
+            },
+            FlowBytes = [],
+            RuntimeProfile = new RuntimeProfile(),
+            ValidationReport = new RuntimeValidationReport(),
+            ParameterSchema = new RuntimeParameterSchema
+            {
+                PackageId = "pkg-override-preflight",
+                FlowHash = "overridehash123",
+                Parameters =
+                [
+                    new RuntimeParameterDefinition
+                    {
+                        Id = "mc_read_length",
+                        OperatorId = mcOpId,
+                        OperatorName = "读配方",
+                        ParameterName = "Length",
+                        DisplayName = "读取长度",
+                        SiteTunable = true,
+                        ValueType = RuntimeParameterValueType.Number,
+                        RequiresInteger = true,
+                        DefaultValue = JsonSerializer.SerializeToElement(1),
+                        Min = 1,
+                        Max = 10
+                    }
+                ]
+            },
+            DefaultSiteProfile = new RuntimeSiteProfile(),
+            GlobalVariables = new ProjectGlobalVariableSchema(),
+            DeviceRequirements = new RuntimeStationProfileRequirements
+            {
+                SchemaVersion = 1,
+                PackageId = "pkg-override-preflight",
+                FlowHash = "overridehash123",
+                RequiredPlcProfiles =
+                [
+                    new RuntimeRequiredPlcProfile
+                    {
+                        ProfileId = "plc-mc-ov",
+                        Protocol = ExecutionPlcProtocols.MitsubishiMc,
+                        RequiredBindings =
+                        [
+                            new RuntimeRequiredPlcBinding
+                            {
+                                Address = "D100",
+                                Operation = "Read",
+                                NeedRead = true,
+                                MaxReadElementCount = 1
+                            }
+                        ]
+                    }
+                ]
+            }
+        };
+
+        var config = new AppConfig
+        {
+            ExecutionResources = new ExecutionResourceProfilesConfig
+            {
+                PlcProfiles =
+                [
+                    new PlcExecutionResourceProfile
+                    {
+                        Id = "plc-mc-ov",
+                        Name = "MC Override PLC",
+                        Enabled = true,
+                        Protocol = ExecutionPlcProtocols.MitsubishiMc,
+                        Host = "127.0.0.1",
+                        Port = 5000,
+                        ByteOrder = "Default",
+                        Bindings =
+                        [
+                            new PlcExecutionResourceBinding
+                            {
+                                Address = "D100",
+                                DataType = "Word",
+                                CanRead = true,
+                                CanWrite = false,
+                                MaxElementCount = 1
+                            }
+                        ]
+                    }
+                ]
+            }
+        };
+        config.Normalize();
+
+        // 1. 无现场覆盖时，导出 Length=1 满足 MaxElementCount=1
+        RuntimeDevicePreflightEvaluator.Evaluate(package, config).IsReady.Should().BeTrue();
+
+        // 2. 现场把 Length 覆盖为 2 时，必须基于生效流程报超限
+        var enlargedProfile = new RuntimeSiteProfile
+        {
+            PackageId = "pkg-override-preflight",
+            FlowHash = "overridehash123",
+            Revision = 2,
+            Overrides =
+            [
+                new RuntimeParameterOverride
+                {
+                    ParameterId = "mc_read_length",
+                    Value = JsonSerializer.SerializeToElement(2)
+                }
+            ]
+        };
+        var enlargedResult = RuntimeDevicePreflightEvaluator.Evaluate(package, config, enlargedProfile);
+        enlargedResult.IsReady.Should().BeFalse();
+        enlargedResult.Issues.Should().Contain(i =>
+            i.ResourceId == "plc-mc-ov:D100" && i.Code == "PLC_ELEMENT_COUNT_EXCEEDED");
+
+        // 3. 反之，导出持久化需求超限（Length=2）但现场覆盖降为 Length=1 时，预检应通过
+        package.Flow.Operators[0].Parameters.Single(p => p.Name == "Length").Value = 2;
+        package.DeviceRequirements!.RequiredPlcProfiles[0].RequiredBindings[0].MaxReadElementCount = 2;
+        RuntimeDevicePreflightEvaluator.Evaluate(package, config).IsReady.Should().BeFalse();
+
+        var reducedProfile = new RuntimeSiteProfile
+        {
+            PackageId = "pkg-override-preflight",
+            FlowHash = "overridehash123",
+            Revision = 3,
+            Overrides =
+            [
+                new RuntimeParameterOverride
+                {
+                    ParameterId = "mc_read_length",
+                    Value = JsonSerializer.SerializeToElement(1)
+                }
+            ]
+        };
+        var reducedResult = RuntimeDevicePreflightEvaluator.Evaluate(package, config, reducedProfile);
+        reducedResult.IsReady.Should().BeTrue();
+        reducedResult.Issues.Should().BeEmpty();
     }
 
     private static OperatorDto CreateOperatorDto(

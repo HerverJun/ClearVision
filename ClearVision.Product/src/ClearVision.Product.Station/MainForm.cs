@@ -606,6 +606,8 @@ public sealed class MainForm : Form
             _runtimeHost.SetActiveSiteProfile(_activeSiteProfile);
             _runtimeParameterPanel.LoadPackage(_loadedPackage, _activeSiteProfile);
             AppendLog($"现场参数已保存：Revision {_activeSiteProfile.Revision}，下次运行生效。");
+            LogDevicePreflightWarningIfNeeded(_loadedPackage);
+            RefreshHeaderCards();
             UpdateButtonStates();
         }
         catch (Exception ex)
@@ -628,6 +630,8 @@ public sealed class MainForm : Form
             _runtimeHost.SetActiveSiteProfile(_activeSiteProfile);
             _runtimeParameterPanel.LoadPackage(_loadedPackage, _activeSiteProfile);
             AppendLog($"现场参数已恢复包默认值：Revision {_activeSiteProfile.Revision}，下次运行生效。");
+            LogDevicePreflightWarningIfNeeded(_loadedPackage);
+            RefreshHeaderCards();
             UpdateButtonStates();
         }
         catch (Exception ex)
@@ -662,6 +666,8 @@ public sealed class MainForm : Form
             _runtimeHost.SetActiveSiteProfile(_activeSiteProfile);
             _runtimeParameterPanel.LoadPackage(_loadedPackage, _activeSiteProfile);
             AppendLog($"现场参数已导入：Revision {_activeSiteProfile.Revision}，{_activeSiteProfile.Overrides.Count} 项覆盖，下次运行生效。");
+            LogDevicePreflightWarningIfNeeded(_loadedPackage);
+            RefreshHeaderCards();
             UpdateButtonStates();
         }
         catch (Exception ex)
@@ -928,20 +934,20 @@ public sealed class MainForm : Form
 
         if (_capabilities.ShowCameraStatus)
         {
-            var cam = StationStatusEvaluator.EvaluateCameraStatus(_loadedPackage, _cameraManager);
+            var cam = StationStatusEvaluator.EvaluateCameraStatus(_loadedPackage, _cameraManager, _activeSiteProfile);
             _overviewCard.UpdateCameraStatus(cam.StatusText, cam.State, cam.DetailText);
         }
 
         if (_capabilities.ShowPlcStatus)
         {
-            var plc = StationStatusEvaluator.EvaluatePlcStatus(_loadedPackage, _profileResolver, _lifecycleCoordinator, localConfig);
+            var plc = StationStatusEvaluator.EvaluatePlcStatus(_loadedPackage, _profileResolver, _lifecycleCoordinator, localConfig, _activeSiteProfile);
             _overviewCard.UpdatePlcStatus(plc.StatusText, plc.State, plc.DetailText);
         }
 
-        var showPreflight = StationStatusEvaluator.ShouldShowDevicePreflight(_loadedPackage, localConfig);
+        var showPreflight = StationStatusEvaluator.ShouldShowDevicePreflight(_loadedPackage, localConfig, _activeSiteProfile);
         if (showPreflight)
         {
-            var preflight = StationStatusEvaluator.EvaluateDevicePreflight(_loadedPackage, localConfig);
+            var preflight = StationStatusEvaluator.EvaluateDevicePreflight(_loadedPackage, localConfig, _activeSiteProfile);
             _overviewCard.UpdateDevicePreflight(true, preflight.StatusText, preflight.State, preflight.DetailText);
         }
         else
@@ -949,7 +955,7 @@ public sealed class MainForm : Form
             _overviewCard.UpdateDevicePreflight(false, string.Empty, AntdUI.TState.Default, string.Empty);
         }
 
-        var pkgSummary = StationStatusEvaluator.EvaluatePackageSummary(_loadedPackage, localConfig);
+        var pkgSummary = StationStatusEvaluator.EvaluatePackageSummary(_loadedPackage, localConfig, _activeSiteProfile);
         _overviewCard.UpdatePackageSummary(pkgSummary.Name, pkgSummary.NameColor, pkgSummary.Detail);
 
         _metricsCard.UpdateProduction(snapshot.SessionOutcomeStatistics);
@@ -1167,7 +1173,7 @@ public sealed class MainForm : Form
             return;
         }
 
-        var preflight = _hardwareSettingsService.EvaluateDevicePreflight(package);
+        var preflight = _hardwareSettingsService.EvaluateDevicePreflight(package, _activeSiteProfile);
         if (!preflight.IsReady)
         {
             AppendLog($"设备预检告警（缺失 {preflight.Issues.Count} 项）：{RuntimeDevicePreflightEvaluator.FormatCompactSummary(preflight)}");

@@ -113,12 +113,30 @@ public static class RuntimeDevicePreflightEvaluator
     }
 
     /// <summary>
-    /// Returns the package's persisted DeviceRequirements when present, or falls back
-    /// to extracting requirements live from PackageFlow / Flow for backward compatibility.
+    /// Returns effective device requirements for a loaded RuntimePackage. When an active
+    /// RuntimeSiteProfile (or package DefaultSiteProfile) carries parameter overrides,
+    /// extracts requirements from the override-applied flow so runtime parameter edits
+    /// (such as PLC read length) are reflected accurately in preflight.
     /// </summary>
-    public static RuntimeStationProfileRequirements GetOrExtractRequirements(RuntimePackage package)
+    public static RuntimeStationProfileRequirements GetOrExtractRequirements(
+        RuntimePackage package,
+        RuntimeSiteProfile? activeSiteProfile = null)
     {
         ArgumentNullException.ThrowIfNull(package);
+        var effectiveProfile = activeSiteProfile ?? package.DefaultSiteProfile;
+        if (effectiveProfile?.Overrides is { Count: > 0 })
+        {
+            try
+            {
+                var applied = RuntimeParameterOverrideApplier.CloneAndApply(package, effectiveProfile);
+                return ExtractRequirements(applied.Flow, package.Manifest?.PackageId, package.Manifest?.FlowHash);
+            }
+            catch (RuntimePackageException)
+            {
+                // 若覆盖配置异常，回退至基础流程/持久化需求，避免预检刷新抛异常
+            }
+        }
+
         if (package.DeviceRequirements != null)
         {
             return package.DeviceRequirements;
@@ -129,14 +147,18 @@ public static class RuntimeDevicePreflightEvaluator
     }
 
     /// <summary>
-    /// Evaluates a loaded RuntimePackage against local AppConfig, with automatic fallback
-    /// extraction when loading legacy packages without persisted requirements.
+    /// Evaluates a loaded RuntimePackage against local AppConfig, applying active
+    /// RuntimeSiteProfile overrides when present and falling back to live extraction
+    /// for legacy packages without persisted requirements.
     /// </summary>
-    public static RuntimeDevicePreflightResult Evaluate(RuntimePackage package, AppConfig localConfig)
+    public static RuntimeDevicePreflightResult Evaluate(
+        RuntimePackage package,
+        AppConfig localConfig,
+        RuntimeSiteProfile? activeSiteProfile = null)
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(localConfig);
-        return Evaluate(GetOrExtractRequirements(package), localConfig);
+        return Evaluate(GetOrExtractRequirements(package, activeSiteProfile), localConfig);
     }
 
     /// <summary>

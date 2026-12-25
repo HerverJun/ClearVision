@@ -719,6 +719,7 @@ public sealed partial class AgentV2FlowDraftBuilder
                     {
                         var targetOp = flow.Operators.FirstOrDefault(o => o.Id == issue.OperatorId);
                         if (targetOp != null &&
+                            targetOp.IsEnabled &&
                             (ExecutionSideEffectCatalog.GetCapabilities(targetOp) & ExecutionSideEffect.NetworkWrite) != ExecutionSideEffect.None)
                         {
                             shouldBlock = true;

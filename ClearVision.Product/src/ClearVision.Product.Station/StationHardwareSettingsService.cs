@@ -39,10 +39,12 @@ public sealed class StationHardwareSettingsService
 
     public AppConfig GetCurrentConfig() => _configurationService.GetCurrent();
 
-    public RuntimeDevicePreflightResult EvaluateDevicePreflight(RuntimePackage package)
+    public RuntimeDevicePreflightResult EvaluateDevicePreflight(
+        RuntimePackage package,
+        RuntimeSiteProfile? activeSiteProfile = null)
     {
         ArgumentNullException.ThrowIfNull(package);
-        return RuntimeDevicePreflightEvaluator.Evaluate(package, _configurationService.GetCurrent());
+        return RuntimeDevicePreflightEvaluator.Evaluate(package, _configurationService.GetCurrent(), activeSiteProfile);
     }
 
     public static string ResolveHardwareConfigPath(string? localAppDataRoot = null, string? legacyBaseDirectory = null)
