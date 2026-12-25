@@ -273,6 +273,21 @@ public sealed class StationCommunicationSettingsStore
                 Checkpoint(StationCommunicationPersistenceStage.OperationEntered, string.Empty);
                 RecoverIfNeededNoLock();
                 var snapshot = ReadSnapshotNoLock(runningIngress);
+                if (snapshot.Ingress.AuthMode == StationIngressAuthMode.TrustedLan)
+                {
+                    return new StationCommunicationTokenResult
+                    {
+                        Success = false,
+                        Operation = "regenerate",
+                        Message = "局域网免密直连模式不使用共享口令，请先切换为口令校验模式后再重新生成。",
+                        PublicMessage = "局域网免密直连模式不使用共享口令，请先切换为口令校验模式后再重新生成。",
+                        Errors =
+                        [
+                            new StationCommunicationValidationError("authMode", "TrustedLan mode does not use a shared token.")
+                        ]
+                    };
+                }
+
                 var generatedToken = GenerateToken(ResolveToken(snapshot));
                 var mode = InferMode(snapshot.Ingress, snapshot.Metadata);
                 var request = new StationCommunicationSettingsUpdateRequest
@@ -1485,11 +1500,24 @@ public sealed class StationCommunicationSettingsStore
                 return false;
             }
 
-            runningIngress.Enabled = desired.Enabled;
-            runningIngress.ListenMode = desired.ListenMode;
-            runningIngress.AuthMode = desired.AuthMode;
-            runningIngress.SharedToken = desired.SharedToken;
-            runningIngress.AllowInsecureDevelopment = desired.AllowInsecureDevelopment;
+            // Apply fields in a race-safe order: when tightening (disabling or restricting to loopback),
+            // restrict access first; when opening or keeping open, publish credentials/authMode before opening.
+            if (!desired.Enabled || desired.ListenMode == StationIngressListenMode.Loopback)
+            {
+                runningIngress.Enabled = desired.Enabled;
+                runningIngress.ListenMode = desired.ListenMode;
+                runningIngress.SharedToken = desired.SharedToken;
+                runningIngress.AllowInsecureDevelopment = desired.AllowInsecureDevelopment;
+                runningIngress.AuthMode = desired.AuthMode;
+            }
+            else
+            {
+                runningIngress.SharedToken = desired.SharedToken;
+                runningIngress.AllowInsecureDevelopment = desired.AllowInsecureDevelopment;
+                runningIngress.AuthMode = desired.AuthMode;
+                runningIngress.ListenMode = desired.ListenMode;
+                runningIngress.Enabled = desired.Enabled;
+            }
             return true;
         }
     }

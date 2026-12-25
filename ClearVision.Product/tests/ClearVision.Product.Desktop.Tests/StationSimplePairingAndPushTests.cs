@@ -413,6 +413,14 @@ public sealed class StationSimplePairingAndPushTests
                 authRes.StatusCode.Should().Be(HttpStatusCode.OK);
             }
 
+            // TrustedLan does not use a shared token; regenerate must return 400 instead of returning an unpersisted token.
+            using (var regenInTrustedLanRes = await adminClient.PostAsJsonAsync(
+                "/api/station-communication/token",
+                new { operation = "regenerate" }))
+            {
+                regenInTrustedLanRes.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            }
+
             // Switch to SharedToken with a short human-friendly passcode -> hot-applied immediately.
             using (var putPasscodeRes = await adminClient.PutAsJsonAsync("/api/station-communication/settings", new
             {

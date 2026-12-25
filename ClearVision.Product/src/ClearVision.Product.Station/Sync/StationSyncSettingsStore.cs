@@ -175,6 +175,9 @@ public sealed class StationSyncSettingsStore : IDisposable
                     !string.Equals(next.SharedToken, _options.SharedToken, StringComparison.Ordinal);
                 if (!changed)
                 {
+                    // File timestamp advanced (e.g. Studio saved LanHost change), while effective local Station
+                    // settings are unchanged: refresh applied marker so Studio clears any false restart banner.
+                    MarkSettingsAppliedCore();
                     return;
                 }
 

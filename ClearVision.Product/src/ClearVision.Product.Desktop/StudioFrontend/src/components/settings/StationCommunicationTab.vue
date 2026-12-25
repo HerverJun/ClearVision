@@ -67,12 +67,12 @@ async function handleSave(): Promise<void> {
     const { studio, localStation } = saved.requiresRestart;
     const msg =
       studio && localStation
-        ? '工站通讯配置已保存，请重启本机 Studio 与本机 Station 后生效。'
+        ? '工站通讯配置已保存，请重启本机 Studio 后生效（运行中的本机 Station 将自动热重载）。'
         : studio
           ? '工站通讯配置已保存，请重启本机 Studio 后生效。'
           : localStation
-            ? '工站通讯配置已保存，请重启本机 Station 后生效。'
-            : '工站通讯配置已保存，当前本机进程已按此配置运行。';
+            ? '工站通讯配置已保存，运行中的本机 Station 将自动热重载（如未生效可重启本机 Station）。'
+            : '工站通讯配置已保存并实时生效。';
     pushToast(msg, 'success');
   } catch (err) {
     if (isStaleSessionError(err)) return;
@@ -150,7 +150,7 @@ onBeforeUnmount(() => {
           data-testid="station-restart-local-station-banner"
         >
           <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
-          <span><strong class="font-semibold">需要重启本机 Station：</strong>本机 Station 同步配置文件或共享 Token 已更新，重启本机 Station 后生效。</span>
+          <span><strong class="font-semibold">本机 Station 待同步：</strong>本机 Station 配置文件已更新，运行中的 Station 将自动热重载；若未自动生效，重启本机 Station 即可。</span>
         </div>
 
         <div
