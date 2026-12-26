@@ -125,6 +125,9 @@ describe('unsupervisedFlowBuilder & store', () => {
     expect(patchParams.FeatureBankPath).toBe('/models/pc/feature_bank.json');
     expect(patchParams.FeatureExtractorId).toBe('onnx_feature_map');
     expect(patchParams.EmbeddingModelPath).toBe('/models/resnet18.onnx');
+    expect(patchParams.EnableCandidateProfile).toBe(false);
+    expect(patchParams.CandidateProfile).toBe('default');
+    expect(patchParams.ModelId).toBe('');
 
     const colorParams = buildUnsupervisedOperatorParameters(
       makeModel({
@@ -170,7 +173,7 @@ describe('unsupervisedFlowBuilder & store', () => {
     expect(scoreParam?.value).toBe(0.55);
   });
 
-  it('appends new unsupervised node and wires upstream image output when flow has other operators', () => {
+  it('appends new unsupervised node and skips non-image trailing nodes like Comparator', () => {
     const opMap = makeOperatorMap();
     const acqFlow: ProjectFlowData = {
       operators: [
@@ -183,6 +186,15 @@ describe('unsupervisedFlowBuilder & store', () => {
           outputPorts: [{ id: 'port-img-out', name: 'Image', dataType: 'Image' }],
           parameters: [],
         },
+        {
+          id: 'cmp-1',
+          type: 'Comparator',
+          name: '比较器',
+          x: 340,
+          y: 120,
+          outputPorts: [{ id: 'port-bool-out', name: 'Result', dataType: 'Boolean' }],
+          parameters: [],
+        },
       ],
       connections: [],
     };
@@ -192,8 +204,9 @@ describe('unsupervisedFlowBuilder & store', () => {
       operatorMap: opMap,
     });
     expect(appended.action).toBe('appended_node');
-    expect(appended.flow.operators).toHaveLength(2);
+    expect(appended.flow.operators).toHaveLength(3);
     expect(appended.flow.connections).toHaveLength(1);
+    expect(appended.flow.connections[0]?.sourceOperatorId).toBe('acq-1');
     expect(appended.flow.connections[0]?.sourcePortId).toBe('port-img-out');
   });
 

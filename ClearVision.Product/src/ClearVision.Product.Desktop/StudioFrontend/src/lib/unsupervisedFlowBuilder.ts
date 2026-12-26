@@ -80,15 +80,17 @@ export function buildUnsupervisedOperatorParameters(model: UnsupervisedModelReco
 
   if (model.scenario === 'patchcore') {
     const extractor = model.featureExtractorId || String(params.FeatureExtractorId ?? 'lab_gradient_stats');
-    const base: Record<string, unknown> = {
+    return {
       Mode: 'inference',
+      ModelId: '',
       FeatureBankPath: model.artifactPath,
       Threshold: threshold,
       FeatureExtractorId: extractor,
+      EmbeddingModelPath: model.companionModelPath ?? '',
+      EmbeddingManifestPath: model.companionManifestPath ?? '',
+      EnableCandidateProfile: false,
+      CandidateProfile: 'default',
     };
-    if (model.companionModelPath) base.EmbeddingModelPath = model.companionModelPath;
-    if (model.companionManifestPath) base.EmbeddingManifestPath = model.companionManifestPath;
-    return base;
   }
 
   return {
@@ -125,13 +127,30 @@ function patchNodeParameters(node: Record<string, unknown>, overrides: Record<st
   node.parameters = existingParams;
 }
 
-function findPortId(node: Record<string, unknown>, isInput: boolean, preferredName: string): string | null {
+function findPortId(
+  node: Record<string, unknown>,
+  isInput: boolean,
+  preferredName: string,
+  requireImageType = false
+): string | null {
   const list = isInput
     ? ((node.inputPorts ?? node.InputPorts ?? node.inputs) as Record<string, unknown>[] | undefined)
     : ((node.outputPorts ?? node.OutputPorts ?? node.outputs) as Record<string, unknown>[] | undefined);
   if (!Array.isArray(list) || list.length === 0) return null;
+  const isImagePort = (p: Record<string, unknown>): boolean => {
+    const dt = readStr(p, 'dataType', 'DataType').toLowerCase();
+    return dt === 'image';
+  };
+  if (requireImageType) {
+    const exactImage = list.find(
+      (p) => readStr(p, 'name', 'Name').toLowerCase() === preferredName.toLowerCase() && isImagePort(p)
+    );
+    const anyImage = list.find(isImagePort);
+    const chosen = exactImage ?? anyImage;
+    return chosen ? readStr(chosen, 'id', 'Id') || null : null;
+  }
   const exact = list.find((p) => readStr(p, 'name', 'Name').toLowerCase() === preferredName.toLowerCase());
-  const byType = list.find((p) => readStr(p, 'dataType', 'DataType').toLowerCase() === 'image');
+  const byType = list.find(isImagePort);
   const chosen = exact ?? byType ?? list[0];
   return chosen ? readStr(chosen, 'id', 'Id') || null : null;
 }
@@ -276,7 +295,7 @@ export function buildFlowWithUnsupervisedModel(options: {
     if (Number.isFinite(y)) avgY = y;
     const typeName = readStr(op, 'type', 'Type');
     if (typeName.toLowerCase() === 'resultoutput') continue;
-    const outPort = findPortId(op, false, 'Image');
+    const outPort = findPortId(op, false, 'Image', true);
     if (outPort) {
       lastImageProducer = op;
       lastImagePortId = outPort;
