@@ -582,6 +582,17 @@ public sealed class LaplacianSharpenCoreTests
         return op;
     }
 
+    [Fact]
+    public void TryParseParameters_WithDuplicateCaseConflictingParameters_ShouldFailClosed()
+    {
+        var op = new Operator("LaplacianDup", OperatorType.LaplacianSharpen, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "KernelSize", "KernelSize", string.Empty, "int", 3));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "kernelsize", "kernelsize", string.Empty, "int", 5));
+
+        LaplacianSharpenCore.TryParseParameters(op, out _, out var error).Should().BeFalse();
+        error.Should().Contain("Duplicate");
+    }
+
     private static JsonElement ParseJsonElement(string rawJson)
     {
         using var doc = JsonDocument.Parse(rawJson);

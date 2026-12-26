@@ -83,6 +83,11 @@ internal static class LaplacianSharpenCore
         ArgumentNullException.ThrowIfNull(@operator);
         parameters = default;
 
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
+
         if (!TryReadStrictIntParam(@operator, "KernelSize", DefaultKernelSize, out var rawKernelSize) ||
             rawKernelSize < MinKernelSize ||
             rawKernelSize > MaxKernelSize)
@@ -955,6 +960,27 @@ internal static class LaplacianSharpenCore
 
         result = default;
         return false;
+    }
+
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in @operator.Parameters)
+        {
+            if (string.IsNullOrWhiteSpace(parameter.Name))
+            {
+                continue;
+            }
+
+            if (!seen.Add(parameter.Name))
+            {
+                error = $"Duplicate or case-conflicting parameter '{parameter.Name}' is not allowed.";
+                return false;
+            }
+        }
+
+        error = string.Empty;
+        return true;
     }
 
     private static object? FindRawParameterValue(Operator @operator, string paramName) =>

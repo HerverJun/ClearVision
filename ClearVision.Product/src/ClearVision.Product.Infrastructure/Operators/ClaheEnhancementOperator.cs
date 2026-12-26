@@ -73,7 +73,7 @@ public class ClaheEnhancementOperator : OperatorBase
         Mat? dst = plan.Mode switch
         {
             ClaheExecutionMode.Gray => ApplyClaheToGray(src, clahe),
-            ClaheExecutionMode.All => ApplyClaheToAllChannels(src, clahe, plan.PreserveAlpha),
+            ClaheExecutionMode.All => ApplyClaheToAllChannels(src, clahe, plan.PreserveAlpha, cancellationToken),
             ClaheExecutionMode.Lab => ApplyClaheToSingleChannel(src, clahe, ColorConversionCodes.BGR2Lab, ColorConversionCodes.Lab2BGR, 0, plan.PreserveAlpha),
             ClaheExecutionMode.Hsv => ApplyClaheToSingleChannel(src, clahe, ColorConversionCodes.BGR2HSV, ColorConversionCodes.HSV2BGR, 2, plan.PreserveAlpha),
             ClaheExecutionMode.YCrCb => ApplyClaheToSingleChannel(src, clahe, ColorConversionCodes.BGR2YCrCb, ColorConversionCodes.YCrCb2BGR, 0, plan.PreserveAlpha),
@@ -122,7 +122,7 @@ public class ClaheEnhancementOperator : OperatorBase
         }
     }
 
-    private static Mat ApplyClaheToAllChannels(Mat src, CLAHE clahe, bool preserveAlpha)
+    private static Mat ApplyClaheToAllChannels(Mat src, CLAHE clahe, bool preserveAlpha, CancellationToken cancellationToken)
     {
         if (src.Channels() == 1) return ApplyClahe1Ch(src, clahe);
 
@@ -136,6 +136,7 @@ public class ClaheEnhancementOperator : OperatorBase
             var enhanceCount = preserveAlpha && channelCount == 4 ? 3 : channelCount;
             for (var i = 0; i < enhanceCount; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Cv2.ExtractChannel(src, sourceChannel, i);
                 channels[i] = ApplyClahe1Ch(sourceChannel, clahe);
             }
@@ -249,7 +250,16 @@ public class ClaheEnhancementOperator : OperatorBase
         Mat? dst = MatPool.Shared.Rent(singleChannel.Width, singleChannel.Height, singleChannel.Type());
         try
         {
-            clahe.Apply(singleChannel, dst);
+            Cv2.MinMaxLoc(singleChannel, out double minVal, out double maxVal);
+            if (minVal == maxVal)
+            {
+                singleChannel.CopyTo(dst);
+            }
+            else
+            {
+                clahe.Apply(singleChannel, dst);
+            }
+
             var output = dst;
             dst = null;
             return output;

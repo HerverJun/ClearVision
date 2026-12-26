@@ -218,6 +218,49 @@ public class ClaheEnhancementOperatorTests
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithFlatConstantImages8UAnd16U_ShouldPreserveExactIdentity()
+    {
+        var op = new Operator("clahe_flat", OperatorType.ClaheEnhancement, 0, 0);
+
+        using var flat8 = new Mat(32, 32, MatType.CV_8UC1, new Scalar(42));
+        using var wrap8 = new ImageWrapper(flat8.Clone());
+        var res8 = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrap8));
+        res8.IsSuccess.Should().BeTrue(res8.ErrorMessage);
+        using var out8 = res8.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        Cv2.MinMaxLoc(out8.GetMat(), out double min8, out double max8);
+        min8.Should().Be(42);
+        max8.Should().Be(42);
+
+        using var flat16 = new Mat(32, 32, MatType.CV_16UC1, new Scalar(12345));
+        using var wrap16 = new ImageWrapper(flat16.Clone());
+        var res16 = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrap16));
+        res16.IsSuccess.Should().BeTrue(res16.ErrorMessage);
+        using var out16 = res16.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        Cv2.MinMaxLoc(out16.GetMat(), out double min16, out double max16);
+        min16.Should().Be(12345);
+        max16.Should().Be(12345);
+    }
+
+    [Fact]
+    public void ValidateParameters_WithPipeLabeledEnumsAndDuplicateParameters_ShouldBehaveFailClosed()
+    {
+        var okOp = new Operator("clahe_pipe", OperatorType.ClaheEnhancement, 0, 0);
+        okOp.AddParameter(TestHelpers.CreateParameter("Channel", "Auto|自动", "enum"));
+        okOp.AddParameter(TestHelpers.CreateParameter("ColorSpace", "Lab|Lab - L通道", "enum"));
+        okOp.AddParameter(TestHelpers.CreateParameter("TileWidth", System.Text.Json.JsonSerializer.SerializeToElement(8.0), "int"));
+        _operator.ValidateParameters(okOp).IsValid.Should().BeTrue();
+
+        var badPipeOp = new Operator("clahe_bad_pipe", OperatorType.ClaheEnhancement, 0, 0);
+        badPipeOp.AddParameter(TestHelpers.CreateParameter("ColorSpace", "Lab|", "enum"));
+        _operator.ValidateParameters(badPipeOp).IsValid.Should().BeFalse();
+
+        var dupOp = new Operator("clahe_dup", OperatorType.ClaheEnhancement, 0, 0);
+        dupOp.AddParameter(TestHelpers.CreateParameter("ClipLimit", 2.0, "double"));
+        dupOp.AddParameter(TestHelpers.CreateParameter("cliplimit", 4.0, "double"));
+        _operator.ValidateParameters(dupOp).IsValid.Should().BeFalse();
+    }
+
     private static Mat CreateBgraGradientImage()
     {
         var mat = new Mat(32, 32, MatType.CV_8UC4);

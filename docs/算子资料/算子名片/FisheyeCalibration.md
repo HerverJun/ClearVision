@@ -113,7 +113,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`EF78F571AE4B74EDE92B4048351ED0C0D1CA33665929CD55F4E13CD97516F6F1`
+- 组合指纹 (Generation Fingerprint)：`FE9E9BD772E15BE00660A1F4F9A528E6D60E8CC1F168058E14B193DE5F24048C`
 - `type:ClearVision.Product.Infrastructure.Calibration.CameraCalibrationHealthEvaluator`
 - `type:ClearVision.Product.Infrastructure.Calibration.FisheyeCalibrationCore`
 - `type:ClearVision.Product.Infrastructure.Operators.FisheyeCalibrationImageContractProvider`
@@ -178,4 +178,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.3.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
