@@ -497,6 +497,35 @@ public class GapMeasurementCoreTests
         Math.Abs(analysis.Gaps[0] - expectedGap).Should().BeLessThan(0.05);
     }
 
+    [Fact]
+    public void FilterAndSummarizeGaps_WhenEarlyOutlierPresentWithExpectedCount_ShouldRejectOutlierBeforeTaking()
+    {
+        double[] rawGaps = [85.0, 22.0, 22.05, 21.95, 22.02];
+
+        var summary = GapMeasurementCore.FilterAndSummarizeGaps(
+            rawGaps,
+            minGapFilter: 0.0,
+            maxGapFilter: 0.0,
+            expectedCount: 4,
+            robustMode: true,
+            outlierSigmaK: 3.0);
+
+        summary.Count.Should().Be(4);
+        summary.Gaps.Should().OnlyContain(g => Math.Abs(g - 22.0) < 0.2);
+    }
+
+    [Fact]
+    public void ApplyGapOutlierFilter_WhenMadIsZeroAndQ65CrossesOne_ShouldAvoidCliffCollapse()
+    {
+        // 5 zeros + 3 values at +1.05 + 1 gross outlier: MAD == 0, q65Index = floor(8 * 0.65) = 5 -> q65 = 1.05 > 1.0.
+        double[] slightlyOverOne = [20.0, 20.0, 20.0, 20.0, 20.0, 21.05, 21.05, 21.05, 55.0];
+
+        var filtered = GapMeasurementCore.ApplyGapOutlierFilter(slightlyOverOne, sigmaK: 3.0);
+
+        filtered.Should().HaveCount(8);
+        filtered.Should().NotContain(55.0);
+    }
+
     private static double ApproximateErf(double x)
     {
         var sign = x < 0.0 ? -1.0 : 1.0;

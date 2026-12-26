@@ -285,8 +285,9 @@ internal static class GapMeasurementCore
             Array.Sort(sortedDeviations);
             var q65Index = (int)Math.Floor((sortedDeviations.Length - 1) * 0.65);
             var q65 = sortedDeviations[Math.Clamp(q65Index, 0, sortedDeviations.Length - 1)];
-            robustSigma = q65 > 1e-6 && q65 <= 1.0
-                ? Math.Max(QuantizedInlierSigmaFloorPx, q65 * MeasurementStatisticsHelper.NormalConsistencyMadScaleFactor)
+            var boundedQ65 = Math.Min(q65, 1.0);
+            robustSigma = boundedQ65 > 1e-6
+                ? Math.Max(QuantizedInlierSigmaFloorPx, boundedQ65 * MeasurementStatisticsHelper.NormalConsistencyMadScaleFactor)
                 : QuantizedInlierSigmaFloorPx;
         }
 
@@ -308,9 +309,13 @@ internal static class GapMeasurementCore
         IEnumerable<double> query = rawGaps;
         if (minGapFilter > 0.0) query = query.Where(g => g >= minGapFilter);
         if (maxGapFilter > 0.0) query = query.Where(g => g <= maxGapFilter);
-        if (expectedCount > 0) query = query.Take(expectedCount);
 
-        var gaps = robustMode ? ApplyGapOutlierFilter(query.ToList(), outlierSigmaK) : query.ToList();
+        var filteredList = query.ToList();
+        var gaps = robustMode ? ApplyGapOutlierFilter(filteredList, outlierSigmaK) : filteredList;
+        if (expectedCount > 0 && gaps.Count > expectedCount)
+        {
+            gaps = gaps.Take(expectedCount).ToList();
+        }
         var count = gaps.Count;
         var mean = count > 0 ? gaps.Average() : 0.0;
         var min = count > 0 ? gaps.Min() : 0.0;

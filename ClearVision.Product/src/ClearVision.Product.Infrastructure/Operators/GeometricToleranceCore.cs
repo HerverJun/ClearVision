@@ -428,12 +428,13 @@ internal static class GeometricToleranceCore
         }
 
         var margin = acceptanceLimit - deviation;
+        var scale = Math.Max(acceptanceLimit + uncertaintyPx, 1e-6);
         if (margin >= 0.0)
         {
-            return Math.Clamp(0.5 + (margin / Math.Max(acceptanceLimit + uncertaintyPx, 1e-6)), 0.0, 1.0);
+            return Math.Clamp(0.5 + (margin / scale), 0.0, 1.0);
         }
 
-        return Math.Clamp(1.0 / (1.0 + Math.Abs(margin) + uncertaintyPx), 0.0, 1.0);
+        return Math.Clamp(0.5 / (1.0 + (Math.Abs(margin) / scale)), 0.0, 0.5);
     }
 
     public static double SafeHypot(double dx, double dy)
@@ -1265,10 +1266,12 @@ internal static class GeometricToleranceCore
             }
 
             double derivative;
-            if (baseValue <= 1e-12 && fPlus > baseValue && fMinus > baseValue)
+            if (baseValue <= step && fPlus > baseValue && fMinus > baseValue)
             {
-                // 零偏差尖点处（如 |x| 或 hypot(dx, dy) 在 0 处）采用对称单侧敏感度，避免不确定度坍缩为 0
-                derivative = 0.5 * ((fPlus - baseValue) + (fMinus - baseValue)) / step;
+                // 零偏差尖点及亚步长邻域（如 |x| 或 hypot(dx, dy) 在 0 附近）采用不跨尖点的外侧单侧敏感度，避免不确定度坍缩
+                derivative = baseValue <= 1e-12
+                    ? 0.5 * ((fPlus - baseValue) + (fMinus - baseValue)) / step
+                    : (Math.Max(fPlus, fMinus) - baseValue) / step;
             }
             else
             {

@@ -1090,7 +1090,7 @@ public class GeometricFittingOperator : OperatorBase
             px1 = 0;
             py1 = y0 - ((x0 * vy) / vx);
             px2 = resultImage.Width - 1;
-            py2 = y0 + (((resultImage.Width - x0) * vy) / vx);
+            py2 = y0 + (((px2 - x0) * vy) / vx);
         }
 
         DrawSafeLineSegment(resultImage, px1, py1, px2, py2, new Scalar(0, 255, 0), 2);
@@ -1223,15 +1223,16 @@ public class GeometricFittingOperator : OperatorBase
         try
         {
             var rotatedRect = Cv2.FitEllipse(fitPoints);
-            DrawSafeEllipse(resultImage, rotatedRect.Center.X, rotatedRect.Center.Y, rotatedRect.Size.Width, rotatedRect.Size.Height, rotatedRect.Angle, new Scalar(0, 255, 0), 2);
+            var (majorAxis, minorAxis, majorAngle) = NormalizeOpenCvEllipseGeometry(rotatedRect);
+            DrawSafeEllipse(resultImage, rotatedRect.Center.X, rotatedRect.Center.Y, majorAxis, minorAxis, majorAngle, new Scalar(0, 255, 0), 2);
             DrawSafeFilledDot(resultImage, rotatedRect.Center.X, rotatedRect.Center.Y, 3, new Scalar(0, 0, 255));
 
             var geometry = GetGeometry(fitResult);
             geometry["Type"] = "Ellipse";
             geometry["Center"] = new Position(rotatedRect.Center.X, rotatedRect.Center.Y);
-            geometry["MajorAxis"] = rotatedRect.Size.Width;
-            geometry["MinorAxis"] = rotatedRect.Size.Height;
-            geometry["Angle"] = rotatedRect.Angle;
+            geometry["MajorAxis"] = majorAxis;
+            geometry["MinorAxis"] = minorAxis;
+            geometry["Angle"] = majorAngle;
 
             var allPointResiduals = CalculateEllipseResidualStats(points, rotatedRect);
             fitResult["ResidualMean"] = allPointResiduals.MeanResidual;
@@ -1239,12 +1240,13 @@ public class GeometricFittingOperator : OperatorBase
 
             if (ransacModel.HasValue && ransacResidualStats.HasValue)
             {
+                var (ransacMajor, ransacMinor, ransacAngle) = NormalizeOpenCvEllipseGeometry(ransacModel.Value);
                 fitResult["RansacModel"] = new Dictionary<string, object>
                 {
                     { "Center", new Position(ransacModel.Value.Center.X, ransacModel.Value.Center.Y) },
-                    { "MajorAxis", ransacModel.Value.Size.Width },
-                    { "MinorAxis", ransacModel.Value.Size.Height },
-                    { "Angle", ransacModel.Value.Angle },
+                    { "MajorAxis", ransacMajor },
+                    { "MinorAxis", ransacMinor },
+                    { "Angle", ransacAngle },
                     { "MeanResidual", ransacResidualStats.Value.MeanResidual },
                     { "MaxResidual", ransacResidualStats.Value.MaxResidual }
                 };
@@ -1367,29 +1369,56 @@ public class GeometricFittingOperator : OperatorBase
             return false;
         }
 
-        var scaleF = (float)effectiveUpscale;
-        var scaleD = (double)effectiveUpscale;
+        var upscale = effectiveUpscale;
+        var scaleF = (float)upscale;
+        var scaleD = (double)upscale;
         selectedContours = SelectContours(validContours, contourSelection, fitType);
         allPoints = selectedContours
             .SelectMany(contour => contour)
-            .Select(point => new Point2f(point.X / scaleF, point.Y / scaleF))
+            .Select(point => upscale > 1
+                ? new Point2f(((point.X + 0.5f) / scaleF) - 0.5f, ((point.Y + 0.5f) / scaleF) - 0.5f)
+                : new Point2f(point.X, point.Y))
             .ToArray();
         selectedContours = selectedContours
             .Select(contour => contour
-                .Select(point => new Point(
-                    (int)Math.Round(point.X / scaleD),
-                    (int)Math.Round(point.Y / scaleD)))
+                .Select(point => upscale > 1
+                    ? new Point(
+                        (int)Math.Round(((point.X + 0.5) / scaleD) - 0.5),
+                        (int)Math.Round(((point.Y + 0.5) / scaleD) - 0.5))
+                    : new Point(point.X, point.Y))
                 .ToArray())
             .ToList();
         validContours = validContours
             .Select(contour => contour
-                .Select(point => new Point(
-                    (int)Math.Round(point.X / scaleD),
-                    (int)Math.Round(point.Y / scaleD)))
+                .Select(point => upscale > 1
+                    ? new Point(
+                        (int)Math.Round(((point.X + 0.5) / scaleD) - 0.5),
+                        (int)Math.Round(((point.Y + 0.5) / scaleD) - 0.5))
+                    : new Point(point.X, point.Y))
                 .ToArray())
             .ToList();
 
         return allPoints.Length > 0;
+    }
+
+    private static (double MajorAxis, double MinorAxis, double AngleDegrees) NormalizeOpenCvEllipseGeometry(RotatedRect rect)
+    {
+        double width = rect.Size.Width;
+        double height = rect.Size.Height;
+        double angle = rect.Angle;
+        if (height > width)
+        {
+            (width, height) = (height, width);
+            angle += 90.0;
+        }
+
+        angle %= 180.0;
+        if (angle < 0.0)
+        {
+            angle += 180.0;
+        }
+
+        return (width, height, angle);
     }
 
     private static double ComputeModelUncertaintyPx(Dictionary<string, object> fitResult, int pointCount, int effectiveUpscale)

@@ -77,7 +77,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`628F7DF7B1635C01EBAFFB019DE7521FA91BD8E1AD056766CBA3C4144621951E`
+- 组合指纹 (Generation Fingerprint)：`4359AC1BE05B08F13DF2532F5A518638706E9E62100BA5A667359AC78CF2F700`
 - `type:ClearVision.Product.Infrastructure.Operators.LineLineDistanceCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -118,4 +118,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-17 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -95,10 +95,15 @@ internal static class GeometricFittingEllipseSolver
                     break;
                 }
 
+                var rawAngleDiff = Math.Abs(next.AngleDegrees - model.AngleDegrees) % 180.0;
+                var minAngleDiff = Math.Min(rawAngleDiff, 180.0 - rawAngleDiff);
+                var axisGap = Math.Abs(next.MajorAxis - next.MinorAxis);
+                var angleTerm = axisGap > 1e-3 ? minAngleDiff * (axisGap * 0.5 * Math.PI / 180.0) : 0.0;
                 var deltaParam = Math.Abs(next.Cx - model.Cx)
                                  + Math.Abs(next.Cy - model.Cy)
                                  + Math.Abs(next.MajorAxis - model.MajorAxis)
-                                 + Math.Abs(next.MinorAxis - model.MinorAxis);
+                                 + Math.Abs(next.MinorAxis - model.MinorAxis)
+                                 + angleTerm;
                 model = next;
                 if (iter >= warmStartIters && deltaParam < 1e-4)
                 {
@@ -741,7 +746,19 @@ internal static class GeometricFittingEllipseSolver
         var gx = (2.0 * localX) / (a * a);
         var gy = (2.0 * localY) / (b * b);
         var gradNorm = Math.Sqrt((gx * gx) + (gy * gy));
-        return gradNorm > 1e-9 ? f / gradNorm : -Math.Min(a, b);
+        var minSemiAxis = Math.Min(a, b);
+        if (gradNorm <= 1e-9)
+        {
+            return -minSemiAxis;
+        }
+
+        var sampson = f / gradNorm;
+        if (!double.IsFinite(sampson))
+        {
+            return f < 0.0 ? -minSemiAxis : double.MaxValue;
+        }
+
+        return f < 0.0 ? Math.Max(sampson, -minSemiAxis) : sampson;
     }
 
     private static bool TryPick5Distinct(Random rng, int count, Span<int> indices)

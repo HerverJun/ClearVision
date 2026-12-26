@@ -73,12 +73,12 @@ public static class LineMeasurementCore
 
     public static string? ResolveMethod(string? raw)
     {
-        return raw?.Trim() switch
+        return raw?.Trim().ToLowerInvariant() switch
         {
-            "HoughLine" => "HoughLines",
-            "HoughLines" => "HoughLines",
-            "ProbabilisticHough" => "ProbabilisticHough",
-            "FitLine" => "FitLine",
+            "houghline" => "HoughLines",
+            "houghlines" => "HoughLines",
+            "probabilistichough" => "ProbabilisticHough",
+            "fitline" => "FitLine",
             _ => null
         };
     }
@@ -634,12 +634,12 @@ public static class LineMeasurementCore
                 for (var i = 0; i < profiles.Count; i++)
                 {
                     var edges = sectionEdges[i];
-                    if (edges == null || edges.Count == 0 || results[i].IsStripeCenter)
+                    if (edges == null || edges.Count == 0)
                     {
                         continue;
                     }
 
-                    if (results[i].Success && results[i].SingleEdgePolarity == dominantPolarity)
+                    if (results[i].Success && !results[i].IsStripeCenter && results[i].SingleEdgePolarity == dominantPolarity)
                     {
                         continue;
                     }
