@@ -242,7 +242,59 @@ public static class ExecutionResourceBindingManifest
             StringComparison.OrdinalIgnoreCase);
     }
 
+    private static readonly HashSet<string> AlwaysWritePathFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "OutputPath",
+        "SavePath",
+        "CalibrationOutputPath",
+        "SaveFeatureBankPath"
+    };
+
+    private static readonly HashSet<OperatorType> FileWritePathOperators =
+    [
+        OperatorType.ImageSave,
+        OperatorType.TextSave,
+        OperatorType.ResultOutput
+    ];
+
     public static bool IsPathFieldName(string name) => GenericPathFields.Contains(name);
+
+    public static bool IsWritePathField(Operator @operator, string fieldName)
+    {
+        ArgumentNullException.ThrowIfNull(@operator);
+        if (!IsPathFieldName(fieldName))
+        {
+            return false;
+        }
+
+        if (AlwaysWritePathFields.Contains(fieldName))
+        {
+            return true;
+        }
+
+        var resolvedType = OperatorTypeAliasResolver.Resolve(@operator.Type);
+        if (FileWritePathOperators.Contains(resolvedType))
+        {
+            return true;
+        }
+
+        if (resolvedType == OperatorType.AnomalyDetection &&
+            string.Equals(fieldName, "FeatureBankPath", StringComparison.OrdinalIgnoreCase))
+        {
+            var mode = @operator.Parameters.FirstOrDefault(parameter =>
+                string.Equals(parameter.Name, "Mode", StringComparison.OrdinalIgnoreCase))?.GetValue();
+            var normalizedMode = Convert.ToString(mode, System.Globalization.CultureInfo.InvariantCulture)?.Trim() ?? string.Empty;
+            var separator = normalizedMode.IndexOf('|', StringComparison.Ordinal);
+            if (separator > 0)
+            {
+                normalizedMode = normalizedMode[..separator].Trim();
+            }
+
+            return string.Equals(normalizedMode, "train", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return false;
+    }
 
     private static string NormalizeValue(object? value)
     {
@@ -278,6 +330,51 @@ public static class ExecutionResourceBindingManifest
 
 public static class CanonicalPathSafety
 {
+    public static bool TryValidateLocalInteractivePath(
+        string path,
+        out string canonicalPath,
+        out string code,
+        out string message)
+    {
+        canonicalPath = string.Empty;
+        code = string.Empty;
+        message = string.Empty;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            code = "RESOURCE_PATH_INVALID";
+            message = "Resource path is empty.";
+            return false;
+        }
+
+        var expanded = Environment.ExpandEnvironmentVariables(path.Trim());
+        if (expanded.IndexOf('\0') >= 0 || expanded.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+        {
+            code = "RESOURCE_PATH_INVALID";
+            message = "Resource path contains invalid characters.";
+            return false;
+        }
+
+        if (expanded.StartsWith(@"\\", StringComparison.Ordinal) ||
+            expanded.StartsWith("//", StringComparison.Ordinal))
+        {
+            code = "RESOURCE_PATH_UNC_FORBIDDEN";
+            message = "Resource paths cannot target UNC network shares.";
+            return false;
+        }
+
+        try
+        {
+            canonicalPath = Path.GetFullPath(expanded);
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            code = "RESOURCE_PATH_INVALID";
+            message = "Resource path canonicalization failed.";
+            return false;
+        }
+    }
+
     public static bool TryValidateWithinRoots(
         string path,
         IEnumerable<string> approvedRoots,

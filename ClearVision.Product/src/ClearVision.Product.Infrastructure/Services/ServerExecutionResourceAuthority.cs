@@ -110,9 +110,16 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         }
 
         var approvedRoots = BuildApprovedRoots(snapshot, config);
+        var allowInteractiveLocalReadPaths = snapshot.Source == ExecutionSnapshotSource.PersistedProject;
         foreach (var @operator in NestedExecutionFlowCatalog.EnumerateEnabledOperators(flow))
         {
-            var result = ValidateOperator(@operator, config, approvedRoots, _resourceProfileResolver, isDraftPreviewNetworkRead);
+            var result = ValidateOperator(
+                @operator,
+                config,
+                approvedRoots,
+                _resourceProfileResolver,
+                isDraftPreviewNetworkRead,
+                allowInteractiveLocalReadPaths);
             if (!result.Allowed)
             {
                 return result;
@@ -199,7 +206,8 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         AppConfig config,
         IReadOnlyList<string> approvedRoots,
         IExecutionResourceProfileResolver resourceProfileResolver,
-        bool skipLocalPathValidation)
+        bool skipLocalPathValidation,
+        bool allowInteractiveLocalReadPaths)
     {
         if (@operator.Type == OperatorType.ModbusRtuCommunication ||
             (@operator.Type == OperatorType.ModbusCommunication &&
@@ -215,18 +223,35 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
             foreach (var pathField in ExecutionResourceBindingManifest.AuthorityFieldNames(@operator)
                          .Where(ExecutionResourceBindingManifest.IsPathFieldName))
             {
+                if (@operator.Type == OperatorType.ImageAcquisition &&
+                    string.Equals(pathField, "FilePath", StringComparison.OrdinalIgnoreCase) &&
+                    IsCameraSourceType(@operator))
+                {
+                    continue;
+                }
+
                 var path = Read(@operator, pathField);
                 if (string.IsNullOrWhiteSpace(path))
                 {
                     continue;
                 }
 
-                if (!CanonicalPathSafety.TryValidateWithinRoots(
+                var requiresApprovedRoot =
+                    !allowInteractiveLocalReadPaths ||
+                    ExecutionResourceBindingManifest.IsWritePathField(@operator, pathField);
+                var valid = requiresApprovedRoot
+                    ? CanonicalPathSafety.TryValidateWithinRoots(
                         path,
                         approvedRoots,
                         out _,
                         out var code,
-                        out var message))
+                        out var message)
+                    : CanonicalPathSafety.TryValidateLocalInteractivePath(
+                        path,
+                        out _,
+                        out code,
+                        out message);
+                if (!valid)
                 {
                     return ExecutionResourceAuthorityResult.Reject(code, $"{@operator.Type}.{pathField}: {message}");
                 }
@@ -261,7 +286,7 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
 
     private static ExecutionResourceAuthorityResult ValidateImageAcquisition(Operator @operator, AppConfig config)
     {
-        if (!string.Equals(Read(@operator, "SourceType"), "Camera", StringComparison.OrdinalIgnoreCase))
+        if (!IsCameraSourceType(@operator))
         {
             return ExecutionResourceAuthorityResult.Allow();
         }
@@ -274,6 +299,18 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
             : ExecutionResourceAuthorityResult.Reject(
                 "RESOURCE_CAMERA_BINDING_REQUIRED",
                 "CameraId must reference an enabled server camera binding.");
+    }
+
+    private static bool IsCameraSourceType(Operator @operator)
+    {
+        var raw = Read(@operator, "SourceType");
+        var separator = raw.IndexOf('|', StringComparison.Ordinal);
+        if (separator > 0)
+        {
+            raw = raw[..separator].Trim();
+        }
+
+        return string.Equals(raw, "Camera", StringComparison.OrdinalIgnoreCase);
     }
 
     private static ExecutionResourceAuthorityResult ValidateTcp(
