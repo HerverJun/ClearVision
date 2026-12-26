@@ -190,9 +190,9 @@ public static class CalibrationBundleV2Json
         return true;
     }
 
-    public static bool HasMatrix(double[][] matrix, int rows, int cols)
+    public static bool HasMatrix(double[][]? matrix, int rows, int cols)
     {
-        if (matrix.Length != rows)
+        if (matrix == null || matrix.Length != rows)
         {
             return false;
         }

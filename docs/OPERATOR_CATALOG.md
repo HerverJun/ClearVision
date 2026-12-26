@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 04:52:43 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 分类统计 / Category Summary
@@ -164,7 +164,7 @@
 | `OperatorType.CameraCalibration` | 相机标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 5 | 12 | `1.3.0` | 张正友平面标定法（融合 SB 扇区检测、自适应畸变阶数与迭代 MAD 离群剔除） | [CameraCalibration](./operators/CameraCalibration.md) |
 | `OperatorType.CoordinateTransform` | 像素到物理坐标（单点） | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 3 | 2 | `1.1.0` | 二维平面单点像素到物理坐标双精度变换与安全视口叠加 | [CoordinateTransform](./operators/CoordinateTransform.md) |
 | `OperatorType.FisheyeCalibration` | 鱼眼标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 5 | 12 | `1.3.0` | Kannala-Brandt 鱼眼相机标定（融合 SB 检测、病态视图剥离与迭代 MAD 剔除） | [FisheyeCalibration](./operators/FisheyeCalibration.md) |
-| `OperatorType.FisheyeUndistort` | 鱼眼去畸变 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 4 | `1.2.0` | Kannala-Brandt 鱼眼镜头去畸变与 LUT 缓存重映射 | [FisheyeUndistort](./operators/FisheyeUndistort.md) |
+| `OperatorType.FisheyeUndistort` | 鱼眼去畸变 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 5 | `1.2.0` | Kannala-Brandt 鱼眼镜头去畸变与 LUT 缓存重映射 | [FisheyeUndistort](./operators/FisheyeUndistort.md) |
 | `OperatorType.HandEyeCalibration` | 手眼标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 10 | 5 | `1.2.0` | 机器人手眼标定（AX=XB 三维刚体变换求解） | [HandEyeCalibration](./operators/HandEyeCalibration.md) |
 | `OperatorType.HandEyeCalibrationValidator` | 手眼标定验证 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 8 | 1 | `1.0.1` | 手眼标定三维位姿一致性验证 | [HandEyeCalibrationValidator](./operators/HandEyeCalibrationValidator.md) |
 | `OperatorType.NPointCalibration` | N点标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 18 | 11 | `1.2.0` | 基于 RANSAC / 直接最小二乘与射影几何校验的二维 N 点仿射/透视标定 | [NPointCalibration](./operators/NPointCalibration.md) |

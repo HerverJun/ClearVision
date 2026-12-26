@@ -525,4 +525,21 @@ public class FisheyeUndistortCoreTests
             TotalSampleCount = 20
         }
     };
+
+    [Fact]
+    public void FisheyeUndistort_ShouldDeclareCalibrationDataParam_AndAcceptJsonElementPort()
+    {
+        var paramAttrs = typeof(FisheyeUndistortOperator)
+            .GetCustomAttributes<OperatorParamAttribute>(inherit: false)
+            .ToDictionary(a => a.Name, StringComparer.Ordinal);
+        paramAttrs.Should().ContainKey("CalibrationData");
+        paramAttrs["CalibrationData"].DataType.Should().Be("string");
+
+        var json = CalibrationBundleV2Json.Serialize(CreateValidBundle());
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(json));
+        var op = CreateOperator();
+        var inputs = new Dictionary<string, object> { ["CalibrationData"] = doc.RootElement.Clone() };
+        FisheyeUndistortCore.TryResolveCalibrationData(op, inputs, out var resolved, out var err).Should().BeTrue(err);
+        resolved.Should().Be(json);
+    }
 }

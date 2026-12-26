@@ -79,7 +79,20 @@ internal static class UndistortCore
 
         if (inputs != null && inputs.TryGetValue("CalibrationData", out var portObj) && portObj != null)
         {
-            if (portObj is not string portText)
+            string? portText;
+            if (portObj is string s)
+            {
+                portText = s;
+            }
+            else if (portObj is JsonElement { ValueKind: JsonValueKind.String } je)
+            {
+                portText = je.GetString();
+            }
+            else if (portObj is JsonElement { ValueKind: JsonValueKind.Null })
+            {
+                portText = null;
+            }
+            else
             {
                 calibrationData = null;
                 return Fail("CalibrationData input port must be a JSON string.", out error);
@@ -355,7 +368,11 @@ public sealed class UndistortImageContractProvider : IOperatorImageContractProvi
             "None",
             "Preserve admitted input depth and channel count.",
             "Preserve the admitted source numeric domain without implicit depth scaling; out-of-bounds pixels fill with constant zero.",
-            "E2_EXECUTABLE_PROBE"));
+            "E2_EXECUTABLE_PROBE",
+            failureCode: "IMAGE_NONFINITE_INPUT",
+            inputValuePolicy: static depth => depth is "CV_32F" or "CV_64F"
+                ? ImageContractInputValuePolicy.RejectNonFinite
+                : ImageContractInputValuePolicy.Any));
         variants.AddRange(ImageContractVariantFactory.Rejected(
             "Default",
             AdmittedDepths,

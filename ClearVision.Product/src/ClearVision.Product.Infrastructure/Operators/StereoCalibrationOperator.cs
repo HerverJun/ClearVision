@@ -592,18 +592,29 @@ public class StereoCalibrationOperator : OperatorBase
                 throw new InvalidOperationException("Stereo calibration produced non-finite matrices or RMS error.");
             }
 
-            // 计算单独的重投影误差
-            var leftStats = CalculateReprojectionStats(
-                objectPoints, leftImagePoints, result.CameraMatrixLeft, result.DistCoeffsLeft);
-            var rightStats = CalculateReprojectionStats(
-                objectPoints, rightImagePoints, result.CameraMatrixRight, result.DistCoeffsRight);
+            // FixIntrinsic 模式下左右单目内参保持不变，直接沿用单目标定精确重投影统计；
+            // 仅在单目统计缺失或非有限时回退 SolvePnP 重算。
+            if (!double.IsFinite(result.ReprojectionErrorLeft) || result.ReprojectionErrorLeft < 0.0 ||
+                !double.IsFinite(result.MaxPerViewErrorLeft) || result.MaxPerViewErrorLeft < 0.0 ||
+                result.LeftPerViewErrors.Count != objectPoints.Count)
+            {
+                var leftStats = CalculateReprojectionStats(
+                    objectPoints, leftImagePoints, result.CameraMatrixLeft, result.DistCoeffsLeft);
+                result.ReprojectionErrorLeft = leftStats.MeanError;
+                result.MaxPerViewErrorLeft = leftStats.MaxError;
+                result.LeftPerViewErrors = leftStats.PerViewErrors;
+            }
 
-            result.ReprojectionErrorLeft = leftStats.MeanError;
-            result.ReprojectionErrorRight = rightStats.MeanError;
-            result.MaxPerViewErrorLeft = leftStats.MaxError;
-            result.MaxPerViewErrorRight = rightStats.MaxError;
-            result.LeftPerViewErrors = leftStats.PerViewErrors;
-            result.RightPerViewErrors = rightStats.PerViewErrors;
+            if (!double.IsFinite(result.ReprojectionErrorRight) || result.ReprojectionErrorRight < 0.0 ||
+                !double.IsFinite(result.MaxPerViewErrorRight) || result.MaxPerViewErrorRight < 0.0 ||
+                result.RightPerViewErrors.Count != objectPoints.Count)
+            {
+                var rightStats = CalculateReprojectionStats(
+                    objectPoints, rightImagePoints, result.CameraMatrixRight, result.DistCoeffsRight);
+                result.ReprojectionErrorRight = rightStats.MeanError;
+                result.MaxPerViewErrorRight = rightStats.MaxError;
+                result.RightPerViewErrors = rightStats.PerViewErrors;
+            }
 
             // 计算极线误差（先按左右相机内参与畸变系数去畸变至像素坐标系，再计算双向对称极线距）
             result.EpipolarError = CalculateEpipolarError(
@@ -869,11 +880,13 @@ public class StereoCalibrationOperator : OperatorBase
             {
                 using var rvec = new Mat();
                 using var tvec = new Mat();
+                using var objInput = InputArray.Create(objectPoints[i]);
+                using var imgInput = InputArray.Create(imagePoints[i]);
                 try
                 {
                     Cv2.SolvePnP(
-                        InputArray.Create(objectPoints[i]),
-                        InputArray.Create(imagePoints[i]),
+                        objInput,
+                        imgInput,
                         cameraMatrix,
                         distCoeffs,
                         rvec,
@@ -888,7 +901,7 @@ public class StereoCalibrationOperator : OperatorBase
 
                 using var projectedPoints = new Mat();
                 Cv2.ProjectPoints(
-                    InputArray.Create(objectPoints[i]),
+                    objInput,
                     rvec,
                     tvec,
                     cameraMatrix,
