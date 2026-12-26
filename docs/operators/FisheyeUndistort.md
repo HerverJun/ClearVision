@@ -32,7 +32,7 @@
 - 核心实现策略：校验 FisheyeIntrinsics 类型（Kannala-Brandt 四阶等距投影畸变模型）的 CalibrationBundleV2 与图像尺寸一致性，按 Balance 与缩放倍率估计新相机内参矩阵，支持通过引用计数缓存（RefCountedResourceCache）复用 LUT 映射表并以双线性插值输出透视校正图像。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`CalibrationData`。
-- 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
+- 参数解析覆盖 5 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
@@ -48,6 +48,7 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
+| `CalibrationData` | Calibration Data | `string` | "" | - | No | 内联 FisheyeIntrinsics 类型（Kannala-Brandt 模型）CalibrationBundleV2 JSON 字符串；未连接标定数据输入端口时作为回退标定源。 |
 | `UseLut` | 使用LUT加速 | `bool` | true | - | Yes | 是否启用重映射查找表（LUT）内存缓存；开启后相同标定包与尺寸参数可直接复用映射矩阵以显著降低单帧耗时。 |
 | `LutCacheSize` | LUT缓存大小 | `int` | 10 | [1, 100] | Yes | LUT 重映射表缓存的最大条目数（1~100），多相机或多组 Balance 参数切换时可适当调大。 |
 | `Balance` | 平衡系数 | `double` | 0 | [0, 1] | Yes | 视场保留与黑边裁剪平衡系数（0.0~1.0）：0.0 裁剪全部无效黑边像素，1.0 保留全部原始鱼眼视场像素。 |
@@ -70,6 +71,7 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
+| `CalibrationData` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | CalibrationData | `FISHEYE_UNDISTORT_CALIBRATION_FROM_PORT_OR_PARAM` |
 | `LutCacheSize` | metadata; - | visible: -; hidden: ALL(UseLut == false) | enabled: -; disabled: ALL(UseLut == false) | ALL(UseLut == false) | - | - | `FISHEYE_UNDISTORT_CACHE_SIZE_ONLY_WHEN_LUT_ENABLED` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
@@ -91,7 +93,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`2449FA86E7719F9537B3EFD6C353EB5B3039FB3CEF86AE267E1AFF7D4858CB1A`
+- 组合指纹 (Generation Fingerprint)：`225A3E4E377BF3EF38C6085E25FC7DB54DAD7D9C7BC1576B58E3770297E1340B`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
@@ -146,4 +148,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

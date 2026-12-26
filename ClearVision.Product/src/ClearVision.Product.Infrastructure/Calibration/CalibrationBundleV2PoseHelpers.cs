@@ -32,11 +32,22 @@ public static class CalibrationBundleV2PoseHelpers
             return false;
         }
 
-        matrix = new Matrix4x4(
+        var converted = new Matrix4x4(
             (float)values[0][0], (float)values[1][0], (float)values[2][0], (float)values[3][0],
             (float)values[0][1], (float)values[1][1], (float)values[2][1], (float)values[3][1],
             (float)values[0][2], (float)values[1][2], (float)values[2][2], (float)values[3][2],
             (float)values[0][3], (float)values[1][3], (float)values[2][3], (float)values[3][3]);
+
+        if (!float.IsFinite(converted.M11) || !float.IsFinite(converted.M12) || !float.IsFinite(converted.M13) || !float.IsFinite(converted.M14) ||
+            !float.IsFinite(converted.M21) || !float.IsFinite(converted.M22) || !float.IsFinite(converted.M23) || !float.IsFinite(converted.M24) ||
+            !float.IsFinite(converted.M31) || !float.IsFinite(converted.M32) || !float.IsFinite(converted.M33) || !float.IsFinite(converted.M34) ||
+            !float.IsFinite(converted.M41) || !float.IsFinite(converted.M42) || !float.IsFinite(converted.M43) || !float.IsFinite(converted.M44))
+        {
+            error = "Transform3D matrix overflows single-precision float bounds.";
+            return false;
+        }
+
+        matrix = converted;
         return true;
     }
 }

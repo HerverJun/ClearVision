@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T04:52:43.8214728+08:00",
+  "generationFingerprint": "8910A2590215DBBC1301E1711E19286001138BD7D16B3EFAB172F74ACBB8B385",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -53379,7 +53379,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "78DB8ADB8FE9D361FF72850719ED13E6A9CF34603A0585964164530AB1E4B0EE",
+      "generationFingerprint": "2A24759126D6D77FC1408B69848CF65A47BF9BC5CDFBAA9704AE3A903EFF3814",
       "docPath": "docs/算子资料/算子名片/CameraCalibration.md"
     },
     {
@@ -53671,7 +53671,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "493BEF5D71BA09DED8648CC256C65D3D78F60683B5FFC03669CD7F79A6868A25",
+      "generationFingerprint": "F330508BEA02CECAE4F79363B59A0A10EB1E69EBD4A7E2713A151427AE0A2CBB",
       "docPath": "docs/算子资料/算子名片/CoordinateTransform.md"
     },
     {
@@ -54413,6 +54413,17 @@
       ],
       "parameters": [
         {
+          "name": "CalibrationData",
+          "displayName": "Calibration Data",
+          "dataType": "string",
+          "description": "内联 FisheyeIntrinsics 类型（Kannala-Brandt 模型）CalibrationBundleV2 JSON 字符串；未连接标定数据输入端口时作为回退标定源。",
+          "defaultValue": "",
+          "min": null,
+          "max": null,
+          "isRequired": false,
+          "options": null
+        },
+        {
           "name": "UseLut",
           "displayName": "使用LUT加速",
           "dataType": "bool",
@@ -54458,6 +54469,25 @@
         }
       ],
       "parameterConditions": [
+        {
+          "parameter": "CalibrationData",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "FISHEYE_UNDISTORT_CALIBRATION_FROM_PORT_OR_PARAM",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "CalibrationData"
+          ]
+        },
         {
           "parameter": "LutCacheSize",
           "requiredPolicy": "metadata",
@@ -54616,7 +54646,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "2449FA86E7719F9537B3EFD6C353EB5B3039FB3CEF86AE267E1AFF7D4858CB1A",
+      "generationFingerprint": "225A3E4E377BF3EF38C6085E25FC7DB54DAD7D9C7BC1576B58E3770297E1340B",
       "docPath": "docs/算子资料/算子名片/FisheyeUndistort.md"
     },
     {
@@ -54851,7 +54881,7 @@
         "type:ClearVision.Product.Infrastructure.Calibration.Pose3DSerialization",
         "type:ClearVision.Product.Infrastructure.Operators.HandEyeCalibrationCore"
       ],
-      "generationFingerprint": "053BF1981109586E74866F54D57AF116F32B75CDBBEA9DCB254B4D5795F347A8",
+      "generationFingerprint": "3D58CE1161A123714449F044AEC6D3DCAB4480FD5FB482CC1FE170BE1B253A49",
       "docPath": "docs/算子资料/算子名片/HandEyeCalibration.md"
     },
     {
@@ -55011,7 +55041,7 @@
         "type:ClearVision.Product.Infrastructure.Calibration.Pose3DSerialization",
         "type:ClearVision.Product.Infrastructure.Operators.HandEyeCalibrationValidatorCore"
       ],
-      "generationFingerprint": "859F7E3F943F3417EB00C42A25DD04D58CA6C0FA6E7E73D44C85A298B292F7FE",
+      "generationFingerprint": "A8613FE82E0EF6A7689774DAC07322CA84E25CD72FDD1A5F00DE72E90E761235",
       "docPath": "docs/算子资料/算子名片/HandEyeCalibrationValidator.md"
     },
     {
@@ -55693,7 +55723,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "894831F1A59631E13F1B7F6FD6F54BB16F65D16BC2737C0E72B17C63D0A16F8F",
+      "generationFingerprint": "77D287C2889E04E9C9130CBDDDF1C6DECAD14E093D7275685E9675CCEA4575F7",
       "docPath": "docs/算子资料/算子名片/NPointCalibration.md"
     },
     {
@@ -56078,7 +56108,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PixelToWorldTransformCore",
         "type:ClearVision.Product.Infrastructure.Operators.PixelToWorldTransformImageContractProvider"
       ],
-      "generationFingerprint": "DE9059337F6287B122BE394B9D4A37A06947BDD97478CB3EA01841E8DD618F1A",
+      "generationFingerprint": "FF67580DD979772309CBD3B461D3AE4EEE9945CE6EC964145E4AB3EDE4E88384",
       "docPath": "docs/算子资料/算子名片/PixelToWorldTransform.md"
     },
     {
@@ -56709,7 +56739,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationCore",
         "type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationImageContractProvider"
       ],
-      "generationFingerprint": "40AC52D37F72FFA9842042EA31EDC930762F201FB18B6922C7D94E52E843D25D",
+      "generationFingerprint": "8C733984DE193C4163280C60777CF3658D4FD0A7D1CE2C19DB85B9290AE86097",
       "docPath": "docs/算子资料/算子名片/StereoCalibration.md"
     },
     {
@@ -57362,7 +57392,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.TranslationRotationCalibrationCore",
         "type:ClearVision.Product.Infrastructure.Operators.TranslationRotationCalibrationImageContractProvider"
       ],
-      "generationFingerprint": "3C86FC4340E8034D3D2F258DD9EA4C3ECC3773587E742816B45EDB7482BE467C",
+      "generationFingerprint": "12BA5E3E6524563FF43DD417482C3543D286CCE505B8315CED7B6B69259B8D08",
       "docPath": "docs/算子资料/算子名片/TranslationRotationCalibration.md"
     },
     {
@@ -57645,7 +57675,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.UndistortCore",
         "type:ClearVision.Product.Infrastructure.Operators.UndistortImageContractProvider"
       ],
-      "generationFingerprint": "999C58714F3A8E67FD724658C2FFD78E9F6BB0CAE3F7003914D5ED6E3FF6C1D1",
+      "generationFingerprint": "3D36A2D3D80412154EDC362A32D499EF7CD31697056DA51796ECFE95A267BCB7",
       "docPath": "docs/算子资料/算子名片/Undistort.md"
     },
     {

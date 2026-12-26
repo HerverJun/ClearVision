@@ -101,6 +101,9 @@ public class UndistortOperator : OperatorBase, IDisposable
         if (src.Empty())
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
 
+        if ((src.Depth() == MatType.CV_32F || src.Depth() == MatType.CV_64F) && !Cv2.CheckRange(src, quiet: true))
+            return Task.FromResult(OperatorExecutionOutput.Failure("IMAGE_NONFINITE_INPUT: Input floating-point image contains NaN or Infinity values."));
+
         if (!UndistortCore.TryValidatePinholeCalibrationJson(calibrationData, out var bundle, out var bundleError))
             return Task.FromResult(OperatorExecutionOutput.Failure($"Invalid CalibrationBundleV2 for Undistort: {bundleError}"));
 

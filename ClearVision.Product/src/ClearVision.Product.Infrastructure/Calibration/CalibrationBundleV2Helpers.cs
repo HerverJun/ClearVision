@@ -81,7 +81,7 @@ public static class CalibrationBundleV2Helpers
 
     public static Mat ToMat(double[][] matrix)
     {
-        if (matrix.Length == 0)
+        if (matrix == null || matrix.Length == 0 || matrix[0] == null)
         {
             return new Mat();
         }
@@ -89,20 +89,28 @@ public static class CalibrationBundleV2Helpers
         var rows = matrix.Length;
         var cols = matrix[0].Length;
         var mat = new Mat(rows, cols, MatType.CV_64FC1);
-        for (var r = 0; r < rows; r++)
+        try
         {
-            if (matrix[r].Length != cols)
+            for (var r = 0; r < rows; r++)
             {
-                throw new InvalidOperationException("Matrix rows must have a consistent column count.");
+                if (matrix[r] == null || matrix[r].Length != cols)
+                {
+                    throw new InvalidOperationException("Matrix rows must have a consistent column count.");
+                }
+
+                for (var c = 0; c < cols; c++)
+                {
+                    mat.Set(r, c, matrix[r][c]);
+                }
             }
 
-            for (var c = 0; c < cols; c++)
-            {
-                mat.Set(r, c, matrix[r][c]);
-            }
+            return mat;
         }
-
-        return mat;
+        catch
+        {
+            mat.Dispose();
+            throw;
+        }
     }
 
     public static Mat ToColumnVector(double[] values)
