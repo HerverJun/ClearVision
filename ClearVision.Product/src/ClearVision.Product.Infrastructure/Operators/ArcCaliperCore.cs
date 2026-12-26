@@ -126,19 +126,19 @@ internal static class ArcCaliperCore
                 return Fail("Radius must be a non-negative integer (0 for auto fallback).", out error);
         }
 
-        var useGeometryParams = !hasRadiusPort && paramRadius > 0;
+        var useCenterParamFallback = paramRadius > 0;
 
         var rawCx = FindRawInput(inputs, "CenterX");
         var effectiveCxRaw = rawCx is not (null or JsonElement { ValueKind: JsonValueKind.Null })
             ? rawCx
-            : (useGeometryParams && @operator != null ? FindRawParameter(@operator, "CenterX") : null);
+            : (useCenterParamFallback && @operator != null ? FindRawParameter(@operator, "CenterX") : null);
         if (!TryReadInt(effectiveCxRaw, imageWidth / 2, out var cx))
             return Fail("CenterX must be a finite integer.", out error);
 
         var rawCy = FindRawInput(inputs, "CenterY");
         var effectiveCyRaw = rawCy is not (null or JsonElement { ValueKind: JsonValueKind.Null })
             ? rawCy
-            : (useGeometryParams && @operator != null ? FindRawParameter(@operator, "CenterY") : null);
+            : (useCenterParamFallback && @operator != null ? FindRawParameter(@operator, "CenterY") : null);
         if (!TryReadInt(effectiveCyRaw, imageHeight / 2, out var cy))
             return Fail("CenterY must be a finite integer.", out error);
 

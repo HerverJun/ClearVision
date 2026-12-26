@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-27 01:14:04 +08:00`
+> 生成时间 / Generated At: `2026-12-27 01:45:30 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -319,6 +319,7 @@
 ### OperatorType.ArcCaliper / 圆弧卡尺
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T01:45:30.7404280+08:00` | `61D05E704139` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-27T01:14:04.4649730+08:00` | `55C9F834E103` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T15:50:35.0553834+08:00` | `0824782F0D74` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-16T07:50:08.3274492+00:00` | `30B4AAAE92AD` | `operator-runtime-metadata-v2:image-contract-v2.1` |

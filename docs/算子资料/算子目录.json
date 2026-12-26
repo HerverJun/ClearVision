@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-27T01:14:04.4649730+08:00",
-  "generationFingerprint": "0F8F33350A4A54EB53C9A03D23F2CC6D0F01AEA3805C48B7BFF47A9638348FC5",
+  "generatedAt": "2026-12-27T01:45:30.7404280+08:00",
+  "generationFingerprint": "08794EF5ADE2F1A42620AF921988603CF330E410DAB478E48348974492184F48",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -43894,7 +43894,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "55C9F834E103B2FC9E075499BED61EA093569794F15E94398F5A6620558B4BA4",
+      "generationFingerprint": "61D05E7041392D3CFDCA21B16C689CDA48290153601F0AA0780F9CA65EB4AC9F",
       "docPath": "docs/算子资料/算子名片/ArcCaliper.md"
     },
     {
