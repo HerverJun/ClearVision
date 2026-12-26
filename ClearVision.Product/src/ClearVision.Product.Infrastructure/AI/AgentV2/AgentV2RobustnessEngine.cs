@@ -79,7 +79,9 @@ public sealed class AgentV2RobustnessEngine
     private static readonly string[] DecisionKeys =
     [
         "IsOk", "JudgmentResult", "IsAnomaly", "IsMatch", "IsMatched",
-        "Accepted", "IsSharp", "IsCapable", "ConditionResult", "Result"
+        "Accepted", "IsSharp", "IsCapable", "ConditionResult", "Result",
+        "HueValid", "Found", "HasIntersection", "VerificationPassed", "IsSuccess",
+        "TopClassLabel"
     ];
 
     private static readonly string[] CountKeys =
@@ -905,28 +907,37 @@ public sealed class AgentV2RobustnessEngine
             }
         }
 
-        // 4. 测量/评分连续数值相对漂移检查（优先包含已知 MetricKeys，并自动覆盖节点全部其余有限数值测量输出，防止漏比 HueMean/EdgePosition 等模式专属输出）
+        // 4. 测量/评分连续数值相对漂移检查（优先包含已知 MetricKeys，并自动覆盖节点全部其余有限数值测量输出；
+        //    若基准为有限数值而扰动后变为 NaN/Infinity 或缺失，直接判 failed，绝不静默跳过）
         double? maxDriftPct = null;
         var metricCandidates = CollectNumericMetricKeys(baselineNode, comparedCountKeys);
         foreach (var mKey in metricCandidates)
         {
-            if (TryGetNumericOutput(baselineNode.Outputs, mKey, out var baseMetric) &&
-                TryGetNumericOutput(caseNode.Outputs, mKey, out var caseMetric))
+            if (!TryGetNumericOutput(baselineNode.Outputs, mKey, out var baseMetric))
             {
-                var absDiff = Math.Abs(caseMetric - baseMetric);
-                var driftPct = Math.Abs(baseMetric) > 1e-6
-                    ? (absDiff / Math.Abs(baseMetric)) * 100.0
-                    : (absDiff <= 1e-6 ? 0.0 : 100.0);
-                driftPct = Math.Round(driftPct, 2);
-                maxDriftPct = maxDriftPct.HasValue ? Math.Max(maxDriftPct.Value, driftPct) : driftPct;
+                continue;
+            }
 
-                if (driftPct > RelativeDriftWarningThresholdPct)
+            if (!TryGetNumericOutput(caseNode.Outputs, mKey, out var caseMetric))
+            {
+                diffs.Add($"{mKey}: {baseMetric:G5} -> 缺失/无效值");
+                status = "failed";
+                continue;
+            }
+
+            var absDiff = Math.Abs(caseMetric - baseMetric);
+            var driftPct = Math.Abs(baseMetric) > 1e-6
+                ? (absDiff / Math.Abs(baseMetric)) * 100.0
+                : (absDiff <= 1e-6 ? 0.0 : 100.0);
+            driftPct = Math.Round(driftPct, 2);
+            maxDriftPct = maxDriftPct.HasValue ? Math.Max(maxDriftPct.Value, driftPct) : driftPct;
+
+            if (driftPct > RelativeDriftWarningThresholdPct)
+            {
+                diffs.Add($"{mKey}: {baseMetric:G5} -> {caseMetric:G5} (漂移 {driftPct:F1}%)");
+                if (status == "stable")
                 {
-                    diffs.Add($"{mKey}: {baseMetric:G5} -> {caseMetric:G5} (漂移 {driftPct:F1}%)");
-                    if (status == "stable")
-                    {
-                        status = "drifted";
-                    }
+                    status = "drifted";
                 }
             }
         }

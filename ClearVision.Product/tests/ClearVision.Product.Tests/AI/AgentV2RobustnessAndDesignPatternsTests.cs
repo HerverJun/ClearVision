@@ -889,7 +889,33 @@ public sealed class AgentV2RobustnessAndDesignPatternsTests
                         });
                     }
 
-                    var codeOp = flow.Operators.First(o => o.Type == OperatorType.CodeRecognition);
+                    var codeOp = flow.Operators.FirstOrDefault(o => o.Type == OperatorType.CodeRecognition);
+                    if (codeOp != null)
+                    {
+                        return Task.FromResult(new FlowDebugExecutionResult
+                        {
+                            IsSuccess = true,
+                            DebugOperatorResults =
+                            [
+                                new OperatorDebugResult
+                                {
+                                    OperatorId = codeOp.Id,
+                                    OperatorName = codeOp.Name,
+                                    IsSuccess = true,
+                                    // 文本和计数完全一致，仅耗时字段 DecodeElapsedMs / ProcessingTimeMs 波动 3 倍，不应误报 drifted
+                                    OutputData = new Dictionary<string, object>
+                                    {
+                                        ["Text"] = "SN-2026-0001",
+                                        ["CodeCount"] = 1,
+                                        ["DecodeElapsedMs"] = isPerturbed ? 45.0 : 15.0,
+                                        ["ProcessingTimeMs"] = isPerturbed ? 30.0 : 10.0
+                                    }
+                                }
+                            ]
+                        });
+                    }
+
+                    var dlOp = flow.Operators.First(o => o.Type == OperatorType.DeepLearning);
                     return Task.FromResult(new FlowDebugExecutionResult
                     {
                         IsSuccess = true,
@@ -897,16 +923,15 @@ public sealed class AgentV2RobustnessAndDesignPatternsTests
                         [
                             new OperatorDebugResult
                             {
-                                OperatorId = codeOp.Id,
-                                OperatorName = codeOp.Name,
+                                OperatorId = dlOp.Id,
+                                OperatorName = dlOp.Name,
                                 IsSuccess = true,
-                                // 文本和计数完全一致，仅耗时字段 DecodeElapsedMs / ProcessingTimeMs 波动 3 倍，不应误报 drifted
+                                // 分类标签变化（OK_Part -> NG_Scratch）且置信度相近，同时测试基准有限指标变 NaN 时必须判 failed
                                 OutputData = new Dictionary<string, object>
                                 {
-                                    ["Text"] = "SN-2026-0001",
-                                    ["CodeCount"] = 1,
-                                    ["DecodeElapsedMs"] = isPerturbed ? 45.0 : 15.0,
-                                    ["ProcessingTimeMs"] = isPerturbed ? 30.0 : 10.0
+                                    ["TopClassLabel"] = isPerturbed ? "NG_Scratch" : "OK_Part",
+                                    ["TopClassConfidence"] = isPerturbed ? 0.91 : 0.92,
+                                    ["HueMean"] = isPerturbed ? double.NaN : 120.0
                                 }
                             }
                         ]
@@ -978,6 +1003,24 @@ public sealed class AgentV2RobustnessAndDesignPatternsTests
                 var c = codeDoc.RootElement.GetProperty("cases")[0];
                 c.GetProperty("status").GetString().Should().Be("stable");
                 c.GetProperty("textMatched").GetBoolean().Should().BeTrue();
+            }
+
+            // 5. DeepLearning 分类标签翻转 + 有限测量值变为 NaN 必须双双检出并判 failed
+            tools.SetFlowDraft(
+                """[{"alias":"acq","operatorType":"ImageAcquisition"},{"alias":"dl","operatorType":"DeepLearning"}]""",
+                """[{"sourceNode":"acq","sourcePort":"Image","targetNode":"dl","targetPort":"Image"}]""");
+            using (var dlDoc = JsonDocument.Parse(await tools.RunRobustnessCheck(
+                scenariosJson: """[{"name":"color","steps":[{"type":"color_shift","hueShift":10}]}]""",
+                sampleImageId: sample.ImageId,
+                targetNodeRef: "dl")))
+            {
+                dlDoc.RootElement.GetProperty("overallVerdict").GetString().Should().Be("fail");
+                var c = dlDoc.RootElement.GetProperty("cases")[0];
+                c.GetProperty("status").GetString().Should().Be("failed");
+                c.GetProperty("decisionConsistent").GetBoolean().Should().BeFalse();
+                var diff = c.GetProperty("diffSummary").GetString()!;
+                diff.Should().Contain("TopClassLabel");
+                diff.Should().Contain("HueMean");
             }
         }
         finally
