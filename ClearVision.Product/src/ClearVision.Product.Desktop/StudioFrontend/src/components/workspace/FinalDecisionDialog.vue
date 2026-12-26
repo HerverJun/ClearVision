@@ -72,9 +72,9 @@ const ISSUE_MESSAGES: Readonly<Record<string, string>> = {
 const INPUT_CLASS =
   'h-8 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
 const SELECT_SM_CLASS =
-  'cv-native-select h-8 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
+  'cv-native-select appearance-none h-8 w-full rounded-md border border-border bg-surface pl-2.5 pr-8 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
 const SELECT_LG_CLASS =
-  'cv-native-select h-9 w-full rounded-md border border-border bg-surface px-3 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
+  'cv-native-select appearance-none h-9 w-full rounded-md border border-border bg-surface pl-3 pr-8 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
 
 const bindingDraft = ref<FinalDecisionBindingDto | null>(null);
 const missingDecisionPolicy = ref<MissingDecisionPolicy>('Undetermined');

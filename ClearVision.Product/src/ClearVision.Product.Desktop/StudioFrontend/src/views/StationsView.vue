@@ -70,12 +70,41 @@ const summaryKpis = computed(() => {
     stationsStore.stations.reduce((acc, s) => acc + s.sessionOutcomeStatistics.executionFailures, 0);
   const valid = ok + ng;
   const yieldRate = valid > 0 ? (ok / valid) * 100 : null;
+  const onlineStations = stationsStore.stations.filter((s) => stationsStore.isStationOnline(s));
+  const onlineWeighted = onlineStations.reduce(
+    (acc, s) => {
+      if (s.recentResultCount > 0 && Number.isFinite(s.averageExecutionTimeMs) && s.averageExecutionTimeMs > 0) {
+        acc.weightedMs += s.averageExecutionTimeMs * s.recentResultCount;
+        acc.count += s.recentResultCount;
+      }
+      return acc;
+    },
+    { weightedMs: 0, count: 0 }
+  );
+  const onlineAvgFallback = onlineStations.filter(
+    (s) => Number.isFinite(s.averageExecutionTimeMs) && s.averageExecutionTimeMs > 0
+  );
   const avgMs =
-    stationsStore.summary?.averageExecutionTimeMs ??
-    (total > 0 ? stationsStore.stations.reduce((acc, s) => acc + s.averageExecutionTimeMs, 0) / total : 0);
+    online === 0
+      ? 0
+      : onlineWeighted.count > 0
+        ? onlineWeighted.weightedMs / onlineWeighted.count
+        : onlineAvgFallback.length > 0
+          ? onlineAvgFallback.reduce((acc, s) => acc + s.averageExecutionTimeMs, 0) / onlineAvgFallback.length
+          : online === total && Number.isFinite(stationsStore.summary?.averageExecutionTimeMs)
+            ? Math.max(0, stationsStore.summary!.averageExecutionTimeMs)
+            : 0;
+  const avgMsSubtitle =
+    total === 0
+      ? '接入工位后自动统计'
+      : online === 0
+        ? '当前无在线工位'
+        : avgMs > 0
+          ? '实时汇总各在线工位节拍'
+          : '暂无在线工位执行记录';
   const onlineRatio = total > 0 ? Math.min(100, (online / total) * 100) : 0;
   const okRatio = valid > 0 ? (ok / valid) * 100 : 0;
-  return { total, online, offline, alertCount, ok, ng, failures, valid, yieldRate, avgMs, onlineRatio, okRatio };
+  return { total, online, offline, alertCount, ok, ng, failures, valid, yieldRate, avgMs, avgMsSubtitle, onlineRatio, okRatio };
 });
 
 const animatedOnline = useAnimatedNumber(() => summaryKpis.value.online);
@@ -387,8 +416,8 @@ onBeforeUnmount(() => {
                 <span>{{ avgMsDisplay.num }}</span>
                 <span v-if="avgMsDisplay.unit" class="text-xs font-normal text-fg-subtle">{{ avgMsDisplay.unit }}</span>
               </div>
-              <div class="mt-1.5 text-xs text-fg-subtle">
-                {{ summaryKpis.total > 0 ? '实时汇总各在线工位节拍' : '接入工位后自动统计' }}
+              <div class="mt-1.5 text-xs text-fg-subtle" data-testid="stations-kpi-avg-ms-subtitle">
+                {{ summaryKpis.avgMsSubtitle }}
               </div>
             </div>
           </div>

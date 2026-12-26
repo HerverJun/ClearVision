@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.NetworkInformation;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -532,6 +533,97 @@ public sealed class StationSimplePairingAndPushTests
             await responder.StopAsync(CancellationToken.None);
             responder.Dispose();
         }
+    }
+
+    [Theory]
+    [InlineData((NetworkInterfaceType)53, "Clash", "Meta TUN Adapter", true)]
+    [InlineData(NetworkInterfaceType.Ethernet, "vEthernet (WSL)", "Hyper-V Virtual Ethernet Adapter", true)]
+    [InlineData(NetworkInterfaceType.Ethernet, "Tailscale", "WireGuard Tunnel", true)]
+    [InlineData(NetworkInterfaceType.Ethernet, "VMware Network Adapter VMnet8", "VMware Virtual Ethernet Adapter", true)]
+    [InlineData(NetworkInterfaceType.Ethernet, "Ethernet", "Intel(R) Ethernet Connection", false)]
+    [InlineData(NetworkInterfaceType.Wireless80211, "WLAN", "Intel(R) Wi-Fi 6E AX211", false)]
+    public void LanDiscovery_IsVirtualOrNonLanInterface_ShouldFilterVirtualAndTunAdapters(
+        NetworkInterfaceType interfaceType,
+        string name,
+        string description,
+        bool expectedVirtual)
+    {
+        StationLanDiscoveryResponder.IsVirtualOrNonLanInterface(interfaceType, name, description)
+            .Should().Be(expectedVirtual);
+    }
+
+    [Fact]
+    public void LanDiscovery_AddressCache_AndClientDeduplication_ShouldReuseCacheWithinTtlAndCollapseSameStudio()
+    {
+        var now = new DateTimeOffset(2026, 12, 25, 16, 0, 0, TimeSpan.Zero);
+        var providerCalls = 0;
+        var responder = new StationLanDiscoveryResponder(
+            Options.Create(new StationIngressOptions { Enabled = true, ListenMode = StationIngressListenMode.Lan, Port = 5000 }),
+            NullLogger<StationLanDiscoveryResponder>.Instance,
+            udpPort: 0,
+            bindAddress: IPAddress.Loopback,
+            localAddressProvider: () =>
+            {
+                providerCalls += 1;
+                return [IPAddress.Parse("192.168.1.20")];
+            },
+            addressCacheTtl: TimeSpan.FromSeconds(10),
+            utcNow: () => now);
+
+        responder.GetCachedLocalIpv4Addresses().Should().ContainSingle().Which.Should().Be(IPAddress.Parse("192.168.1.20"));
+        responder.GetCachedLocalIpv4Addresses().Should().ContainSingle();
+        providerCalls.Should().Be(1);
+
+        now = now.AddSeconds(11);
+        responder.GetCachedLocalIpv4Addresses().Should().ContainSingle();
+        providerCalls.Should().Be(2);
+
+        var merged = new Dictionary<string, StationDiscoveredStudioDto>(StringComparer.OrdinalIgnoreCase);
+        StationLanDiscoveryClient.MergeDiscoveredStudio(merged, new StationDiscoveredStudioDto
+        {
+            MachineName = "STUDIO-PC",
+            Port = 5000,
+            StudioBaseUrl = "http://192.168.1.20:5000",
+            CandidateBaseUrls = ["http://192.168.1.20:5000"]
+        });
+        StationLanDiscoveryClient.MergeDiscoveredStudio(merged, new StationDiscoveredStudioDto
+        {
+            MachineName = "STUDIO-PC",
+            Port = 5000,
+            StudioBaseUrl = "http://127.0.0.1:5000",
+            CandidateBaseUrls = ["http://127.0.0.1:5000", "http://192.168.1.20:5000"]
+        });
+        merged.Values.Should().ContainSingle();
+        merged.Values.Single().StudioBaseUrl.Should().Be("http://127.0.0.1:5000");
+        merged.Values.Single().CandidateBaseUrls.Should().Contain(["http://127.0.0.1:5000", "http://192.168.1.20:5000"]);
+    }
+
+    [Fact]
+    public void LanDiscovery_OrderLocalIpv4Addresses_ShouldKeepVirtualSwitchAfterPreferredAndExcludeClashTun()
+    {
+        var ordered = StationLanDiscoveryResponder.OrderLocalIpv4Addresses(
+        [
+            ((NetworkInterfaceType)53, "Clash", "Meta TUN Adapter", IPAddress.Parse("198.18.0.1")),
+            (NetworkInterfaceType.Ethernet, "vEthernet (External Switch)", "Hyper-V Virtual Ethernet Adapter", IPAddress.Parse("192.168.10.2")),
+            (NetworkInterfaceType.Wireless80211, "WLAN", "Intel(R) Wi-Fi 6E AX211", IPAddress.Parse("10.0.0.5"))
+        ]);
+
+        ordered.Should().Equal(IPAddress.Parse("10.0.0.5"), IPAddress.Parse("192.168.10.2"));
+
+        var responder = new StationLanDiscoveryResponder(
+            Options.Create(new StationIngressOptions { Enabled = true, ListenMode = StationIngressListenMode.Lan, Port = 5000 }),
+            NullLogger<StationLanDiscoveryResponder>.Instance,
+            udpPort: 0,
+            bindAddress: IPAddress.Loopback,
+            localAddressProvider: () => ordered);
+
+        // Station on the Hyper-V external switch LAN subnet gets the matching vEthernet endpoint instead of Wi-Fi.
+        var stationLanAnnouncement = responder.BuildAnnouncement(IPAddress.Parse("192.168.10.25"));
+        stationLanAnnouncement.StudioBaseUrl.Should().Be("http://192.168.10.2:5000");
+
+        // Unrelated remote subnet falls back to the preferred physical NIC first.
+        var fallbackAnnouncement = responder.BuildAnnouncement(IPAddress.Parse("172.16.0.9"));
+        fallbackAnnouncement.StudioBaseUrl.Should().Be("http://10.0.0.5:5000");
     }
 
     [Theory]

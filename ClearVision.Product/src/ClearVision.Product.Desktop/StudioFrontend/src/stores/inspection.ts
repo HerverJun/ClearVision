@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, ref, type Ref } from 'vue';
 import { calculateCanonicalStatistics } from '@/engine/features/inspection/canonicalOutcome.mjs';
 import type { ParsedSseFrame } from '@/engine/features/inspection/inspectionSseClient.mjs';
-import { apiClient, ApiError, describeApiError, isStaleSessionError } from '@/lib/apiClient';
+import { apiClient, ApiError, describeApiError, isNotFoundError, isStaleSessionError } from '@/lib/apiClient';
 import { createSseClient, type SseClientHandle } from '@/lib/sseClient';
 import { createDraftExecutionAuthority, toUpdateFlowRequest } from '@/lib/utils';
 import {
@@ -14,6 +14,27 @@ import {
   type InspectionRuntimeStateDto, type InspectionStreamState, type RuntimeGlobalVariableValueDto,
   type StartRealtimeInspectionPayload, type StartRealtimeInspectionResponse, type StopRealtimeInspectionResponse,
 } from '@/types/inspection';
+
+const RESULT_IMAGE_NOT_FOUND_MESSAGE = '检测结果图像暂不可用或已被清理';
+const TRANSIENT_IMAGE_404_RETRY_DELAY_MS = 150;
+
+function waitForRetry(delayMs: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, delayMs);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 async function runWithFlag<T>(flag: Ref<boolean>, task: () => Promise<T>): Promise<T> {
   flag.value = true;
@@ -253,11 +274,17 @@ export const useInspectionStore = defineStore('inspection', () => {
     imageAbortController = controller;
     resultImageLoading.value = true;
     resultImageError.value = null;
+    const path = `/projects/${encodeURIComponent(targetProjectId)}/inspection-results/${encodeURIComponent(resultId)}/image`;
     try {
-      const { blob } = await apiClient.getBlob(
-        `/projects/${encodeURIComponent(targetProjectId)}/inspection-results/${encodeURIComponent(resultId)}/image`,
-        { signal: controller.signal }
-      );
+      let blob: Blob;
+      try {
+        ({ blob } = await apiClient.getBlob(path, { signal: controller.signal }));
+      } catch (firstErr) {
+        if (seq !== imageLoadSeq || !isNotFoundError(firstErr) || controller.signal.aborted) throw firstErr;
+        await waitForRetry(TRANSIENT_IMAGE_404_RETRY_DELAY_MS, controller.signal);
+        if (seq !== imageLoadSeq) return null;
+        ({ blob } = await apiClient.getBlob(path, { signal: controller.signal }));
+      }
       if (seq !== imageLoadSeq) return null;
       const objectUrl = URL.createObjectURL(blob);
       revokeOwnedObjectUrl();
@@ -266,7 +293,9 @@ export const useInspectionStore = defineStore('inspection', () => {
       return objectUrl;
     } catch (error) {
       if (seq !== imageLoadSeq || isStaleSessionError(error) || (error instanceof DOMException && error.name === 'AbortError')) return null;
-      resultImageError.value = describeApiError(error, '检测结果图像加载失败');
+      resultImageError.value = describeApiError(error, '检测结果图像加载失败', {
+        notFoundMessage: RESULT_IMAGE_NOT_FOUND_MESSAGE,
+      });
       return null;
     } finally {
       if (imageAbortController === controller) imageAbortController = null;
@@ -396,6 +425,11 @@ export const useInspectionStore = defineStore('inspection', () => {
     [loadingState, executingSingle, startingRealtime, stoppingRealtime, loadingRuntimeVariables, mutatingRuntimeVariables].forEach((f) => { f.value = false; });
   }
 
+  function clearErrors(): void {
+    lastError.value = null;
+    configureFinalDecisionPrompt.value = null;
+  }
+
   function switchProject(nextProjectId: string | null): void {
     if (projectId.value === nextProjectId) return;
     reset();
@@ -408,7 +442,7 @@ export const useInspectionStore = defineStore('inspection', () => {
     stoppingRealtime, lastError, configureFinalDecisionPrompt, runtimeVariables, loadingRuntimeVariables,
     mutatingRuntimeVariables, isRealtimeRunning, isBusy, sessionStats, latestStatusEvent,
     loadState, executeSingle, startRealtime, stopRealtime, connectEvents, stopStream, loadResultImage,
-    clearResultImage, selectRecentResult, loadRuntimeVariables, updateRuntimeVariable, resetRuntimeVariables,
+    clearResultImage, clearErrors, selectRecentResult, loadRuntimeVariables, updateRuntimeVariable, resetRuntimeVariables,
     switchProject, reset,
   };
 });

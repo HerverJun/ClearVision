@@ -339,6 +339,11 @@ async function handleSave(): Promise<void> {
     pushToast('当前账号为只读模式，保存工程需要工程师或管理员权限', 'warning');
     return;
   }
+  const activeEl = document.activeElement;
+  if (activeEl instanceof HTMLElement && activeEl.closest('[data-testid="property-inspector-panel"]')) {
+    activeEl.blur();
+    await nextTick();
+  }
   try {
     const { revision } = await workspace.saveProject();
     pushToast(
@@ -364,14 +369,8 @@ function handleCommandAddOperator(event: Event): void {
   const operator = (event as CustomEvent<OperatorMetadata>).detail;
   if (operator) handleAddOperator(operator);
 }
-
-function handleCommandFitCanvas(): void {
-  canvasHostRef.value?.fitToView();
-}
-
-function handleCommandSave(): void {
-  void handleSave();
-}
+const handleCommandFitCanvas = (): void => { canvasHostRef.value?.fitToView(); };
+const handleCommandSave = (): void => { void handleSave(); };
 
 onMounted(() => {
   workspace.setFlowSnapshotProvider(() => canvasHostRef.value?.serializeFlow() ?? null);

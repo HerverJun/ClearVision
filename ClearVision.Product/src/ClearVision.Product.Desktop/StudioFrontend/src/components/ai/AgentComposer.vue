@@ -48,7 +48,7 @@ const placeholderText = computed(() => {
 
 const selectedModelTitle = computed(() => {
   const current = props.models.find((m) => m.id === props.selectedModelId);
-  if (!current) return '选择 V2 模型';
+  if (!current) return '选择 AI 模型';
   const suffix = current.supportedByV2 ? (current.isActive ? ' · 默认' : '') : ' · 暂不支持协议';
   return `${current.name || current.model} (${current.model}${suffix})`;
 });
@@ -194,9 +194,9 @@ defineExpose({ focus, openFileInput });
             <select
               :value="selectedModelId"
               :disabled="streaming || modelsLoading || supportedModelsCount === 0"
-              aria-label="选择 V2 模型"
+              aria-label="选择 AI 模型"
               data-testid="ai-model-select"
-              class="max-w-full cursor-pointer appearance-none truncate bg-transparent pr-4 text-xs font-medium text-inherit focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+              class="w-full max-w-full cursor-pointer appearance-none truncate bg-transparent pr-6 text-xs font-medium text-inherit focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
               @change="handleModelChange"
             >
               <option v-if="modelsLoading && !modelsLoaded" value="">加载中...</option>

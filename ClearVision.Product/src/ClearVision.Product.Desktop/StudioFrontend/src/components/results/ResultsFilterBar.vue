@@ -182,7 +182,7 @@ const inputCls =
           :value="filters.projectId"
           aria-label="目标工程"
           data-testid="filter-project-select"
-          class="cv-native-select h-8.5 min-w-[180px] max-w-[260px] rounded-md border border-border bg-toolbar px-2.5 text-[13px] text-fg hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer"
+          class="cv-native-select appearance-none h-8.5 min-w-[180px] max-w-[260px] rounded-md border border-border bg-toolbar pl-2.5 pr-8 text-[13px] text-fg hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer"
           @change="emit('update:projectId', ($event.target as HTMLSelectElement).value)"
         >
           <option value="" disabled>请选择工程</option>

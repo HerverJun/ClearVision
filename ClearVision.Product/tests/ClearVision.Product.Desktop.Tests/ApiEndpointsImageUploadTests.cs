@@ -6,6 +6,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Desktop.Endpoints;
 using ClearVision.Product.Desktop.Middleware;
+using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -216,6 +217,49 @@ public sealed class ApiEndpointsImageUploadTests
     }
 
     [Fact]
+    public async Task ResultImageEndpoint_ShouldReadThroughPendingChannelWriterBeforeDatabaseCommit()
+    {
+        var projectId = Guid.NewGuid();
+        var resultId = Guid.NewGuid();
+        var imageId = Guid.NewGuid();
+        var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4 };
+
+        var projectRepository = Substitute.For<IProjectRepository>();
+        projectRepository.GetByIdAsync(projectId).Returns(new Project("PendingImageProject"));
+
+        var resultRepository = Substitute.For<IInspectionResultRepository>();
+        resultRepository.GetHistoryDetailAsync(projectId, resultId).Returns((InspectionHistoryDetail?)null);
+
+        var cache = Substitute.For<IImageCacheRepository>();
+        cache.GetEntryAsync(imageId).Returns(new CachedImage(
+            pngBytes,
+            "png",
+            new ResultImageCacheAuthority(projectId, resultId)));
+
+        var pendingWriter = Substitute.For<IInspectionResultChannelWriter>();
+        pendingWriter.TryGetPendingImageId(projectId, resultId, out Arg.Any<Guid>())
+            .Returns(callInfo =>
+            {
+                callInfo[2] = imageId;
+                return true;
+            });
+
+        await using var host = await ImageEndpointTestHost.CreateAsync(
+            cache,
+            CreateSessionAuthService("Operator"),
+            projectRepository,
+            resultRepository,
+            pendingWriter);
+
+        using var response = await SendAuthorizedAsync(
+            host.Client,
+            $"/api/projects/{projectId:D}/inspection-results/{resultId:D}/image");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadAsByteArrayAsync()).Should().Equal(pngBytes);
+    }
+
+    [Fact]
     public async Task LegacyImageGuidEndpoint_ShouldBeStableOpaqueNotFoundWithoutCacheRead()
     {
         var cache = Substitute.For<IImageCacheRepository>();
@@ -289,7 +333,8 @@ public sealed class ApiEndpointsImageUploadTests
             IImageCacheRepository cache,
             IAuthService authService,
             IProjectRepository? projectRepository = null,
-            IInspectionResultRepository? resultRepository = null)
+            IInspectionResultRepository? resultRepository = null,
+            IInspectionResultChannelWriter? pendingResultWriter = null)
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions
             {
@@ -302,6 +347,10 @@ public sealed class ApiEndpointsImageUploadTests
             builder.Services.AddSingleton(authService);
             builder.Services.AddSingleton(projectRepository ?? Substitute.For<IProjectRepository>());
             builder.Services.AddSingleton(resultRepository ?? Substitute.For<IInspectionResultRepository>());
+            if (pendingResultWriter is not null)
+            {
+                builder.Services.AddSingleton(pendingResultWriter);
+            }
 
             var app = builder.Build();
             app.UseMiddleware<AuthMiddleware>();

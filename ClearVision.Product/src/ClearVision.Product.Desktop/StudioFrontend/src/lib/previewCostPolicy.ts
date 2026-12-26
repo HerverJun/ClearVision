@@ -10,6 +10,15 @@ export interface OperatorPreviewCostPolicy {
 const DEFAULT_PREVIEW_TIMEOUT_MS = 15000;
 const HIGH_COST_PREVIEW_TIMEOUT_MS = 30000;
 
+const EXTERNAL_IO_OPERATOR_TYPES = new Set([
+  'TcpCommunication',
+  'ModbusCommunication',
+  'SiemensS7Communication',
+  'MitsubishiMcCommunication',
+  'OmronFinsCommunication',
+  'SerialCommunication',
+]);
+
 const HIGH_COST_OPERATOR_TYPES = new Set([
   'DeepLearning',
   'OnnxInference',
@@ -141,6 +150,14 @@ export function getOperatorPreviewCostPolicy(
   }
 
   const type = String(node.type || metadata?.type || metadata?.Type || '');
+  if (EXTERNAL_IO_OPERATOR_TYPES.has(type)) {
+    return {
+      level: 'high',
+      autoPreviewAllowed: false,
+      reason: '通讯算子已暂停自动预览，配置连接后请手动预览。',
+      timeoutMs: DEFAULT_PREVIEW_TIMEOUT_MS,
+    };
+  }
   if (LIGHT_AUTO_PREVIEW_OPERATOR_TYPES.has(type)) {
     return {
       level: 'light',

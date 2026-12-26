@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import {
   DialogRoot,
   DialogPortal,
@@ -10,7 +10,7 @@ import {
 } from 'reka-ui';
 import { FolderPlus, Sparkles, Layers, BookOpen, Loader2, X, AlertCircle } from 'lucide-vue-next';
 import { useProjectsStore } from '@/stores/projects';
-import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
+import { describeApiError, isDuplicateProjectNameError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 import type { ProjectDetail } from '@/types/studio';
@@ -31,6 +31,7 @@ const projectsStore = useProjectsStore();
 
 const mode = ref<CreateMode>('standard');
 const name = ref('');
+const nameInputRef = ref<HTMLInputElement | null>(null);
 const description = ref('');
 const openAfterCreate = ref(true);
 const submitting = ref(false);
@@ -111,7 +112,20 @@ async function handleSubmit(): Promise<void> {
       emit('update:open', false);
       return;
     }
-    errorMessage.value = describeApiError(err, '创建工程失败');
+    if (isDuplicateProjectNameError(err)) {
+      if (mode.value === 'demo-full' || mode.value === 'demo-simple') {
+        const demoName = mode.value === 'demo-full' ? 'PCB缺陷检测演示' : '简单检测演示';
+        errorMessage.value = `已存在同名内置示例工程「${demoName}」，请先在工程列表中打开、重命名或删除该工程后再创建。`;
+      } else {
+        errorMessage.value = describeApiError(err, '创建工程失败');
+        void nextTick(() => {
+          nameInputRef.value?.focus();
+          nameInputRef.value?.select();
+        });
+      }
+    } else {
+      errorMessage.value = describeApiError(err, '创建工程失败');
+    }
   } finally {
     submitting.value = false;
   }
@@ -198,7 +212,7 @@ async function handleSubmit(): Promise<void> {
                     <span>完整示例工程（PCB 缺陷检测演示）</span>
                   </div>
                   <div class="text-xs text-fg-subtle">
-                    含 6 个算子与 5 条连线（图像采集 → 高斯滤波 → 边缘检测 → 阈值 → 轮廓查找 → 结果输出）
+                    含 7 个算子与 6 条连线（图像采集 → 高斯滤波 → 边缘检测 → 阈值 → 轮廓查找 → 结果输出 / 结果判定）
                   </div>
                 </div>
               </label>
@@ -225,7 +239,7 @@ async function handleSubmit(): Promise<void> {
                     <span>简化示例工程（简单检测演示）</span>
                   </div>
                   <div class="text-xs text-fg-subtle">
-                    最简 2 算子 1 连线示例（图像采集 → 结果输出），便于快速验证
+                    最简 3 算子 2 连线示例（图像采集 → 结果输出 → 结果判定），含默认最终判定配置
                   </div>
                 </div>
               </label>
@@ -243,6 +257,7 @@ async function handleSubmit(): Promise<void> {
               </div>
               <input
                 id="create-project-name"
+                ref="nameInputRef"
                 v-model="name"
                 type="text"
                 maxlength="200"

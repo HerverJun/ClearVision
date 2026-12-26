@@ -115,20 +115,22 @@ function handleToggleTheme(): void {
 
 function resolvePostLoginDestination(loggedInUsername: string): string | { name: 'projects' } {
   const rawRedirect = typeof route.query.redirect === 'string' ? route.query.redirect.trim() : '';
-  const sameAsInvalidated =
-    Boolean(auth.lastInvalidatedUsername) &&
-    auth.lastInvalidatedUsername!.toLowerCase() === loggedInUsername.toLowerCase();
-
-  // 仅允许同一账号在 401 重登后回到原工作台路径；不同账号登录一律进入工程列表防止跨账号上下文混淆
-  if (
-    sameAsInvalidated &&
+  const isSafeInternalRedirect =
     rawRedirect.startsWith('/') &&
     !rawRedirect.startsWith('/login') &&
-    !rawRedirect.startsWith('//')
-  ) {
-    return rawRedirect;
+    !rawRedirect.startsWith('//');
+
+  if (!isSafeInternalRedirect) {
+    return { name: 'projects' };
   }
-  return { name: 'projects' };
+
+  // 401 失效重登场景仅允许同一账号回跳；不同账号登录一律进入工程列表防止跨账号上下文混淆。
+  // 普通未登录访问深链（lastInvalidatedUsername 为空）则直接回跳目标站内路由。
+  const invalidatedUser = auth.lastInvalidatedUsername?.trim();
+  if (invalidatedUser && invalidatedUser.toLowerCase() !== loggedInUsername.toLowerCase()) {
+    return { name: 'projects' };
+  }
+  return rawRedirect;
 }
 
 async function handleLoginSubmit(): Promise<void> {

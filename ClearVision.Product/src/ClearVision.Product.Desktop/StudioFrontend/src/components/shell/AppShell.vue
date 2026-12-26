@@ -336,6 +336,8 @@ function handleDesktopOpenDevTools(): void {
           <UiTooltip content="全局命令与算子快搜" shortcut="Ctrl+K">
             <button
               type="button"
+              aria-label="全局命令与算子快搜"
+              title="全局命令与算子快搜（Ctrl+K）"
               class="inline-flex h-[30px] items-center gap-1.5 rounded-md border border-border bg-surface/85 px-2.5 text-xs text-fg-muted hover:border-border-strong hover:bg-surface hover:text-fg transition-colors cursor-pointer shrink-0"
               data-testid="btn-command-palette"
               @click="commandPaletteOpen = true"

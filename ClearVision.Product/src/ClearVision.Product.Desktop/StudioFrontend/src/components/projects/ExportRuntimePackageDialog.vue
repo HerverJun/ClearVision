@@ -139,10 +139,10 @@ async function handleSubmit(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] max-h-[85vh] w-[min(560px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex max-h-[85vh] w-[min(560px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface p-0 cv-shadow-float focus:outline-none"
         data-testid="export-runtime-package-dialog"
       >
-        <div class="flex items-start justify-between gap-3">
+        <div class="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-4">
           <div class="flex min-w-0 items-center gap-2.5">
             <div class="grid size-8 shrink-0 place-items-center rounded-md border border-action/25 bg-action-soft text-action">
               <Package class="size-4" />
@@ -166,7 +166,9 @@ async function handleSubmit(): Promise<void> {
         </div>
 
         <!-- Export Success Report -->
-        <div v-if="exportResult" class="mt-4 grid gap-3" data-testid="runtime-export-result">
+        <div v-if="exportResult" class="flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="runtime-export-result">
+          <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div class="grid gap-3">
           <div class="flex items-center gap-2 rounded-md border border-ok/35 bg-ok-soft px-3 py-2.5 text-xs text-ok-soft-fg">
             <CheckCircle2 class="size-4 shrink-0 text-ok" />
             <div class="min-w-0">
@@ -286,7 +288,10 @@ async function handleSubmit(): Promise<void> {
             </div>
           </div>
 
-          <div class="mt-1 flex items-center justify-end gap-2">
+          </div>
+          </div>
+
+          <div class="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-toolbar/40 px-5 py-3.5" data-testid="runtime-export-footer">
             <UiButton type="button" variant="secondary" size="sm" @click="exportResult = null">
               重新导出
             </UiButton>
@@ -305,11 +310,13 @@ async function handleSubmit(): Promise<void> {
         <!-- Export Config Form -->
         <form
           v-else
-          class="mt-4 grid gap-3.5"
+          class="flex min-h-0 flex-1 flex-col overflow-hidden"
           novalidate
           data-testid="export-runtime-package-form"
           @submit.prevent="handleSubmit"
         >
+          <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div class="grid gap-3.5">
           <div class="grid gap-1">
             <label for="runtime-target-root" class="text-xs font-medium text-fg-muted">
               目标导出根目录（选填）
@@ -373,7 +380,10 @@ async function handleSubmit(): Promise<void> {
             </div>
           </div>
 
-          <div class="mt-1 flex items-center justify-end gap-2">
+          </div>
+          </div>
+
+          <div class="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-toolbar/40 px-5 py-3.5" data-testid="runtime-export-footer">
             <UiButton type="button" variant="secondary" size="sm" :disabled="submitting" @click="handleOpenChange(false)">
               取消
             </UiButton>

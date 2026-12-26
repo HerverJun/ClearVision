@@ -59,17 +59,21 @@ internal sealed class RecentResultsCard : UserControl
             Dock = DockStyle.Fill,
             BadgeColumnIndex = 2
         };
-        _listView.Columns.Add("时间", 58);
-        _listView.Columns.Add("图片", 76);
-        _listView.Columns.Add("结果", 56);
-        _listView.Columns.Add("耗时", 48);
-        _listView.Columns.Add("诊断码", 64);
+        var dpiScale = DeviceDpi > 96 ? DeviceDpi / 96f : 1f;
+        _listView.Columns.Add("时间", ScaleWidth(74, dpiScale));
+        _listView.Columns.Add("图片", ScaleWidth(98, dpiScale));
+        _listView.Columns.Add("结果", ScaleWidth(66, dpiScale));
+        _listView.Columns.Add("耗时", ScaleWidth(58, dpiScale));
+        _listView.Columns.Add("诊断码", ScaleWidth(84, dpiScale));
 
         layout.Controls.Add(header, 0, 0);
         layout.Controls.Add(_listView, 0, 1);
         _shell.Controls.Add(layout);
         Controls.Add(_shell);
     }
+
+    private static int ScaleWidth(int baseWidth, float dpiScale) =>
+        (int)Math.Round(baseWidth * dpiScale);
 
     public void AddResult(RuntimeNormalizedResult result, string formattedOutcome, int maxRetainedCount)
     {

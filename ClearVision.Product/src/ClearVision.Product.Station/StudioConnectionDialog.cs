@@ -160,7 +160,7 @@ public sealed class StudioConnectionDialog : Form
             RowCount = 2,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            BackColor = Color.Transparent,
+            BackColor = StationTheme.Surface,
             Margin = new Padding(0)
         };
         container.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -174,7 +174,7 @@ public sealed class StudioConnectionDialog : Form
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
-            BackColor = Color.Transparent,
+            BackColor = StationTheme.Surface,
             Anchor = AnchorStyles.Left,
             Margin = new Padding(0, 0, 8, 8)
         };
@@ -250,7 +250,7 @@ public sealed class StudioConnectionDialog : Form
             RowCount = 4,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            BackColor = Color.Transparent,
+            BackColor = StationTheme.Surface,
             Margin = new Padding(0)
         };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118));
@@ -290,15 +290,17 @@ public sealed class StudioConnectionDialog : Form
             RowCount = 1,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            BackColor = Color.Transparent,
-            Margin = new Padding(0)
+            BackColor = StationTheme.Surface,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        _sharedTokenTextBox.Dock = DockStyle.Top;
+        _sharedTokenTextBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         _sharedTokenTextBox.Margin = new Padding(0, 0, 8, 0);
+        _toggleTokenButton.Anchor = AnchorStyles.Right;
         _toggleTokenButton.Margin = new Padding(0);
 
         layout.Controls.Add(_sharedTokenTextBox, 0, 0);

@@ -200,7 +200,7 @@ function resetToDefault(): void {
                 :value="modelValue.cards?.[card.key] ?? 'Auto'"
                 :disabled="disabled"
                 :data-testid="`station-ui-card-${card.key}`"
-                class="rounded border border-border bg-toolbar px-1.5 py-0.5 text-[11px] text-fg focus:border-action focus:outline-none"
+                class="cv-native-select cv-native-select-compact appearance-none rounded border border-border bg-toolbar pl-1.5 pr-6 py-0.5 text-[11px] text-fg focus:border-action focus:outline-none"
                 @change="setCardVisibility(card.key, ($event.target as HTMLSelectElement).value as StationCardVisibility)"
               >
                 <option value="Auto">自动</option>
@@ -224,7 +224,7 @@ function resetToDefault(): void {
                 :value="getToolbarSelectValue(item.key)"
                 :disabled="disabled"
                 :data-testid="`station-ui-toolbar-${item.key}`"
-                class="rounded border border-border bg-toolbar px-1.5 py-0.5 text-[11px] text-fg focus:border-action focus:outline-none"
+                class="cv-native-select cv-native-select-compact appearance-none rounded border border-border bg-toolbar pl-1.5 pr-6 py-0.5 text-[11px] text-fg focus:border-action focus:outline-none"
                 @change="setToolbarPolicy(item.key, ($event.target as HTMLSelectElement).value)"
               >
                 <option value="preset">跟随预设</option>

@@ -1719,26 +1719,40 @@ public static class ApiEndpoints
         app.MapGet("/api/projects/{projectId:guid}/inspection-results/{resultId:guid}/image", async (
             Guid projectId,
             Guid resultId,
+            HttpContext httpContext,
             IProjectRepository projectRepository,
             IInspectionResultRepository resultRepository,
             IImageCacheRepository cache) =>
         {
+            var pendingResultWriter = httpContext.RequestServices.GetService<IInspectionResultChannelWriter>();
             var project = await projectRepository.GetByIdAsync(projectId);
             if (project is null || project.IsDeleted)
             {
                 return Results.NotFound();
             }
 
+            Guid? imageId = null;
             var result = await resultRepository.GetHistoryDetailAsync(projectId, resultId);
-            if (result is null ||
-                result.ProjectId != projectId ||
-                result.Id != resultId ||
-                !result.ImageId.HasValue)
+            if (result is not null &&
+                result.ProjectId == projectId &&
+                result.Id == resultId &&
+                result.ImageId.HasValue)
+            {
+                imageId = result.ImageId.Value;
+            }
+            else if (result is null &&
+                     pendingResultWriter is not null &&
+                     pendingResultWriter.TryGetPendingImageId(projectId, resultId, out var pendingImageId))
+            {
+                imageId = pendingImageId;
+            }
+
+            if (!imageId.HasValue)
             {
                 return Results.NotFound();
             }
 
-            var cachedImage = await cache.GetEntryAsync(result.ImageId.Value);
+            var cachedImage = await cache.GetEntryAsync(imageId.Value);
             if (cachedImage is null ||
                 cachedImage.Authority is null ||
                 cachedImage.Authority.ProjectId != projectId ||

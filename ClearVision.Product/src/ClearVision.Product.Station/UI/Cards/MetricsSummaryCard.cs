@@ -131,18 +131,27 @@ internal sealed class MetricsSummaryCard : UserControl
         string initialValue,
         string initialDetail)
     {
+        var detailLineHeight = Math.Max(20, (int)Math.Ceiling(StationTheme.CaptionFont.Height * 1.25f));
+        var tileMinHeight = Math.Max(
+            84,
+            StationTheme.CaptionBoldFont.Height + StationTheme.KpiCompactFont.Height + detailLineHeight + 28);
+
         var tile = new Panel
         {
             Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = StationTheme.SurfaceSubtle,
             Padding = new Padding(10, 8, 10, 8),
             Margin = new Padding(col == 0 ? 0 : 4, row == 0 ? 0 : 4, col == 0 ? 4 : 0, row == 0 ? 4 : 0),
-            MinimumSize = new Size(0, 74)
+            MinimumSize = new Size(0, tileMinHeight)
         };
 
         var stack = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
             RowCount = 3,
             BackColor = Color.Transparent,
@@ -178,7 +187,8 @@ internal sealed class MetricsSummaryCard : UserControl
             ForeColor = StationTheme.TextSubtle,
             AutoEllipsis = true,
             AutoSize = false,
-            Height = 16,
+            Height = detailLineHeight,
+            TextAlign = ContentAlignment.MiddleLeft,
             Dock = DockStyle.Top,
             Margin = new Padding(0)
         };

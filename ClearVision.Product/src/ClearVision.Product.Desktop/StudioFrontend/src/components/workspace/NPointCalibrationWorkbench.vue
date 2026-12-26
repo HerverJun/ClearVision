@@ -322,7 +322,7 @@ onBeforeUnmount(() => { solveAbort?.abort(); solveAbort = null; });
                 <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
                   <label class="space-y-0.5">
                     <span class="text-xs text-fg-subtle">变换模式</span>
-                    <select :value="draft.mode" :disabled="readOnly" class="cv-native-select w-full rounded border border-border bg-surface px-2 py-1 text-xs text-fg focus:border-action focus:outline-none" data-testid="npoint-mode-select" @change="(e) => { draft.mode = (e.target as HTMLSelectElement).value as NPointCalibrationMode; invalidateSolve(); }">
+                    <select :value="draft.mode" :disabled="readOnly" class="cv-native-select appearance-none w-full rounded border border-border bg-surface pl-2 pr-7 py-1 text-xs text-fg focus:border-action focus:outline-none" data-testid="npoint-mode-select" @change="(e) => { draft.mode = (e.target as HTMLSelectElement).value as NPointCalibrationMode; invalidateSolve(); }">
                       <option value="Affine">Affine (≥3 点)</option>
                       <option value="Perspective">Perspective (≥4 点)</option>
                     </select>

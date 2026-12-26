@@ -21,6 +21,13 @@ public sealed class StationLanDiscoveryClient
     private static readonly byte[] ProbeBytes =
         Encoding.UTF8.GetBytes(StationDiscoveryContractDefaults.DiscoveryProbeMagic);
 
+    private static readonly string[] TunnelOrNonLanKeywords =
+    [
+        "wintun", "clash", "mihomo", "metacubex", "tailscale", "wireguard", "zerotier",
+        "radmin", "openvpn", "sing-box", "v2ray", "nekobox", "tap-windows", "npcap",
+        "bluetooth", "teredo", "isatap", "6to4", "loopback", "pseudo"
+    ];
+
     public static string NormalizeStudioBaseUrlInput(string? rawInput, int defaultPort = 5000)
     {
         if (string.IsNullOrWhiteSpace(rawInput))
@@ -115,7 +122,7 @@ public sealed class StationLanDiscoveryClient
                 }
 
                 dto.StudioBaseUrl = normalizedUrl;
-                results[normalizedUrl] = dto;
+                MergeDiscoveredStudio(results, dto);
             }
             catch (OperationCanceledException)
             {
@@ -134,6 +141,67 @@ public sealed class StationLanDiscoveryClient
             .ToList();
     }
 
+    internal static void MergeDiscoveredStudio(
+        IDictionary<string, StationDiscoveredStudioDto> results,
+        StationDiscoveredStudioDto incoming)
+    {
+        var key = !string.IsNullOrWhiteSpace(incoming.MachineName) && incoming.Port > 0
+            ? $"{incoming.MachineName.Trim()}:{incoming.Port}"
+            : incoming.StudioBaseUrl;
+
+        if (!results.TryGetValue(key, out var existing))
+        {
+            results[key] = incoming;
+            return;
+        }
+
+        var mergedCandidates = new List<string>();
+        foreach (var candidate in existing.CandidateBaseUrls.Concat(incoming.CandidateBaseUrls)
+                     .Append(existing.StudioBaseUrl)
+                     .Append(incoming.StudioBaseUrl))
+        {
+            if (!string.IsNullOrWhiteSpace(candidate) &&
+                !mergedCandidates.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+            {
+                mergedCandidates.Add(candidate);
+            }
+        }
+
+        var incomingIsLoopback = incoming.StudioBaseUrl.Contains("127.0.0.1", StringComparison.OrdinalIgnoreCase);
+        var existingIsLoopback = existing.StudioBaseUrl.Contains("127.0.0.1", StringComparison.OrdinalIgnoreCase);
+        var chosen = incomingIsLoopback && !existingIsLoopback ? incoming : existing;
+        chosen.CandidateBaseUrls = mergedCandidates;
+        results[key] = chosen;
+    }
+
+    private static bool IsTunnelOrNonLanInterface(NetworkInterface nic)
+    {
+        if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback
+            or NetworkInterfaceType.Tunnel
+            or NetworkInterfaceType.Ppp
+            or (NetworkInterfaceType)53)
+        {
+            return true;
+        }
+
+        var name = nic.Name ?? string.Empty;
+        var description = nic.Description ?? string.Empty;
+        foreach (var keyword in TunnelOrNonLanKeywords)
+        {
+            if (name.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
+                description.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        var trimmed = name.Trim();
+        return trimmed.Equals("tun", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Equals("tap", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.EndsWith(" tun", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.EndsWith("-tun", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static List<IPEndPoint> BuildProbeTargets(int discoveryUdpPort)
     {
         var targets = new List<IPEndPoint>
@@ -147,7 +215,7 @@ public sealed class StationLanDiscoveryClient
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (nic.OperationalStatus != OperationalStatus.Up ||
-                    nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+                    IsTunnelOrNonLanInterface(nic))
                 {
                     continue;
                 }

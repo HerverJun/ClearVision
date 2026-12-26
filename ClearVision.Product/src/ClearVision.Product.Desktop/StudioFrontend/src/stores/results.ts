@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, type Ref } from 'vue';
-import { apiClient, isStaleSessionError } from '@/lib/apiClient';
+import { apiClient, describeApiError, isNotFoundError, isStaleSessionError } from '@/lib/apiClient';
 import { formatCsvRow } from '@/engine/shared/csvSanitizer.js';
 import { normalizeCanonicalOutcome, normalizeCanonicalStatistics } from '@/engine/features/inspection/canonicalOutcome.mjs';
 import {
@@ -328,7 +328,11 @@ export const useResultsStore = defineStore('results', () => {
       if (seq !== imageRequestSeq) { URL.revokeObjectURL(url); return null; }
       return (detailImageUrl.value = url);
     } catch (err) {
-      if (seq === imageRequestSeq && !isStaleSessionError(err)) imageError.value = describeResultsError(err, '加载检测图像失败');
+      if (seq === imageRequestSeq && !isStaleSessionError(err)) {
+        imageError.value = isNotFoundError(err)
+          ? describeApiError(err, '加载检测图像失败', { notFoundMessage: '检测结果图像暂不可用或已被清理' })
+          : describeResultsError(err, '加载检测图像失败');
+      }
       throw err;
     } finally { if (seq === imageRequestSeq) loadingImage.value = false; }
   }
