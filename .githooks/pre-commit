@@ -38,7 +38,6 @@ git add -- \
   'docs/OPERATOR_CATALOG.md' \
   'docs/operators' \
   'docs/算子资料' \
-  '算子资料' \
   'quality/evals/reports/operator_quality_four_axis.json' \
   'quality/evals/reports/operator_quality_four_axis.md'
 echo "[pre-commit] Staged all updated operator catalog outputs"

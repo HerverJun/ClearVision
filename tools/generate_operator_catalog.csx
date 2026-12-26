@@ -7,14 +7,14 @@
 //   scripts/OperatorDocGenerator/OperatorDocGenerator.csproj
 //
 // That generator rebuilds and syncs:
-//   - 算子资料/算子名片/catalog.json
-//   - 算子资料/算子名片/CATALOG.md
-//   - 算子资料/算子名片/CHANGELOG.md
-//   - 算子资料/算子名片/version-history.json
-//   - 算子资料/算子目录.json
-//   - 算子资料/算子目录.md
-//   - 算子资料/算子变更记录.md
-//   - 算子资料/算子版本记录.json
+//   - docs/算子资料/算子名片/catalog.json
+//   - docs/算子资料/算子名片/CATALOG.md
+//   - docs/算子资料/算子名片/CHANGELOG.md
+//   - docs/算子资料/算子名片/version-history.json
+//   - docs/算子资料/算子目录.json
+//   - docs/算子资料/算子目录.md
+//   - docs/算子资料/算子变更记录.md
+//   - docs/算子资料/算子版本记录.json
 
 using System.Diagnostics;
 
