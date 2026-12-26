@@ -992,4 +992,33 @@ public class ShapeMatchingOperatorTests
             }
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_GrayTemplate_TexturedTemplateAgainstConstantNonZeroBackground_ShouldNotFalseMatch()
+    {
+        var op = new Operator("shape_const_bg_guard", OperatorType.ShapeMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MatchMode", "GrayTemplate", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("MinScore", 0.6, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStart", 0.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleExtent", 10.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", 5.0, "double"));
+
+        // Constant non-zero dark-gray background (intensity 30) with zero texture.
+        using var src = new Mat(180, 180, MatType.CV_8UC1, Scalar.All(30));
+        using var tpl = new Mat(48, 48, MatType.CV_8UC1, Scalar.All(30));
+        Cv2.Rectangle(tpl, new Rect(8, 8, 32, 10), Scalar.All(220), -1);
+        Cv2.Rectangle(tpl, new Rect(8, 8, 10, 32), Scalar.All(220), -1);
+
+        using var srcWrapper = new ImageWrapper(src.Clone());
+        using var tplWrapper = new ImageWrapper(tpl.Clone());
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = srcWrapper,
+            ["Template"] = tplWrapper
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["IsMatch"].Should().Be(false);
+        Convert.ToInt32(result.OutputData["MatchCount"]).Should().Be(0);
+    }
 }

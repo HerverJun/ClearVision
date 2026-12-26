@@ -260,13 +260,13 @@ public class TemplateMatchOperator : OperatorBase
             if (isGradientVector)
             {
                 matches = poseSearch.Enabled
-                    ? FindPoseMatchesGradientVector(preparedSearch, preparedTemplate, parameters.MaxMatches, parameters.Threshold, searchMask, origin, poseSearch)
+                    ? FindPoseMatchesGradientVector(preparedSearch, preparedTemplate, parameters.MaxMatches, parameters.Threshold, searchMask, origin, poseSearch, cancellationToken)
                     : FindFixedPoseMatchesGradientVector(preparedSearch, preparedTemplate, parameters.MaxMatches, parameters.Threshold, searchMask, origin);
             }
             else
             {
                 matches = poseSearch.Enabled
-                    ? FindPoseMatches(preparedSearch, preparedTemplate, parameters.MaxMatches, parameters.Threshold, matchMethod, parameters.Method, searchMask, origin, poseSearch)
+                    ? FindPoseMatches(preparedSearch, preparedTemplate, parameters.MaxMatches, parameters.Threshold, matchMethod, parameters.Method, searchMask, origin, poseSearch, cancellationToken)
                     : FindFixedPoseMatches(preparedSearch, preparedTemplate, parameters.MaxMatches, parameters.Threshold, matchMethod, searchMask, origin);
             }
 
@@ -738,8 +738,10 @@ public class TemplateMatchOperator : OperatorBase
         double threshold,
         Mat? searchMask,
         Position origin,
-        PoseSearchOptions options)
+        PoseSearchOptions options,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using var fullSearchField = BuildUnitGradientField(preparedSearch, isTemplate: false);
         var allPoseCandidates = BuildPoseCandidates(options);
 
@@ -755,7 +757,8 @@ public class TemplateMatchOperator : OperatorBase
                 threshold,
                 searchMask,
                 origin,
-                options.PyramidLevels);
+                options.PyramidLevels,
+                cancellationToken);
         }
 
         // Spatial + Pose Coarse-to-Fine Pyramid Search
@@ -772,7 +775,8 @@ public class TemplateMatchOperator : OperatorBase
             options,
             effectiveCoarseLevel,
             coarseAngleStep,
-            coarseScaleStep);
+            coarseScaleStep,
+            cancellationToken);
 
         if (seeds.Count == 0)
         {
@@ -785,7 +789,8 @@ public class TemplateMatchOperator : OperatorBase
                 threshold,
                 searchMask,
                 origin,
-                options.PyramidLevels);
+                options.PyramidLevels,
+                cancellationToken);
         }
 
         var fineCandidates = new List<TemplateMatchCandidate>();
@@ -794,9 +799,11 @@ public class TemplateMatchOperator : OperatorBase
 
         foreach (var seed in seeds)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var localPoses = FilterLocalPoses(allPoseCandidates, seed.AngleDeg, seed.Scale, coarseAngleStep, coarseScaleStep);
             foreach (var pose in localPoses)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 using var transformed = TransformTemplate(preparedTemplate, pose.AngleDeg, pose.Scale, origin, out var transformedOrigin);
                 if (transformed.Image.Empty() ||
                     transformed.Image.Width > preparedSearch.Width ||
@@ -866,11 +873,13 @@ public class TemplateMatchOperator : OperatorBase
         double threshold,
         Mat? searchMask,
         Position origin,
-        int pyramidLevels)
+        int pyramidLevels,
+        CancellationToken cancellationToken)
     {
         var directCandidates = new List<TemplateMatchCandidate>();
         foreach (var pose in poseCandidates)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using var transformed = TransformTemplate(preparedTemplate, pose.AngleDeg, pose.Scale, origin, out var transformedOrigin);
             if (transformed.Image.Empty() ||
                 transformed.Image.Width > searchSize.Width ||
@@ -912,7 +921,8 @@ public class TemplateMatchOperator : OperatorBase
         PoseSearchOptions options,
         int coarseLevel,
         double coarseAngleStep,
-        double coarseScaleStep)
+        double coarseScaleStep,
+        CancellationToken cancellationToken)
     {
         var factor = 1 << coarseLevel;
         using var coarseSearch = ResizeForPyramidLevel(preparedSearch, coarseLevel, InterpolationFlags.Area);
@@ -931,6 +941,7 @@ public class TemplateMatchOperator : OperatorBase
         var rawSeeds = new List<CoarseSpatialSeed>();
         foreach (var pose in coarsePoses)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using var transformed = TransformTemplate(coarseTemplate, pose.AngleDeg, pose.Scale, coarseOrigin, out var transformedOrigin);
             if (transformed.Image.Empty() ||
                 transformed.Image.Width > coarseSearch.Width ||
@@ -989,12 +1000,12 @@ public class TemplateMatchOperator : OperatorBase
         using var normalizedScoreMap = ClampToUnitRange(rawScoreMap);
         if (searchMask != null && !searchMask.Empty())
         {
-            ApplySearchMask(scoreMap, searchMask, templateSize, templateMask);
-            ApplySearchMask(normalizedScoreMap, searchMask, templateSize, templateMask);
+            ApplySearchMask(scoreMap, searchMask, templateSize, templateMask, float.NegativeInfinity);
+            ApplySearchMask(normalizedScoreMap, searchMask, templateSize, templateMask, 0f);
         }
 
-        SuppressNonFinite(scoreMap);
-        SuppressNonFinite(normalizedScoreMap);
+        SuppressNonFinite(scoreMap, float.NegativeInfinity);
+        SuppressNonFinite(normalizedScoreMap, 0f);
 
         using var working = scoreMap.Clone();
         var candidates = new List<TemplateMatchCandidate>();
@@ -1003,7 +1014,7 @@ public class TemplateMatchOperator : OperatorBase
         for (var index = 0; index < candidateBudget; index++)
         {
             Cv2.MinMaxLoc(working, out _, out var maxVal, out _, out var maxLoc);
-            if (maxVal < threshold)
+            if (!double.IsFinite(maxVal) || maxVal < threshold)
             {
                 break;
             }
@@ -1052,7 +1063,7 @@ public class TemplateMatchOperator : OperatorBase
             using var binaryMask = new Mat();
             if (rawGrayMask.Depth() == MatType.CV_8U)
             {
-                Cv2.Threshold(rawGrayMask, binaryMask, 1, 255, ThresholdTypes.Binary);
+                Cv2.Threshold(rawGrayMask, binaryMask, 0, 255, ThresholdTypes.Binary);
             }
             else
             {
@@ -1111,8 +1122,10 @@ public class TemplateMatchOperator : OperatorBase
         TemplateMatchMethodKind methodKind,
         Mat? searchMask,
         Position origin,
-        PoseSearchOptions options)
+        PoseSearchOptions options,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var allPoseCandidates = BuildPoseCandidates(options);
         var effectiveCoarseLevel = ResolveEffectiveCoarseLevel(options.PyramidLevels, preparedTemplate.Size());
 
@@ -1128,7 +1141,8 @@ public class TemplateMatchOperator : OperatorBase
                 methodKind,
                 searchMask,
                 origin,
-                options.PyramidLevels);
+                options.PyramidLevels,
+                cancellationToken);
         }
 
         // Spatial + Pose Coarse-to-Fine Pyramid Search:
@@ -1149,7 +1163,8 @@ public class TemplateMatchOperator : OperatorBase
             options,
             effectiveCoarseLevel,
             coarseAngleStep,
-            coarseScaleStep);
+            coarseScaleStep,
+            cancellationToken);
 
         if (seeds.Count == 0)
         {
@@ -1163,7 +1178,8 @@ public class TemplateMatchOperator : OperatorBase
                 methodKind,
                 searchMask,
                 origin,
-                options.PyramidLevels);
+                options.PyramidLevels,
+                cancellationToken);
         }
 
         var candidates = new List<TemplateMatchCandidate>();
@@ -1172,9 +1188,11 @@ public class TemplateMatchOperator : OperatorBase
 
         foreach (var seed in seeds)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var localPoses = FilterLocalPoses(allPoseCandidates, seed.AngleDeg, seed.Scale, coarseAngleStep, coarseScaleStep);
             foreach (var pose in localPoses)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 using var transformedTemplate = TransformTemplate(preparedTemplate, pose.AngleDeg, pose.Scale, origin, out var transformedOrigin);
                 if (transformedTemplate.Image.Empty() ||
                     transformedTemplate.Image.Width > preparedSearch.Width ||
@@ -1241,11 +1259,13 @@ public class TemplateMatchOperator : OperatorBase
         TemplateMatchMethodKind methodKind,
         Mat? searchMask,
         Position origin,
-        int pyramidLevels)
+        int pyramidLevels,
+        CancellationToken cancellationToken)
     {
         var directCandidates = new List<TemplateMatchCandidate>();
         foreach (var pose in poseCandidates)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using var transformedTemplate = TransformTemplate(preparedTemplate, pose.AngleDeg, pose.Scale, origin, out var transformedOrigin);
             if (transformedTemplate.Image.Empty() ||
                 transformedTemplate.Image.Width > preparedSearch.Width ||
@@ -1286,7 +1306,8 @@ public class TemplateMatchOperator : OperatorBase
         PoseSearchOptions options,
         int coarseLevel,
         double coarseAngleStep,
-        double coarseScaleStep)
+        double coarseScaleStep,
+        CancellationToken cancellationToken)
     {
         var factor = 1 << coarseLevel;
         using var coarseSearch = ResizeForPyramidLevel(preparedSearch, coarseLevel, InterpolationFlags.Area);
@@ -1304,6 +1325,7 @@ public class TemplateMatchOperator : OperatorBase
 
         foreach (var pose in coarsePoses)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using var transformedTemplate = TransformTemplate(coarseTemplateSource, pose.AngleDeg, pose.Scale, coarseOrigin, out var transformedOrigin);
             if (transformedTemplate.Image.Empty() ||
                 transformedTemplate.Image.Width > coarseSearch.Width ||
@@ -1388,6 +1410,12 @@ public class TemplateMatchOperator : OperatorBase
             .ToArray();
     }
 
+    private static double ComputeCircularAngleDifference(double angleA, double angleB)
+    {
+        var diff = Math.Abs(angleA - angleB) % 360.0;
+        return Math.Min(diff, 360.0 - diff);
+    }
+
     private static IReadOnlyList<PoseCandidate> FilterLocalPoses(
         IReadOnlyList<PoseCandidate> allPoseCandidates,
         double seedAngle,
@@ -1397,7 +1425,7 @@ public class TemplateMatchOperator : OperatorBase
     {
         return allPoseCandidates
             .Where(pose =>
-                Math.Abs(pose.AngleDeg - seedAngle) <= angleRadius + 1e-9 &&
+                ComputeCircularAngleDifference(pose.AngleDeg, seedAngle) <= angleRadius + 1e-9 &&
                 Math.Abs(pose.Scale - seedScale) <= scaleRadius + 1e-9)
             .ToArray();
     }
@@ -1443,7 +1471,7 @@ public class TemplateMatchOperator : OperatorBase
                 var dx = existing.CenterXFull - seed.CenterXFull;
                 var dy = existing.CenterYFull - seed.CenterYFull;
                 return (dx * dx + dy * dy) < minSpatialDistSq &&
-                       Math.Abs(existing.AngleDeg - seed.AngleDeg) <= 6.0 &&
+                       ComputeCircularAngleDifference(existing.AngleDeg, seed.AngleDeg) <= 6.0 &&
                        Math.Abs(existing.Scale - seed.Scale) <= 0.10;
             });
 
@@ -1473,16 +1501,27 @@ public class TemplateMatchOperator : OperatorBase
         double scale,
         int pyramidLevels)
     {
-        using var scoreMap = BuildThresholdScoreMap(result, matchMethod, templateSize);
-        using var normalizedScoreMap = BuildNormalizedScoreMap(result, matchMethod, templateSize);
-        if (searchMask != null && !searchMask.Empty())
+        using var rawNonFiniteMask = BuildNonFiniteMask(result);
+        using var searchEligibleMask = searchMask != null && !searchMask.Empty()
+            ? BuildEligibleSearchMask(result.Size(), searchMask, templateSize, templateMask)
+            : null;
+        using var finiteOnlyMask = rawNonFiniteMask != null
+            ? CreateCombinedFiniteEligibleMask(result.Size(), searchEligibleMask, rawNonFiniteMask)
+            : null;
+        var effectiveEligibleMask = finiteOnlyMask ?? searchEligibleMask;
+
+        using var scoreMap = BuildThresholdScoreMap(result, matchMethod, templateSize, effectiveEligibleMask);
+        using var normalizedScoreMap = BuildNormalizedScoreMap(result, matchMethod, templateSize, effectiveEligibleMask);
+        if (effectiveEligibleMask != null)
         {
-            ApplySearchMask(scoreMap, searchMask, templateSize, templateMask);
-            ApplySearchMask(normalizedScoreMap, searchMask, templateSize, templateMask);
+            using var invalidMask = new Mat();
+            Cv2.BitwiseNot(effectiveEligibleMask, invalidMask);
+            scoreMap.SetTo(Scalar.All(float.NegativeInfinity), invalidMask);
+            normalizedScoreMap.SetTo(Scalar.All(0f), invalidMask);
         }
 
-        SuppressNonFinite(scoreMap);
-        SuppressNonFinite(normalizedScoreMap);
+        SuppressNonFinite(scoreMap, float.NegativeInfinity);
+        SuppressNonFinite(normalizedScoreMap, 0f);
 
         using var working = scoreMap.Clone();
         var candidates = new List<TemplateMatchCandidate>();
@@ -1491,7 +1530,7 @@ public class TemplateMatchOperator : OperatorBase
         for (var index = 0; index < candidateBudget; index++)
         {
             Cv2.MinMaxLoc(working, out _, out var maxVal, out _, out var maxLoc);
-            if (maxVal < threshold)
+            if (!double.IsFinite(maxVal) || maxVal < threshold)
             {
                 break;
             }
@@ -1513,17 +1552,20 @@ public class TemplateMatchOperator : OperatorBase
         return ApplyNms(candidates, 0.35, maxMatches);
     }
 
-    private static Mat BuildThresholdScoreMap(Mat result, TemplateMatchModes matchMethod, Size templateSize)
+    private static Mat BuildThresholdScoreMap(Mat result, TemplateMatchModes matchMethod, Size templateSize, Mat? eligibleMask = null)
     {
         return matchMethod switch
         {
             TemplateMatchModes.SqDiff => BuildSqDiffScoreMap(result, templateSize.Width * templateSize.Height),
             TemplateMatchModes.SqDiffNormed => BuildInvertedNormedMap(result),
+            TemplateMatchModes.CCorr => BuildMinMaxNormalizedMap(result, invert: false, eligibleMask),
+            TemplateMatchModes.CCoeff => BuildMinMaxNormalizedMap(result, invert: false, eligibleMask),
+            TemplateMatchModes.CCorrNormed => ClampToUnitRange(result),
             _ => result.Clone()
         };
     }
 
-    private static Mat BuildNormalizedScoreMap(Mat result, TemplateMatchModes matchMethod, Size templateSize)
+    private static Mat BuildNormalizedScoreMap(Mat result, TemplateMatchModes matchMethod, Size templateSize, Mat? eligibleMask = null)
     {
         return matchMethod switch
         {
@@ -1531,7 +1573,7 @@ public class TemplateMatchOperator : OperatorBase
             TemplateMatchModes.SqDiffNormed => BuildInvertedNormedMap(result),
             TemplateMatchModes.CCoeffNormed => BuildShiftedNormedMap(result),
             TemplateMatchModes.CCorrNormed => ClampToUnitRange(result),
-            _ => BuildMinMaxNormalizedMap(result, invert: false)
+            _ => BuildMinMaxNormalizedMap(result, invert: false, eligibleMask)
         };
     }
 
@@ -1545,19 +1587,90 @@ public class TemplateMatchOperator : OperatorBase
         return normalized;
     }
 
-    private static Mat BuildMinMaxNormalizedMap(Mat result, bool invert)
+    private static Mat BuildMinMaxNormalizedMap(Mat result, bool invert, Mat? eligibleMask = null)
     {
-        var normalized = new Mat();
-        Cv2.Normalize(result, normalized, 0, 1, NormTypes.MinMax, MatType.CV_32FC1);
-        if (!invert)
+        int eligibleCount;
+        double minVal;
+        double maxVal;
+        if (eligibleMask != null)
         {
-            return normalized;
+            eligibleCount = Cv2.CountNonZero(eligibleMask);
+            if (eligibleCount == 0)
+            {
+                return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(0.0));
+            }
+
+            Cv2.MinMaxLoc(result, out minVal, out maxVal, out _, out _, eligibleMask);
+        }
+        else
+        {
+            eligibleCount = result.Rows * result.Cols;
+            Cv2.MinMaxLoc(result, out minVal, out maxVal);
         }
 
-        var inverted = new Mat();
-        Cv2.Subtract(Scalar.All(1.0), normalized, inverted);
-        normalized.Dispose();
-        return inverted;
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal))
+        {
+            return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(0.0));
+        }
+
+        if (!invert)
+        {
+            // Unnormalized correlation/coefficient responses <= 0 indicate no positive correlation (or anticorrelation)
+            // and must never be normalized into positive match scores.
+            if (maxVal <= 0.0)
+            {
+                return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(0.0));
+            }
+
+            var effectiveMin = Math.Max(0.0, minVal);
+            if (maxVal - effectiveMin <= 1e-12)
+            {
+                // When only a single eligible search position exists (e.g., search/ROI/mask equals template size),
+                // a positive unnormalized correlation response represents a valid single-position match.
+                var singlePointMap = new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(0.0));
+                if (eligibleCount == 1)
+                {
+                    if (eligibleMask != null)
+                    {
+                        singlePointMap.SetTo(Scalar.All(1.0), eligibleMask);
+                    }
+                    else
+                    {
+                        singlePointMap.SetTo(Scalar.All(1.0));
+                    }
+                }
+                return singlePointMap;
+            }
+
+            var scale = 1.0 / (maxVal - effectiveMin);
+            var normalizedPositive = new Mat();
+            result.ConvertTo(normalizedPositive, MatType.CV_32FC1, scale, -effectiveMin * scale);
+            ClampInPlace(normalizedPositive);
+            if (eligibleMask != null)
+            {
+                using var invalidMask = new Mat();
+                Cv2.BitwiseNot(eligibleMask, invalidMask);
+                normalizedPositive.SetTo(Scalar.All(0.0), invalidMask);
+            }
+            return normalizedPositive;
+        }
+
+        if (maxVal - minVal <= 1e-12)
+        {
+            return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(0.0));
+        }
+
+        var invScale = 1.0 / (maxVal - minVal);
+        var normalized = new Mat();
+        result.ConvertTo(normalized, MatType.CV_32FC1, -invScale, maxVal * invScale);
+        ClampInPlace(normalized);
+        if (eligibleMask != null)
+        {
+            using var invalidMask = new Mat();
+            Cv2.BitwiseNot(eligibleMask, invalidMask);
+            normalized.SetTo(Scalar.All(0.0), invalidMask);
+        }
+        return normalized;
     }
 
     private static Mat BuildInvertedNormedMap(Mat result)
@@ -1591,62 +1704,115 @@ public class TemplateMatchOperator : OperatorBase
         Cv2.Max(map, Scalar.All(0.0), map);
     }
 
-    private static void ApplySearchMask(Mat scoreMap, Mat searchMask, Size templateSize, Mat? templateMask)
+    private static Mat BuildEligibleSearchMask(Size scoreMapSize, Mat searchMask, Size templateSize, Mat? templateMask)
     {
         if (templateMask != null && !templateMask.Empty())
         {
+            using var searchBinary = new Mat();
+            Cv2.Compare(searchMask, Scalar.All(0), searchBinary, CmpType.GT);
+            using var templateBinary = new Mat();
+            Cv2.Compare(templateMask, Scalar.All(0), templateBinary, CmpType.GT);
             using var searchMaskFloat = new Mat();
             using var templateMaskFloat = new Mat();
-            searchMask.ConvertTo(searchMaskFloat, MatType.CV_32FC1, 1.0 / 255.0);
-            templateMask.ConvertTo(templateMaskFloat, MatType.CV_32FC1, 1.0 / 255.0);
+            searchBinary.ConvertTo(searchMaskFloat, MatType.CV_32FC1, 1.0 / 255.0);
+            templateBinary.ConvertTo(templateMaskFloat, MatType.CV_32FC1, 1.0 / 255.0);
             using var coverage = new Mat();
             Cv2.MatchTemplate(searchMaskFloat, templateMaskFloat, coverage, TemplateMatchModes.CCorr);
-            var requiredCoverage = Cv2.CountNonZero(templateMask);
-            using var invalidMask = new Mat();
-            Cv2.Compare(coverage, new Scalar(requiredCoverage - 0.5), invalidMask, CmpType.LT);
-            scoreMap.SetTo(Scalar.All(0.0), invalidMask);
-            return;
+            var requiredCoverage = Cv2.CountNonZero(templateBinary);
+            var eligible = new Mat();
+            Cv2.Compare(coverage, new Scalar(requiredCoverage - 0.5), eligible, CmpType.GE);
+            return eligible;
         }
 
         var maskIndexer = searchMask.GetGenericIndexer<byte>();
         var width = searchMask.Width;
         var height = searchMask.Height;
-        var integral = new int[height + 1, width + 1];
+        var integral = new long[height + 1, width + 1];
 
         for (var y = 0; y < height; y++)
         {
-            var rowSum = 0;
+            long rowSum = 0;
             for (var x = 0; x < width; x++)
             {
-                rowSum += maskIndexer[y, x];
+                rowSum += maskIndexer[y, x] > 0 ? 1L : 0L;
                 integral[y + 1, x + 1] = integral[y, x + 1] + rowSum;
             }
         }
 
-        var required = templateSize.Width * templateSize.Height * 255;
-        for (var y = 0; y < scoreMap.Rows; y++)
+        var required = (long)templateSize.Width * templateSize.Height;
+        var eligibleMask = new Mat(scoreMapSize, MatType.CV_8UC1, Scalar.All(0));
+        var eligibleIndexer = eligibleMask.GetGenericIndexer<byte>();
+        for (var y = 0; y < scoreMapSize.Height; y++)
         {
-            for (var x = 0; x < scoreMap.Cols; x++)
+            for (var x = 0; x < scoreMapSize.Width; x++)
             {
                 var right = x + templateSize.Width;
                 var bottom = y + templateSize.Height;
                 var sum = integral[bottom, right] - integral[y, right] - integral[bottom, x] + integral[y, x];
-                if (sum < required)
+                if (sum >= required)
                 {
-                    scoreMap.Set(y, x, 0f);
+                    eligibleIndexer[y, x] = 255;
                 }
             }
         }
+
+        return eligibleMask;
     }
 
-    private static void SuppressNonFinite(Mat scoreMap)
+    private static void ApplySearchMask(Mat scoreMap, Mat searchMask, Size templateSize, Mat? templateMask, float invalidFillValue = float.NegativeInfinity)
+    {
+        using var eligibleMask = BuildEligibleSearchMask(scoreMap.Size(), searchMask, templateSize, templateMask);
+        using var invalidMask = new Mat();
+        Cv2.BitwiseNot(eligibleMask, invalidMask);
+        scoreMap.SetTo(Scalar.All(invalidFillValue), invalidMask);
+    }
+
+    private static Mat? BuildNonFiniteMask(Mat map)
+    {
+        if (map.Empty() || Cv2.CheckRange(map, quiet: true))
+        {
+            return null;
+        }
+
+        var nonFiniteMask = new Mat(map.Size(), MatType.CV_8UC1, Scalar.All(0));
+        var rows = map.Rows;
+        var cols = map.Cols;
+        var srcIndexer = map.GetGenericIndexer<float>();
+        var dstIndexer = nonFiniteMask.GetGenericIndexer<byte>();
+        for (var y = 0; y < rows; y++)
+        {
+            for (var x = 0; x < cols; x++)
+            {
+                if (!float.IsFinite(srcIndexer[y, x]))
+                {
+                    dstIndexer[y, x] = 255;
+                }
+            }
+        }
+
+        return nonFiniteMask;
+    }
+
+    private static Mat CreateCombinedFiniteEligibleMask(Size size, Mat? searchEligibleMask, Mat nonFiniteMask)
+    {
+        var combined = new Mat();
+        Cv2.BitwiseNot(nonFiniteMask, combined);
+        if (searchEligibleMask != null)
+        {
+            Cv2.BitwiseAnd(combined, searchEligibleMask, combined);
+        }
+
+        return combined;
+    }
+
+    private static void SuppressNonFinite(Mat scoreMap, float invalidFillValue = float.NegativeInfinity)
     {
         if (scoreMap.Empty())
         {
             return;
         }
 
-        Cv2.PatchNaNs(scoreMap, 0.0);
+        Cv2.PatchNaNs(scoreMap, invalidFillValue);
 
         using var posInfMask = new Mat();
         using var negInfMask = new Mat();
@@ -1654,7 +1820,7 @@ public class TemplateMatchOperator : OperatorBase
         Cv2.Compare(scoreMap, new Scalar(float.MaxValue), posInfMask, CmpType.GT);
         Cv2.Compare(scoreMap, new Scalar(-float.MaxValue), negInfMask, CmpType.LT);
         Cv2.BitwiseOr(posInfMask, negInfMask, infMask);
-        scoreMap.SetTo(Scalar.All(0.0), infMask);
+        scoreMap.SetTo(Scalar.All(invalidFillValue), infMask);
     }
 
     private static TemplateMatchCandidate CreateCandidate(
@@ -1866,12 +2032,12 @@ public class TemplateMatchOperator : OperatorBase
 
         if (suppressBounds.Width <= 0 || suppressBounds.Height <= 0)
         {
-            working.Set(peakLocation.Y, peakLocation.X, 0f);
+            working.Set(peakLocation.Y, peakLocation.X, float.NegativeInfinity);
             return;
         }
 
         using var suppressionRegion = new Mat(working, suppressBounds);
-        suppressionRegion.SetTo(0f);
+        suppressionRegion.SetTo(float.NegativeInfinity);
     }
 
     private static Rect ExpandRect(Rect rect, int paddingX, int paddingY, int maxWidth, int maxHeight)

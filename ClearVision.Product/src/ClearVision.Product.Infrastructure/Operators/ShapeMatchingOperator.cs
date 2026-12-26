@@ -158,11 +158,20 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
             {
                 templateLease = _templateCache.GetOrAdd(templateKey, _ =>
                 {
-                    var loaded = Cv2.ImRead(templatePath, ImreadModes.Color);
+                    var loaded = Cv2.ImRead(templatePath, ImreadModes.Unchanged);
                     if (loaded.Empty())
                     {
                         loaded.Dispose();
                         throw new InvalidOperationException("__EMPTY_TEMPLATE__");
+                    }
+
+                    var depth = loaded.Depth();
+                    var channels = loaded.Channels();
+                    if ((depth != MatType.CV_8U && depth != MatType.CV_16U && depth != MatType.CV_32F) ||
+                        (channels != 1 && channels != 3 && channels != 4))
+                    {
+                        loaded.Dispose();
+                        throw new InvalidOperationException("__UNSUPPORTED_TEMPLATE__");
                     }
 
                     return loaded;
@@ -172,6 +181,10 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
             catch (InvalidOperationException ex) when (ex.Message == "__EMPTY_TEMPLATE__")
             {
                 templateMat = null;
+            }
+            catch (InvalidOperationException ex) when (ex.Message == "__UNSUPPORTED_TEMPLATE__")
+            {
+                return OperatorExecutionOutput.Failure("IMAGE_CONTRACT_UNSUPPORTED: Template file must be CV_8U/CV_16U/CV_32F with 1, 3, or 4 channels.");
             }
         }
 
@@ -1129,7 +1142,7 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
                 double e = p[4];
 
                 double det = (2.0 * a * 2.0 * bb) - (c * c);
-                if (Math.Abs(det) > 1e-12)
+                if (a < -1e-12 && bb < -1e-12 && det > 1e-12)
                 {
                     dx = ((c * e) - (2.0 * bb * d)) / det;
                     dy = ((c * d) - (2.0 * a * e)) / det;
@@ -1162,7 +1175,7 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         double fxy = (f11 - f1m1 - fm11 + fm1m1) * 0.25;
 
         double det2 = (fxx * fyy) - (fxy * fxy);
-        if (Math.Abs(det2) < 1e-12)
+        if (fxx >= -1e-12 || fyy >= -1e-12 || det2 <= 1e-12)
         {
             return false;
         }
@@ -1387,11 +1400,18 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
             }
         }
 
-        if (roiEnergy <= 1e-9 || templateEnergy <= 1e-9)
+        if (templateEnergy <= 1e-9)
         {
             // Uniform masked foregrounds legitimately carry pose via the mask support itself.
             // Fall back to masked raw correlation so rescoring does not discard coarse mask-aware hits.
             return ComputeNormalizedCorrelation(rawNumerator, rawRoiEnergy, rawTemplateEnergy);
+        }
+
+        if (roiEnergy <= 1e-9)
+        {
+            // Textured template matched against a flat/uniform background region must not fall back to
+            // uncentered cosine similarity (which produces ~0.76 false positives on constant non-zero backgrounds).
+            return double.NegativeInfinity;
         }
 
         return ComputeNormalizedCorrelation(numerator, roiEnergy, templateEnergy);

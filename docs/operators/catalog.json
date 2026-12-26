@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T04:10:06.9725015+08:00",
+  "generationFingerprint": "CAF71616B436857406A0C22C19B0A126C6659DF7D8BB56B01F5EACD6183332B4",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -30401,7 +30401,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.ContourExtremaCore"
       ],
-      "generationFingerprint": "CEDA48827AC847C7AF4C8D3795118813E28B6EDBF2159B1D999805D53C5C5865",
+      "generationFingerprint": "034AC5662F685F534B8F766E0A4911083EE7E34C8015C84497FFF3DF0B4FA3E1",
       "docPath": "docs/算子资料/算子名片/ContourExtrema.md"
     },
     {
@@ -33471,7 +33471,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ParallelLineFindCore",
         "type:ClearVision.Product.Infrastructure.Operators.ParallelLineFindImageContractProvider"
       ],
-      "generationFingerprint": "8943CE5EF373B165E2C0B8045D5EAB765739944EB95389D6E588B3348E13BD4E",
+      "generationFingerprint": "6162267F97C8431B8ECE86E04D61F533A4D3E2653E6B852555AF4DA394344933",
       "docPath": "docs/算子资料/算子名片/ParallelLineFind.md"
     },
     {
@@ -38063,7 +38063,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ShapeMatchingImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SparseGradientShapeEngine"
       ],
-      "generationFingerprint": "93F9BEE0F87FFFD4CADA5E25BC581C34DD7654F2E7B8D5B95126D95B212CD316",
+      "generationFingerprint": "09094EED5E44A1F22F9822954FE826B5868B7FC8367C01C8312896B6C4AD2B94",
       "docPath": "docs/算子资料/算子名片/ShapeMatching.md"
     },
     {
@@ -39475,7 +39475,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.TemplateMatchCore",
         "type:ClearVision.Product.Infrastructure.Operators.TemplateMatchImageContractProvider"
       ],
-      "generationFingerprint": "517A1559E58D82EB645D954E666F43444D33FD6F35D5E30205550BFBC5E03F0E",
+      "generationFingerprint": "58047E55FF65881AF424531DE2AB4930CA9FFDB76D4B048CC85B3E8D2BCF7E85",
       "docPath": "docs/算子资料/算子名片/TemplateMatching.md"
     },
     {

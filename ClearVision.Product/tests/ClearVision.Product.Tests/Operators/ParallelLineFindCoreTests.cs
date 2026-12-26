@@ -453,4 +453,27 @@ public class ParallelLineFindCoreTests
         Assert.False(state.EffectiveVisible, $"{state.Constraint.Parameter} should be hidden");
         Assert.True(state.EffectiveIgnored, $"{state.Constraint.Parameter} should be ignored");
     }
+
+    [Fact]
+    public void FindParallelLines_NarrowGapBetween2And4PxWithLargeMaxDistance_ShouldNotBePrunedAsDoubleEdge()
+    {
+        var op = new Operator("parallel_narrow_gap", OperatorType.ParallelLineFind, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "MinDistance", "MinDistance", "", "double", 2.0));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "MaxDistance", "MaxDistance", "", "double", 100.0));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "MinLength", "MinLength", "", "double", 20.0));
+        Assert.True(ParallelLineFindCore.TryResolveParameters(op, out var parameters, out var error), error);
+
+        var candidates = new[]
+        {
+            new LineData(10f, 50f, 110f, 50f),
+            new LineData(10f, 53f, 110f, 53f)
+        };
+
+        var result = ParallelLineFindCore.FindParallelLines(candidates, parameters, deduplicateDoubleEdges: true);
+
+        Assert.True(result.Found);
+        Assert.Equal(1, result.PairCount);
+        Assert.NotNull(result.BestPair);
+        Assert.InRange(result.BestPair!.NormalDistance, 2.9, 3.1);
+    }
 }
