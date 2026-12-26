@@ -387,11 +387,14 @@ public sealed class UnsupervisedTrainingService
         List<string> valNgPaths,
         CancellationToken ct)
     {
+        string? allocatedModelDir = null;
+        var modelPublished = false;
         try
         {
             UpdateJob(status, "running", 5, $"准备读取 {okPaths.Count} 张正常品（OK）样本...");
             var modelId = $"unsup_{Guid.NewGuid():N}"[..16];
             var modelDir = _store.AllocateModelDirectory(modelId);
+            allocatedModelDir = modelDir;
 
             UnsupervisedModelRecord record = scenario switch
             {
@@ -401,11 +404,14 @@ public sealed class UnsupervisedTrainingService
                 _ => throw new InvalidOperationException($"Unsupported scenario: {scenario}")
             };
 
+            ct.ThrowIfCancellationRequested();
             _store.Upsert(record);
+            modelPublished = true;
 
             UnsupervisedEvaluateResponse? evalResult = null;
             if (valOkPaths.Count > 0 || valNgPaths.Count > 0)
             {
+                ct.ThrowIfCancellationRequested();
                 UpdateJob(status, "running", 86, "正在验证集上抽测并自动校准阈值...");
                 var initialEval = await EvaluateModelAsync(record.Id, new UnsupervisedEvaluateRequest
                 {
@@ -415,6 +421,7 @@ public sealed class UnsupervisedTrainingService
                     PersistSummary = false
                 }, ct);
 
+                ct.ThrowIfCancellationRequested();
                 var calibratedThreshold = initialEval.Recommendation.RecommendedThreshold;
                 record = _store.UpdateMetadata(record.Id, activeThreshold: calibratedThreshold) ?? record;
 
@@ -431,12 +438,18 @@ public sealed class UnsupervisedTrainingService
                 record = _store.GetById(record.Id) ?? record;
             }
 
+            ct.ThrowIfCancellationRequested();
             status.Model = record;
             status.InitialEvaluation = evalResult;
             UpdateJob(status, "completed", 100, "无监督模型建库完成，已自动归档至全局模型库。");
         }
         catch (OperationCanceledException)
         {
+            if (!modelPublished && !string.IsNullOrWhiteSpace(allocatedModelDir) && Directory.Exists(allocatedModelDir))
+            {
+                try { Directory.Delete(allocatedModelDir, recursive: true); } catch { /* ignore cleanup failure */ }
+            }
+
             UpdateJob(status, "cancelled", status.ProgressPercent, "建库任务已取消。");
         }
         catch (Exception ex)
@@ -481,11 +494,7 @@ public sealed class UnsupervisedTrainingService
             for (var i = 0; i < okPaths.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                using var mat = Cv2.ImRead(okPaths[i], ImreadModes.Color);
-                if (mat.Empty())
-                {
-                    throw new InvalidOperationException($"无法解码图像：{okPaths[i]}");
-                }
+                using var mat = LoadValidatedSampleMat(okPaths[i], UnsupervisedScenario.VariationModel);
 
                 if (width == 0)
                 {
@@ -520,6 +529,7 @@ public sealed class UnsupervisedTrainingService
         }
 
         UpdateJob(status, "running", 70, "正在计算逐像素均值与稳健标准差容差包络...");
+        ct.ThrowIfCancellationRequested();
         var asset = VariationModelCore.BuildFromSamples(width, height, targetChannels, sampleBuffers, new VariationModelBuildOptions
         {
             EstimationMode = request.EstimationMode,
@@ -530,6 +540,7 @@ public sealed class UnsupervisedTrainingService
             Roi = request.Roi
         });
 
+        ct.ThrowIfCancellationRequested();
         var fileName = "variation_model.cvvar";
         var artifactPath = Path.Combine(modelDir, fileName);
         VariationModelCore.Save(artifactPath, asset);
@@ -607,13 +618,7 @@ public sealed class UnsupervisedTrainingService
             for (var i = 0; i < okPaths.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                var mat = Cv2.ImRead(okPaths[i], ImreadModes.Color);
-                if (mat.Empty())
-                {
-                    mat.Dispose();
-                    throw new InvalidOperationException($"无法解码图像：{okPaths[i]}");
-                }
-
+                var mat = LoadValidatedSampleMat(okPaths[i], UnsupervisedScenario.PatchCore);
                 mats.Add(mat);
 
                 UpdateJob(status, "running", 10 + (int)(35.0 * (i + 1) / okPaths.Count), $"加载正常样本 ({i + 1}/{okPaths.Count})...");
@@ -635,8 +640,10 @@ public sealed class UnsupervisedTrainingService
             };
 
             UpdateJob(status, "running", 55, $"正在提取 PatchCore 特征并执行 Coreset 子采样（{extractorId}）...");
+            ct.ThrowIfCancellationRequested();
             var bank = SimplePatchCoreDetector.BuildFeatureBank(mats, options);
 
+            ct.ThrowIfCancellationRequested();
             var fileName = "feature_bank.json";
             var artifactPath = Path.Combine(modelDir, fileName);
             SimplePatchCoreDetector.Save(artifactPath, bank);
@@ -707,17 +714,14 @@ public sealed class UnsupervisedTrainingService
         for (var i = 0; i < okPaths.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            using var mat = Cv2.ImRead(okPaths[i], ImreadModes.Color);
-            if (mat.Empty())
-            {
-                throw new InvalidOperationException($"无法解码图像：{okPaths[i]}");
-            }
+            using var mat = LoadValidatedSampleMat(okPaths[i], UnsupervisedScenario.ColorAnomaly);
 
             labSamples.Add(ColorAnomalyOperator.ExtractSampleLab(mat, request.Roi));
             UpdateJob(status, "running", 10 + (int)(55.0 * (i + 1) / okPaths.Count), $"转换 CIE Lab 并提取色彩样本 ({i + 1}/{okPaths.Count})...");
         }
 
         UpdateJob(status, "running", 75, "正在拟合 6 维 Lab 色彩与纹理多元高斯正常包络...");
+        ct.ThrowIfCancellationRequested();
         var asset = ColorAnomalyCore.BuildFromLabSamples(labSamples, new ColorAnomalyBuildOptions
         {
             PatchSize = request.ColorPatchSize,
@@ -725,6 +729,7 @@ public sealed class UnsupervisedTrainingService
             Roi = request.Roi
         });
 
+        ct.ThrowIfCancellationRequested();
         var fileName = "color_anomaly.cvcolor.json";
         var artifactPath = Path.Combine(modelDir, fileName);
         ColorAnomalyCore.Save(artifactPath, asset);
@@ -772,11 +777,7 @@ public sealed class UnsupervisedTrainingService
     {
         try
         {
-            using var mat = Cv2.ImRead(filePath, ImreadModes.Color);
-            if (mat.Empty())
-            {
-                return FailedEval(filePath, expected, "图像解码失败");
-            }
+            using var mat = LoadValidatedSampleMat(filePath, UnsupervisedScenario.VariationModel);
 
             var output = VariationModelOperator.EvaluateMat(mat, asset, modelPath, absT, varT, scoreThreshold, minArea, 3, align, 24.0);
             if (!output.IsSuccess || output.OutputData == null)
@@ -828,11 +829,7 @@ public sealed class UnsupervisedTrainingService
     {
         try
         {
-            using var mat = Cv2.ImRead(filePath, ImreadModes.Color);
-            if (mat.Empty())
-            {
-                return FailedEval(filePath, expected, "图像解码失败");
-            }
+            using var mat = LoadValidatedSampleMat(filePath, UnsupervisedScenario.PatchCore);
 
             var res = SimplePatchCoreDetector.Analyze(mat, bank, threshold, overrideOpts);
             try
@@ -882,11 +879,7 @@ public sealed class UnsupervisedTrainingService
     {
         try
         {
-            using var mat = Cv2.ImRead(filePath, ImreadModes.Color);
-            if (mat.Empty())
-            {
-                return FailedEval(filePath, expected, "图像解码失败");
-            }
+            using var mat = LoadValidatedSampleMat(filePath, UnsupervisedScenario.ColorAnomaly);
 
             var output = ColorAnomalyOperator.EvaluateMat(mat, asset, modelPath, threshold, minAreaRatio, minArea);
             if (!output.IsSuccess || output.OutputData == null)
@@ -968,6 +961,48 @@ public sealed class UnsupervisedTrainingService
             Strategy = recommendation.Strategy,
             EvaluatedAtUtc = DateTime.UtcNow
         };
+    }
+
+    private static Mat LoadValidatedSampleMat(string filePath, string scenario)
+    {
+        var mat = Cv2.ImRead(filePath, ImreadModes.Unchanged);
+        if (mat.Empty())
+        {
+            mat.Dispose();
+            throw new InvalidOperationException($"无法解码图像：{filePath}");
+        }
+
+        try
+        {
+            var depth = mat.Depth();
+            var channels = mat.Channels();
+            if (depth != MatType.CV_8U)
+            {
+                throw new InvalidOperationException(
+                    $"图像「{Path.GetFileName(filePath)}」位深不支持（仅支持 8 位无符号图像 CV_8U，与部署态算子输入契约保持一致）。");
+            }
+
+            if (scenario == UnsupervisedScenario.VariationModel)
+            {
+                if (channels is not (1 or 3))
+                {
+                    throw new InvalidOperationException(
+                        $"图像「{Path.GetFileName(filePath)}」通道数不支持（VariationModel 仅支持 1 通道灰度或 3 通道 BGR 图像，当前为 {channels} 通道）。");
+                }
+            }
+            else if (channels != 3)
+            {
+                throw new InvalidOperationException(
+                    $"图像「{Path.GetFileName(filePath)}」为 {channels} 通道，当前场景与部署态推理契约要求 8 位 3 通道 BGR 彩色图像（灰度图请改用统计黄金模板或先转换色彩空间）。");
+            }
+
+            return mat;
+        }
+        catch
+        {
+            mat.Dispose();
+            throw;
+        }
     }
 
     private static Mat ApplyRoiForPreview(Mat mat, UnsupervisedRoiRect? roi)
