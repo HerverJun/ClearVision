@@ -121,18 +121,18 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 
     <span class="hidden md:inline-block h-4 w-px bg-border shrink-0" aria-hidden="true" />
 
-    <!-- Primary Flow Configuration Entrypoints (Icons + Tooltip below 2080px, Full Labels on >=2080px ultrawide) -->
+    <!-- Primary Flow Configuration Entrypoints (clear labels in dedicated workspace context bar) -->
     <UiTooltip content="打开流程模板库（套用模板或保存为模板）">
       <UiButton
         variant="ghost"
         size="sm"
-        class="px-2 min-[2080px]:px-3"
+        class="px-2 min-[1180px]:px-2.5"
         :disabled="!hasProject"
         data-testid="btn-open-template-library"
         @click="emit('open-template-library')"
       >
-        <LayoutTemplate class="size-4 shrink-0" />
-        <span class="hidden min-[2080px]:inline">模板库</span>
+        <LayoutTemplate class="size-3.5 shrink-0" />
+        <span class="hidden min-[1180px]:inline">模板库</span>
       </UiButton>
     </UiTooltip>
 
@@ -140,13 +140,13 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       <UiButton
         variant="ghost"
         size="sm"
-        class="px-2 min-[2080px]:px-3"
+        class="px-2 min-[1180px]:px-2.5"
         :disabled="!hasProject"
         data-testid="btn-open-global-variables"
         @click="emit('open-global-variables')"
       >
-        <Variable class="size-4 shrink-0" />
-        <span class="hidden min-[2080px]:inline">全局变量</span>
+        <Variable class="size-3.5 shrink-0" />
+        <span class="hidden min-[1180px]:inline">全局变量</span>
         <span
           v-if="globalVariableCount > 0"
           data-testid="topbar-gvar-count"
@@ -161,13 +161,13 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       <UiButton
         variant="ghost"
         size="sm"
-        class="px-2 min-[2080px]:px-3"
+        class="px-2 min-[1180px]:px-2.5"
         :disabled="!hasProject"
         data-testid="btn-open-final-decision"
         @click="emit('open-final-decision')"
       >
-        <ShieldCheck class="size-4 shrink-0" />
-        <span class="hidden min-[2080px]:inline">最终判定</span>
+        <ShieldCheck class="size-3.5 shrink-0" />
+        <span class="hidden min-[1180px]:inline">最终判定</span>
       </UiButton>
     </UiTooltip>
 
@@ -245,13 +245,13 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       <UiButton
         variant="secondary"
         size="sm"
-        class="px-2 min-[1840px]:px-3"
+        class="px-2 min-[1040px]:px-2.5"
         :disabled="loadingProject"
         data-testid="btn-reload-project"
         @click="emit('reload')"
       >
         <RefreshCw class="size-3.5 shrink-0" :class="loadingProject && 'animate-spin'" />
-        <span class="hidden min-[1840px]:inline">重载</span>
+        <span class="hidden min-[1040px]:inline">重载</span>
       </UiButton>
     </UiTooltip>
 
@@ -259,13 +259,13 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       <UiButton
         variant="secondary"
         size="sm"
-        class="px-2 min-[1840px]:px-3"
+        class="px-2 min-[1040px]:px-2.5"
         :disabled="!canPreview || !hasSelectedNode || previewLoading"
         data-testid="btn-topbar-preview"
         @click="emit('preview')"
       >
         <Play class="size-3.5 shrink-0 text-action" />
-        <span class="hidden min-[1840px]:inline">预览</span>
+        <span class="hidden min-[1040px]:inline">预览</span>
       </UiButton>
     </UiTooltip>
 

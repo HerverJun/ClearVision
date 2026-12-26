@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Eye, EyeOff, Loader2, Moon, Sun } from 'lucide-vue-next';
 import ClearVisionLogo from '@/components/ui/ClearVisionLogo.vue';
+import DesktopWindowControls from '@/components/shell/DesktopWindowControls.vue';
 import {
   REMEMBERED_USERNAME_KEY,
   consumeAuthNotice,
@@ -12,10 +13,17 @@ import {
   type AuthNoticeTone,
 } from '@/stores/auth';
 import { getCurrentTheme, toggleStudioTheme } from '@/lib/theme';
+import { useDesktopWindow } from '@/lib/desktopWindow';
 
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const {
+  state: desktop,
+  onDragMouseDown,
+  onDragDblClick,
+  onDragContextMenu,
+} = useDesktopWindow();
 
 const theme = ref<'light' | 'dark'>(getCurrentTheme());
 
@@ -202,18 +210,30 @@ async function handleSetupSubmit(): Promise<void> {
       <div class="cv-optical-grid absolute inset-0" />
     </div>
 
-    <!-- Subtle top-right host utilities without breaking centered card symmetry -->
-    <div class="fixed top-4 right-4 z-10 flex items-center gap-1.5">
-      <button
-        type="button"
-        class="inline-flex size-8.5 items-center justify-center rounded-xl border border-border/75 bg-surface/75 text-fg-muted backdrop-blur-sm hover:border-border-strong hover:text-fg cursor-pointer transition-colors"
-        :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
-        data-testid="login-theme-toggle"
-        @click="handleToggleTheme"
-      >
-        <Sun v-if="theme === 'dark'" class="size-4" />
-        <Moon v-else class="size-4" />
-      </button>
+    <!-- Seamless transparent frameless titlebar overlay (native drag + window controls on desktop) -->
+    <div
+      class="fixed inset-x-0 top-0 z-20 flex h-10 items-center justify-between select-none"
+      :class="desktop.isDesktopHost ? 'cv-window-drag pl-4 pr-0' : 'px-4'"
+      data-testid="login-titlebar"
+      @mousedown="onDragMouseDown"
+      @dblclick="onDragDblClick"
+      @contextmenu="onDragContextMenu"
+    >
+      <div class="flex-1 h-full" aria-hidden="true" />
+      <div class="cv-window-no-drag flex h-full items-center gap-1.5">
+        <button
+          type="button"
+          class="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface/70 text-fg-muted backdrop-blur-sm hover:border-border-strong hover:bg-surface/90 hover:text-fg cursor-pointer transition-colors"
+          :class="desktop.isDesktopHost && 'mr-1'"
+          :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
+          data-testid="login-theme-toggle"
+          @click="handleToggleTheme"
+        >
+          <Sun v-if="theme === 'dark'" class="size-4" />
+          <Moon v-else class="size-4" />
+        </button>
+        <DesktopWindowControls variant="overlay" />
+      </div>
     </div>
 
     <div
