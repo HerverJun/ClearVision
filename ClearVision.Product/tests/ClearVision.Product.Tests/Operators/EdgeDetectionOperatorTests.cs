@@ -4,6 +4,7 @@ using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
+using Microsoft.ML.OnnxRuntime.Tensors;
 using NSubstitute;
 using OpenCvSharp;
 
@@ -330,5 +331,21 @@ public class EdgeDetectionOperatorTests
         {
             DisposeOutputImages(result.OutputData);
         }
+    }
+
+    [Fact]
+    public void EdgeOutputToProbabilityMap_WithMixedLogitsAndNonFiniteValues_ShouldKeepInvalidPixelsZeroAfterSigmoid()
+    {
+        var tensor = new DenseTensor<float>(new[] { 1, 1, 1, 4 });
+        tensor[0, 0, 0, 0] = -2f;
+        tensor[0, 0, 0, 1] = float.NegativeInfinity;
+        tensor[0, 0, 0, 2] = 2f;
+        tensor[0, 0, 0, 3] = float.NaN;
+
+        using var probMap = CannyEdgeOperator.EdgeOutputToProbabilityMap(tensor, 4, 1);
+        probMap.At<float>(0, 0).Should().BeApproximately(1f / (1f + MathF.Exp(2f)), 1e-5f);
+        probMap.At<float>(0, 1).Should().Be(0f);
+        probMap.At<float>(0, 2).Should().BeApproximately(1f / (1f + MathF.Exp(-2f)), 1e-5f);
+        probMap.At<float>(0, 3).Should().Be(0f);
     }
 }

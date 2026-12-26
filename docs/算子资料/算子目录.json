@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-27T02:56:11.9658361+08:00",
-  "generationFingerprint": "C679D49D4E931E774E81B175B811C7A6CA1EB7AFBC0538B93CFDBEC2B5F2C9E6",
+  "generatedAt": "2026-12-27T03:15:32.5337943+08:00",
+  "generationFingerprint": "EB10AE316B7EED0A2D9A022FD8A174C8753345950A75D3A2883751A8A72CD498",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -23532,7 +23532,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.FindContoursImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "0E819F1FE3F22E3E970B065F7D41DBC05517E62D103C16A2DE5534F5F628C19B",
+      "generationFingerprint": "9799EC71C93D7727C1136A4992617593599F6A805B4A9638C017DB64B1DC7414",
       "docPath": "docs/算子资料/算子名片/ContourDetection.md"
     },
     {
@@ -25160,7 +25160,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "F8D34530E7C50FC41002417FBB4F088FE95CAA194608C020F2ED35145F963DD4",
+      "generationFingerprint": "06CAAAFCBF4F59A2BD4E936ABE76ADEEE1FF69161EE449BC02CFC1ACB3308FC3",
       "docPath": "docs/算子资料/算子名片/EdgeDetection.md"
     },
     {

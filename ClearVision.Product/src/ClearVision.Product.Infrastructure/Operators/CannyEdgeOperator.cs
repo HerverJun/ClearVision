@@ -719,6 +719,7 @@ public class CannyEdgeOperator : OperatorBase
         {
         var minValue = float.PositiveInfinity;
         var maxValue = float.NegativeInfinity;
+        var hasInvalid = false;
         var mapStep = (long)map.Step();
         var useDenseFastPath = TryResolveDenseFastPath(output, dimensions, height, width, out var denseSpan, out var pixelStride);
 
@@ -738,7 +739,8 @@ public class CannyEdgeOperator : OperatorBase
                             var value = denseSpan[srcRowOffset + x];
                             if (!float.IsFinite(value))
                             {
-                                dstRow[x] = 0f;
+                                dstRow[x] = float.NaN;
+                                hasInvalid = true;
                                 continue;
                             }
                             if (value < minValue) minValue = value;
@@ -758,7 +760,8 @@ public class CannyEdgeOperator : OperatorBase
                             var value = denseSpan[(srcRowOffset + x) * pixelStride];
                             if (!float.IsFinite(value))
                             {
-                                dstRow[x] = 0f;
+                                dstRow[x] = float.NaN;
+                                hasInvalid = true;
                                 continue;
                             }
                             if (value < minValue) minValue = value;
@@ -778,7 +781,8 @@ public class CannyEdgeOperator : OperatorBase
                         var value = ReadEdgeOutputValue(output, dimensions, y, x);
                         if (!float.IsFinite(value))
                         {
-                            dstRow[x] = 0f;
+                            dstRow[x] = float.NaN;
+                            hasInvalid = true;
                             continue;
                         }
                         if (value < minValue) minValue = value;
@@ -801,7 +805,22 @@ public class CannyEdgeOperator : OperatorBase
                     var dstRow = (float*)(basePtr + (y * mapStep));
                     for (var x = 0; x < width; x++)
                     {
-                        dstRow[x] = 1.0f / (1.0f + MathF.Exp(-dstRow[x]));
+                        var v = dstRow[x];
+                        dstRow[x] = float.IsFinite(v) ? 1.0f / (1.0f + MathF.Exp(-v)) : 0f;
+                    }
+                }
+            }
+            else if (hasInvalid)
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    var dstRow = (float*)(basePtr + (y * mapStep));
+                    for (var x = 0; x < width; x++)
+                    {
+                        if (!float.IsFinite(dstRow[x]))
+                        {
+                            dstRow[x] = 0f;
+                        }
                     }
                 }
             }
