@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using ClearVision.Product.Core.Decisions;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
@@ -316,6 +317,11 @@ public sealed class AgentV2RobustnessEngine
         }
 
         // 3. 运行基准原图作为 Baseline（静默不污染 RunHistory）
+        if (multiSampleRegressionImages is { Count: > MaxScenariosPerRun })
+        {
+            return FailedReport($"单次多样本回归最多支持 {MaxScenariosPerRun} 张样本图，当前请求 {multiSampleRegressionImages.Count} 张；为避免静默遗漏样本，请通过 sampleImageIdsJson 分批指定待测 imageId。");
+        }
+
         var baselineRecord = await _sandboxRunner.RunAsync(
             sessionState,
             flow,
@@ -329,22 +335,36 @@ public sealed class AgentV2RobustnessEngine
             liveTestVirtualDevices: false,
             recordInSessionHistory: false);
 
+        if (!baselineRecord.IsSuccess)
+        {
+            return FailedReport($"基准原图试跑失败：{baselineRecord.ErrorMessage ?? "存在节点执行失败"}，请先修复主流程再执行鲁棒性压测。");
+        }
+
         var evalNode = SelectEvaluationNode(flow, baselineRecord, explicitTargetNodeId);
         if (evalNode == null)
         {
-            return FailedReport(baselineRecord.IsSuccess
-                ? "基准原图试跑未找到可供对比的有效检测/判定节点输出。"
-                : $"基准原图试跑本身已失败：{baselineRecord.ErrorMessage}，请先修复主流程再执行鲁棒性压测。");
+            return FailedReport("基准原图试跑未找到可供对比的有效检测/判定节点输出。");
         }
 
+        if (!evalNode.IsSuccess)
+        {
+            return FailedReport($"基准原图上的对比目标节点 '{evalNode.NodeAlias}' 执行失败：{evalNode.ErrorMessage ?? "未知错误"}，请先修复后再执行鲁棒性压测。");
+        }
+
+        var baselineDecision = TryEvaluateFinalDecision(flow, baselineRecord);
         var baselineKeyOutputs = ExtractKeyOutputs(evalNode.Outputs);
+        if (baselineDecision.HasValue)
+        {
+            baselineKeyOutputs["FinalDecision"] = baselineDecision.Value.Decision.ToString();
+        }
+
         var cases = new List<AgentV2RobustnessCaseResult>();
         var usedDefaultBaseline = false;
 
-        // 4A. 多图会话真实样本回归
+        // 4A. 多图会话真实样本回归（严格执行全量请求集合，绝不静默截断）
         if (multiSampleRegressionImages is { Count: > 0 })
         {
-            foreach (var sampleImg in multiSampleRegressionImages.Take(MaxScenariosPerRun))
+            foreach (var sampleImg in multiSampleRegressionImages)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var caseBindings = ReplaceNodeBinding(baseBindings, perturbNodeId, sampleImg.ImageId, sampleImg.FilePath);
@@ -365,12 +385,14 @@ public sealed class AgentV2RobustnessEngine
                     recordInSessionHistory: false);
 
                 cases.Add(EvaluateCase(
+                    flow: flow,
                     name: $"sample:{sampleImg.ImageId}",
                     description: $"会话真实样本图 {sampleImg.NodeName}",
                     mode: "multi_sample",
                     appliedSteps: [$"sample({sampleImg.ImageId})"],
                     baselineRecord: baselineRecord,
                     baselineNode: evalNode,
+                    baselineDecision: baselineDecision,
                     caseRecord: runRec,
                     perturbedInputImageId: sampleImg.ImageId));
             }
@@ -469,12 +491,14 @@ public sealed class AgentV2RobustnessEngine
                     recordInSessionHistory: false);
 
                 cases.Add(EvaluateCase(
+                    flow: flow,
                     name: scenario.Name,
                     description: scenario.Description,
                     mode: "perturbation",
                     appliedSteps: stepLabels,
                     baselineRecord: baselineRecord,
                     baselineNode: evalNode,
+                    baselineDecision: baselineDecision,
                     caseRecord: runRec,
                     perturbedInputImageId: inputImgId));
             }
@@ -723,12 +747,14 @@ public sealed class AgentV2RobustnessEngine
     }
 
     internal static AgentV2RobustnessCaseResult EvaluateCase(
+        OperatorFlow flow,
         string name,
         string description,
         string mode,
         string[] appliedSteps,
         AgentV2SandboxRunRecord baselineRecord,
         AgentV2NodeRunSummary baselineNode,
+        InspectionDecisionEvaluation? baselineDecision,
         AgentV2SandboxRunRecord caseRecord,
         string? perturbedInputImageId)
     {
@@ -776,13 +802,27 @@ public sealed class AgentV2RobustnessEngine
                 OutputImageId: preferredImg?.ImageId);
         }
 
-        var baseKeyOutputs = ExtractKeyOutputs(baselineNode.Outputs);
         var caseKeyOutputs = ExtractKeyOutputs(caseNode.Outputs);
         var diffs = new List<string>();
         var status = "stable";
 
-        // 1. 判定一致性检查
+        // 1A. 权威最终判定绑定（FinalDecisionBinding，含布尔/字符串映射/数值阈值比较）一致性检查
         bool? decisionConsistent = null;
+        if (baselineDecision.HasValue)
+        {
+            var caseDecision = TryEvaluateFinalDecision(flow, caseRecord);
+            var caseOutcomeText = caseDecision.HasValue ? caseDecision.Value.Decision.ToString() : "Missing";
+            caseKeyOutputs["FinalDecision"] = caseOutcomeText;
+            var sameFinalDecision = caseDecision.HasValue && caseDecision.Value.Decision == baselineDecision.Value.Decision;
+            decisionConsistent = sameFinalDecision;
+            if (!sameFinalDecision)
+            {
+                diffs.Add($"FinalDecision: {baselineDecision.Value.Decision} -> {caseOutcomeText}（最终判定翻转）");
+                status = "failed";
+            }
+        }
+
+        // 1B. 节点显式布尔/OK-NG 判定输出键一致性检查
         foreach (var dKey in DecisionKeys)
         {
             if (TryGetOutput(baselineNode.Outputs, dKey, out var baseVal))
@@ -882,6 +922,35 @@ public sealed class AgentV2RobustnessEngine
             ErrorMessage: null,
             PerturbedInputImageId: perturbedInputImageId,
             OutputImageId: preferredImg?.ImageId);
+    }
+
+    private static InspectionDecisionEvaluation? TryEvaluateFinalDecision(
+        OperatorFlow flow,
+        AgentV2SandboxRunRecord runRecord)
+    {
+        if (flow.DecisionConfiguration?.FinalDecisionBinding == null ||
+            FinalDecisionResolver.Validate(flow).Count > 0)
+        {
+            return null;
+        }
+
+        var pseudoResult = new FlowExecutionResult
+        {
+            IsSuccess = runRecord.IsSuccess,
+            ErrorMessage = runRecord.ErrorMessage,
+            OperatorResults = runRecord.Nodes.Select(node => new OperatorExecutionResult
+            {
+                OperatorId = node.NodeId,
+                OperatorName = node.NodeName,
+                IsSuccess = node.IsSuccess,
+                ErrorMessage = node.ErrorMessage,
+                OutputData = node.Outputs
+                    .Where(kv => kv.Value != null)
+                    .ToDictionary(kv => kv.Key, kv => kv.Value!, StringComparer.OrdinalIgnoreCase)
+            }).ToList()
+        };
+
+        return FinalDecisionResolver.Resolve(flow, pseudoResult);
     }
 
     private static List<string> BuildDiagnostics(IReadOnlyList<AgentV2RobustnessCaseResult> cases, AgentV2NodeRunSummary evalNode)

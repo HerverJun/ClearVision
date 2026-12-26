@@ -1215,7 +1215,7 @@ public sealed class AgentV2VisionTools
             return JsonSerializer.Serialize(new { success = false, error = mockError }, JsonOptions);
         }
 
-        // 解析多图回归样本列表
+        // 解析多图回归样本列表（严禁静默截断：超过单次上限时明确报错并提示分批传入）
         List<AgentV2ImageArtifact>? multiSamples = null;
         if (!string.IsNullOrWhiteSpace(sampleImageIdsJson))
         {
@@ -1228,6 +1228,16 @@ public sealed class AgentV2VisionTools
                 if (multiSamples.Count == 0)
                 {
                     multiSamples = [primarySample];
+                }
+
+                if (multiSamples.Count > AgentV2RobustnessEngine.MaxScenariosPerRun)
+                {
+                    var allIds = string.Join(", ", multiSamples.Select(m => m.ImageId));
+                    return JsonSerializer.Serialize(new
+                    {
+                        success = false,
+                        error = $"会话待回归样本共 {multiSamples.Count} 张，超过单次上限 {AgentV2RobustnessEngine.MaxScenariosPerRun} 张。为避免静默遗漏样本，请使用 sampleImageIdsJson 分批指定待测 imageId（当前全部候选: [{allIds}]）。"
+                    }, JsonOptions);
                 }
             }
             else
@@ -1245,6 +1255,15 @@ public sealed class AgentV2VisionTools
                 if (ids == null || ids.Count == 0)
                 {
                     return JsonSerializer.Serialize(new { success = false, error = "sampleImageIdsJson 不能为空数组。" }, JsonOptions);
+                }
+
+                if (ids.Count > AgentV2RobustnessEngine.MaxScenariosPerRun)
+                {
+                    return JsonSerializer.Serialize(new
+                    {
+                        success = false,
+                        error = $"sampleImageIdsJson 请求了 {ids.Count} 张样本图，超过单次上限 {AgentV2RobustnessEngine.MaxScenariosPerRun} 张。为避免静默遗漏样本，请分批调用 RunRobustnessCheck。"
+                    }, JsonOptions);
                 }
 
                 multiSamples = [];

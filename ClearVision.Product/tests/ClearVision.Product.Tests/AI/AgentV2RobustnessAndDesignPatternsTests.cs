@@ -553,6 +553,134 @@ public sealed class AgentV2RobustnessAndDesignPatternsTests
     }
 
     [Fact]
+    public async Task RunRobustnessCheck_ShouldDetectNumericFinalDecisionFlip_RejectFailedBaseline_AndRejectOverLimitMultiSamples()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var factory = new OperatorFactory();
+            var state = new AgentV2SessionState(tempDir);
+            var baseSample = RegisterMockSample(state, tempDir, "base_ok", "base.png", Encoding.UTF8.GetBytes("BASE"));
+            for (var i = 1; i <= 9; i++)
+            {
+                RegisterMockSample(state, tempDir, $"extra_{i}", $"e{i}.png", Encoding.UTF8.GetBytes($"EXTRA_{i}"));
+            }
+
+            var stubBackend = new StubPerturbationBackend();
+            var failBaselineMode = false;
+
+            var executionService = Substitute.For<IFlowExecutionService>();
+            executionService.ClearDebugCacheAsync(Arg.Any<Guid>()).Returns(Task.CompletedTask);
+            executionService.ExecuteDebugWithSnapshotAsync(
+                    Arg.Any<ExecutionSnapshot>(),
+                    Arg.Any<DebugOptions>(),
+                    Arg.Any<Dictionary<string, object>?>(),
+                    Arg.Any<ProjectVariableExecutionContext?>(),
+                    Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    var flow = call.Arg<ExecutionSnapshot>().CreateExecutionFlow();
+                    var widthOp = flow.Operators.First(o => o.Type == OperatorType.WidthMeasurement);
+                    var inputData = call.Arg<Dictionary<string, object>?>();
+                    var tag = inputData != null && inputData.TryGetValue("Image", out var obj) && obj is byte[] b
+                        ? Encoding.UTF8.GetString(b)
+                        : string.Empty;
+
+                    if (failBaselineMode && tag == "BASE")
+                    {
+                        return Task.FromResult(new FlowDebugExecutionResult
+                        {
+                            IsSuccess = false,
+                            ErrorMessage = "baseline failed",
+                            DebugOperatorResults =
+                            [
+                                new OperatorDebugResult
+                                {
+                                    OperatorId = widthOp.Id,
+                                    OperatorName = widthOp.Name,
+                                    IsSuccess = false,
+                                    ErrorMessage = "width failed",
+                                    OutputData = new Dictionary<string, object>()
+                                }
+                            ]
+                        });
+                    }
+
+                    // 基准 Width=100 (<102 => OK)，扰动后 Width=105（仅 5% 漂移但 >=102 => NG 判定翻转！）
+                    var widthVal = tag.Contains("prim:brightness_contrast", StringComparison.Ordinal) ? 105.0 : 100.0;
+                    return Task.FromResult(new FlowDebugExecutionResult
+                    {
+                        IsSuccess = true,
+                        DebugOperatorResults =
+                        [
+                            new OperatorDebugResult
+                            {
+                                OperatorId = widthOp.Id,
+                                OperatorName = widthOp.Name,
+                                IsSuccess = true,
+                                OutputData = new Dictionary<string, object> { ["Width"] = widthVal }
+                            }
+                        ]
+                    });
+                });
+
+            var tools = new AgentV2VisionTools(
+                factory,
+                new AgentV2FlowDraftBuilder(factory),
+                new AgentV2SandboxRunner(executionService),
+                state,
+                perturbationBackend: stubBackend);
+
+            var nodesJson = """
+                [
+                  {"alias":"acq","operatorType":"ImageAcquisition"},
+                  {"alias":"wm","operatorType":"WidthMeasurement"}
+                ]
+                """;
+            var connsJson = """[{"sourceNode":"acq","sourcePort":"Image","targetNode":"wm","targetPort":"Image"}]""";
+            var finalDecisionJson = """{"sourceNode":"wm","sourcePort":"Width","comparator":"LessThan","threshold":102}""";
+            using (var draftDoc = JsonDocument.Parse(tools.SetFlowDraft(nodesJson, connsJson, finalDecisionJson: finalDecisionJson)))
+            {
+                draftDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+            }
+
+            // 1. P1 回归：数值型 FinalDecisionBinding (Width < 102)，100 -> 105 虽仅漂移 5% 但已发生 OK->NG 翻转，必须判 fail
+            var scenariosJson = """[{"name":"slight_bright","steps":[{"type":"brightness_contrast","alpha":1.08,"beta":6}]}]""";
+            using (var flipDoc = JsonDocument.Parse(await tools.RunRobustnessCheck(scenariosJson: scenariosJson, sampleImageId: baseSample.ImageId)))
+            {
+                flipDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+                flipDoc.RootElement.GetProperty("overallVerdict").GetString().Should().Be("fail");
+                flipDoc.RootElement.GetProperty("baselineKeyOutputs").GetProperty("FinalDecision").GetString().Should().Be("Ok");
+                var c = flipDoc.RootElement.GetProperty("cases")[0];
+                c.GetProperty("status").GetString().Should().Be("failed");
+                c.GetProperty("decisionConsistent").GetBoolean().Should().BeFalse();
+                c.GetProperty("keyOutputs").GetProperty("FinalDecision").GetString().Should().Be("Ng");
+                c.GetProperty("diffSummary").GetString().Should().Contain("FinalDecision");
+            }
+
+            // 2. P2 回归：Baseline 执行失败但含节点摘要时，必须直接拒绝，不可拿失败输出继续对比返回 pass
+            failBaselineMode = true;
+            using (var failedBaseDoc = JsonDocument.Parse(await tools.RunRobustnessCheck(scenariosJson: scenariosJson, sampleImageId: baseSample.ImageId)))
+            {
+                failedBaseDoc.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+                failedBaseDoc.RootElement.GetProperty("error").GetString().Should().Contain("基准原图试跑失败");
+            }
+
+            // 3. P2 回归：sampleImageIdsJson="all" 涉及 9 张样本超过 8 张上限时，必须显式报错拒绝而非静默截断
+            failBaselineMode = false;
+            using (var overLimitDoc = JsonDocument.Parse(await tools.RunRobustnessCheck(sampleImageId: baseSample.ImageId, sampleImageIdsJson: "all")))
+            {
+                overLimitDoc.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+                overLimitDoc.RootElement.GetProperty("error").GetString().Should().Contain("超过单次上限");
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task SandboxRunner_ShouldExecuteRunScopeStateWriteInIsolation_WithoutPollutingGlobalVariableContext()
     {
         var tempDir = CreateTempDir();
