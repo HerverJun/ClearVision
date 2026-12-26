@@ -44,6 +44,13 @@ public interface IUserRepository : IRepository<User>
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Creates a user and converts unique-username persistence conflicts into a structured status.
+    /// </summary>
+    Task<UserAuthorityMutationResult> TryCreateUserAsync(
+        User user,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Atomically updates a user while preserving at least one active, non-deleted Admin.
     /// Null fields preserve the persisted values in the database.
     /// </summary>
@@ -67,7 +74,8 @@ public enum UserAuthorityMutationStatus
     Success,
     NotFound,
     LastActiveAdmin,
-    InstallationAlreadyCompleted
+    InstallationAlreadyCompleted,
+    UsernameAlreadyExists
 }
 
 public sealed record UserAuthorityMutationResult(

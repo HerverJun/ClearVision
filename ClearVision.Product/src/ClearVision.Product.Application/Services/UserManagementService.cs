@@ -101,26 +101,38 @@ public class UserManagementService
         if (!Enum.IsDefined(request.Role))
             return UserResult.Fail("用户角色无效", UserManagementErrorCodes.ValidationError);
 
+        var normalizedUsername = request.Username.Trim();
+
         // 检查用户名是否已存在
-        if (await _userRepository.IsUsernameExistsAsync(request.Username))
+        if (await _userRepository.IsUsernameExistsAsync(normalizedUsername))
             return UserResult.Fail(
-                $"用户名 '{request.Username}' 已存在",
+                $"用户名 '{normalizedUsername}' 已存在",
                 UserManagementErrorCodes.UsernameConflict);
 
         // 哈希密码
         var passwordHash = _passwordHasher.HashPassword(request.Password);
 
         // 创建用户
+        var displayName = string.IsNullOrWhiteSpace(request.DisplayName)
+            ? normalizedUsername
+            : request.DisplayName.Trim();
         var user = User.Create(
-            request.Username.Trim(),
+            normalizedUsername,
             passwordHash,
-            request.DisplayName?.Trim() ?? request.Username.Trim(),
+            displayName,
             request.Role
         );
 
-        await _userRepository.AddAsync(user);
+        var creation = await _userRepository.TryCreateUserAsync(user);
+        if (creation.Status == UserAuthorityMutationStatus.UsernameAlreadyExists)
+            return UserResult.Fail(
+                $"用户名 '{normalizedUsername}' 已存在",
+                UserManagementErrorCodes.UsernameConflict);
 
-        return UserResult.Ok(MapToDto(user));
+        if (creation.Status != UserAuthorityMutationStatus.Success)
+            return MapAuthorityMutation(creation);
+
+        return UserResult.Ok(MapToDto(creation.User ?? user));
     }
 
     /// <summary>
@@ -146,6 +158,10 @@ public class UserManagementService
         if (mutation.Status == UserAuthorityMutationStatus.Success)
         {
             _sessionRevocation?.RevokeSessionsForUser(userId.ToString(), "user-authority-updated");
+            if (request.IsActive == true)
+            {
+                _sessionRevocation?.ClearLoginLockout(userId.ToString());
+            }
         }
 
         return MapAuthorityMutation(mutation);
@@ -183,13 +199,14 @@ public class UserManagementService
                 UserManagementErrorCodes.ValidationError);
 
         var user = await _userRepository.GetByIdAsync(userId);
-        if (user == null)
+        if (user == null || user.IsDeleted)
             return UserResult.Fail("用户不存在", UserManagementErrorCodes.UserNotFound);
 
         var newHash = _passwordHasher.HashPassword(newPassword);
         user.ChangePassword(newHash);
         await _userRepository.UpdateAsync(user);
         _sessionRevocation?.RevokeSessionsForUser(userId.ToString(), "password-reset");
+        _sessionRevocation?.ClearLoginLockout(userId.ToString());
 
         return UserResult.Ok(MapToDto(user));
     }
@@ -199,7 +216,10 @@ public class UserManagementService
     /// </summary>
     public async Task<bool> IsUsernameAvailableAsync(string username)
     {
-        return !await _userRepository.IsUsernameExistsAsync(username);
+        if (string.IsNullOrWhiteSpace(username))
+            return false;
+
+        return !await _userRepository.IsUsernameExistsAsync(username.Trim());
     }
 
     /// <summary>

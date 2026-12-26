@@ -77,7 +77,8 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
             return AuthResult.Fail("账户已被禁用");
         }
 
-        if (TryGetActiveLockout(normalizedUsername, utcNow, out var lockedUntilUtc))
+        var lockoutKey = user.Id.ToString();
+        if (TryGetActiveLockout(lockoutKey, utcNow, out var lockedUntilUtc))
         {
             _logger.LogWarning("[AuthService] Login rejected because account is locked: {Username}", normalizedUsername);
             return AuthResult.Fail(BuildLockoutMessage(lockedUntilUtc));
@@ -86,10 +87,10 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
         if (!_passwordHasher.VerifyPassword(password, user.PasswordHash))
         {
             var threshold = ResolveLoginFailureLockoutCount();
-            var failureState = RegisterFailedAttempt(normalizedUsername, utcNow, threshold);
+            var failureState = RegisterFailedAttempt(lockoutKey, utcNow, threshold);
             if (failureState.IsLockedAt(utcNow))
             {
-                RevokeSessionsForUser(user.Id.ToString(), "account-lockout");
+                RevokeSessionsForUser(lockoutKey, "account-lockout");
                 _logger.LogWarning("[AuthService] Login locked after failures: {Username}", normalizedUsername);
                 return AuthResult.Fail(BuildLockoutMessage(failureState.LockedUntilUtc));
             }
@@ -98,7 +99,7 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
             return AuthResult.Fail("用户名或密码错误");
         }
 
-        ClearFailedAttempts(normalizedUsername);
+        ClearFailedAttempts(lockoutKey);
 
         user.UpdateLastLogin();
         await _userRepository.UpdateAsync(user);
@@ -118,17 +119,21 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
         };
 
         var passwordFingerprint = ComputePasswordFingerprint(user.PasswordHash);
+        List<CancellationTokenSource>? evictedLifetimes = null;
 
         lock (_lock)
         {
-            CleanExpiredSessionsLocked(utcNow);
+            CleanExpiredSessionsLocked(utcNow, ref evictedLifetimes);
             _sessions[token] = new SessionRecord(
                 session,
                 passwordFingerprint,
                 Interlocked.Increment(ref _sessionSequence),
-                utcNow);
-            EnforceSessionCapacitiesLocked(session.UserId);
+                utcNow,
+                new CancellationTokenSource());
+            EnforceSessionCapacitiesLocked(session.UserId, ref evictedLifetimes);
         }
+
+        CancelSessionLifetimes(evictedLifetimes);
 
         _logger.LogInformation("[AuthService] Login success: {Username}", normalizedUsername);
         return AuthResult.Ok(token, MapToDto(user));
@@ -142,13 +147,14 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
             return Task.CompletedTask;
         }
 
-        var removed = false;
+        SessionRecord? removedRecord;
         lock (_lock)
         {
-            removed = _sessions.Remove(token);
+            _sessions.Remove(token, out removedRecord);
         }
 
-        _logger.LogInformation("[AuthService] Logout complete: {Result}", removed ? "removed" : "not-found");
+        CancelSessionLifetime(removedRecord?.LifetimeCts);
+        _logger.LogInformation("[AuthService] Logout complete: {Result}", removedRecord != null ? "removed" : "not-found");
         return Task.CompletedTask;
     }
 
@@ -162,6 +168,29 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
         return await GetSessionAsync(token) != null;
     }
 
+    public CancellationToken GetSessionCancellationToken(string token)
+    {
+        if (string.IsNullOrEmpty(token))
+        {
+            return new CancellationToken(canceled: true);
+        }
+
+        var utcNow = UtcNowProvider();
+        List<CancellationTokenSource>? expiredLifetimes = null;
+        CancellationToken result;
+
+        lock (_lock)
+        {
+            CleanExpiredSessionsLocked(utcNow, ref expiredLifetimes);
+            result = _sessions.TryGetValue(token, out var record)
+                ? record.LifetimeCts.Token
+                : new CancellationToken(canceled: true);
+        }
+
+        CancelSessionLifetimes(expiredLifetimes);
+        return result;
+    }
+
     public async Task<UserSession?> GetSessionAsync(string token)
     {
         if (string.IsNullOrEmpty(token))
@@ -171,14 +200,19 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
 
         var utcNow = UtcNowProvider();
         SessionRecord record;
+        List<CancellationTokenSource>? expiredLifetimes = null;
+        bool found;
 
         lock (_lock)
         {
-            CleanExpiredSessionsLocked(utcNow);
-            if (!_sessions.TryGetValue(token, out record!))
-            {
-                return null;
-            }
+            CleanExpiredSessionsLocked(utcNow, ref expiredLifetimes);
+            found = _sessions.TryGetValue(token, out record!);
+        }
+
+        CancelSessionLifetimes(expiredLifetimes);
+        if (!found)
+        {
+            return null;
         }
 
         if (!Guid.TryParse(record.Session.UserId, out var userId))
@@ -188,7 +222,7 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
         }
 
         var user = await _userRepository.GetByIdAsync(userId);
-        if (user == null || !user.IsActive)
+        if (user == null || user.IsDeleted || !user.IsActive)
         {
             RemoveSession(token);
             return null;
@@ -346,12 +380,16 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
 
     public static void ResetInMemoryStateForTests()
     {
+        List<CancellationTokenSource> lifetimes;
         lock (_lock)
         {
+            lifetimes = _sessions.Values.Select(item => item.LifetimeCts).ToList();
             _sessions.Clear();
             _loginFailures.Clear();
             _sessionSequence = 0;
         }
+
+        CancelSessionLifetimes(lifetimes);
     }
 
     public static int GetInMemorySessionCountForTests()
@@ -381,7 +419,8 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
                 session,
                 ComputePasswordFingerprint(passwordHash),
                 Interlocked.Increment(ref _sessionSequence),
-                createdAtUtc);
+                createdAtUtc,
+                new CancellationTokenSource());
         }
     }
 
@@ -400,23 +439,31 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
         return Convert.ToHexString(bytes);
     }
 
-    private static void CleanExpiredSessionsLocked(DateTime utcNow)
+    private static void CleanExpiredSessionsLocked(
+        DateTime utcNow,
+        ref List<CancellationTokenSource>? removedLifetimes)
     {
         foreach (var expiredToken in _sessions
                      .Where(item => item.Value.Session.IsExpiredAt(utcNow))
                      .Select(item => item.Key)
                      .ToList())
         {
-            _sessions.Remove(expiredToken);
+            if (_sessions.Remove(expiredToken, out var removedRecord))
+            {
+                (removedLifetimes ??= new List<CancellationTokenSource>()).Add(removedRecord.LifetimeCts);
+            }
         }
     }
 
     private static void RemoveSession(string token)
     {
+        SessionRecord? removedRecord;
         lock (_lock)
         {
-            _sessions.Remove(token);
+            _sessions.Remove(token, out removedRecord);
         }
+
+        CancelSessionLifetime(removedRecord?.LifetimeCts);
     }
 
     public void RevokeSessionsForUser(string userId, string reason)
@@ -426,7 +473,7 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
             return;
         }
 
-        var removed = 0;
+        List<CancellationTokenSource>? revokedLifetimes = null;
         lock (_lock)
         {
             foreach (var token in _sessions
@@ -434,21 +481,43 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
                          .Select(item => item.Key)
                          .ToList())
             {
-                if (_sessions.Remove(token))
+                if (_sessions.Remove(token, out var removedRecord))
                 {
-                    removed++;
+                    (revokedLifetimes ??= new List<CancellationTokenSource>()).Add(removedRecord.LifetimeCts);
                 }
             }
         }
 
+        CancelSessionLifetimes(revokedLifetimes);
+
         _logger.LogInformation(
             "[AuthService] Revoked {SessionCount} session(s) for user {UserId}. Reason={Reason}",
-            removed,
+            revokedLifetimes?.Count ?? 0,
             userId,
             string.IsNullOrWhiteSpace(reason) ? "security-event" : reason.Trim());
     }
 
-    private static void EnforceSessionCapacitiesLocked(string userId)
+    public void ClearLoginLockout(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return;
+        }
+
+        ClearFailedAttempts(userId.Trim());
+    }
+
+    public void ClearAllLoginLockouts()
+    {
+        lock (_lock)
+        {
+            _loginFailures.Clear();
+        }
+    }
+
+    private static void EnforceSessionCapacitiesLocked(
+        string userId,
+        ref List<CancellationTokenSource>? evictedLifetimes)
     {
         var perUserOverflow = _sessions.Count(item =>
             string.Equals(item.Value.Session.UserId, userId, StringComparison.Ordinal)) - PerUserSessionCapacity;
@@ -462,7 +531,10 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
                          .Select(item => item.Key)
                          .ToList())
             {
-                _sessions.Remove(token);
+                if (_sessions.Remove(token, out var removedRecord))
+                {
+                    (evictedLifetimes ??= new List<CancellationTokenSource>()).Add(removedRecord.LifetimeCts);
+                }
             }
         }
 
@@ -479,7 +551,39 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
                      .Select(item => item.Key)
                      .ToList())
         {
-            _sessions.Remove(token);
+            if (_sessions.Remove(token, out var removedRecord))
+            {
+                (evictedLifetimes ??= new List<CancellationTokenSource>()).Add(removedRecord.LifetimeCts);
+            }
+        }
+    }
+
+    private static void CancelSessionLifetimes(List<CancellationTokenSource>? lifetimes)
+    {
+        if (lifetimes == null)
+        {
+            return;
+        }
+
+        foreach (var cts in lifetimes)
+        {
+            CancelSessionLifetime(cts);
+        }
+    }
+
+    private static void CancelSessionLifetime(CancellationTokenSource? cts)
+    {
+        if (cts == null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 
@@ -629,5 +733,6 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
         UserSession Session,
         string PasswordFingerprint,
         long CreatedSequence,
-        DateTime LastValidatedAtUtc);
+        DateTime LastValidatedAtUtc,
+        CancellationTokenSource LifetimeCts);
 }

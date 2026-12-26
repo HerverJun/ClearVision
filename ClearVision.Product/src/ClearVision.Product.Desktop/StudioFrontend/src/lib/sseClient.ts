@@ -1,5 +1,12 @@
 import { buildSseHeaders, buildSseUrl, parseSseFrame, type ParsedSseFrame } from '@/engine/features/inspection/inspectionSseClient.mjs';
-import { ApiError, getApiAuthToken, getApiSessionSignal, resolveApiBaseUrl } from '@/lib/apiClient';
+import {
+  ApiError,
+  getApiAuthToken,
+  getApiSessionEpoch,
+  getApiSessionSignal,
+  notifyUnauthorized,
+  resolveApiBaseUrl,
+} from '@/lib/apiClient';
 
 export interface SseReconnectInfo { attempt: number; delayMs: number; lastEventId: string | null; }
 export interface SseClientHandle { start(): void; stop(): void; isActive(): boolean; getLastEventId(): string | null; }
@@ -65,7 +72,7 @@ export function createSseClient(options: SseClientOptions): SseClientHandle {
     return rest;
   }
 
-  async function consumeStream(ctrl: AbortController): Promise<boolean> {
+  async function consumeStream(ctrl: AbortController, boundEpoch: number): Promise<boolean> {
     const token = (options.getToken ?? getApiAuthToken)();
     const response = await fetch(buildSseUrl(resolveSseUrl(options.url), lastEventId), {
       method: 'GET',
@@ -76,6 +83,13 @@ export function createSseClient(options: SseClientOptions): SseClientHandle {
     if (response.status === 401 || response.status === 403) {
       const authErr = new ApiError(`SSE 鉴权失败 (HTTP ${response.status})`, { status: response.status });
       teardown(true);
+      if (response.status === 401) {
+        notifyUnauthorized({
+          status: 401,
+          path: options.url,
+          sessionEpoch: boundEpoch,
+        });
+      }
       (options.onAuthError ?? options.onError)?.(authErr);
       return false;
     }
@@ -103,10 +117,10 @@ export function createSseClient(options: SseClientOptions): SseClientHandle {
     }
   }
 
-  async function runLoop(ctrl: AbortController): Promise<void> {
+  async function runLoop(ctrl: AbortController, boundEpoch: number): Promise<void> {
     while (isCurrent(ctrl)) {
       try {
-        if (!(await consumeStream(ctrl))) return;
+        if (!(await consumeStream(ctrl, boundEpoch))) return;
       } catch (err) {
         if (!isCurrent(ctrl)) return;
         options.onError?.(err);
@@ -132,6 +146,7 @@ export function createSseClient(options: SseClientOptions): SseClientHandle {
   return {
     start() {
       if (controller) return;
+      const boundEpoch = getApiSessionEpoch();
       const sessionSignal = getApiSessionSignal();
       if (sessionSignal.aborted || options.signal?.aborted) { teardown(true); return; }
       const ctrl = new AbortController();
@@ -144,7 +159,7 @@ export function createSseClient(options: SseClientOptions): SseClientHandle {
         sessionSignal.removeEventListener('abort', onAbort);
         options.signal?.removeEventListener('abort', onAbort);
       };
-      void runLoop(ctrl);
+      void runLoop(ctrl, boundEpoch);
     },
     stop: () => teardown(true),
     isActive: () => controller !== null,

@@ -82,6 +82,59 @@ public sealed class UserManagementSessionRevocationTests
 
         revocation.Received(1).RevokeSessionsForUser(user.Id.ToString(), "user-deleted");
         revocation.Received(1).RevokeSessionsForUser(user.Id.ToString(), "password-reset");
+        revocation.Received(1).ClearLoginLockout(user.Id.ToString());
+    }
+
+    [Fact]
+    public async Task ReactivateUser_ShouldClearLoginLockout()
+    {
+        var (service, repository, revocation, user) = CreateService();
+        repository.TryUpdatePreservingActiveAdminAsync(
+                user.Id,
+                null,
+                null,
+                true,
+                Arg.Any<CancellationToken>())
+            .Returns(UserAuthorityMutationResult.Succeeded(user));
+
+        var result = await service.UpdateUserAsync(user.Id.ToString(), new UpdateUserRequest
+        {
+            IsActive = true
+        });
+
+        result.Success.Should().BeTrue();
+        revocation.Received(1).ClearLoginLockout(user.Id.ToString());
+    }
+
+    [Fact]
+    public async Task CreateUserAsync_ShouldTrimUsernameAndReturnConflictOnDuplicateOrUniqueConstraint()
+    {
+        var (service, repository, _, _) = CreateService();
+        repository.IsUsernameExistsAsync("operator01", Arg.Any<CancellationToken>()).Returns(true);
+
+        var paddedDuplicate = await service.CreateUserAsync(new CreateUserRequest
+        {
+            Username = "  operator01  ",
+            Password = "Password123",
+            Role = UserRole.Operator
+        });
+
+        paddedDuplicate.Success.Should().BeFalse();
+        paddedDuplicate.ErrorCode.Should().Be(UserManagementErrorCodes.UsernameConflict);
+
+        repository.IsUsernameExistsAsync("operator02", Arg.Any<CancellationToken>()).Returns(false);
+        repository.TryCreateUserAsync(Arg.Any<User>(), Arg.Any<CancellationToken>())
+            .Returns(UserAuthorityMutationResult.Failed(UserAuthorityMutationStatus.UsernameAlreadyExists));
+
+        var raceConflict = await service.CreateUserAsync(new CreateUserRequest
+        {
+            Username = "  operator02  ",
+            Password = "Password123",
+            Role = UserRole.Operator
+        });
+
+        raceConflict.Success.Should().BeFalse();
+        raceConflict.ErrorCode.Should().Be(UserManagementErrorCodes.UsernameConflict);
     }
 
     private static (UserManagementService Service, IUserRepository Repository, IAuthSessionRevocationService Revocation, User User) CreateService()

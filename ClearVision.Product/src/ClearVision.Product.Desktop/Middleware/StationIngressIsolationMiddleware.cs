@@ -8,13 +8,6 @@ namespace ClearVision.Product.Desktop.Middleware;
 
 public sealed class StationIngressIsolationMiddleware
 {
-    private static readonly string[] AllowedRemotePathPrefixes =
-    [
-        StationSyncContractDefaults.HubPath,
-        "/api/station-packages/",
-        "/api/station-ingest/"
-    ];
-
     private static readonly string[] AllowedRemotePaths =
     [
         "/health",
@@ -61,7 +54,13 @@ public sealed class StationIngressIsolationMiddleware
 
     private static bool IsLoopbackOrUnknown(IPAddress? address)
     {
-        return address == null || IPAddress.IsLoopback(address);
+        if (address == null)
+        {
+            return true;
+        }
+
+        var normalized = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        return IPAddress.IsLoopback(normalized);
     }
 
     private static bool IsAllowedRemotePath(PathString path)
@@ -72,6 +71,17 @@ public sealed class StationIngressIsolationMiddleware
             return true;
         }
 
-        return AllowedRemotePathPrefixes.Any(prefix => value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        if (path.StartsWithSegments(StationSyncContractDefaults.HubPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (value.StartsWith("/api/station-ingest/", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return value.StartsWith("/api/station-packages/", StringComparison.OrdinalIgnoreCase) &&
+               value.EndsWith("/download", StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -757,6 +757,95 @@ public class AuthServiceTests
             Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task ExistingSession_ShouldBeRevokedWhenUserIsSoftDeleted()
+    {
+        var repository = Substitute.For<IUserRepository>();
+        var passwordHasher = Substitute.For<IPasswordHasher>();
+        var configurationService = CreateConfigurationService(sessionTimeoutMinutes: 30, loginFailureLockoutCount: 3);
+        var user = CreateUser("soft-deleted-user", "hash", UserRole.Engineer);
+        repository.GetByUsernameAsync("soft-deleted-user", Arg.Any<CancellationToken>()).Returns(user);
+        repository.GetByIdAsync(user.Id).Returns(_ => Task.FromResult<User?>(user));
+        passwordHasher.VerifyPassword("correct-password", "hash").Returns(true);
+        var service = new AuthService(repository, passwordHasher, configurationService);
+
+        var login = await service.LoginAsync("soft-deleted-user", "correct-password");
+        login.Success.Should().BeTrue();
+
+        user.MarkAsDeleted();
+
+        (await service.GetSessionAsync(login.Token!)).Should().BeNull();
+        AuthService.GetInMemorySessionCountForTests().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task LoginLockout_ShouldIsolateUsersByUserId_AndClearLockoutShouldAllowImmediateLogin()
+    {
+        var now = new DateTime(2026, 12, 26, 6, 0, 0, DateTimeKind.Utc);
+        var repository = Substitute.For<IUserRepository>();
+        var passwordHasher = Substitute.For<IPasswordHasher>();
+        var configurationService = CreateConfigurationService(sessionTimeoutMinutes: 30, loginFailureLockoutCount: 2);
+        var lowerUser = CreateUser("alice", "hash-lower");
+        var upperUser = CreateUser("Alice", "hash-upper");
+        repository.GetByUsernameAsync("alice", Arg.Any<CancellationToken>()).Returns(lowerUser);
+        repository.GetByUsernameAsync("Alice", Arg.Any<CancellationToken>()).Returns(upperUser);
+        passwordHasher.VerifyPassword("correct-password", "hash-lower").Returns(true);
+        passwordHasher.VerifyPassword("correct-password", "hash-upper").Returns(true);
+        var service = new AuthService(repository, passwordHasher, configurationService)
+        {
+            UtcNowProvider = () => now
+        };
+
+        (await service.LoginAsync("alice", "wrong-1")).Success.Should().BeFalse();
+        var locked = await service.LoginAsync("alice", "wrong-2");
+        locked.Success.Should().BeFalse();
+        locked.ErrorMessage.Should().Contain("临时锁定");
+
+        var distinctCaseLogin = await service.LoginAsync("Alice", "correct-password");
+        distinctCaseLogin.Success.Should().BeTrue("different UserId records must not share lockout buckets");
+
+        service.ClearLoginLockout(lowerUser.Id.ToString());
+        var unlockedLogin = await service.LoginAsync("alice", "correct-password");
+        unlockedLogin.Success.Should().BeTrue("clearing lockout by UserId should allow immediate login");
+    }
+
+    [Fact]
+    public async Task SessionCancellationToken_ShouldCancelImmediatelyOnLogoutAndRevoke()
+    {
+        var repository = Substitute.For<IUserRepository>();
+        var passwordHasher = Substitute.For<IPasswordHasher>();
+        var configurationService = CreateConfigurationService(sessionTimeoutMinutes: 30, loginFailureLockoutCount: 3);
+        var user = CreateUser("sse-user", "hash");
+        repository.GetByUsernameAsync("sse-user", Arg.Any<CancellationToken>()).Returns(user);
+        repository.GetByIdAsync(user.Id).Returns(_ => Task.FromResult<User?>(user));
+        passwordHasher.VerifyPassword("correct-password", "hash").Returns(true);
+        var service = new AuthService(repository, passwordHasher, configurationService);
+
+        var firstLogin = await service.LoginAsync("sse-user", "correct-password");
+        var firstCt = service.GetSessionCancellationToken(firstLogin.Token!);
+        firstCt.IsCancellationRequested.Should().BeFalse();
+
+        await service.LogoutAsync(firstLogin.Token!);
+        firstCt.IsCancellationRequested.Should().BeTrue();
+
+        var secondLogin = await service.LoginAsync("sse-user", "correct-password");
+        var secondCt = service.GetSessionCancellationToken(secondLogin.Token!);
+        secondCt.IsCancellationRequested.Should().BeFalse();
+
+        service.RevokeSessionsForUser(user.Id.ToString(), "user-authority-updated");
+        secondCt.IsCancellationRequested.Should().BeTrue();
+        service.GetSessionCancellationToken("missing-token").IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
+    public void PasswordHasher_VerifyPassword_ShouldReturnFalseOnMalformedHashWithoutThrowing()
+    {
+        var hasher = new ClearVision.Product.Infrastructure.Services.PasswordHasher();
+
+        hasher.VerifyPassword("Password123", "not-a-valid-bcrypt-hash").Should().BeFalse();
+        hasher.VerifyPassword("Password123", "$2a$invalid").Should().BeFalse();
+    }
+
     private static IConfigurationService CreateConfigurationService(int sessionTimeoutMinutes, int loginFailureLockoutCount, int passwordMinLength = 6)
     {
         var configurationService = Substitute.For<IConfigurationService>();

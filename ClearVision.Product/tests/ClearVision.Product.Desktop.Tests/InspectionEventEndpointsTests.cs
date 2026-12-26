@@ -294,6 +294,35 @@ public class InspectionEventEndpointsTests
         response.StatusCode.Should().Be(System.Net.HttpStatusCode.Unauthorized);
     }
 
+    [Fact]
+    public async Task EventsEndpoint_ShouldTerminateStreamImmediately_WhenSessionTokenIsRevoked()
+    {
+        using var sessionCts = new CancellationTokenSource();
+        await using var host = await InspectionEventTestHost.CreateAsync(
+            requireAuth: true,
+            sessionCancellationToken: sessionCts.Token);
+        var projectId = Guid.NewGuid();
+        var sessionId = Guid.NewGuid();
+
+        await host.Coordinator.TryStartAsync(projectId, sessionId, CancellationToken.None);
+        host.Coordinator.UpdateSessionStatus(projectId, sessionId, RuntimeStatus.Running);
+
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/api/inspection/realtime/{projectId}/events");
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "test-token");
+
+        using var response = await host.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        await ReadUntilContainsAsync(stream, "event: stateChanged", TimeSpan.FromSeconds(2));
+
+        sessionCts.Cancel();
+
+        var buffer = new byte[64];
+        using var readTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var bytesRead = await stream.ReadAsync(buffer.AsMemory(), readTimeout.Token);
+        bytesRead.Should().Be(0, "SSE stream must terminate as soon as its auth session is revoked");
+    }
+
     private static async Task<string> ReadUntilContainsAsync(Stream stream, string marker, TimeSpan timeout)
     {
         var buffer = new byte[512];
@@ -358,7 +387,8 @@ public class InspectionEventEndpointsTests
         public static async Task<InspectionEventTestHost> CreateAsync(
             bool requireAuth = false,
             IEventStore? eventStore = null,
-            IInspectionRuntimeCoordinator? coordinator = null)
+            IInspectionRuntimeCoordinator? coordinator = null,
+            CancellationToken sessionCancellationToken = default)
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions
             {
@@ -389,6 +419,7 @@ public class InspectionEventEndpointsTests
                         Role = "Admin",
                         ExpiresAt = DateTime.UtcNow.AddMinutes(30)
                     }));
+                authService.GetSessionCancellationToken("test-token").Returns(sessionCancellationToken);
                 builder.Services.AddSingleton(authService);
             }
 

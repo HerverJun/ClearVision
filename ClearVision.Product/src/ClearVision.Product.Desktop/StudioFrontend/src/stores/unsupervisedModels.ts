@@ -1,12 +1,8 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import {
-  ApiError,
   apiClient,
   captureApiSessionSnapshot,
-  getApiAuthToken,
-  getApiSessionSignal,
-  resolveApiBaseUrl,
 } from '@/lib/apiClient';
 import { buildFlowWithUnsupervisedModel, type BuildUnsupervisedFlowResult } from '@/lib/unsupervisedFlowBuilder';
 import { readPersistenceRevision, toUpdateFlowRequest } from '@/lib/utils';
@@ -88,28 +84,10 @@ export const useUnsupervisedModelsStore = defineStore('unsupervisedModels', () =
       formData.append('files', file, file.name || 'sample.png');
     }
 
-    const token = getApiAuthToken();
-    const headers: Record<string, string> = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
-
-    const response = await fetch(`${resolveApiBaseUrl()}/unsupervised/samples/upload`, {
-      method: 'POST',
-      headers,
-      body: formData,
-      signal: getApiSessionSignal(),
-    });
-    if (!response.ok) {
-      const text = await response.text().catch(() => '');
-      let message = `样本上传失败 (HTTP ${response.status})`;
-      try {
-        const parsed = JSON.parse(text) as Record<string, unknown>;
-        if (typeof parsed.error === 'string' && parsed.error.trim()) message = parsed.error;
-      } catch {
-        // fallback message
-      }
-      throw new ApiError(message, { status: response.status });
-    }
-    const payload = (await response.json()) as { images?: ScannedSampleImage[] };
+    const payload = await apiClient.post<{ images?: ScannedSampleImage[] }>(
+      '/unsupervised/samples/upload',
+      formData
+    );
     return Array.isArray(payload?.images) ? payload.images : [];
   }
 

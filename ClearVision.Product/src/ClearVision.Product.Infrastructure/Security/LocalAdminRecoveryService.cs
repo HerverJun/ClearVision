@@ -37,9 +37,10 @@ public sealed class LocalAdminRecoveryService
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         var user = await _dbContext.Users
-            .SingleOrDefaultAsync(
-                candidate => candidate.Username == normalizedUsername,
-                cancellationToken);
+            .Where(candidate => candidate.Username == normalizedUsername)
+            .OrderBy(candidate => candidate.IsDeleted)
+            .ThenByDescending(candidate => candidate.ModifiedAt ?? candidate.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
         var wasCreated = user == null;
 
         if (user == null)

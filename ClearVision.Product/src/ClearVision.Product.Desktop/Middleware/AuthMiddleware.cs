@@ -28,6 +28,7 @@ public class AuthMiddleware
         "/api/auth/setup-status",
         "/api/auth/setup-admin",
         "/health",
+        "/api/health",
         "/",
         "/index.html",
         "/app/index.html"
@@ -55,7 +56,7 @@ public class AuthMiddleware
         var path = context.Request.Path.Value ?? "";
 
         // 检查是否是白名单路径
-        if (IsWhitelisted(path))
+        if (IsWhitelisted(context.Request.Path))
         {
             await _next(context);
             return;
@@ -105,8 +106,10 @@ public class AuthMiddleware
     /// <summary>
     /// 检查路径是否在白名单中
     /// </summary>
-    private static bool IsWhitelisted(string path)
+    private static bool IsWhitelisted(PathString requestPath)
     {
+        var path = requestPath.Value ?? string.Empty;
+
         // 完全匹配白名单
         if (_whitelist.Contains(path, StringComparer.OrdinalIgnoreCase))
         {
@@ -122,8 +125,8 @@ public class AuthMiddleware
             }
         }
 
-        // API 文档和其他公开端点
-        if (path.StartsWith(StationSyncContractDefaults.HubPath, StringComparison.OrdinalIgnoreCase))
+        // Station SignalR Hub（由 Hub 内部按令牌/连接状态鉴权）
+        if (requestPath.StartsWithSegments(StationSyncContractDefaults.HubPath, StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
@@ -141,7 +144,7 @@ public class AuthMiddleware
     /// <summary>
     /// 从请求头提取 Token
     /// </summary>
-    private static string? ExtractToken(HttpContext context)
+    internal static string? ExtractToken(HttpContext context)
     {
         // 1. 从 Authorization 头提取
         var authHeader = context.Request.Headers.Authorization.FirstOrDefault();
