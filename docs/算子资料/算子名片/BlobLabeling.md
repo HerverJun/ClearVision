@@ -100,7 +100,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3BDB41B831365DD50EB9FD51C7C328823796F4FF9411329B9C74CA7ECF90CFB4`
+- 组合指纹 (Generation Fingerprint)：`7BBEB15E64B7F6C8B72D0D223A0186828401F4AAE303C1FFDC3213850200A180`
 - `type:ClearVision.Product.Infrastructure.Operators.BlobLabelingCore`
 - `type:ClearVision.Product.Infrastructure.Operators.BlobLabelingImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.BlobSegmentation`
@@ -140,4 +140,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

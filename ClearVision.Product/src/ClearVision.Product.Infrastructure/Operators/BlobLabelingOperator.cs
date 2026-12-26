@@ -145,7 +145,9 @@ public class BlobLabelingOperator : OperatorBase
                     var contour = item.Candidate.ContourIndex >= 0 && item.Candidate.ContourIndex < contours.Count
                         ? contours[item.Candidate.ContourIndex]
                         : null;
-                    if (contour is { Length: >= 3 })
+                    const int safeDrawLimit = 16_384;
+                    if (contour is { Length: >= 3 } &&
+                        contour.All(pt => Math.Abs(pt.X) <= safeDrawLimit && Math.Abs(pt.Y) <= safeDrawLimit))
                     {
                         Cv2.DrawContours(result, new[] { contour }, -1, color, 2);
                     }

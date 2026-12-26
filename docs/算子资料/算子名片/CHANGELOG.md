@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 02:40:33 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -428,6 +428,7 @@
 ### OperatorType.BlobLabeling / Blob分类标注
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T02:40:33.1970174+08:00` | `7BBEB15E64B7` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-16T16:44:03.2240360+00:00` | `3BDB41B83136` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `C30574219A88` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-03T20:18:34.8665094+08:00` | `DAEDBFF1458D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2583,6 +2584,7 @@
 ### OperatorType.PointAlignment / 点位偏差计算
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T02:40:33.1970174+08:00` | `F875C9B2F6E6` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `827F043A54B0` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-18T05:17:17.6772682+00:00` | `F74C9C3C7CE8` | `operator-runtime-metadata-v2` |
 | `1.0.4` | `2026-12-13T23:24:13.0645499+08:00` | `AF306B522639` | `operator-runtime-metadata-v2` |
@@ -2689,6 +2691,7 @@
 ### OperatorType.PositionCorrection / ROI位姿补偿（像素）
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T02:40:33.1970174+08:00` | `CDB111A923FE` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `7D47DC6DCD2E` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-17T09:02:43.1292159+00:00` | `105159525099` | `operator-runtime-metadata-v2` |
 | `1.0.3` | `2026-12-13T23:24:13.0645499+08:00` | `CAD5805E2D64` | `operator-runtime-metadata-v2` |
@@ -2772,6 +2775,7 @@
 ### OperatorType.RectangleDetection / 矩形检测
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T02:40:33.1970174+08:00` | `A1658301FD1F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-16T16:44:03.2240360+00:00` | `9088894DBC5F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `FCD5A8E08D6C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-07-15T11:26:25.6098568+08:00` | `5D312E5A2967` | `operator-runtime-metadata-v2:image-contract-v2.1` |

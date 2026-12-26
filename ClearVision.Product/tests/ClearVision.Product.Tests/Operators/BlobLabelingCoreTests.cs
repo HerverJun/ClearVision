@@ -432,4 +432,31 @@ public class BlobLabelingCoreTests
 
         return op;
     }
+
+    [Fact]
+    public void ResolveLabel_WithCustomThresholdsUnmatched_ShouldReturnUnclassifiedInsteadOfDefaultTier()
+    {
+        var thresholds = new[] { new BlobLabelThreshold("Target", 100.0, 200.0) };
+        var label = BlobLabelingCore.ResolveLabel(
+            BlobLabelByKind.Area,
+            feature: 500.0,
+            center: new BlobPoint2D(50.0, 50.0),
+            imageHeight: 100,
+            thresholds: thresholds);
+
+        Assert.Equal("Unclassified", label);
+    }
+
+    [Fact]
+    public void TryResolveParameters_WithDuplicateCaseConflictingParameters_ShouldFailClosed()
+    {
+        var op = new Operator("BlobLabeling_dup", OperatorType.BlobLabeling, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "LabelBy", "LabelBy", "", "enum", "Area"));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "labelby", "labelby", "", "enum", "Position"));
+
+        var ok = BlobLabelingCore.TryResolveParameters(op, hasBlobsInput: false, out _, out var error);
+
+        Assert.False(ok);
+        Assert.Contains("Duplicate", error);
+    }
 }

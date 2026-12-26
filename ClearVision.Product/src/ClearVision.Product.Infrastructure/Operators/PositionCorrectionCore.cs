@@ -159,7 +159,7 @@ internal static class PositionCorrectionCore
         }
         else
         {
-            if (!TryReadAngleParameter(@operator, "ReferenceAngle", DefaultReferenceAngle, out var referenceAngle, out error) ||
+            if (!TryResolveReferenceAngle(inputs, @operator, out var referenceAngle, out error) ||
                 !TryResolveCurrentAngle(inputs, @operator, out var currentAngle, out error))
             {
                 return false;
@@ -585,6 +585,28 @@ internal static class PositionCorrectionCore
 
         angleDegrees = CanonicalZero(parsed);
         return true;
+    }
+
+    private static bool TryResolveReferenceAngle(
+        IReadOnlyDictionary<string, object> inputs,
+        Operator @operator,
+        out double referenceAngle,
+        out string error)
+    {
+        referenceAngle = DefaultReferenceAngle;
+
+        if (TryGetExplicitInput(inputs, "ReferenceAngle", out var rawReferenceAngleInput))
+        {
+            if (!TryParseFiniteDouble(rawReferenceAngleInput, out referenceAngle))
+            {
+                return Fail("Input 'ReferenceAngle' must be a valid finite InvariantCulture number.", out error);
+            }
+
+            error = string.Empty;
+            return true;
+        }
+
+        return TryReadAngleParameter(@operator, "ReferenceAngle", DefaultReferenceAngle, out referenceAngle, out error);
     }
 
     private static bool TryResolveCurrentAngle(
