@@ -169,6 +169,13 @@
     <RemoveDir Directories="$(OutDir)wwwroot\app" Condition="'$(OutDir)' != ''" />
   </Target>
 
+  <!-- 本项目仅使用 WinForms WebView2，移除未使用的 WPF 封装程序集引用以避免 WindowsBase 版本冲突 (MSB3277) -->
+  <Target Name="RemoveUnusedWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
   <PropertyGroup>
     <HuaraySdkPath>$(MSBuildThisFileDirectory)..\..\lib\HuaraySDK\x64\</HuaraySdkPath>
   </PropertyGroup>

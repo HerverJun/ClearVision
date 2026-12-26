@@ -6,12 +6,16 @@
 
 @theme inline {
   --color-bg: var(--cv-bg);
+  --color-chrome: var(--cv-chrome);
+  --color-chrome-border: var(--cv-chrome-border);
   --color-surface: var(--cv-surface);
   --color-toolbar: var(--cv-toolbar);
   --color-surface-2: var(--cv-surface-2);
   --color-surface-hover: var(--cv-surface-hover);
   --color-border: var(--cv-border);
   --color-border-strong: var(--cv-border-strong);
+  --color-window-close-hover: var(--cv-window-close-hover);
+  --color-window-close-active: var(--cv-window-close-active);
 
   --color-fg: var(--cv-fg);
   --color-fg-muted: var(--cv-fg-muted);
@@ -116,6 +120,61 @@
 .cv-flow-canvas-surface {
   background-color: var(--flow-canvas-background);
   border-color: var(--flow-canvas-border);
+}
+
+/* Desktop WebView2 native titlebar non-client region helpers (Chromium app-region inheritance safe) */
+.cv-window-drag {
+  app-region: drag;
+  -webkit-app-region: drag;
+}
+
+.cv-window-no-drag,
+.cv-window-drag button,
+.cv-window-drag a,
+.cv-window-drag input,
+.cv-window-drag select,
+.cv-window-drag textarea,
+.cv-window-drag [role="button"],
+.cv-window-drag [role="menuitem"] {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+
+/* Auto-collapse secondary workspace toolbar when no route actions are teleported */
+.cv-context-toolbar:not(:has(#studio-topbar-actions > *)) {
+  display: none;
+}
+
+/* Precision desktop splitter track (quiet at rest, crisp accent feedback on hover/drag) */
+.cv-splitter-handle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: col-resize;
+}
+
+.cv-splitter-handle::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background-color var(--cv-dur-fast) ease, width var(--cv-dur-fast) ease;
+}
+
+.cv-splitter-handle:hover::before,
+.cv-splitter-handle[data-resize-handle-state="drag"]::before {
+  width: 2px;
+  background: color-mix(in srgb, var(--cv-action) 60%, transparent);
+}
+
+.cv-splitter-handle[data-resize-handle-state="drag"]::before {
+  background: var(--cv-action);
 }
 
 /* Hide native Edge / WebView2 reveal & clear buttons when custom password toggle is rendered */

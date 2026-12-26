@@ -9,6 +9,7 @@ The Desktop WebView bridge and local HTTP APIs must expose the same business beh
 | User/session state | Desktop auth/session services. |
 | Project CRUD and flow save/load | Application services and HTTP endpoints. |
 | File picker and shell integration | WebView bridge only. |
+| Desktop frameless window chrome (`desktopWindow:*`) | Desktop `MainForm` host channel (trusted `https://app.local` origin only; whitelisted window controls, theme sync, and local WebView cache/DevTools utilities; isolated from business auth). |
 | Inspection run/stop/realtime control | Inspection controller and local API. |
 | Realtime result push | Inspection SSE endpoints and event store. |
 | AI flow generation | AI application services and HTTP endpoint wrappers. |

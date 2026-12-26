@@ -3,12 +3,16 @@
 
   /* ClearVision Quiet Precision (Cinnabar Light Mode, aligned with legacy variables.css) */
   --cv-bg: #f2f3f5;
+  --cv-chrome: #f6f7f9;
+  --cv-chrome-border: #dde1e6;
   --cv-surface: #ffffff;
   --cv-toolbar: #f7f7f8;
   --cv-surface-2: #f1f2f4;
   --cv-surface-hover: #e9ebee;
   --cv-border: #dfe2e6;
   --cv-border-strong: #cbd0d6;
+  --cv-window-close-hover: #c42b1c;
+  --cv-window-close-active: #b12518;
 
   --cv-fg: #202226;
   --cv-fg-muted: #5c6068;
@@ -100,12 +104,16 @@
   color-scheme: dark;
 
   --cv-bg: #101114;
+  --cv-chrome: #131519;
+  --cv-chrome-border: #252830;
   --cv-surface: #17181b;
   --cv-toolbar: #1d1f23;
   --cv-surface-2: #22252b;
   --cv-surface-hover: #2a2e35;
   --cv-border: #2a2d33;
   --cv-border-strong: #3a3e47;
+  --cv-window-close-hover: #c42b1c;
+  --cv-window-close-active: #a62417;
 
   --cv-fg: #eceef1;
   --cv-fg-muted: #9da3ae;

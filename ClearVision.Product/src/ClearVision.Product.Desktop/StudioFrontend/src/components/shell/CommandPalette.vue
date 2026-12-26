@@ -18,10 +18,13 @@ import {
   Moon,
   Play,
   PlusCircle,
+  RefreshCw,
   Save,
   Search,
   Server,
   Sun,
+  Terminal,
+  Trash2,
   Workflow,
 } from 'lucide-vue-next';
 import { searchOperators } from '@/engine/shared/operatorSearch.js';
@@ -34,6 +37,8 @@ import {
   canAccessSettingsTab,
 } from '@/lib/settingsCatalog';
 import { getCurrentTheme } from '@/lib/theme';
+import { useDesktopWindow } from '@/lib/desktopWindow';
+import { pushToast } from '@/lib/toast';
 
 interface CommandEntry {
   id: string;
@@ -60,6 +65,7 @@ const router = useRouter();
 const auth = useAuthStore();
 const projectsStore = useProjectsStore();
 const workspace = useWorkspaceStore();
+const { state: desktop, invokeAppAction } = useDesktopWindow();
 
 const query = ref('');
 const activeIndex = ref(0);
@@ -219,6 +225,53 @@ const baseEntries = computed<CommandEntry[]>(() => {
     icon: currentTheme.value === 'dark' ? Sun : Moon,
     run: () => emit('toggle-theme'),
   });
+
+  if (desktop.isDesktopHost) {
+    list.push(
+      {
+        id: 'desktop-force-reload',
+        group: '桌面窗口工具',
+        label: '强制刷新（清除缓存）',
+        subtitle: '清除 WebView2 磁盘缓存并重新加载工作台',
+        keywords: 'reload refresh cache shuaxin 强制刷新 清缓存',
+        icon: RefreshCw,
+        shortcut: 'Ctrl+F5',
+        run: () => {
+          if (invokeAppAction('forceReload')) {
+            pushToast('正在清除缓存并刷新界面...', 'info', 2000);
+          }
+        },
+      },
+      {
+        id: 'desktop-clear-cache',
+        group: '桌面窗口工具',
+        label: '清除 WebView2 缓存',
+        subtitle: '清理本地磁盘资源缓存（不重新加载页面）',
+        keywords: 'cache clear huancun 清除缓存',
+        icon: Trash2,
+        run: () => {
+          if (invokeAppAction('clearCache')) {
+            pushToast('已请求清除 WebView2 磁盘缓存', 'success', 2200);
+          }
+        },
+      }
+    );
+
+    if (desktop.isDebug) {
+      list.push({
+        id: 'desktop-open-devtools',
+        group: '桌面窗口工具',
+        label: '打开开发者工具',
+        subtitle: '仅调试版可用：启动 WebView2 DevTools',
+        keywords: 'devtools inspect debug kaifazhe 开发者工具 调试',
+        icon: Terminal,
+        shortcut: 'F12',
+        run: () => {
+          invokeAppAction('openDevTools');
+        },
+      });
+    }
+  }
 
   return list;
 });

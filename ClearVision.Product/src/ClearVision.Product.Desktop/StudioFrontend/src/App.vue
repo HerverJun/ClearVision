@@ -7,9 +7,11 @@ import AppShell from '@/components/shell/AppShell.vue';
 import UiErrorBoundary from '@/components/ui/UiErrorBoundary.vue';
 import UiToastHost from '@/components/ui/UiToastHost.vue';
 import { loadMotionFeatures } from '@/lib/motion';
+import { initDesktopWindowBridge } from '@/lib/desktopWindow';
 import { STUDIO_TOOLTIP_PROVIDER_KEY } from '@/components/ui/UiTooltip.vue';
 
 provide(STUDIO_TOOLTIP_PROVIDER_KEY, true);
+initDesktopWindowBridge();
 
 const route = useRoute();
 const router = useRouter();
