@@ -90,7 +90,6 @@ public sealed record VariationPixelAnalysisResult(
 public static class VariationModelCore
 {
     private const double MadToSigmaFactor = 1.4826;
-    private const double MinStdFloor = 1.0;
     private const double MinToleranceFloor = 1.0;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -254,7 +253,9 @@ public static class VariationModelCore
             {
                 var idx = offset + c;
                 var diff = Math.Abs(pixels[idx] - meanPixels[idx]);
-                var tol = Math.Max(MinToleranceFloor, Math.Max(safeAbs, safeVar * Math.Max(MinStdFloor, stdPixels[idx])));
+                var stdVal = stdPixels[idx];
+                var safeStd = float.IsFinite(stdVal) && stdVal > 0f ? stdVal : 0.0;
+                var tol = Math.Max(MinToleranceFloor, Math.Max(safeAbs, safeVar * safeStd));
                 var excess = diff - tol;
                 if (excess > 0.0)
                 {
@@ -540,11 +541,13 @@ public static class VariationModelCore
         var expectedLength = checked(asset.Width * asset.Height * asset.Channels);
         if (asset.MeanPixels.Length == expectedLength && asset.StdPixels.Length == expectedLength)
         {
+            ValidateFloatBuffer(asset.MeanPixels, requireNonNegative: false, "MeanPixels");
+            ValidateFloatBuffer(asset.StdPixels, requireNonNegative: true, "StdPixels");
             return;
         }
 
-        asset.MeanPixels = DecodeFloatArray(asset.MeanPixelsBase64, expectedLength);
-        asset.StdPixels = DecodeFloatArray(asset.StdPixelsBase64, expectedLength);
+        asset.MeanPixels = DecodeFloatArray(asset.MeanPixelsBase64, expectedLength, requireNonNegative: false, "MeanPixels");
+        asset.StdPixels = DecodeFloatArray(asset.StdPixelsBase64, expectedLength, requireNonNegative: true, "StdPixels");
     }
 
     private static string EncodeFloatArray(float[] data)
@@ -554,7 +557,7 @@ public static class VariationModelCore
         return Convert.ToBase64String(bytes);
     }
 
-    private static float[] DecodeFloatArray(string base64, int expectedCount)
+    private static float[] DecodeFloatArray(string base64, int expectedCount, bool requireNonNegative, string fieldName)
     {
         var bytes = Convert.FromBase64String(base64);
         if (bytes.Length != expectedCount * sizeof(float))
@@ -564,6 +567,24 @@ public static class VariationModelCore
 
         var result = new float[expectedCount];
         Buffer.BlockCopy(bytes, 0, result, 0, bytes.Length);
+        ValidateFloatBuffer(result, requireNonNegative, fieldName);
         return result;
+    }
+
+    private static void ValidateFloatBuffer(float[] buffer, bool requireNonNegative, string fieldName)
+    {
+        for (var i = 0; i < buffer.Length; i++)
+        {
+            var value = buffer[i];
+            if (!float.IsFinite(value))
+            {
+                throw new InvalidDataException($"Corrupt variation model '{fieldName}' contains non-finite value at index {i}.");
+            }
+
+            if (requireNonNegative && value < 0f)
+            {
+                throw new InvalidDataException($"Corrupt variation model '{fieldName}' contains negative value ({value}) at index {i}.");
+            }
+        }
     }
 }

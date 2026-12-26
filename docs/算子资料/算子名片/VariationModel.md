@@ -49,8 +49,8 @@
 - `Cv2.CvtColor`
 - `Cv2.Rectangle`
 - `Cv2.PutText`
-- `Cv2.PhaseCorrelate`
-- `Cv2.WarpAffine`
+- `Cv2.MinMaxLoc`
+- `Cv2.Mean`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -105,7 +105,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`2FA7CE194B4C9012557C3E8900D9682E52453F42F9A3CF1040111BACEED09A2C`
+- 组合指纹 (Generation Fingerprint)：`5FB4FD7D2E155A66F50B20BB837F2796532866A3D4447E96035193B9B3DE37F5`
 - `type:ClearVision.Product.Infrastructure.AI.Unsupervised.VariationModelCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.VariationModelImageContractProvider`
@@ -143,4 +143,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

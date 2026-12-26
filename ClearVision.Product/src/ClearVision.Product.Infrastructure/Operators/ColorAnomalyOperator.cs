@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -89,15 +91,16 @@ public sealed class ColorAnomalyOperator : OperatorBase
             return OperatorExecutionOutput.Failure("Input image is required for ColorAnomaly inference.");
         }
 
-        var modelPath = GetStringParam(@operator, "ModelPath", string.Empty);
-        if (string.IsNullOrWhiteSpace(modelPath))
+        if (!TryValidateAndReadParameters(
+                @operator,
+                out var modelPath,
+                out var scoreThreshold,
+                out var minAreaRatio,
+                out var minDefectArea,
+                out var paramError))
         {
-            return OperatorExecutionOutput.Failure("ModelPath is required for ColorAnomaly inference.");
+            return OperatorExecutionOutput.Failure(paramError);
         }
-
-        var scoreThreshold = Math.Clamp(GetDoubleParam(@operator, "ScoreThreshold", 0.35), 0.01, 1.0);
-        var minAreaRatio = Math.Clamp(GetDoubleParam(@operator, "MinAbnormalAreaRatio", 0.005), 0.0, 1.0);
-        var minDefectArea = Math.Max(1, GetIntParam(@operator, "MinDefectArea", 25));
 
         var resolvedPath = Path.GetFullPath(modelPath);
         if (!File.Exists(resolvedPath))
@@ -126,38 +129,116 @@ public sealed class ColorAnomalyOperator : OperatorBase
             }
 
             return await RunCpuBoundWork(() =>
-                EvaluateMat(src, asset, resolvedPath, scoreThreshold, minAreaRatio, minDefectArea),
+                EvaluateMat(src, asset, resolvedPath, scoreThreshold, minAreaRatio, minDefectArea, cancellationToken),
                 cancellationToken);
         }
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        TryValidateAndReadParameters(@operator, out _, out _, out _, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
+
+    private bool TryValidateAndReadParameters(
+        Operator @operator,
+        out string modelPath,
+        out double scoreThreshold,
+        out double minAreaRatio,
+        out int minDefectArea,
+        out string error)
     {
-        var modelPath = GetStringParam(@operator, "ModelPath", string.Empty);
+        modelPath = string.Empty;
+        scoreThreshold = 0.35;
+        minAreaRatio = 0.005;
+        minDefectArea = 25;
+        error = string.Empty;
+
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!seenNames.Add(param.Name))
+            {
+                error = $"Duplicate parameter '{param.Name}' with differing casing is not allowed.";
+                return false;
+            }
+        }
+
+        modelPath = GetStringParam(@operator, "ModelPath", string.Empty);
         if (string.IsNullOrWhiteSpace(modelPath))
         {
-            return ValidationResult.Invalid("ModelPath is required for ColorAnomaly.");
+            error = "ModelPath is required for ColorAnomaly.";
+            return false;
         }
 
-        var scoreThreshold = GetDoubleParam(@operator, "ScoreThreshold", 0.35);
-        if (!double.IsFinite(scoreThreshold) || scoreThreshold < 0.01 || scoreThreshold > 1.0)
+        if (!TryReadStrictDoubleParam(@operator, "ScoreThreshold", 0.35, out scoreThreshold) ||
+            !double.IsFinite(scoreThreshold) || scoreThreshold < 0.01 || scoreThreshold > 1.0)
         {
-            return ValidationResult.Invalid("ScoreThreshold must be between 0.01 and 1.0.");
+            error = "ScoreThreshold must be a finite number between 0.01 and 1.0.";
+            return false;
         }
 
-        var minAreaRatio = GetDoubleParam(@operator, "MinAbnormalAreaRatio", 0.005);
-        if (!double.IsFinite(minAreaRatio) || minAreaRatio < 0.0 || minAreaRatio > 1.0)
+        if (!TryReadStrictDoubleParam(@operator, "MinAbnormalAreaRatio", 0.005, out minAreaRatio) ||
+            !double.IsFinite(minAreaRatio) || minAreaRatio < 0.0 || minAreaRatio > 1.0)
         {
-            return ValidationResult.Invalid("MinAbnormalAreaRatio must be between 0.0 and 1.0.");
+            error = "MinAbnormalAreaRatio must be a finite number between 0.0 and 1.0.";
+            return false;
         }
 
-        var minDefectArea = GetIntParam(@operator, "MinDefectArea", 25);
+        minDefectArea = GetIntParam(@operator, "MinDefectArea", 25);
         if (minDefectArea < 1)
         {
-            return ValidationResult.Invalid("MinDefectArea must be >= 1.");
+            error = "MinDefectArea must be >= 1.";
+            return false;
         }
 
-        return ValidationResult.Valid();
+        return true;
+    }
+
+    private static bool TryReadStrictDoubleParam(Operator @operator, string name, double defaultValue, out double value)
+    {
+        value = defaultValue;
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (param?.Value is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
+        {
+            return true;
+        }
+
+        switch (param.Value)
+        {
+            case bool:
+                return false;
+            case double d:
+                value = d;
+                return double.IsFinite(d);
+            case float f:
+                value = f;
+                return double.IsFinite(value);
+            case int i:
+                value = i;
+                return true;
+            case long l:
+                value = l;
+                return true;
+            case decimal m:
+                value = (double)m;
+                return double.IsFinite(value);
+            case JsonElement je:
+                if (je.ValueKind == JsonValueKind.Number && je.TryGetDouble(out var jd))
+                {
+                    value = jd;
+                    return double.IsFinite(jd);
+                }
+
+                return je.ValueKind == JsonValueKind.String &&
+                       double.TryParse(je.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
+                       double.IsFinite(value);
+            case string s:
+                return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
+                       double.IsFinite(value);
+            default:
+                return double.TryParse(Convert.ToString(param.Value, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
+                       double.IsFinite(value);
+        }
     }
 
     internal static OperatorExecutionOutput EvaluateMat(
@@ -166,91 +247,124 @@ public sealed class ColorAnomalyOperator : OperatorBase
         string resolvedModelPath,
         double scoreThreshold,
         double minAreaRatio,
-        int minDefectArea)
+        int minDefectArea,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using var cropped = ApplyRoiIfConfigured(src, asset.Roi);
         using var bgr = EnsureBgr(cropped);
         using var lab = new Mat();
         Cv2.CvtColor(bgr, lab, ColorConversionCodes.BGR2Lab);
 
+        cancellationToken.ThrowIfCancellationRequested();
         var labBytes = ExtractContiguousBytes(lab);
         var analysis = ColorAnomalyCore.AnalyzeLabPixels(labBytes, lab.Width, lab.Height, asset, scoreThreshold);
 
         using var rawMask = new Mat(lab.Height, lab.Width, MatType.CV_8UC1);
         Marshal.Copy(analysis.BinaryMask, 0, rawMask.Data, analysis.BinaryMask.Length);
 
-        var filteredMask = new Mat(lab.Height, lab.Width, MatType.CV_8UC1, Scalar.All(0));
-        var boxes = new List<Rect>();
-        double filteredArea = 0.0;
-        Cv2.FindContours(rawMask, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
-        for (var i = 0; i < contours.Length; i++)
+        Mat? filteredMask = null;
+        Mat? heatmap = null;
+        Mat? vis = null;
+        ImageWrapper? visWrapper = null;
+        ImageWrapper? heatmapWrapper = null;
+        ImageWrapper? maskWrapper = null;
+        try
         {
-            var area = Cv2.ContourArea(contours[i]);
-            if (area >= minDefectArea)
+            filteredMask = new Mat(lab.Height, lab.Width, MatType.CV_8UC1, Scalar.All(0));
+            var boxes = new List<Rect>();
+            double filteredArea = 0.0;
+            Cv2.FindContours(rawMask, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+            for (var i = 0; i < contours.Length; i++)
             {
-                filteredArea += area;
-                boxes.Add(Cv2.BoundingRect(contours[i]));
-                Cv2.DrawContours(filteredMask, contours, i, Scalar.All(255), thickness: -1);
+                if ((i & 63) == 0) cancellationToken.ThrowIfCancellationRequested();
+                var area = Cv2.ContourArea(contours[i]);
+                if (area >= minDefectArea)
+                {
+                    filteredArea += area;
+                    boxes.Add(Cv2.BoundingRect(contours[i]));
+                    Cv2.DrawContours(filteredMask, contours, i, Scalar.All(255), thickness: -1);
+                }
             }
+
+            var totalPixels = Math.Max(1, lab.Width * lab.Height);
+            var effectiveAreaRatio = filteredArea / totalPixels;
+            // 保留与当前阈值无关的真实连续分数供阈值校准与监控观测，IsAnomaly 严格结合面积与阈值判定
+            var rawScore = analysis.AnomalyScore;
+            var isAnomaly = boxes.Count > 0 && rawScore >= scoreThreshold && effectiveAreaRatio >= minAreaRatio;
+
+            using var scoreFloat = new Mat(lab.Height, lab.Height > 0 ? lab.Width : 1, MatType.CV_32FC1);
+            Marshal.Copy(analysis.NormalizedScoreMap, 0, scoreFloat.Data, analysis.NormalizedScoreMap.Length);
+            using var blurred = new Mat();
+            Cv2.GaussianBlur(scoreFloat, blurred, new Size(0, 0), 2.5);
+            using var score8U = new Mat();
+            blurred.ConvertTo(score8U, MatType.CV_8UC1, 255.0);
+            heatmap = new Mat();
+            Cv2.ApplyColorMap(score8U, heatmap, ColormapTypes.Turbo);
+
+            vis = bgr.Clone();
+            foreach (var box in boxes)
+            {
+                Cv2.Rectangle(vis, box, new Scalar(0, 0, 255), 2);
+            }
+
+            var statusColor = isAnomaly ? new Scalar(0, 0, 255) : new Scalar(0, 200, 0);
+            Cv2.PutText(
+                vis,
+                $"{(isAnomaly ? "NG" : "OK")} Score:{rawScore:F3} Area:{effectiveAreaRatio * 100.0:F2}%",
+                new Point(10, 26),
+                HersheyFonts.HersheySimplex,
+                0.65,
+                statusColor,
+                2);
+
+            var diagnostics = new Dictionary<string, object>
+            {
+                ["ModelPath"] = resolvedModelPath,
+                ["ColorSpace"] = asset.ColorSpace,
+                ["PatchSize"] = asset.PatchSize,
+                ["PatchStride"] = asset.PatchStride,
+                ["TrainingImageCount"] = asset.TrainingImageCount,
+                ["TrainingPatchCount"] = asset.TrainingPatchCount,
+                ["ScoreThreshold"] = scoreThreshold,
+                ["MinAbnormalAreaRatio"] = minAreaRatio,
+                ["RawAnomalyScore"] = rawScore,
+                ["RawAbnormalAreaRatio"] = analysis.AbnormalAreaRatio,
+                ["EffectiveAbnormalAreaRatio"] = effectiveAreaRatio
+            };
+
+            visWrapper = new ImageWrapper(vis);
+            vis = null;
+            heatmapWrapper = new ImageWrapper(heatmap);
+            heatmap = null;
+            maskWrapper = new ImageWrapper(filteredMask);
+            filteredMask = null;
+
+            var output = new Dictionary<string, object>
+            {
+                ["Image"] = visWrapper,
+                ["AnomalyMap"] = heatmapWrapper,
+                ["AnomalyMask"] = maskWrapper,
+                ["AnomalyScore"] = rawScore,
+                ["AbnormalAreaRatio"] = effectiveAreaRatio,
+                ["IsAnomaly"] = isAnomaly,
+                ["DefectCount"] = boxes.Count,
+                ["Diagnostics"] = diagnostics
+            };
+            visWrapper = null;
+            heatmapWrapper = null;
+            maskWrapper = null;
+            return OperatorExecutionOutput.Success(output);
         }
-
-        var totalPixels = Math.Max(1, lab.Width * lab.Height);
-        var effectiveAreaRatio = filteredArea / totalPixels;
-        // 保留与当前阈值无关的真实连续分数供阈值校准与监控观测，IsAnomaly 严格结合面积与阈值判定
-        var rawScore = analysis.AnomalyScore;
-        var isAnomaly = boxes.Count > 0 && rawScore >= scoreThreshold && effectiveAreaRatio >= minAreaRatio;
-
-        using var scoreFloat = new Mat(lab.Height, lab.Height > 0 ? lab.Width : 1, MatType.CV_32FC1);
-        Marshal.Copy(analysis.NormalizedScoreMap, 0, scoreFloat.Data, analysis.NormalizedScoreMap.Length);
-        using var blurred = new Mat();
-        Cv2.GaussianBlur(scoreFloat, blurred, new Size(0, 0), 2.5);
-        using var score8U = new Mat();
-        blurred.ConvertTo(score8U, MatType.CV_8UC1, 255.0);
-        var heatmap = new Mat();
-        Cv2.ApplyColorMap(score8U, heatmap, ColormapTypes.Turbo);
-
-        var vis = bgr.Clone();
-        foreach (var box in boxes)
+        finally
         {
-            Cv2.Rectangle(vis, box, new Scalar(0, 0, 255), 2);
+            maskWrapper?.Dispose();
+            heatmapWrapper?.Dispose();
+            visWrapper?.Dispose();
+            vis?.Dispose();
+            heatmap?.Dispose();
+            filteredMask?.Dispose();
         }
-
-        var statusColor = isAnomaly ? new Scalar(0, 0, 255) : new Scalar(0, 200, 0);
-        Cv2.PutText(
-            vis,
-            $"{(isAnomaly ? "NG" : "OK")} Score:{rawScore:F3} Area:{effectiveAreaRatio * 100.0:F2}%",
-            new Point(10, 26),
-            HersheyFonts.HersheySimplex,
-            0.65,
-            statusColor,
-            2);
-
-        var diagnostics = new Dictionary<string, object>
-        {
-            ["ModelPath"] = resolvedModelPath,
-            ["ColorSpace"] = asset.ColorSpace,
-            ["PatchSize"] = asset.PatchSize,
-            ["PatchStride"] = asset.PatchStride,
-            ["TrainingImageCount"] = asset.TrainingImageCount,
-            ["TrainingPatchCount"] = asset.TrainingPatchCount,
-            ["ScoreThreshold"] = scoreThreshold,
-            ["MinAbnormalAreaRatio"] = minAreaRatio,
-            ["RawAnomalyScore"] = rawScore,
-            ["RawAbnormalAreaRatio"] = analysis.AbnormalAreaRatio,
-            ["EffectiveAbnormalAreaRatio"] = effectiveAreaRatio
-        };
-
-        return OperatorExecutionOutput.Success(new Dictionary<string, object>
-        {
-            ["Image"] = new ImageWrapper(vis),
-            ["AnomalyMap"] = new ImageWrapper(heatmap),
-            ["AnomalyMask"] = new ImageWrapper(filteredMask),
-            ["AnomalyScore"] = rawScore,
-            ["AbnormalAreaRatio"] = effectiveAreaRatio,
-            ["IsAnomaly"] = isAnomaly,
-            ["DefectCount"] = boxes.Count,
-            ["Diagnostics"] = diagnostics
-        });
     }
 
     public static (int Width, int Height, byte[] LabBytes) ExtractSampleLab(Mat src, UnsupervisedRoiRect? roi)
@@ -273,7 +387,8 @@ public sealed class ColorAnomalyOperator : OperatorBase
         var y = Math.Clamp(roi.Y, 0, Math.Max(0, src.Height - 1));
         var w = Math.Clamp(roi.Width, 1, src.Width - x);
         var h = Math.Clamp(roi.Height, 1, src.Height - y);
-        return new Mat(src, new Rect(x, y, w, h)).Clone();
+        using var roiView = new Mat(src, new Rect(x, y, w, h));
+        return roiView.Clone();
     }
 
     private static Mat EnsureBgr(Mat input)

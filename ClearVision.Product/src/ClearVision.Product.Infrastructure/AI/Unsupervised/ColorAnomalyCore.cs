@@ -329,6 +329,37 @@ public static class ColorAnomalyCore
         {
             throw new InvalidDataException("Color anomaly model patch geometry is invalid.");
         }
+
+        for (var i = 0; i < asset.MeanVector.Length; i++)
+        {
+            if (!double.IsFinite(asset.MeanVector[i]))
+            {
+                throw new InvalidDataException($"Color anomaly model MeanVector contains non-finite value at index {i}.");
+            }
+        }
+
+        for (var i = 0; i < asset.InvCovariance.Length; i++)
+        {
+            if (!double.IsFinite(asset.InvCovariance[i]))
+            {
+                throw new InvalidDataException($"Color anomaly model InvCovariance contains non-finite value at index {i}.");
+            }
+        }
+
+        for (var r = 0; r < Dim; r++)
+        {
+            if (asset.InvCovariance[(r * Dim) + r] <= 0.0)
+            {
+                throw new InvalidDataException($"Color anomaly model InvCovariance diagonal [{r},{r}] must be strictly positive.");
+            }
+        }
+
+        if (!double.IsFinite(asset.MeanDistance) || asset.MeanDistance < 0.0 ||
+            !double.IsFinite(asset.StdDistance) || asset.StdDistance < 0.0 ||
+            !double.IsFinite(asset.P99Distance) || asset.P99Distance < 0.0)
+        {
+            throw new InvalidDataException("Color anomaly model distance statistics must be finite and non-negative.");
+        }
     }
 
     internal static double NormalizeDistance(double distance, double meanDistance, double stdDistance, double p99Distance)

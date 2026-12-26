@@ -468,10 +468,38 @@ public static class DetectionSequenceJudgeCore
             reasons.Add($"Expected {expectedCount} detections but got {orderedDetections.Count}.");
         }
 
-        if (options.ExpectedLabels.Count > 0 &&
-            !MatchesExpectedOrder(options.ExpectedLabels, actualOrder, options.AllowMissing, options.AllowDuplicate))
+        if (options.ExpectedLabels.Count > 0)
         {
-            reasons.Add($"Order mismatch. Actual: {FormatLabels(actualOrder)}.");
+            if (resolvedGroupingMode == "SlotAssignment" && assignment.Count > 0)
+            {
+                var slotMismatchMessages = new List<string>();
+                foreach (var record in assignment)
+                {
+                    if (string.IsNullOrEmpty(record.ExpectedLabel))
+                    {
+                        continue;
+                    }
+
+                    if (record.Detection == null)
+                    {
+                        continue;
+                    }
+
+                    if (!string.Equals(record.Detection.Detection.Label, record.ExpectedLabel, StringComparison.OrdinalIgnoreCase))
+                    {
+                        slotMismatchMessages.Add($"slot {record.SlotIndex} expected '{record.ExpectedLabel}' got '{record.Detection.Detection.Label}'");
+                    }
+                }
+
+                if (slotMismatchMessages.Count > 0)
+                {
+                    reasons.Add($"Slot label mismatch: {string.Join("; ", slotMismatchMessages)}.");
+                }
+            }
+            else if (!MatchesExpectedOrder(options.ExpectedLabels, actualOrder, options.AllowMissing, options.AllowDuplicate))
+            {
+                reasons.Add($"Order mismatch. Actual: {FormatLabels(actualOrder)}.");
+            }
         }
 
         var isMatch = reasons.Count == 0;
@@ -1898,11 +1926,29 @@ public static class DetectionSequenceJudgeCore
         }
 
         var expectedIndex = 0;
+        string? lastMatchedLabel = null;
         foreach (var actualLabel in actualOrder)
         {
-            if (allowDuplicate && ContainsLabel(expectedLabels, actualLabel, expectedIndex))
+            // First try to advance on the current expected label (so repeated expected patterns like A -> B -> A match properly).
+            if (expectedIndex < expectedLabels.Count &&
+                string.Equals(expectedLabels[expectedIndex], actualLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                lastMatchedLabel = expectedLabels[expectedIndex];
+                expectedIndex++;
+                continue;
+            }
+
+            // When duplicates are allowed, tolerate consecutive repetitions of the immediately preceding matched label.
+            if (allowDuplicate &&
+                lastMatchedLabel != null &&
+                string.Equals(lastMatchedLabel, actualLabel, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
+            }
+
+            if (!allowMissing)
+            {
+                return false;
             }
 
             var matched = false;
@@ -1911,13 +1957,9 @@ public static class DetectionSequenceJudgeCore
                 if (string.Equals(expectedLabels[expectedIndex], actualLabel, StringComparison.OrdinalIgnoreCase))
                 {
                     matched = true;
+                    lastMatchedLabel = expectedLabels[expectedIndex];
                     expectedIndex++;
                     break;
-                }
-
-                if (!allowMissing)
-                {
-                    return false;
                 }
 
                 expectedIndex++;
@@ -1930,19 +1972,6 @@ public static class DetectionSequenceJudgeCore
         }
 
         return allowMissing || expectedIndex >= expectedLabels.Count;
-    }
-
-    private static bool ContainsLabel(IReadOnlyList<string> labels, string label, int endExclusive)
-    {
-        for (var i = 0; i < Math.Min(endExclusive, labels.Count); i++)
-        {
-            if (string.Equals(labels[i], label, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static DetectionResult CloneDetection(DetectionResult detection) =>

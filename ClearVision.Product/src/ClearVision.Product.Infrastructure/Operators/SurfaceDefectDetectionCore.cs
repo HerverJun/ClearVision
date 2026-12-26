@@ -301,9 +301,11 @@ internal static class SurfaceDefectDetectionCore
         }
 
         var improvementRatio = baselineDifference <= 1e-6
-            ? 0.0
+            ? (alignedDifference > 1e-6 ? -1.0 : 0.0)
             : (baselineDifference - alignedDifference) / baselineDifference;
-        var allowedDifferenceIncrease = Math.Max(2.0, baselineDifference * 0.12);
+        var allowedDifferenceIncrease = baselineDifference <= 1e-6
+            ? 0.5
+            : Math.Max(2.0, baselineDifference * 0.12);
 
         if (shiftMagnitude > 0.5 &&
             alignedDifference > baselineDifference + allowedDifferenceIncrease &&

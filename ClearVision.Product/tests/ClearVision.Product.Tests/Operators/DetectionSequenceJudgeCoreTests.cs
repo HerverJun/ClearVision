@@ -485,4 +485,64 @@ public class DetectionSequenceJudgeCoreTests
 
         op.AddParameter(TestHelpers.CreateParameter(name, value, dataType));
     }
+
+    [Fact]
+    public void Evaluate_AllowDuplicateOrderAndSlotAssignmentBinding_ShouldHandleRepeatedPatternsAndRejectMisplacedSlots()
+    {
+        // 1. AllowDuplicate=true: A -> B -> A must succeed when expected is A -> B -> A, while out-of-order A -> B -> A -> C for expected A -> B -> C must fail
+        var repeatOpts = new DetectionSequenceJudgeOptions(
+            ExpectedLabels: new[] { "A", "B", "A" },
+            SortBy: "CenterX",
+            Direction: "Ascending",
+            GroupingMode: "SingleRow",
+            ExpectedCount: 0,
+            MinConfidence: 0.0,
+            AllowMissing: false,
+            AllowDuplicate: true,
+            RowTolerance: 0.0,
+            SlotTolerance: 0.0,
+            ExpectedSlots: string.Empty,
+            PerspectiveSrcPointsJson: string.Empty,
+            PerspectiveDstPointsJson: string.Empty);
+
+        var validAba = new[]
+        {
+            new DetectionResult("A", 0.9f, 10, 10, 10, 10),
+            new DetectionResult("B", 0.9f, 40, 10, 10, 10),
+            new DetectionResult("A", 0.9f, 70, 10, 10, 10)
+        };
+        DetectionSequenceJudgeCore.Evaluate(repeatOpts, validAba, Array.Empty<DetectionSequenceJudgePoint2D>(), DetectionSequenceJudgeHomography.Empty).IsMatch.Should().BeTrue();
+
+        var abcOpts = repeatOpts with { ExpectedLabels = new[] { "A", "B", "C" } };
+        var outOfOrderAbac = new[]
+        {
+            new DetectionResult("A", 0.9f, 10, 10, 10, 10),
+            new DetectionResult("B", 0.9f, 30, 10, 10, 10),
+            new DetectionResult("A", 0.9f, 50, 10, 10, 10),
+            new DetectionResult("C", 0.9f, 70, 10, 10, 10)
+        };
+        DetectionSequenceJudgeCore.Evaluate(abcOpts, outOfOrderAbac, Array.Empty<DetectionSequenceJudgePoint2D>(), DetectionSequenceJudgeHomography.Empty).IsMatch.Should().BeFalse();
+
+        // 2. SlotAssignment + AllowMissing=true: placing B in slot 0 (expected A) while slot 1 (expected B) is empty must fail
+        var slotOpts = repeatOpts with
+        {
+            ExpectedLabels = new[] { "A", "B" },
+            GroupingMode = "SlotAssignment",
+            AllowMissing = true,
+            AllowDuplicate = false,
+            SlotTolerance = 15.0
+        };
+        var slots = new[]
+        {
+            new DetectionSequenceJudgePoint2D(20, 20),
+            new DetectionSequenceJudgePoint2D(100, 20)
+        };
+        var misplacedInSlot0 = new[]
+        {
+            new DetectionResult("B", 0.95f, 15, 15, 10, 10)
+        };
+        var slotRes = DetectionSequenceJudgeCore.Evaluate(slotOpts, misplacedInSlot0, slots, DetectionSequenceJudgeHomography.Empty);
+        slotRes.IsMatch.Should().BeFalse();
+        slotRes.Message.Should().Contain("Slot label mismatch");
+    }
 }

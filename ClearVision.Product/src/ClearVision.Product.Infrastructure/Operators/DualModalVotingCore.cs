@@ -413,38 +413,104 @@ public static class DualModalVotingCore
         return true;
     }
 
-    private static bool HasNonFiniteConfidence(object payload, out string rawConfidenceText)
+    private static bool HasNonFiniteConfidence(object payload, out string rawConfidenceText, int depth = 0)
     {
         rawConfidenceText = string.Empty;
+        if (depth > 8)
+        {
+            return false;
+        }
+
+        if (payload is ClearVision.Product.Core.ValueObjects.DetectionResult boxResult)
+        {
+            if (!float.IsFinite(boxResult.Confidence))
+            {
+                rawConfidenceText = boxResult.Confidence.ToString(CultureInfo.InvariantCulture);
+                return true;
+            }
+
+            return false;
+        }
+
+        if (payload is DetectionList detectionList)
+        {
+            foreach (var item in detectionList.Detections)
+            {
+                if (item != null && !float.IsFinite(item.Confidence))
+                {
+                    rawConfidenceText = item.Confidence.ToString(CultureInfo.InvariantCulture);
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         if (payload is IDictionary dictionary)
         {
             foreach (DictionaryEntry entry in dictionary)
             {
-                if (entry.Key is not string key ||
-                    (!key.Equals("Confidence", StringComparison.OrdinalIgnoreCase) &&
-                     !key.Equals("Score", StringComparison.OrdinalIgnoreCase)))
+                if (entry.Key is string key &&
+                    (key.Equals("Confidence", StringComparison.OrdinalIgnoreCase) ||
+                     key.Equals("Score", StringComparison.OrdinalIgnoreCase)))
                 {
-                    continue;
+                    if (IsNonFiniteNumericValue(entry.Value, out rawConfidenceText))
+                    {
+                        return true;
+                    }
                 }
-
-                if (IsNonFiniteNumericValue(entry.Value, out rawConfidenceText))
+                else if (entry.Value is not null and not string &&
+                         HasNonFiniteConfidence(entry.Value, out rawConfidenceText, depth + 1))
                 {
                     return true;
                 }
             }
-        }
-        else if (payload is JsonElement element && element.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var property in element.EnumerateObject())
-            {
-                if (!property.Name.Equals("Confidence", StringComparison.OrdinalIgnoreCase) &&
-                    !property.Name.Equals("Score", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
 
-                if (IsNonFiniteNumericValue(property.Value, out rawConfidenceText))
+            return false;
+        }
+
+        if (payload is JsonElement element)
+        {
+            if (element.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var property in element.EnumerateObject())
+                {
+                    if (property.Name.Equals("Confidence", StringComparison.OrdinalIgnoreCase) ||
+                        property.Name.Equals("Score", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (IsNonFiniteNumericValue(property.Value, out rawConfidenceText))
+                        {
+                            return true;
+                        }
+                    }
+                    else if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array &&
+                             HasNonFiniteConfidence(property.Value, out rawConfidenceText, depth + 1))
+                    {
+                        return true;
+                    }
+                }
+            }
+            else if (element.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in element.EnumerateArray())
+                {
+                    if (item.ValueKind is JsonValueKind.Object or JsonValueKind.Array &&
+                        HasNonFiniteConfidence(item, out rawConfidenceText, depth + 1))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        if (payload is IEnumerable enumerable and not string)
+        {
+            foreach (var item in enumerable)
+            {
+                if (item is not null and not string &&
+                    HasNonFiniteConfidence(item, out rawConfidenceText, depth + 1))
                 {
                     return true;
                 }
