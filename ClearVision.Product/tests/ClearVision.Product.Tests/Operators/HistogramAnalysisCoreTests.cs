@@ -426,6 +426,18 @@ public sealed class HistogramAnalysisCoreTests
 
         HistogramAnalysisCore.TryFindValleyBetweenDominantPeaks(rippledBimodal, out var centeredValley).Should().BeTrue();
         centeredValley.Should().Be(20);
+
+        // 3. 16U-scale 65536 bins with >256 early small noise peaks followed by dominant peaks at 10000 and 50000
+        var highDepthBins = new long[65536];
+        for (var k = 0; k < 300; k++)
+        {
+            highDepthBins[k * 2] = 5;
+        }
+        highDepthBins[10000] = 5000;
+        highDepthBins[50000] = 4000;
+
+        HistogramAnalysisCore.TryFindValleyBetweenDominantPeaks(highDepthBins, out var highDepthValley).Should().BeTrue();
+        highDepthValley.Should().Be(30000);
     }
 
     private static Operator CreateOperator(Dictionary<string, object?>? parameters = null)

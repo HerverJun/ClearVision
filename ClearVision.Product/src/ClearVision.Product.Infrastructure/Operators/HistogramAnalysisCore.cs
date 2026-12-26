@@ -625,8 +625,10 @@ internal static class HistogramAnalysisCore
 
         // 1. Merge equal-height plateaus into single strict local peaks (strictly higher than both neighbors).
         //    This prevents flat-top peaks from collapsing into two adjacent indices and rejects monotonic shoulders.
-        Span<int> peakStarts = stackalloc int[Math.Min(length, 256)];
-        Span<int> peakEnds = stackalloc int[Math.Min(length, 256)];
+        //    Size peak storage for full input length (e.g. 65536 bins in CV_16U) so dominant peaks beyond index 256 are never dropped.
+        var maxPossiblePeaks = (length + 1) / 2;
+        Span<int> peakStarts = maxPossiblePeaks <= 256 ? stackalloc int[maxPossiblePeaks] : new int[maxPossiblePeaks];
+        Span<int> peakEnds = maxPossiblePeaks <= 256 ? stackalloc int[maxPossiblePeaks] : new int[maxPossiblePeaks];
         var peakCount = 0;
         var primaryPeakIdx = -1;
         long primaryPeakHeight = -1;
@@ -649,17 +651,14 @@ internal static class HistogramAnalysisCore
             var right = end == length - 1 ? long.MinValue : counts[end + 1];
             if (value <= left || value <= right) continue;
 
-            if (peakCount < peakStarts.Length)
+            peakStarts[peakCount] = start;
+            peakEnds[peakCount] = end;
+            if (value > primaryPeakHeight)
             {
-                peakStarts[peakCount] = start;
-                peakEnds[peakCount] = end;
-                if (value > primaryPeakHeight)
-                {
-                    primaryPeakHeight = value;
-                    primaryPeakIdx = peakCount;
-                }
-                peakCount++;
+                primaryPeakHeight = value;
+                primaryPeakIdx = peakCount;
             }
+            peakCount++;
         }
 
         if (peakCount < 2 || primaryPeakIdx < 0) return false;
