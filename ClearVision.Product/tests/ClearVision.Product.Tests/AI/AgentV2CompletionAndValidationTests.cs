@@ -839,7 +839,7 @@ public sealed class AgentV2CompletionAndValidationTests
             clonedFlow.Operators[0].Metadata!["waferLot"].Should().Be("LOT-2026A");
             clonedFlow.Operators[0].Metadata!["stage"].Should().Be(2);
 
-            // 3. SandboxRunner 必须跳过 CycleCounter、空 ForEach 及含 Modbus 子图的 ForEach
+            // 3. SandboxRunner 必须放行隔离作用域的 CycleCounter / Run 级 VariableWrite，同时继续跳过 Project 级 VariableWrite、空 ForEach 及含 Modbus 子图的 ForEach
             var stubExec = Substitute.For<IFlowExecutionService>();
             stubExec.ClearDebugCacheAsync(Arg.Any<Guid>()).Returns(Task.CompletedTask);
             OperatorFlow? executedSandboxFlow = null;
@@ -856,6 +856,12 @@ public sealed class AgentV2CompletionAndValidationTests
                 });
             var sandboxFlow = new OperatorFlow("sandbox-side-effects");
             var acqOp = factory.CreateOperator(OperatorType.ImageAcquisition, "采集", 0, 0);
+            var runVarWrite = factory.CreateOperator(OperatorType.VariableWrite, "运行变量写", 50, 0);
+            runVarWrite.UpdateParameter("Scope", "Run");
+            runVarWrite.UpdateParameter("VariableName", "tmp_flag");
+            var projectVarWrite = factory.CreateOperator(OperatorType.VariableWrite, "项目变量写", 75, 0);
+            projectVarWrite.UpdateParameter("Scope", "Project");
+            projectVarWrite.UpdateParameter("VariableName", "prod_counter");
             var emptyForEach = factory.CreateOperator(OperatorType.ForEach, "空循环", 100, 0);
             var nestedForEach = factory.CreateOperator(OperatorType.ForEach, "通信循环", 200, 0);
             var subGraphJson = """{"Name":"Sub","Operators":[{"Id":"33333333-3333-3333-3333-333333333333","Name":"PLC写","Type":"ModbusCommunication","IsEnabled":true,"Parameters":[]}],"Connections":[]}""";
@@ -870,16 +876,21 @@ public sealed class AgentV2CompletionAndValidationTests
             }
             sandboxFlow.AddOperator(acqOp);
             sandboxFlow.AddOperator(cycleOp);
+            sandboxFlow.AddOperator(runVarWrite);
+            sandboxFlow.AddOperator(projectVarWrite);
             sandboxFlow.AddOperator(emptyForEach);
             sandboxFlow.AddOperator(nestedForEach);
             var samplePng = Path.Combine(tempDir, "sample.png");
             await File.WriteAllBytesAsync(samplePng, [137, 80, 78, 71]);
             var sandboxRunner = new AgentV2SandboxRunner(stubExec);
             var runRec = await sandboxRunner.RunAsync(state, sandboxFlow, samplePng, enqueueVisualObservation: false);
-            runRec.SkippedSideEffectNodes.Should().Contain(s => s.Contains("CycleCounter"));
+            runRec.SkippedSideEffectNodes.Should().NotContain(s => s.Contains("CycleCounter"));
+            runRec.SkippedSideEffectNodes.Should().Contain(s => s.Contains("ProjectScopeStateWrite"));
             runRec.SkippedSideEffectNodes.Should().Contain(s => s.Contains("EmptyOrInvalidSubGraph"));
             runRec.SkippedSideEffectNodes.Should().Contain(s => s.Contains("ModbusCommunication"));
-            executedSandboxFlow!.Operators.First(o => o.Id == cycleOp.Id).IsEnabled.Should().BeFalse();
+            executedSandboxFlow!.Operators.First(o => o.Id == cycleOp.Id).IsEnabled.Should().BeTrue();
+            executedSandboxFlow.Operators.First(o => o.Id == runVarWrite.Id).IsEnabled.Should().BeTrue();
+            executedSandboxFlow.Operators.First(o => o.Id == projectVarWrite.Id).IsEnabled.Should().BeFalse();
             executedSandboxFlow.Operators.First(o => o.Id == emptyForEach.Id).IsEnabled.Should().BeFalse();
             executedSandboxFlow.Operators.First(o => o.Id == nestedForEach.Id).IsEnabled.Should().BeFalse();
 

@@ -9,7 +9,7 @@ using Microsoft.Extensions.AI;
 namespace ClearVision.Product.Infrastructure.AI.AgentV2;
 
 /// <summary>
-/// 视觉工具集（共 9 个精简工具，注册名为 PascalCase 方法名）：
+/// 视觉工具集（共 11 个精简工具，注册名为 PascalCase 方法名）：
 /// 通过 AIFunctionFactory.Create 直接暴露给 Microsoft.Agents.AI ChatClientAgent。
 /// </summary>
 public sealed class AgentV2VisionTools
@@ -33,6 +33,7 @@ public sealed class AgentV2VisionTools
     private readonly AgentV2SessionState _sessionState;
     private readonly Action<AgentV2ProgressEvent>? _onProgress;
     private readonly AgentV2DeviceCatalogProvider? _deviceCatalogProvider;
+    private readonly AgentV2RobustnessEngine _robustnessEngine;
 
     public AgentV2VisionTools(
         IOperatorFactory operatorFactory,
@@ -40,7 +41,8 @@ public sealed class AgentV2VisionTools
         AgentV2SandboxRunner sandboxRunner,
         AgentV2SessionState sessionState,
         Action<AgentV2ProgressEvent>? onProgress = null,
-        AgentV2DeviceCatalogProvider? deviceCatalogProvider = null)
+        AgentV2DeviceCatalogProvider? deviceCatalogProvider = null,
+        IAgentV2ImagePerturbationBackend? perturbationBackend = null)
     {
         _operatorFactory = operatorFactory;
         _draftBuilder = draftBuilder;
@@ -48,6 +50,7 @@ public sealed class AgentV2VisionTools
         _sessionState = sessionState;
         _onProgress = onProgress;
         _deviceCatalogProvider = deviceCatalogProvider;
+        _robustnessEngine = new AgentV2RobustnessEngine(operatorFactory, draftBuilder, sandboxRunner, perturbationBackend);
     }
 
     public IList<AITool> CreateAITools()
@@ -56,12 +59,14 @@ public sealed class AgentV2VisionTools
         [
             AIFunctionFactory.Create(SearchOperators),
             AIFunctionFactory.Create(GetOperatorSpec),
+            AIFunctionFactory.Create(GetFlowDesignPatterns),
             AIFunctionFactory.Create(ListConfiguredDevices),
             AIFunctionFactory.Create(GetCurrentFlow),
             AIFunctionFactory.Create(SetFlowDraft),
             AIFunctionFactory.Create(EditFlowTopology),
             AIFunctionFactory.Create(PatchNodeParameters),
             AIFunctionFactory.Create(RunFlowOnImage),
+            AIFunctionFactory.Create(RunRobustnessCheck),
             AIFunctionFactory.Create(InspectNodeImage)
         ];
     }
@@ -199,11 +204,11 @@ public sealed class AgentV2VisionTools
         }, JsonOptions);
     }
 
-    [Description("按关键词或分类检索 ClearVision 可用视觉算子目录。建议先检索再搭建流程，不要盲猜算子名。")]
+    [Description("按关键词或分类检索 ClearVision 全量可用视觉、数据处理与流程控制算子目录。支持 14 个分类：Acquisition、ImagePreprocessing、SegmentationAndRegion、FeatureExtraction、MatchingAndLocalization、Measurement、DefectDetection、AiInference、CalibrationAndCoordinates、PointCloud3D、DataProcessing（18个：数值比较/逻辑门/数值计算/候选框筛选抑制/点集/数组/聚合/统计/变量读写递增/单位换算/类型转换/格式化）、FlowControl（8个：结果判定/条件分支/TryCatch容错/循环计数/触发）、Communication、OutputAndAuxiliary。query 与 category 同时留空时返回全部 14 分类概览及高频算子，避免截断盲区。")]
     public string SearchOperators(
-        [Description("搜索关键词，例如 'Blob'、'阈值'、'形态学'、'滤波'、'计数'、'采集'，留空则返回常用纯图像视觉算子摘要")]
+        [Description("搜索关键词，例如 'Blob'、'光照'、'定位'、'Comparator'、'LogicGate'、'BoxFilter'、'ResultJudgment'、'ConditionalBranch'、'Statistics'；与 category 同时留空时返回 14 分类全览")]
         string? query = null,
-        [Description("可选分类名过滤，如 ImagePreprocessing、SegmentationAndRegion、Measurement、Acquisition")]
+        [Description("可选分类名过滤，如 DataProcessing、FlowControl、ImagePreprocessing、SegmentationAndRegion、MatchingAndLocalization、Measurement、DefectDetection、FeatureExtraction、AiInference、Communication")]
         string? category = null,
         [Description("返回最大条数，默认 20")]
         int limit = 20)
@@ -216,11 +221,50 @@ public sealed class AgentV2VisionTools
         Notify(new AgentV2ProgressEvent(
             "tool_call",
             $"search_operators(query={query}, category={category})",
-            new { tool = "SearchOperators", label = "检索可用视觉算子", detail = searchDetail }));
+            new { tool = "SearchOperators", label = "检索可用算子目录", detail = string.IsNullOrWhiteSpace(searchDetail) ? "全部分类概览" : searchDetail }));
 
         var all = _operatorFactory.GetAllMetadata()
             .Where(m => !m.DefaultHidden)
             .ToList();
+
+        var isUnfilteredOverview = string.IsNullOrWhiteSpace(query) && string.IsNullOrWhiteSpace(category);
+        if (isUnfilteredOverview)
+        {
+            var overview = all
+                .GroupBy(m => m.CategoryId)
+                .OrderBy(g => g.Key.ToString(), StringComparer.OrdinalIgnoreCase)
+                .Select(g => new
+                {
+                    category = g.Key.ToString(),
+                    displayName = g.First().Category,
+                    count = g.Count(),
+                    operators = g.Select(m => $"{m.Type}({m.DisplayName})").ToArray()
+                })
+                .ToList();
+
+            var sampledItems = all
+                .GroupBy(m => m.CategoryId)
+                .SelectMany(g => g.Take(2))
+                .Take(Math.Clamp(limit, 1, 40))
+                .Select(m => new
+                {
+                    operatorType = m.Type.ToString(),
+                    displayName = m.DisplayName,
+                    category = m.CategoryId.ToString(),
+                    description = m.Description,
+                    inputPorts = m.InputPorts.Select(p => $"{p.Name}:{p.DataType}{(p.IsRequired ? "*" : "")}").ToArray(),
+                    outputPorts = m.OutputPorts.Select(p => $"{p.Name}:{p.DataType}").ToArray()
+                })
+                .ToList();
+
+            return JsonSerializer.Serialize(new
+            {
+                totalMatched = all.Count,
+                categoryOverview = overview,
+                operators = sampledItems,
+                hint = "可传 category='DataProcessing' 或 category='FlowControl' 查看全部数据处理与流程控制算子端口，或调用 GetFlowDesignPatterns 获取工业编排范式。"
+            }, JsonOptions);
+        }
 
         if (!string.IsNullOrWhiteSpace(category))
         {
@@ -255,6 +299,20 @@ public sealed class AgentV2VisionTools
             .ToList();
 
         return JsonSerializer.Serialize(new { totalMatched = all.Count, operators = items }, JsonOptions);
+    }
+
+    [Description("按需查询 ClearVision 精选的 7 套工业视觉工程编排范式（涵盖定位跟随防偏移、抗光照分割判定、多特征逻辑融合、AI后处理筛选、异常容错兜底、多目标几何统计与相机/PLC/TCP闭环），帮助跳出单图裸视觉短链，合理运用数据处理与流程控制算子。")]
+    public string GetFlowDesignPatterns(
+        [Description("可选场景关键词或范式 ID，如 'positioning_followup'、'illumination_robust_blob'、'multi_criteria_judgment'、'ai_postprocess_filter'、'fault_tolerant_fallback'、'geometry_and_stats'、'device_closed_loop'，或中文关键词如 '光照 阴影'、'定位 偏移'、'多条件 判定'；留空或 'all' 返回全部 7 套索引")]
+        string? scenario = null)
+    {
+        var labelDetail = string.IsNullOrWhiteSpace(scenario) ? "全部范式索引" : scenario.Trim();
+        Notify(new AgentV2ProgressEvent(
+            "tool_call",
+            $"get_flow_design_patterns(scenario={scenario})",
+            new { tool = "GetFlowDesignPatterns", label = "检索工业视觉编排范式", detail = labelDetail }));
+
+        return JsonSerializer.Serialize(AgentV2FlowDesignPatterns.Query(scenario), JsonOptions);
     }
 
     [Description("查询一个或多个算子的完整输入/输出端口定义、参数（名称、数据类型、默认值、范围、枚举值）及参数生效依赖规则。支持逗号分隔批量查询，例如 'ImageAcquisition, Thresholding, BlobAnalysis' 以节省轮次。")]
@@ -467,14 +525,16 @@ public sealed class AgentV2VisionTools
     private static string FormatCondition(OperatorParameterCondition cond)
         => cond.Value != null ? $"{cond.Parameter} {cond.Comparison} {cond.Value}" : $"{cond.Parameter} {cond.Comparison}";
 
-    [Description("创建或替换当前沙盒流程草稿。建图会经过 ClearVision 的端口类型、重复连线与环路检查，若有错误会精确返回原因。")]
+    [Description("创建或替换当前沙盒流程草稿。建图会经过 ClearVision 的端口类型、重复连线、环路与静态鲁棒性检查；若包含唯一判定节点（如 ResultJudgment）会自动绑定最终判定输出，也可通过 finalDecisionJson 显式绑定。")]
     public string SetFlowDraft(
-        [Description("节点列表 JSON 数组，每项包含 alias(短英文ID), operatorType, name(可选中文名), parameters(可选参数字典)。示例: [{\"alias\":\"acq\",\"operatorType\":\"ImageAcquisition\"},{\"alias\":\"th\",\"operatorType\":\"Thresholding\",\"parameters\":{\"Threshold\":128}},{\"alias\":\"blob\",\"operatorType\":\"BlobAnalysis\"}]")]
+        [Description("节点列表 JSON 数组，每项包含 alias(短英文ID), operatorType, name(可选中文名), parameters(可选参数字典)。示例: [{\"alias\":\"acq\",\"operatorType\":\"ImageAcquisition\"},{\"alias\":\"th\",\"operatorType\":\"Thresholding\",\"parameters\":{\"UseOtsu\":true}},{\"alias\":\"blob\",\"operatorType\":\"BlobAnalysis\"}]")]
         string nodesJson,
         [Description("连线列表 JSON 数组，每项包含 sourceNode(别名), sourcePort(输出端口名), targetNode(别名), targetPort(输入端口名)。示例: [{\"sourceNode\":\"acq\",\"sourcePort\":\"Image\",\"targetNode\":\"th\",\"targetPort\":\"Image\"}]")]
         string connectionsJson,
         [Description("可选流程名称")]
-        string? flowName = null)
+        string? flowName = null,
+        [Description("可选最终判定绑定 JSON 对象（用于正式 OK/NG 判定），如 {\"sourceNode\":\"judge\",\"sourcePort\":\"IsOk\"} 或数值判定 {\"sourceNode\":\"blob\",\"sourcePort\":\"BlobCount\",\"comparator\":\"GreaterThanOrEqual\",\"threshold\":1}；留空且含唯一 ResultJudgment 等判定节点时会自动绑定")]
+        string? finalDecisionJson = null)
     {
         Notify(new AgentV2ProgressEvent(
             "tool_call",
@@ -483,6 +543,7 @@ public sealed class AgentV2VisionTools
 
         List<DraftNodeInput>? nodes;
         List<DraftConnectionInput>? connections;
+        DraftFinalDecisionInput? finalDecision = null;
         try
         {
             var opts = new JsonSerializerOptions
@@ -494,13 +555,17 @@ public sealed class AgentV2VisionTools
             connections = string.IsNullOrWhiteSpace(connectionsJson)
                 ? []
                 : JsonSerializer.Deserialize<List<DraftConnectionInput>>(connectionsJson, opts);
+            if (!string.IsNullOrWhiteSpace(finalDecisionJson))
+            {
+                finalDecision = JsonSerializer.Deserialize<DraftFinalDecisionInput>(finalDecisionJson, opts);
+            }
         }
         catch (Exception ex)
         {
             return JsonSerializer.Serialize(new
             {
                 success = false,
-                errors = new[] { $"JSON 解析失败（请检查字段名，节点仅接受 alias/operatorType/name/parameters，连线仅接受 sourceNode/sourcePort/targetNode/targetPort）: {ex.Message}" }
+                errors = new[] { $"JSON 解析失败（请检查字段名，节点仅接受 alias/operatorType/name/parameters，连线仅接受 sourceNode/sourcePort/targetNode/targetPort，finalDecisionJson 仅接受 sourceNode/sourcePort/trueMeansOk/okValue/ngValue/comparator/threshold/missingDecisionPolicy/clear）: {ex.Message}" }
             }, JsonOptions);
         }
 
@@ -508,7 +573,8 @@ public sealed class AgentV2VisionTools
             nodes ?? [],
             connections ?? [],
             _sessionState,
-            string.IsNullOrWhiteSpace(flowName) ? "AI 视觉检测流程" : flowName.Trim());
+            string.IsNullOrWhiteSpace(flowName) ? "AI 视觉检测流程" : flowName.Trim(),
+            finalDecision);
 
         if (!result.Success || result.Flow == null)
         {
@@ -530,6 +596,7 @@ public sealed class AgentV2VisionTools
         }).ToList();
 
         var effectiveParams = AgentV2FlowDraftBuilder.BuildEffectiveNonDefaultParameters(result.Flow, _sessionState);
+        var decisionSummary = BuildDecisionConfigurationSummary(result.Flow);
 
         Notify(new AgentV2ProgressEvent(
             "flow_draft_updated",
@@ -539,6 +606,7 @@ public sealed class AgentV2VisionTools
                 draftRevision = _sessionState.DraftBuildRevision,
                 operatorCount = result.Flow.Operators.Count,
                 connectionCount = result.Flow.Connections.Count,
+                decisionConfiguration = decisionSummary,
                 nodes = summary,
                 effectiveParameters = effectiveParams,
                 warnings = result.Warnings
@@ -550,15 +618,16 @@ public sealed class AgentV2VisionTools
             draftRevision = _sessionState.DraftBuildRevision,
             operatorCount = result.Flow.Operators.Count,
             connectionCount = result.Flow.Connections.Count,
+            decisionConfiguration = decisionSummary,
             nodes = summary,
             effectiveParameters = effectiveParams,
             warnings = result.Warnings
         }, JsonOptions);
     }
 
-    [Description("在当前已有流程上执行原子化增量拓扑编辑（增删节点、增删连线、批量修改参数），完整保留未改动节点的原始 GUID、坐标、Metadata 与判定配置。当现有流程已包含相机、PLC 或 TCP 等工业设备节点、仅需调整中间视觉算法时，优先使用本工具替代 SetFlowDraft。")]
+    [Description("在当前已有流程上执行原子化增量拓扑编辑（增删节点、增删连线、批量修改参数、更新 finalDecision 最终判定绑定），完整保留未改动节点的原始 GUID、坐标、Metadata 与判定配置。当现有流程已包含相机、PLC 或 TCP 等工业设备节点、仅需调整中间视觉算法或补充数据/判定节点时，优先使用本工具替代 SetFlowDraft。")]
     public string EditFlowTopology(
-        [Description("增量拓扑编辑 JSON 对象，支持字段：addNodes（新增节点数组，同 SetFlowDraft）、removeNodes（待删除节点别名/名称/GUID 数组）、addConnections（新增连线数组）、removeConnections（待移除连线数组）、updateParameters（按节点别名映射的参数字典）。")]
+        [Description("增量拓扑编辑 JSON 对象，支持字段：addNodes、removeNodes、addConnections、removeConnections、updateParameters、finalDecision（可选最终判定绑定对象，含 sourceNode/sourcePort/trueMeansOk/okValue/ngValue/comparator/threshold/clear）。")]
         string operationsJson)
     {
         Notify(new AgentV2ProgressEvent(
@@ -581,7 +650,7 @@ public sealed class AgentV2VisionTools
             return JsonSerializer.Serialize(new
             {
                 success = false,
-                errors = new[] { $"operationsJson 解析失败（仅接受 addNodes/removeNodes/addConnections/removeConnections/updateParameters）: {ex.Message}" }
+                errors = new[] { $"operationsJson 解析失败（仅接受 addNodes/removeNodes/addConnections/removeConnections/updateParameters/finalDecision）: {ex.Message}" }
             }, JsonOptions);
         }
 
@@ -626,6 +695,7 @@ public sealed class AgentV2VisionTools
         }).ToList();
 
         var effectiveParams = AgentV2FlowDraftBuilder.BuildEffectiveNonDefaultParameters(result.Flow, _sessionState);
+        var decisionSummary = BuildDecisionConfigurationSummary(result.Flow);
 
         Notify(new AgentV2ProgressEvent(
             "flow_draft_updated",
@@ -635,6 +705,7 @@ public sealed class AgentV2VisionTools
                 draftRevision = _sessionState.DraftBuildRevision,
                 operatorCount = result.Flow.Operators.Count,
                 connectionCount = result.Flow.Connections.Count,
+                decisionConfiguration = decisionSummary,
                 addedAliases = result.AddedAliases,
                 removedAliases = result.RemovedAliases,
                 nodes = summary,
@@ -648,6 +719,7 @@ public sealed class AgentV2VisionTools
             draftRevision = _sessionState.DraftBuildRevision,
             operatorCount = result.Flow.Operators.Count,
             connectionCount = result.Flow.Connections.Count,
+            decisionConfiguration = decisionSummary,
             addedAliases = result.AddedAliases,
             removedAliases = result.RemovedAliases,
             parameterChanges = result.ParameterChanges.Select(c => new
@@ -1088,25 +1160,174 @@ public sealed class AgentV2VisionTools
         public required string VisualObservationHint { get; init; }
     }
 
-    [Description("把最近一次沙盒执行中任意指定中间节点的输出图（或输入图）发送给你亲自查看，用于排查二值化、滤波、双图差分或形态学环节的效果。")]
+    [Description("对当前流程执行工业级鲁棒性压力测试（静默运行，不污染主试跑历史或视觉上下文）。支持两种模式并可同时使用：1) 由你根据当前视觉任务与产线工况自主设计 scenariosJson 扰动管线（每个场景可串联最多 5 步，自由混合 ClearVision 原生纯图像算子 {\"type\":\"operator\",\"operatorType\":\"ImageRotate\",\"parameters\":{\"Angle\":3}} 与 13 种物理退化原语：brightness_contrast、gamma、lighting_gradient、glare、translate_rotate_scale、perspective、gaussian_blur、motion_blur、gaussian_noise、salt_pepper、occlusion、color_shift、jpeg_compress）；2) 通过 sampleImageIdsJson（如 'all' 或 imageId 数组）在多张真实样本图上批量回归。返回与原图基线的确定性判定翻转/计数变化/测量漂移百分比报告及异常图 imageId。")]
+    public async Task<string> RunRobustnessCheck(
+        [Description("推荐由你结合业务场景自主设计的扰动场景 JSON 数组（上限 8 组）。示例: [{\"name\":\"shadow_dim\",\"description\":\"暗光+斜向阴影\",\"steps\":[{\"type\":\"brightness_contrast\",\"alpha\":0.8,\"beta\":-15},{\"type\":\"lighting_gradient\",\"direction\":\"diagonal\",\"strength\":-0.3}]},{\"name\":\"rot_blur\",\"description\":\"旋转+高斯模糊\",\"steps\":[{\"type\":\"operator\",\"operatorType\":\"ImageRotate\",\"parameters\":{\"Angle\":3}},{\"type\":\"gaussian_blur\",\"kernelSize\":3}]}]。留空且未传 sampleImageIdsJson 时自动按 4 组默认轻度基线压测")]
+        string? scenariosJson = null,
+        [Description("可选：基准样本图 imageId（留空用默认样本图）")]
+        string? sampleImageId = null,
+        [Description("可选：多图批量回归，传 'all' 跑会话全部样本图，或传 JSON 数组如 [\"upload_1\",\"upload_2\"]")]
+        string? sampleImageIdsJson = null,
+        [Description("可选：双图/多图流程的 ImageAcquisition 节点绑定 JSON 对象（同 RunFlowOnImage）")]
+        string? nodeImageBindingsJson = null,
+        [Description("可选：双图/模板匹配流程中指定仅对哪一个 ImageAcquisition 节点（如 'acq_scene' 或 'acq_compare'）施加扰动，保持模板/参考图节点不变")]
+        string? perturbNodeAlias = null,
+        [Description("可选：重点对比输出退化指标的目标节点别名（留空自动选取 FinalDecisionBinding 或末判定/检测节点）")]
+        string? targetNodeRef = null,
+        [Description("可选：前置 PLC/TCP/触发节点的模拟输入 JSON 对象（同 RunFlowOnImage）")]
+        string? mockIoInputsJson = null,
+        CancellationToken cancellationToken = default)
+    {
+        var detail = !string.IsNullOrWhiteSpace(scenariosJson)
+            ? "模型自定义扰动场景"
+            : (!string.IsNullOrWhiteSpace(sampleImageIdsJson) ? "多样本批量回归" : "默认工业扰动基线");
+        Notify(new AgentV2ProgressEvent(
+            "tool_call",
+            $"run_robustness_check(customScenarios={!string.IsNullOrWhiteSpace(scenariosJson)}, multiSample={sampleImageIdsJson})",
+            new { tool = "RunRobustnessCheck", label = "执行工业鲁棒性压测", detail }));
+
+        var flow = _sessionState.CurrentFlow;
+        if (flow == null)
+        {
+            return JsonSerializer.Serialize(new { success = false, error = "当前没有流程草稿，请先调用 SetFlowDraft。" }, JsonOptions);
+        }
+
+        if (!_robustnessEngine.TryParseAndValidateScenarios(scenariosJson, out var customScenarios, out var parseErrors))
+        {
+            return JsonSerializer.Serialize(new { success = false, errors = parseErrors }, JsonOptions);
+        }
+
+        if (!TryResolveImageBindingsAndPrimary(
+                flow,
+                sampleImageId,
+                nodeImageBindingsJson,
+                out var primarySample,
+                out var resolvedBindings,
+                out _,
+                out var bindingError) ||
+            primarySample == null)
+        {
+            return JsonSerializer.Serialize(new { success = false, error = bindingError ?? "样本图解析失败。" }, JsonOptions);
+        }
+
+        if (!TryParseMockIoInputs(mockIoInputsJson, out var mockIoInputs, out var mockError))
+        {
+            return JsonSerializer.Serialize(new { success = false, error = mockError }, JsonOptions);
+        }
+
+        // 解析多图回归样本列表
+        List<AgentV2ImageArtifact>? multiSamples = null;
+        if (!string.IsNullOrWhiteSpace(sampleImageIdsJson))
+        {
+            var trimmedMulti = sampleImageIdsJson.Trim();
+            if (string.Equals(trimmedMulti, "all", StringComparison.OrdinalIgnoreCase))
+            {
+                multiSamples = _sessionState.ListSampleImages()
+                    .Where(img => !string.Equals(img.ImageId, primarySample.ImageId, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (multiSamples.Count == 0)
+                {
+                    multiSamples = [primarySample];
+                }
+            }
+            else
+            {
+                List<string>? ids;
+                try
+                {
+                    ids = JsonSerializer.Deserialize<List<string>>(trimmedMulti);
+                }
+                catch (Exception ex)
+                {
+                    return JsonSerializer.Serialize(new { success = false, error = $"sampleImageIdsJson 解析失败（传 'all' 或 imageId 字符串数组）: {ex.Message}" }, JsonOptions);
+                }
+
+                if (ids == null || ids.Count == 0)
+                {
+                    return JsonSerializer.Serialize(new { success = false, error = "sampleImageIdsJson 不能为空数组。" }, JsonOptions);
+                }
+
+                multiSamples = [];
+                foreach (var id in ids)
+                {
+                    if (!_sessionState.TryResolveSessionSampleImage(id, out var imgArt, out var imgErr) || imgArt == null)
+                    {
+                        return JsonSerializer.Serialize(new { success = false, error = imgErr ?? $"无效的样本图 ID '{id}'。" }, JsonOptions);
+                    }
+                    multiSamples.Add(imgArt);
+                }
+            }
+        }
+
+        var report = await _robustnessEngine.ExecuteAsync(
+            _sessionState,
+            flow,
+            primarySample,
+            resolvedBindings,
+            multiSamples,
+            customScenarios.Count > 0 ? customScenarios : null,
+            perturbNodeAlias,
+            targetNodeRef,
+            mockIoInputs,
+            cancellationToken);
+
+        Notify(new AgentV2ProgressEvent(
+            "robustness_check_completed",
+            report.Success
+                ? $"鲁棒性压测完成：{report.OverallVerdict.ToUpperInvariant()}（通过 {report.PassRate}，对比节点 {report.EvaluationNodeAlias}）"
+                : $"鲁棒性压测失败：{report.Error}",
+            report));
+
+        return JsonSerializer.Serialize(report, JsonOptions);
+    }
+
+    [Description("把沙盒执行中任意指定中间节点的输出图（或 RunRobustnessCheck 返回的指定 imageId 图像）发送给你亲自查看，用于排查二值化、滤波、双图差分、形态学或扰动退化场景的效果。")]
     public string InspectNodeImage(
-        [Description("节点别名（如 'th' 或 'diff'）或节点名称")]
-        string nodeRef,
+        [Description("节点别名（如 'th' 或 'diff'）或节点名称；当显式传 imageId 时可留空")]
+        string? nodeRef = null,
         [Description("可选图像角色：RenderedOverlay、ActualOutput 或 Input，默认优先返回 ActualOutput/RenderedOverlay")]
         string? role = null,
         [Description("可选图像端口/键名（如 'DiffImage'、'BaseImage'、'CompareImage'、'DefectMask'），同一节点多张图时用于精确指定")]
-        string? sourceKey = null)
+        string? sourceKey = null,
+        [Description("可选：直接指定会话中已产出的图像 imageId（例如 RunRobustnessCheck 返回的 outputImageId 或 perturbedInputImageId）")]
+        string? imageId = null)
     {
         var inspectDetail = string.Join(" · ", new[]
         {
-            nodeRef,
+            string.IsNullOrWhiteSpace(imageId) ? null : $"imageId={imageId.Trim()}",
+            string.IsNullOrWhiteSpace(nodeRef) ? null : nodeRef.Trim(),
             string.IsNullOrWhiteSpace(role) ? null : role.Trim(),
             string.IsNullOrWhiteSpace(sourceKey) ? null : sourceKey.Trim()
         }.Where(s => !string.IsNullOrWhiteSpace(s)));
         Notify(new AgentV2ProgressEvent(
             "tool_call",
-            $"inspect_node_image({nodeRef}, role={role}, sourceKey={sourceKey})",
-            new { tool = "InspectNodeImage", label = $"查看中间节点图像 · {nodeRef}", detail = inspectDetail }));
+            $"inspect_node_image(nodeRef={nodeRef}, role={role}, sourceKey={sourceKey}, imageId={imageId})",
+            new { tool = "InspectNodeImage", label = $"查看沙盒图像 · {inspectDetail}", detail = inspectDetail }));
+
+        if (!string.IsNullOrWhiteSpace(imageId))
+        {
+            var trimmedId = imageId.Trim();
+            if (!_sessionState.ImageIndex.TryGetValue(trimmedId, out var directImg) || !File.Exists(directImg.FilePath))
+            {
+                return JsonSerializer.Serialize(new { success = false, error = $"找不到指定的会话图像 imageId='{trimmedId}'。" }, JsonOptions);
+            }
+
+            _sessionState.PendingVisualObservations.Enqueue(directImg);
+            return JsonSerializer.Serialize(new
+            {
+                success = true,
+                queuedImageId = directImg.ImageId,
+                role = directImg.Role.ToString(),
+                nodeAlias = directImg.NodeAlias,
+                sourceKey = directImg.SourceKey,
+                note = "指定图像已加入下一轮视觉观察消息，请查看图像内容。"
+            }, JsonOptions);
+        }
+
+        if (string.IsNullOrWhiteSpace(nodeRef))
+        {
+            return JsonSerializer.Serialize(new { success = false, error = "请提供 nodeRef 或 imageId。" }, JsonOptions);
+        }
 
         var lastRun = _sessionState.RunHistory.LastOrDefault();
         if (lastRun == null)
@@ -1157,6 +1378,218 @@ public sealed class AgentV2VisionTools
             sourceKey = picked.SourceKey,
             note = "图像已加入下一轮视觉观察消息，请查看图像内容。"
         }, JsonOptions);
+    }
+
+    private object? BuildDecisionConfigurationSummary(OperatorFlow flow)
+    {
+        if (flow.DecisionConfiguration?.FinalDecisionBinding is not { } finalBinding)
+        {
+            return null;
+        }
+
+        var sourceOp = flow.Operators.FirstOrDefault(o => o.Id == finalBinding.SourceOperatorId);
+        string? resolvedPort = null;
+        if (finalBinding.SourceOutputPortId.HasValue && sourceOp != null)
+        {
+            resolvedPort = sourceOp.OutputPorts.FirstOrDefault(p => p.Id == finalBinding.SourceOutputPortId.Value)?.Name;
+        }
+        resolvedPort ??= finalBinding.SourceOutputName?.Trim();
+
+        return new
+        {
+            sourceNode = finalBinding.SourceOperatorId != Guid.Empty ? _sessionState.GetNodeAlias(finalBinding.SourceOperatorId) : null,
+            sourcePort = resolvedPort,
+            rule = finalBinding.Rule.ToString(),
+            trueMeansOk = finalBinding.Rule == ClearVision.Product.Core.Decisions.DecisionInterpretationRule.Boolean ? (bool?)finalBinding.TrueMeansOk : null,
+            comparator = finalBinding.Comparator?.ToString(),
+            threshold = finalBinding.Threshold,
+            missingDecisionPolicy = flow.DecisionConfiguration.MissingDecisionPolicy.ToString()
+        };
+    }
+
+    private bool TryResolveImageBindingsAndPrimary(
+        OperatorFlow flow,
+        string? sampleImageId,
+        string? nodeImageBindingsJson,
+        out AgentV2ImageArtifact? sampleArtifact,
+        out List<AgentV2NodeImageBinding> resolvedBindings,
+        out Dictionary<string, string> bindingSummaryByTarget,
+        out string? error)
+    {
+        sampleArtifact = null;
+        resolvedBindings = [];
+        bindingSummaryByTarget = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        error = null;
+
+        var boundAcquisitionNodeIds = new HashSet<Guid>();
+        var boundPortsByNode = new Dictionary<Guid, HashSet<string>>();
+
+        if (!string.IsNullOrWhiteSpace(nodeImageBindingsJson))
+        {
+            Dictionary<string, string>? rawBindings;
+            try
+            {
+                rawBindings = JsonSerializer.Deserialize<Dictionary<string, string>>(nodeImageBindingsJson);
+            }
+            catch (Exception ex)
+            {
+                error = $"nodeImageBindingsJson 解析失败（应为 JSON 对象，如 {{\"acq_base\":\"upload_xxx\",\"acq_compare\":\"upload_yyy\"}}）: {ex.Message}";
+                return false;
+            }
+
+            if (rawBindings == null || rawBindings.Count == 0)
+            {
+                error = "nodeImageBindingsJson 不能为空对象。";
+                return false;
+            }
+
+            foreach (var (rawTarget, rawImageId) in rawBindings)
+            {
+                var target = (rawTarget ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(target))
+                {
+                    error = "nodeImageBindingsJson 包含空的节点键名。";
+                    return false;
+                }
+
+                Guid targetNodeId;
+                var portName = "Image";
+                if (_sessionState.TryResolveNodeId(target, out var directNodeId))
+                {
+                    targetNodeId = directNodeId;
+                }
+                else
+                {
+                    var dotIdx = target.LastIndexOf('.');
+                    if (dotIdx <= 0 || dotIdx >= target.Length - 1)
+                    {
+                        var availableNodes = string.Join(", ", flow.Operators.Select(o => _sessionState.GetNodeAlias(o.Id)));
+                        error = $"nodeImageBindingsJson 找不到目标节点 '{target}'，当前流程可用节点别名: [{availableNodes}]。";
+                        return false;
+                    }
+
+                    var nodePart = target[..dotIdx].Trim();
+                    var portPart = target[(dotIdx + 1)..].Trim();
+                    if (!_sessionState.TryResolveNodeId(nodePart, out targetNodeId))
+                    {
+                        var availableNodes = string.Join(", ", flow.Operators.Select(o => _sessionState.GetNodeAlias(o.Id)));
+                        error = $"nodeImageBindingsJson 找不到目标节点 '{nodePart}'（来自 '{target}'），当前流程可用节点别名: [{availableNodes}]。";
+                        return false;
+                    }
+
+                    portName = portPart;
+                }
+
+                var targetOp = flow.Operators.FirstOrDefault(o => o.Id == targetNodeId);
+                if (targetOp == null)
+                {
+                    error = $"找不到目标节点 '{target}'。";
+                    return false;
+                }
+
+                var resolvedTargetType = OperatorTypeAliasResolver.Resolve(targetOp.Type);
+                if (resolvedTargetType != OperatorType.ImageAcquisition)
+                {
+                    var nodeAlias = _sessionState.GetNodeAlias(targetOp.Id);
+                    error = $"节点 '{nodeAlias}' ({targetOp.Type}) 不是 ImageAcquisition 采集节点，不支持直接绑定样本图。";
+                    return false;
+                }
+
+                if (!string.Equals(portName, "Image", StringComparison.OrdinalIgnoreCase))
+                {
+                    error = $"图像采集节点 '{_sessionState.GetNodeAlias(targetOp.Id)}' 仅支持绑定到节点别名或 Image 端口，不支持端口 '{portName}'。";
+                    return false;
+                }
+
+                portName = "Image";
+                boundAcquisitionNodeIds.Add(targetOp.Id);
+
+                if (!_sessionState.TryResolveSessionSampleImage(rawImageId, out var boundArtifact, out var bindErr) ||
+                    boundArtifact == null)
+                {
+                    error = $"节点 '{target}' 绑定样本图失败: {bindErr ?? "无效的样本图 ID。"}";
+                    return false;
+                }
+
+                resolvedBindings.Add(new AgentV2NodeImageBinding(targetOp.Id, portName, boundArtifact.ImageId, boundArtifact.FilePath));
+                if (!boundPortsByNode.TryGetValue(targetOp.Id, out var portSet))
+                {
+                    portSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    boundPortsByNode[targetOp.Id] = portSet;
+                }
+                portSet.Add(portName);
+                bindingSummaryByTarget[_sessionState.GetNodeAlias(targetOp.Id)] = boundArtifact.ImageId;
+            }
+        }
+
+        var enabledAcqOps = flow.Operators
+            .Where(o => o.IsEnabled && OperatorTypeAliasResolver.Resolve(o.Type) == OperatorType.ImageAcquisition)
+            .ToList();
+        if (enabledAcqOps.Count >= 2)
+        {
+            var unboundAcqAliases = enabledAcqOps
+                .Where(o => !boundAcquisitionNodeIds.Contains(o.Id))
+                .Select(o => _sessionState.GetNodeAlias(o.Id))
+                .ToList();
+            if (unboundAcqAliases.Count > 0)
+            {
+                var allAcqAliases = enabledAcqOps.Select(o => _sessionState.GetNodeAlias(o.Id)).ToList();
+                error = $"当前流程包含 {enabledAcqOps.Count} 个启用的 ImageAcquisition 节点 ([{string.Join(", ", allAcqAliases)}])，其中 [{string.Join(", ", unboundAcqAliases)}] 未通过 nodeImageBindingsJson 绑定样本图。";
+                return false;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(sampleImageId) || resolvedBindings.Count == 0)
+        {
+            if (!_sessionState.TryResolveSessionSampleImage(sampleImageId, out sampleArtifact, out var resolveError) ||
+                sampleArtifact == null)
+            {
+                error = resolveError ?? "无效的样本图 ID。";
+                return false;
+            }
+        }
+        else
+        {
+            var primaryBinding = resolvedBindings[0];
+            _sessionState.TryResolveSessionSampleImage(primaryBinding.SampleImageId, out sampleArtifact, out _);
+        }
+
+        return sampleArtifact != null;
+    }
+
+    private static bool TryParseMockIoInputs(
+        string? mockIoInputsJson,
+        out Dictionary<string, JsonElement>? mockIoInputs,
+        out string? error)
+    {
+        mockIoInputs = null;
+        error = null;
+        if (string.IsNullOrWhiteSpace(mockIoInputsJson))
+        {
+            return true;
+        }
+
+        try
+        {
+            using var mockDoc = JsonDocument.Parse(mockIoInputsJson);
+            if (mockDoc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                error = "mockIoInputsJson 必须为 JSON 对象，例如 {\"plc_trig\":1,\"tcp_in\":\"START\"}。";
+                return false;
+            }
+
+            mockIoInputs = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+            foreach (var prop in mockDoc.RootElement.EnumerateObject())
+            {
+                mockIoInputs[prop.Name] = prop.Value.Clone();
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = $"mockIoInputsJson 解析失败（应为 JSON 对象，如 {{\"plc_trig\":1,\"tcp_in\":\"START\"}}）: {ex.Message}";
+            return false;
+        }
     }
 
     private static int ScoreMetadata(OperatorMetadata meta, string[] terms)

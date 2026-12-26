@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using ClearVision.Product.Core.Decisions;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
@@ -65,7 +66,8 @@ public sealed partial class AgentV2FlowDraftBuilder
         IReadOnlyList<DraftNodeInput> nodes,
         IReadOnlyList<DraftConnectionInput> connections,
         AgentV2SessionState sessionState,
-        string flowName = "AI 视觉检测流程")
+        string flowName = "AI 视觉检测流程",
+        DraftFinalDecisionInput? finalDecision = null)
     {
         var errors = new List<string>();
         var warnings = new List<string>();
@@ -211,12 +213,19 @@ public sealed partial class AgentV2FlowDraftBuilder
         }
 
         var aliasByNodeId = aliasToOp.ToDictionary(kv => kv.Value.Id, kv => kv.Key);
+        ApplyOrAutoBindDecisionConfiguration(flow, aliasToOp.ToDictionary(kv => kv.Key, kv => kv.Value.Id, StringComparer.OrdinalIgnoreCase), aliasByNodeId, finalDecision, errors, warnings);
+        if (errors.Count > 0)
+        {
+            return new DraftBuildResult(false, null, errors, warnings);
+        }
+
         RunFlowLint(flow, aliasByNodeId, errors, warnings, blockOnStructuralErrors: true);
         if (errors.Count > 0)
         {
             return new DraftBuildResult(false, null, errors, warnings);
         }
 
+        AppendRobustnessWarnings(flow, aliasByNodeId, warnings);
         AutoLayoutFlow(flow);
         AppendResetParameterWarnings(priorNonDefaultSnapshot, aliasToOp, warnings);
 
@@ -345,9 +354,16 @@ public sealed partial class AgentV2FlowDraftBuilder
         }
 
         RunFlowLint(sessionState.CurrentFlow, sessionState.NodeIdToAlias, errors, warnings, blockOnStructuralErrors: false);
+        AppendRobustnessWarnings(sessionState.CurrentFlow, sessionState.NodeIdToAlias, warnings);
 
         return (true, changes, errors, warnings);
     }
+
+    internal List<(Parameter Param, object ConvertedValue)> ValidateOperatorParametersForPerturbation(
+        Operator op,
+        Dictionary<string, JsonElement> parameters,
+        List<string> errors)
+        => ValidateAndConvertParameters(op, op.Type.ToString(), parameters, errors);
 
     public static List<AgentV2EffectiveParameterItem> BuildEffectiveNonDefaultParameters(
         OperatorFlow? flow,
@@ -1048,5 +1064,423 @@ public sealed partial class AgentV2FlowDraftBuilder
 
         binding.SourceOperatorId = rebuiltSourceOp.Id;
         return cloned;
+    }
+
+    private static readonly HashSet<OperatorType> IlluminationPreprocessorTypes =
+    [
+        OperatorType.ShadingCorrection,
+        OperatorType.ClaheEnhancement,
+        OperatorType.HistogramEqualization,
+        OperatorType.ImageNormalize
+    ];
+
+    private static readonly HashSet<OperatorType> PositioningOrFollowupTypes =
+    [
+        OperatorType.TemplateMatching,
+        OperatorType.ShapeMatching,
+        OperatorType.GradientShapeMatch,
+        OperatorType.PyramidShapeMatch,
+        OperatorType.PlanarMatching,
+        OperatorType.OrbFeatureMatch,
+        OperatorType.AkazeFeatureMatch,
+        OperatorType.LocalDeformableMatching,
+        OperatorType.RoiTransform,
+        OperatorType.PositionCorrection,
+        OperatorType.AffineTransform,
+        OperatorType.PerspectiveTransform,
+        OperatorType.PointAlignment
+    ];
+
+    private static readonly HashSet<OperatorType> AnalyticalVisionTypes =
+    [
+        OperatorType.BlobAnalysis,
+        OperatorType.SurfaceDefectDetection,
+        OperatorType.EdgePairDefect,
+        OperatorType.DeepLearning,
+        OperatorType.AnomalyDetection,
+        OperatorType.VariationModel,
+        OperatorType.ColorAnomaly,
+        OperatorType.CircleMeasurement,
+        OperatorType.LineMeasurement,
+        OperatorType.AngleMeasurement,
+        OperatorType.ContourMeasurement,
+        OperatorType.WidthMeasurement,
+        OperatorType.GapMeasurement,
+        OperatorType.CaliperTool,
+        OperatorType.Measurement,
+        OperatorType.GeoMeasurement,
+        OperatorType.LineLineDistance,
+        OperatorType.PointLineDistance,
+        OperatorType.ColorMeasurement,
+        OperatorType.ColorDetection,
+        OperatorType.CodeRecognition,
+        OperatorType.OcrRecognition,
+        OperatorType.ImageDiff
+    ];
+
+    private static readonly HashSet<OperatorType> DecisionOrControlTypes =
+    [
+        OperatorType.ResultJudgment,
+        OperatorType.Comparator,
+        OperatorType.LogicGate,
+        OperatorType.ConditionalBranch,
+        OperatorType.DetectionSequenceJudge,
+        OperatorType.DualModalVoting,
+        OperatorType.GeometricTolerance,
+        OperatorType.TryCatch
+    ];
+
+    private static readonly (OperatorType Type, string DefaultPort)[] AutoBindDecisionPriority =
+    [
+        (OperatorType.ResultJudgment, "IsOk"),
+        (OperatorType.DualModalVoting, "IsOk"),
+        (OperatorType.DetectionSequenceJudge, "IsMatch"),
+        (OperatorType.GeometricTolerance, "Accepted")
+    ];
+
+    private static void AppendRobustnessWarnings(
+        OperatorFlow flow,
+        IReadOnlyDictionary<Guid, string> nodeIdToAlias,
+        List<string> warnings)
+    {
+        var enabledOps = flow.Operators.Where(o => o.IsEnabled).ToList();
+        if (enabledOps.Count == 0)
+        {
+            return;
+        }
+
+        var opById = enabledOps.ToDictionary(o => o.Id);
+        var incomingByTarget = flow.Connections
+            .GroupBy(c => c.TargetOperatorId)
+            .ToDictionary(g => g.Key, g => g.Select(c => c.SourceOperatorId).Distinct().ToList());
+
+        var hasAnyPositioningInFlow = enabledOps.Any(o =>
+            PositioningOrFollowupTypes.Contains(OperatorTypeAliasResolver.Resolve(o.Type)));
+
+        foreach (var op in enabledOps)
+        {
+            var resolvedType = OperatorTypeAliasResolver.Resolve(op.Type);
+            var alias = nodeIdToAlias.TryGetValue(op.Id, out var a) ? a : op.Name;
+
+            // ROBUST_001: 固定手动阈值且上游缺少光照/对比度预处理
+            if (resolvedType == OperatorType.Thresholding && !ReadBoolParameter(op, "UseOtsu", defaultValue: false))
+            {
+                var upstreamTypes = CollectUpstreamTypes(op.Id, opById, incomingByTarget);
+                if (!upstreamTypes.Overlaps(IlluminationPreprocessorTypes))
+                {
+                    AddWarningUnique(warnings,
+                        $"[ROBUST_001] [{alias}] 当前使用手动固定阈值（Thresholding, UseOtsu=false）且上游无光照校正/增强算子，产线光照波动时易失稳（建议：评估开启 UseOtsu=true、改用 AdaptiveThreshold 或前置 ShadingCorrection/ClaheEnhancement，并用 RunRobustnessCheck 验证光照鲁棒性）。");
+                }
+            }
+
+            // ROBUST_002: 固定坐标裁剪/ROI 且上游未接入定位跟随
+            if (resolvedType is OperatorType.ImageCrop or OperatorType.RoiManager && !hasAnyPositioningInFlow)
+            {
+                var upstreamTypes = CollectUpstreamTypes(op.Id, opById, incomingByTarget);
+                if (!upstreamTypes.Overlaps(PositioningOrFollowupTypes))
+                {
+                    AddWarningUnique(warnings,
+                        $"[ROBUST_002] [{alias}] 使用固定坐标区域裁剪（{resolvedType}）且上游未接入定位跟随，来料发生平移/旋转偏移时可能切偏目标（建议：若无机械硬定位，建议前置模板/形状匹配 + RoiTransform/PositionCorrection，并用 RunRobustnessCheck 压测位姿偏移）。");
+                }
+            }
+        }
+
+        // ROBUST_003: 含视觉分析/检测/测量算子但缺少任何判定或控制收口
+        var hasAnalytical = enabledOps.Any(o => AnalyticalVisionTypes.Contains(OperatorTypeAliasResolver.Resolve(o.Type)));
+        var hasDecisionOrControl = enabledOps.Any(o => DecisionOrControlTypes.Contains(OperatorTypeAliasResolver.Resolve(o.Type)));
+        if (hasAnalytical && !hasDecisionOrControl)
+        {
+            AddWarningUnique(warnings,
+                "[ROBUST_003] 当前流程仅输出视觉特征/测量原始值，尚未接入判定或流程控制算子（建议：按需补充 Comparator / LogicGate / ResultJudgment / ConditionalBranch 并绑定最终判定输出，形成可直接上线运行的 OK/NG 判定闭环）。");
+        }
+    }
+
+    private static void ApplyOrAutoBindDecisionConfiguration(
+        OperatorFlow flow,
+        IReadOnlyDictionary<string, Guid> aliasToId,
+        IReadOnlyDictionary<Guid, string> idToAlias,
+        DraftFinalDecisionInput? explicitInput,
+        List<string> errors,
+        List<string> warnings)
+    {
+        if (explicitInput != null)
+        {
+            if (explicitInput.Clear)
+            {
+                flow.DecisionConfiguration = null;
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(explicitInput.SourceNode))
+            {
+                errors.Add("finalDecision 缺少 sourceNode（节点别名、名称或 GUID）。");
+                return;
+            }
+
+            if (!TryResolveWorkingOperator(flow, aliasToId, explicitInput.SourceNode, out var sourceOp, out var resolveErr))
+            {
+                errors.Add($"finalDecision.sourceNode 解析失败: {resolveErr}");
+                return;
+            }
+
+            if (!sourceOp.IsEnabled)
+            {
+                errors.Add($"finalDecision 指向的节点 '{idToAlias[sourceOp.Id]}' 已被禁用，无法作为最终判定来源。");
+                return;
+            }
+
+            Port? port;
+            if (!string.IsNullOrWhiteSpace(explicitInput.SourcePort))
+            {
+                port = sourceOp.OutputPorts.FirstOrDefault(
+                    p => string.Equals(p.Name, explicitInput.SourcePort.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (port == null)
+                {
+                    var validPorts = string.Join(", ", sourceOp.OutputPorts.Select(p => $"{p.Name}({p.DataType})"));
+                    errors.Add($"finalDecision.sourcePort '{explicitInput.SourcePort}' 在节点 '{idToAlias[sourceOp.Id]}' 上不存在，可用输出端口: [{validPorts}]。");
+                    return;
+                }
+            }
+            else
+            {
+                port = ResolveDefaultDecisionPort(sourceOp);
+                if (port == null)
+                {
+                    errors.Add($"节点 '{idToAlias[sourceOp.Id]}' ({sourceOp.Type}) 没有可自动推断的默认判定输出端口，请显式指定 finalDecision.sourcePort。");
+                    return;
+                }
+            }
+
+            if (!FinalDecisionConfigurationCatalog.TryGetEligibleOutput(sourceOp, port, out var candidate) || candidate == null)
+            {
+                var eligibleOnNode = sourceOp.OutputPorts
+                    .Where(p => FinalDecisionConfigurationCatalog.TryGetEligibleOutput(sourceOp, p, out _))
+                    .Select(p => p.Name)
+                    .ToList();
+                var hint = eligibleOnNode.Count > 0
+                    ? $"该节点支持的判定输出端口: [{string.Join(", ", eligibleOnNode)}]"
+                    : "该算子不具备正式判定输出契约，请在其下游衔接 ResultJudgment 或 Comparator";
+                errors.Add($"finalDecision 输出 '{idToAlias[sourceOp.Id]}.{port.Name}' 不是合法的最终判定源（{hint}）。");
+                return;
+            }
+
+            DecisionComparator? parsedComparator = null;
+            if (!string.IsNullOrWhiteSpace(explicitInput.Comparator))
+            {
+                if (!TryParseDecisionComparator(explicitInput.Comparator, out var cmp))
+                {
+                    errors.Add($"finalDecision.comparator '{explicitInput.Comparator}' 无效，可选值: Equal, NotEqual, GreaterThan, GreaterThanOrEqual, LessThan, LessThanOrEqual。");
+                    return;
+                }
+                parsedComparator = cmp;
+            }
+
+            var missingPolicy = flow.DecisionConfiguration?.MissingDecisionPolicy ?? MissingDecisionPolicy.Undetermined;
+            if (!string.IsNullOrWhiteSpace(explicitInput.MissingDecisionPolicy))
+            {
+                if (!Enum.TryParse<MissingDecisionPolicy>(explicitInput.MissingDecisionPolicy.Trim(), ignoreCase: true, out var parsedPolicy))
+                {
+                    errors.Add($"finalDecision.missingDecisionPolicy '{explicitInput.MissingDecisionPolicy}' 无效，可选值: Undetermined, NotApplicable, Invalid。");
+                    return;
+                }
+                missingPolicy = parsedPolicy;
+            }
+
+            var binding = new FinalDecisionBinding
+            {
+                SourceOperatorId = sourceOp.Id,
+                SourceOutputPortId = port.Id,
+                SourceOutputName = port.Name,
+                DataType = candidate.DataType,
+                Rule = candidate.Rule,
+                TrueMeansOk = explicitInput.TrueMeansOk ?? candidate.DefaultTrueMeansOk ?? true,
+                OkValue = string.IsNullOrWhiteSpace(explicitInput.OkValue) ? candidate.DefaultOkValue : explicitInput.OkValue.Trim(),
+                NgValue = string.IsNullOrWhiteSpace(explicitInput.NgValue) ? candidate.DefaultNgValue : explicitInput.NgValue.Trim(),
+                Comparator = parsedComparator,
+                Threshold = explicitInput.Threshold
+            };
+
+            var previousConfig = flow.DecisionConfiguration;
+            flow.DecisionConfiguration = new DecisionConfiguration
+            {
+                FinalDecisionBinding = binding,
+                MissingDecisionPolicy = missingPolicy
+            };
+
+            var validationIssues = FinalDecisionResolver.Validate(flow);
+            if (validationIssues.Count > 0)
+            {
+                flow.DecisionConfiguration = previousConfig;
+                foreach (var issue in validationIssues)
+                {
+                    errors.Add($"finalDecision 校验失败 [{issue.Code}]: {issue.Message}");
+                }
+            }
+            return;
+        }
+
+        // 未显式指定时：若已有合法 FinalDecisionBinding 则保留；否则自动绑定唯一的高语义判定节点
+        if (flow.DecisionConfiguration?.FinalDecisionBinding != null &&
+            FinalDecisionResolver.Validate(flow).Count == 0)
+        {
+            return;
+        }
+
+        foreach (var (priorityType, defaultPortName) in AutoBindDecisionPriority)
+        {
+            var matchedOps = flow.Operators
+                .Where(o => o.IsEnabled && OperatorTypeAliasResolver.Resolve(o.Type) == priorityType)
+                .ToList();
+            if (matchedOps.Count != 1)
+            {
+                continue;
+            }
+
+            var op = matchedOps[0];
+            var port = op.OutputPorts.FirstOrDefault(p => string.Equals(p.Name, defaultPortName, StringComparison.OrdinalIgnoreCase));
+            if (port == null || !FinalDecisionConfigurationCatalog.TryGetEligibleOutput(op, port, out var candidate) || candidate == null)
+            {
+                continue;
+            }
+
+            var autoConfig = new DecisionConfiguration
+            {
+                MissingDecisionPolicy = flow.DecisionConfiguration?.MissingDecisionPolicy ?? MissingDecisionPolicy.Undetermined,
+                FinalDecisionBinding = new FinalDecisionBinding
+                {
+                    SourceOperatorId = op.Id,
+                    SourceOutputPortId = port.Id,
+                    SourceOutputName = port.Name,
+                    DataType = candidate.DataType,
+                    Rule = candidate.Rule,
+                    TrueMeansOk = candidate.DefaultTrueMeansOk ?? true,
+                    OkValue = candidate.DefaultOkValue,
+                    NgValue = candidate.DefaultNgValue
+                }
+            };
+
+            var prev = flow.DecisionConfiguration;
+            flow.DecisionConfiguration = autoConfig;
+            if (FinalDecisionResolver.Validate(flow).Count != 0)
+            {
+                flow.DecisionConfiguration = prev;
+            }
+            else
+            {
+                var alias = idToAlias.TryGetValue(op.Id, out var a) ? a : op.Name;
+                AddWarningUnique(warnings, $"已自动将唯一判定节点 '{alias}.{port.Name}' 绑定为流程最终判定输出（FinalDecisionBinding），可直接进入「检测」页执行。");
+            }
+            return;
+        }
+    }
+
+    private static Port? ResolveDefaultDecisionPort(Operator op)
+    {
+        var resolved = OperatorTypeAliasResolver.Resolve(op.Type);
+        var preferredPortName = resolved switch
+        {
+            OperatorType.ResultJudgment => "IsOk",
+            OperatorType.DualModalVoting => "IsOk",
+            OperatorType.DetectionSequenceJudge => "IsMatch",
+            OperatorType.GeometricTolerance => "Accepted",
+            OperatorType.Comparator => "Result",
+            OperatorType.AnomalyDetection or OperatorType.VariationModel or OperatorType.ColorAnomaly => "IsAnomaly",
+            OperatorType.SharpnessEvaluation => "IsSharp",
+            OperatorType.Statistics => "IsCapable",
+            _ => null
+        };
+
+        if (preferredPortName != null)
+        {
+            var matched = op.OutputPorts.FirstOrDefault(p => string.Equals(p.Name, preferredPortName, StringComparison.OrdinalIgnoreCase));
+            if (matched != null) return matched;
+        }
+
+        return op.OutputPorts.FirstOrDefault(p => FinalDecisionConfigurationCatalog.TryGetEligibleOutput(op, p, out _));
+    }
+
+    private static bool TryParseDecisionComparator(string raw, out DecisionComparator comparator)
+    {
+        var normalized = raw.Trim();
+        switch (normalized)
+        {
+            case "==" or "=":
+                comparator = DecisionComparator.Equal;
+                return true;
+            case "!=" or "<>":
+                comparator = DecisionComparator.NotEqual;
+                return true;
+            case ">":
+                comparator = DecisionComparator.GreaterThan;
+                return true;
+            case ">=":
+                comparator = DecisionComparator.GreaterThanOrEqual;
+                return true;
+            case "<":
+                comparator = DecisionComparator.LessThan;
+                return true;
+            case "<=":
+                comparator = DecisionComparator.LessThanOrEqual;
+                return true;
+            default:
+                return Enum.TryParse(normalized, ignoreCase: true, out comparator);
+        }
+    }
+
+    private static HashSet<OperatorType> CollectUpstreamTypes(
+        Guid startOpId,
+        Dictionary<Guid, Operator> opById,
+        Dictionary<Guid, List<Guid>> incomingByTarget)
+    {
+        var visited = new HashSet<Guid> { startOpId };
+        var queue = new Queue<Guid>();
+        queue.Enqueue(startOpId);
+        var types = new HashSet<OperatorType>();
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            if (!incomingByTarget.TryGetValue(current, out var sources))
+            {
+                continue;
+            }
+
+            foreach (var srcId in sources)
+            {
+                if (!visited.Add(srcId))
+                {
+                    continue;
+                }
+
+                if (opById.TryGetValue(srcId, out var srcOp))
+                {
+                    types.Add(OperatorTypeAliasResolver.Resolve(srcOp.Type));
+                    queue.Enqueue(srcId);
+                }
+            }
+        }
+
+        return types;
+    }
+
+    private static bool ReadBoolParameter(Operator op, string paramName, bool defaultValue)
+    {
+        var raw = op.Parameters.FirstOrDefault(p => string.Equals(p.Name, paramName, StringComparison.OrdinalIgnoreCase))?.GetValue();
+        return raw switch
+        {
+            bool b => b,
+            JsonElement { ValueKind: JsonValueKind.True } => true,
+            JsonElement { ValueKind: JsonValueKind.False } => false,
+            string s when bool.TryParse(s.Trim(), out var parsed) => parsed,
+            _ => defaultValue
+        };
+    }
+
+    private static void AddWarningUnique(List<string> warnings, string message)
+    {
+        if (!warnings.Contains(message, StringComparer.Ordinal))
+        {
+            warnings.Add(message);
+        }
     }
 }

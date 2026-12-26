@@ -226,17 +226,19 @@ public sealed class AgentV2DeviceAndTopologyTests
             using var cameraScope = cameraManager;
 
             var aiTools = tools.CreateAITools();
-            aiTools.Should().HaveCount(9);
+            aiTools.Should().HaveCount(11);
             aiTools.Select(t => t.Name).Should().Contain(
             [
                 "SearchOperators",
                 "GetOperatorSpec",
+                "GetFlowDesignPatterns",
                 "ListConfiguredDevices",
                 "GetCurrentFlow",
                 "SetFlowDraft",
                 "EditFlowTopology",
                 "PatchNodeParameters",
                 "RunFlowOnImage",
+                "RunRobustnessCheck",
                 "InspectNodeImage"
             ]);
 

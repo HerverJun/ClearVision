@@ -5,6 +5,7 @@ using System.Text.Json;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Operators;
@@ -96,6 +97,8 @@ public sealed class AgentV2SandboxRunner
     private readonly AgentV2CommunicationDryRunner _dryRunner;
     private readonly Dictionary<OperatorType, IOperatorExecutor> _executorsByType;
 
+    internal IFlowExecutionService ExecutionService => _executionService;
+
     public AgentV2SandboxRunner(
         IFlowExecutionService executionService,
         IExecutionResourceProfileResolver? profileResolver = null,
@@ -148,7 +151,8 @@ public sealed class AgentV2SandboxRunner
         bool enqueueVisualObservation = true,
         CancellationToken cancellationToken = default,
         IReadOnlyDictionary<string, JsonElement>? mockIoInputs = null,
-        bool liveTestVirtualDevices = false)
+        bool liveTestVirtualDevices = false,
+        bool recordInSessionHistory = true)
     {
         var runIndex = sessionState.NextRunIndex();
         var activeBindings = nodeImageBindings ?? [];
@@ -221,6 +225,8 @@ public sealed class AgentV2SandboxRunner
             .ToDictionary(g => g.Key, g => g.ToList());
 
         // 2. 深拷贝流程并净化副作用（不污染原草稿；被接管的通讯/触发节点交由阶段 A/C 执行，不再计入 skippedSideEffectNodes）
+        //    注意：FlowExecutionService 对 SandboxDraft 已开启独立 AsyncLocal VariableContextScope，
+        //    因此 Run 作用域的 VariableWrite/VariableIncrement 与 CycleCounter 可在内存态安全执行，仅屏蔽 Project 作用域全局变量写入。
         var clonedFlow = ExecutionFlowIdentity.CloneFlow(flow);
         var skippedSideEffectNodes = new List<string>();
         const ExecutionSideEffect SandboxBlockedCapabilities =
@@ -229,8 +235,7 @@ public sealed class AgentV2SandboxRunner
             ExecutionSideEffect.NetworkWrite |
             ExecutionSideEffect.DeviceRead |
             ExecutionSideEffect.DeviceWrite |
-            ExecutionSideEffect.FileRead |
-            ExecutionSideEffect.StateWrite;
+            ExecutionSideEffect.FileRead;
 
         foreach (var op in clonedFlow.Operators)
         {
@@ -275,12 +280,26 @@ public sealed class AgentV2SandboxRunner
                     continue;
                 }
 
-                List<(Operator SubOp, ExecutionSideEffect Blocked)> nestedBlocked;
+                List<string> nestedBlocked;
                 try
                 {
                     nestedBlocked = NestedExecutionFlowCatalog.EnumerateEnabledOperators(subGraph)
-                        .Select(subOp => (SubOp: subOp, Blocked: ExecutionSideEffectCatalog.GetCapabilities(subOp) & SandboxBlockedCapabilities))
-                        .Where(item => item.Blocked != ExecutionSideEffect.None)
+                        .Select(subOp =>
+                        {
+                            var b = ExecutionSideEffectCatalog.GetCapabilities(subOp) & SandboxBlockedCapabilities;
+                            if (b != ExecutionSideEffect.None)
+                            {
+                                return $"{subOp.Type}:{b}";
+                            }
+                            if (IsBlockedProjectScopeStateWrite(subOp))
+                            {
+                                return $"{subOp.Type}:ProjectScopeStateWrite";
+                            }
+                            return null;
+                        })
+                        .Where(item => item != null)
+                        .Cast<string>()
+                        .Distinct()
                         .ToList();
                 }
                 catch (InvalidOperationException)
@@ -292,9 +311,16 @@ public sealed class AgentV2SandboxRunner
                 if (nestedBlocked.Count > 0)
                 {
                     op.Disable();
-                    var detail = string.Join(",", nestedBlocked.Select(item => $"{item.SubOp.Type}:{item.Blocked}").Distinct());
+                    var detail = string.Join(",", nestedBlocked);
                     skippedSideEffectNodes.Add($"{sessionState.GetNodeAlias(op.Id)}(ForEach->[{detail}])");
                 }
+                continue;
+            }
+
+            if (IsBlockedProjectScopeStateWrite(op))
+            {
+                op.Disable();
+                skippedSideEffectNodes.Add($"{sessionState.GetNodeAlias(op.Id)}({op.Type}:ProjectScopeStateWrite)");
                 continue;
             }
 
@@ -502,7 +528,10 @@ public sealed class AgentV2SandboxRunner
                                 [],
                                 recordedNodeSampleIds.Count > 0 ? recordedNodeSampleIds : null,
                                 communicationSimulations);
-                            sessionState.RecordRun(failedRecord);
+                            if (recordInSessionHistory)
+                            {
+                                sessionState.RecordRun(failedRecord);
+                            }
                             return failedRecord;
                         }
 
@@ -632,6 +661,19 @@ public sealed class AgentV2SandboxRunner
                 runMode: ExecutionRunMode.Debug,
                 sessionId: debugOptions.DebugSessionId);
 
+            var hasStateWrite = NestedExecutionFlowCatalog.EnumerateEnabledOperators(waveFlow).Any(op =>
+                ExecutionSideEffectCatalog.GetCapabilities(op).HasFlag(ExecutionSideEffect.StateWrite));
+            using var isolatedPreviewSession = hasStateWrite
+                ? new ProjectVariableSession(new ProjectGlobalVariableSchema())
+                : null;
+            var previewVariableContext = isolatedPreviewSession != null
+                ? new ProjectVariableExecutionContext(
+                    isolatedPreviewSession,
+                    ProjectVariableBindingIndex.Build(new ProjectGlobalVariableSchema()),
+                    snapshot.RunId,
+                    isPreview: true)
+                : null;
+
             FlowDebugExecutionResult waveDebugResult;
             try
             {
@@ -639,6 +681,7 @@ public sealed class AgentV2SandboxRunner
                     snapshot,
                     debugOptions,
                     inputData,
+                    projectVariables: previewVariableContext,
                     cancellationToken: cancellationToken);
             }
             finally
@@ -866,12 +909,29 @@ public sealed class AgentV2SandboxRunner
             recordedNodeSampleIds.Count > 0 ? recordedNodeSampleIds : null,
             communicationSimulations.Count > 0 ? communicationSimulations : null);
 
-        sessionState.RecordRun(record);
-        if (stopAtNodeId == null && record.IsSuccess)
+        if (recordInSessionHistory)
         {
-            sessionState.MarkSandboxRunVerified();
+            sessionState.RecordRun(record);
+            if (stopAtNodeId == null && record.IsSuccess)
+            {
+                sessionState.MarkSandboxRunVerified();
+            }
         }
         return record;
+    }
+
+    private static bool IsBlockedProjectScopeStateWrite(Operator op)
+    {
+        var resolved = OperatorTypeAliasResolver.Resolve(op.Type);
+        if (resolved is not (OperatorType.VariableWrite or OperatorType.VariableIncrement))
+        {
+            return false;
+        }
+
+        var rawScope = GetStringParam(op, "Scope", "Run").Trim();
+        var sep = rawScope.IndexOf('|', StringComparison.Ordinal);
+        var normalized = sep > 0 ? rawScope[..sep].Trim() : rawScope;
+        return string.Equals(normalized, "Project", StringComparison.OrdinalIgnoreCase);
     }
 
     private enum PostCommUpstreamStatus
@@ -1608,6 +1668,9 @@ public sealed class AgentV2SandboxRunner
         var p = op.Parameters.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
         p?.SetValue(value);
     }
+
+    internal static bool TryExtractImageBytes(object? value, out byte[]? bytes)
+        => TryConvertToImageBytes(value, out bytes);
 
     private static bool TryConvertToImageBytes(object? value, out byte[]? bytes)
     {
