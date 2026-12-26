@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 06:37:09 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -1162,6 +1162,7 @@
 ### OperatorType.FFT1D / 信号/图像傅里叶变换（FFT）
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T06:37:09.6316639+08:00` | `E686A7BC2F40` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-16T16:44:03.2240360+00:00` | `90AB0FE4AE0A` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `3F67E53C4F33` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `72F7D0AAA92F` | `operator-runtime-metadata-v2` |
@@ -1275,6 +1276,7 @@
 ### OperatorType.FrameAveraging / 帧平均
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-27T06:37:09.6316639+08:00` | `631B63B0F837` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-26T17:24:34.4431692+08:00` | `DC11F171FBD8` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-24T13:27:50.3636459+08:00` | `66F3874A5C58` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-24T12:42:18.7179714+08:00` | `FF882475A80D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1324,6 +1326,7 @@
 ### OperatorType.FrequencyFilter / 频域滤波
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T06:37:09.6316639+08:00` | `98E2D14FA0FD` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-16T01:15:36.1809979+00:00` | `7F5FDC2AA1BA` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `8B7C28FD80E5` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `52A0030491EE` | `operator-runtime-metadata-v2` |
@@ -1904,6 +1907,7 @@
 ### OperatorType.InverseFFT1D / 信号/图像逆傅里叶变换（IFFT）
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T06:37:09.6316639+08:00` | `AC064F61513C` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-17T09:02:43.1292159+00:00` | `AB89608C1499` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `8A50B3E8F7DA` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `D51743C9C49B` | `operator-runtime-metadata-v2` |
@@ -2668,6 +2672,7 @@
 ### OperatorType.PolarUnwrap / 极坐标展开
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T06:37:09.6316639+08:00` | `D979E4272D1D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `01D5262BF4B2` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-17T09:02:43.1292159+00:00` | `4C4A201BCA24` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `9258D351F1E4` | `operator-runtime-metadata-v2:image-contract-v2.1` |

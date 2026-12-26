@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T06:37:09.6316639+08:00",
+  "generationFingerprint": "070B54926ACE14A06C779AAAC37AA812A45177985B30E3D6728C2E8C30431FD5",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -2888,7 +2888,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.FFT1DCore",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "90AB0FE4AE0AC0198BEE976E4323E036F9D848CEC5417DD91511BB64A6D039EA",
+      "generationFingerprint": "E686A7BC2F405AC0F86DD5C4827E17F313548FB31924FA49FF8F9C6A9B25D9E2",
       "docPath": "docs/算子资料/算子名片/FFT1D.md"
     },
     {
@@ -4165,7 +4165,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.FrameAveragingWindowStore",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "DC11F171FBD89101CC78DF46B2A689F1D2FA84581E735D325AAC3C2963DBA85F",
+      "generationFingerprint": "631B63B0F837E3975D44A4F6AD628CE4DE4CACC9BE96B56680E687E2C1B51C62",
       "docPath": "docs/算子资料/算子名片/FrameAveraging.md"
     },
     {
@@ -4433,7 +4433,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.FrequencyFilterCore"
       ],
-      "generationFingerprint": "7F5FDC2AA1BA0FD3E4EAC6B8D3DDCE25A0DEF78E9FD141B3C32AD7BA1C01DDF9",
+      "generationFingerprint": "98E2D14FA0FDD131E5259D762D0FAF4D840A4EBD4CAECDF287F9D0EA87ABC696",
       "docPath": "docs/算子资料/算子名片/FrequencyFilter.md"
     },
     {
@@ -11360,7 +11360,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.InverseFFT1DCore"
       ],
-      "generationFingerprint": "AB89608C1499049F4A2739F2CA26D9AF2093D60F55B6469051DAC82CA8C62E9C",
+      "generationFingerprint": "AC064F61513CF0DBB4B3CC5CFBE5292016CF056DB1CE10D4D0A387EA481D5937",
       "docPath": "docs/算子资料/算子名片/InverseFFT1D.md"
     },
     {
@@ -13862,7 +13862,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PolarUnwrapCore",
         "type:ClearVision.Product.Infrastructure.Operators.PolarUnwrapImageContractProvider"
       ],
-      "generationFingerprint": "01D5262BF4B2792277C2FAE60FA71974136AFAA6DE959B7117D143A02A802E9A",
+      "generationFingerprint": "D979E4272D1DF77443D4BCDE059205E05760AF7AE8FC1C42EE529DD59A70E288",
       "docPath": "docs/算子资料/算子名片/PolarUnwrap.md"
     },
     {

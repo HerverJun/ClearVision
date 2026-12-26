@@ -29,7 +29,13 @@ internal static class FrequencyFilterCore
 
     public static bool TryParseParameters(Operator @operator, out FrequencyFilterParameters parameters, out string error)
     {
+        ArgumentNullException.ThrowIfNull(@operator);
         parameters = default;
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
+
         if (!TryReadStrictString(FindRawParameterValue(@operator, "FilterType"), DefaultFilterType, out var rawType) ||
             !TryNormalizeFilterType(rawType, out var filterType))
         {
@@ -84,7 +90,14 @@ internal static class FrequencyFilterCore
         Operator @operator, IReadOnlyDictionary<string, object>? inputs,
         out FrequencyFilterRuntimeOptions options, out string error)
     {
+        ArgumentNullException.ThrowIfNull(@operator);
         options = default;
+        if (!TryValidateNoDuplicateParameters(@operator, out error) ||
+            !TryValidateNoDuplicateInputKeys(inputs, out error))
+        {
+            return false;
+        }
+
         if (!TryReadStrictString(ResolveRawValue(@operator, inputs, "FilterType"), DefaultFilterType, out var typeText) ||
             !TryNormalizeFilterType(typeText, out var filterType))
         {
@@ -342,7 +355,13 @@ internal static class FrequencyFilterCore
 
     public static bool TryNormalizeFilterType(string? raw, out string normalized)
     {
-        normalized = (raw?.Trim().ToLowerInvariant()) switch
+        if (!TryExtractOptionToken(raw, out var token))
+        {
+            normalized = string.Empty;
+            return false;
+        }
+
+        normalized = token.ToLowerInvariant() switch
         {
             "lowpass" or "low" => "lowpass",
             "highpass" or "high" => "highpass",
@@ -358,25 +377,196 @@ internal static class FrequencyFilterCore
             ? normalized
             : throw new ArgumentOutOfRangeException(nameof(filterType), filterType, "Unsupported frequency filter type.");
 
+    /// <summary>
+    /// 标准巴特沃斯带阻传递函数 H_BR(D) = 1 / (1 + (D*W / (D^2 - D0^2))^(2n))，
+    /// 其中 D0 = sqrt(bandLow * bandHigh)、W = bandHigh - bandLow，满足 H_BR(D0)=0、H_BR(bandLow)=H_BR(bandHigh)=0.5。
+    /// </summary>
+    public static double ButterworthBandstop(double normalizedFrequency, double bandLow, double bandHigh, int order)
+    {
+        if (normalizedFrequency <= 0.0)
+        {
+            return 1.0;
+        }
+
+        var effectiveOrder = Math.Clamp(order, MinOrder, MaxOrder);
+        var width = bandHigh - bandLow;
+        if (width <= 1e-12)
+        {
+            return 1.0 - (ButterworthHighpass(normalizedFrequency, bandLow, effectiveOrder) *
+                          ButterworthLowpass(normalizedFrequency, bandHigh, effectiveOrder));
+        }
+
+        var d0Sq = bandLow * bandHigh;
+        var denom = (normalizedFrequency * normalizedFrequency) - d0Sq;
+        if (Math.Abs(denom) <= 1e-15)
+        {
+            return 0.0;
+        }
+
+        var ratio = Math.Abs((normalizedFrequency * width) / denom);
+        var power = Math.Pow(ratio, 2.0 * effectiveOrder);
+        return double.IsPositiveInfinity(power) ? 0.0 : 1.0 / (1.0 + power);
+    }
+
+    /// <summary>
+    /// 标准巴特沃斯带通传递函数 H_BP(D) = 1 - H_BR(D) = 1 / (1 + ((D^2 - D0^2) / (D*W))^(2n))，
+    /// 满足 H_BP(D0)=1、H_BP(0)=0、H_BP(bandLow)=H_BP(bandHigh)=0.5。
+    /// </summary>
+    public static double ButterworthBandpass(double normalizedFrequency, double bandLow, double bandHigh, int order)
+    {
+        if (normalizedFrequency <= 0.0)
+        {
+            return 0.0;
+        }
+
+        var effectiveOrder = Math.Clamp(order, MinOrder, MaxOrder);
+        var width = bandHigh - bandLow;
+        if (width <= 1e-12)
+        {
+            return ButterworthHighpass(normalizedFrequency, bandLow, effectiveOrder) *
+                   ButterworthLowpass(normalizedFrequency, bandHigh, effectiveOrder);
+        }
+
+        var d0Sq = bandLow * bandHigh;
+        var num = Math.Abs((normalizedFrequency * normalizedFrequency) - d0Sq);
+        if (num <= 1e-15)
+        {
+            return 1.0;
+        }
+
+        var ratio = num / (normalizedFrequency * width);
+        var power = Math.Pow(ratio, 2.0 * effectiveOrder);
+        return double.IsPositiveInfinity(power) ? 0.0 : 1.0 / (1.0 + power);
+    }
+
     private static double EvaluateNormalizedFilter(
         string normalizedType, double normalizedFrequency, double bandLow, double bandHigh, int effectiveOrder) =>
         normalizedType switch
         {
             "lowpass" => ButterworthLowpass(normalizedFrequency, bandLow, effectiveOrder),
             "highpass" => ButterworthHighpass(normalizedFrequency, bandLow, effectiveOrder),
-            "bandpass" => ButterworthHighpass(normalizedFrequency, bandLow, effectiveOrder) *
-                          ButterworthLowpass(normalizedFrequency, bandHigh, effectiveOrder),
-            "bandstop" => 1.0 - (ButterworthHighpass(normalizedFrequency, bandLow, effectiveOrder) *
-                                 ButterworthLowpass(normalizedFrequency, bandHigh, effectiveOrder)),
+            "bandpass" => ButterworthBandpass(normalizedFrequency, bandLow, bandHigh, effectiveOrder),
+            "bandstop" => ButterworthBandstop(normalizedFrequency, bandLow, bandHigh, effectiveOrder),
             _ => throw new ArgumentOutOfRangeException(nameof(normalizedType), normalizedType, "Unsupported frequency filter type.")
         };
+
+    public static bool TryGetInputEntryCaseInsensitive(
+        IReadOnlyDictionary<string, object>? inputs,
+        string portName,
+        out bool found,
+        out object? value,
+        out string error)
+    {
+        found = false;
+        value = null;
+        error = string.Empty;
+        if (inputs is null)
+        {
+            return true;
+        }
+
+        string? matchedKey = null;
+        foreach (var kvp in inputs)
+        {
+            if (!kvp.Key.Equals(portName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (matchedKey is not null)
+            {
+                error = $"Ambiguous case-conflicting input keys '{matchedKey}' and '{kvp.Key}' for port '{portName}'.";
+                return false;
+            }
+
+            matchedKey = kvp.Key;
+            value = kvp.Value;
+            found = true;
+        }
+
+        return true;
+    }
+
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in @operator.Parameters)
+        {
+            if (string.IsNullOrWhiteSpace(parameter.Name))
+            {
+                continue;
+            }
+
+            if (!seen.Add(parameter.Name))
+            {
+                error = $"Duplicate or case-conflicting parameter '{parameter.Name}' is not allowed.";
+                return false;
+            }
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool TryValidateNoDuplicateInputKeys(IReadOnlyDictionary<string, object>? inputs, out string error)
+    {
+        error = string.Empty;
+        if (inputs is null || inputs.Count <= 1)
+        {
+            return true;
+        }
+
+        foreach (var port in new[] { "Spectrum", "FilterType", "CutoffLow", "CutoffHigh", "Order" })
+        {
+            if (!TryGetInputEntryCaseInsensitive(inputs, port, out _, out _, out error))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryExtractOptionToken(string? raw, out string token)
+    {
+        token = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        var pipeIdx = trimmed.IndexOf('|');
+        if (pipeIdx < 0)
+        {
+            token = trimmed;
+            return true;
+        }
+
+        if (pipeIdx == 0 || trimmed.IndexOf('|', pipeIdx + 1) >= 0)
+        {
+            return false;
+        }
+
+        var candidate = trimmed[..pipeIdx].Trim();
+        var label = trimmed[(pipeIdx + 1)..].Trim();
+        if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(label))
+        {
+            return false;
+        }
+
+        token = candidate;
+        return true;
+    }
 
     private static object? ResolveRawValue(Operator @operator, IReadOnlyDictionary<string, object>? inputs, string key) =>
         TryGetNonNullInput(inputs, key, out var inputValue) ? inputValue : FindRawParameterValue(@operator, key);
 
     private static bool TryGetNonNullInput(IReadOnlyDictionary<string, object>? inputs, string key, out object? value)
     {
-        if (inputs is not null && inputs.TryGetValue(key, out var raw) &&
+        if (inputs is not null &&
+            TryGetInputEntryCaseInsensitive(inputs, key, out var found, out var raw, out _) &&
+            found &&
             raw is not null and not JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
         {
             value = raw;

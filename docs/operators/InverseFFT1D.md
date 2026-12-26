@@ -81,7 +81,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`AB89608C1499049F4A2739F2CA26D9AF2093D60F55B6469051DAC82CA8C62E9C`
+- 组合指纹 (Generation Fingerprint)：`AC064F61513CF0DBB4B3CC5CFBE5292016CF056DB1CE10D4D0A387EA481D5937`
 - `type:ClearVision.Product.Infrastructure.Operators.InverseFFT1DCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -104,7 +104,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 9 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 10 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：紧接在 FFT 与频域滤波算子之后，将滤除周期条纹或高频干扰后的未移位复数频谱还原为空域灰度图像或一维时域信号
@@ -121,4 +121,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-17 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
