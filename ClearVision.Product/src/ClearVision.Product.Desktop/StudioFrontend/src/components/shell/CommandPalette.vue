@@ -14,14 +14,18 @@ import {
   CornerDownLeft,
   FolderKanban,
   History,
+  Layers,
   Maximize2,
   Moon,
   Play,
   PlusCircle,
+  RefreshCw,
   Save,
   Search,
   Server,
   Sun,
+  Terminal,
+  Trash2,
   Workflow,
 } from 'lucide-vue-next';
 import { searchOperators } from '@/engine/shared/operatorSearch.js';
@@ -34,6 +38,8 @@ import {
   canAccessSettingsTab,
 } from '@/lib/settingsCatalog';
 import { getCurrentTheme } from '@/lib/theme';
+import { useDesktopWindow } from '@/lib/desktopWindow';
+import { pushToast } from '@/lib/toast';
 
 interface CommandEntry {
   id: string;
@@ -60,6 +66,7 @@ const router = useRouter();
 const auth = useAuthStore();
 const projectsStore = useProjectsStore();
 const workspace = useWorkspaceStore();
+const { state: desktop, invokeAppAction } = useDesktopWindow();
 
 const query = ref('');
 const activeIndex = ref(0);
@@ -169,6 +176,15 @@ const baseEntries = computed<CommandEntry[]>(() => {
       run: () => void router.push({ name: 'stations' }),
     },
     {
+      id: 'nav-unsupervised',
+      group: '页面导航',
+      label: '全局无监督模型库',
+      subtitle: '免标注 OK 样本建库（黄金模板 / PatchCore / 颜色分布）与一键上画布',
+      keywords: 'unsupervised model variation patchcore color 模型 无监督 建库 模板',
+      icon: Layers,
+      run: () => void router.push({ name: 'unsupervised' }),
+    },
+    {
       id: 'nav-ai',
       group: '页面导航',
       label: 'AI 视觉流程助手',
@@ -219,6 +235,53 @@ const baseEntries = computed<CommandEntry[]>(() => {
     icon: currentTheme.value === 'dark' ? Sun : Moon,
     run: () => emit('toggle-theme'),
   });
+
+  if (desktop.isDesktopHost) {
+    list.push(
+      {
+        id: 'desktop-force-reload',
+        group: '桌面窗口工具',
+        label: '强制刷新（清除缓存）',
+        subtitle: '清除 WebView2 磁盘缓存并重新加载工作台',
+        keywords: 'reload refresh cache shuaxin 强制刷新 清缓存',
+        icon: RefreshCw,
+        shortcut: 'Ctrl+F5',
+        run: () => {
+          if (invokeAppAction('forceReload')) {
+            pushToast('正在清除缓存并刷新界面...', 'info', 2000);
+          }
+        },
+      },
+      {
+        id: 'desktop-clear-cache',
+        group: '桌面窗口工具',
+        label: '清除 WebView2 缓存',
+        subtitle: '清理本地磁盘资源缓存（不重新加载页面）',
+        keywords: 'cache clear huancun 清除缓存',
+        icon: Trash2,
+        run: () => {
+          if (invokeAppAction('clearCache')) {
+            pushToast('已请求清除 WebView2 磁盘缓存', 'success', 2200);
+          }
+        },
+      }
+    );
+
+    if (desktop.isDebug) {
+      list.push({
+        id: 'desktop-open-devtools',
+        group: '桌面窗口工具',
+        label: '打开开发者工具',
+        subtitle: '仅调试版可用：启动 WebView2 DevTools',
+        keywords: 'devtools inspect debug kaifazhe 开发者工具 调试',
+        icon: Terminal,
+        shortcut: 'F12',
+        run: () => {
+          invokeAppAction('openDevTools');
+        },
+      });
+    }
+  }
 
   return list;
 });
@@ -315,9 +378,9 @@ function handleInputKeydown(event: KeyboardEvent): void {
 <template>
   <DialogRoot :open="open" @update:open="(v) => emit('update:open', v)">
     <DialogPortal>
-      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/42 backdrop-blur-[3px]" />
       <DialogContent
-        class="cv-dialog-anim fixed top-[18%] left-1/2 z-[160] flex w-[min(640px,calc(100vw-24px))] max-h-[68vh] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-border-strong bg-surface cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim cv-glass-popover fixed top-[17%] left-1/2 z-[160] flex w-[min(640px,calc(100vw-24px))] max-h-[68vh] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-border-strong/80 focus:outline-none"
         data-testid="command-palette-dialog"
       >
         <DialogTitle class="sr-only">全局命令面板</DialogTitle>

@@ -207,7 +207,8 @@ function revisionLabel(project: { persistenceRevision?: number; version?: string
 
 const gridColumnsClass = computed(() => {
   const count = filteredProjects.value.length;
-  if (count <= 2) return 'grid-cols-1 md:grid-cols-2';
+  if (count === 1) return 'grid-cols-1 max-w-[460px]';
+  if (count === 2) return 'grid-cols-1 md:grid-cols-2 max-w-[940px]';
   if (count === 3) return 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
   return 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4';
 });
@@ -235,7 +236,7 @@ onMounted(() => {
     <div v-else class="flex-1 overflow-y-auto px-4 py-3.5 sm:px-5">
       <div class="mx-auto flex max-w-[1600px] flex-col gap-3.5">
         <!-- Single-row streamlined toolbar -->
-        <header class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-2 cv-shadow-card">
+        <header class="cv-panel-surface flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-2">
           <div class="flex flex-wrap items-center gap-2 min-w-0">
             <div class="relative w-60 sm:w-68">
               <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
@@ -409,7 +410,7 @@ onMounted(() => {
 
           <div
             v-else-if="filteredProjects.length === 0"
-            class="relative flex min-h-[320px] flex-col items-center justify-center overflow-hidden rounded-xl border border-border bg-surface py-16 text-center cv-shadow-card"
+            class="cv-panel-surface relative flex min-h-[320px] flex-col items-center justify-center overflow-hidden rounded-xl border border-border bg-surface py-16 text-center"
             data-testid="projects-empty-state"
           >
             <div class="cv-optical-grid pointer-events-none absolute inset-0 opacity-50" aria-hidden="true" />
@@ -434,18 +435,22 @@ onMounted(() => {
               :layout="filteredProjects.length <= 60 ? 'position' : false"
               :transition="SPRING_SNAPPY"
               :data-project-id="project.id"
-              class="group flex min-h-[156px] flex-col justify-between rounded-xl border bg-surface p-4 cv-shadow-card transition-colors duration-150 hover:border-border-strong cursor-pointer"
-              :class="
-                workspace.currentProject?.id === project.id
-                  ? 'border-action/55 ring-2 ring-action/10'
-                  : 'border-border'
-              "
+              class="cv-panel-surface group relative flex min-h-[160px] flex-col justify-between overflow-hidden rounded-xl border bg-surface p-4 transition-[transform,border-color,box-shadow] duration-150 hover:-translate-y-[1.5px] hover:border-border-strong cursor-pointer"
+              :class="workspace.currentProject?.id === project.id ? 'border-action/55 ring-2 ring-action/12' : 'border-border'"
               @click="handleOpen(project.id)"
             >
+              <span
+                aria-hidden="true"
+                class="pointer-events-none absolute inset-x-0 top-0 h-[2px] transition-opacity duration-150"
+                :class="workspace.currentProject?.id === project.id ? 'bg-action opacity-100' : 'bg-gradient-to-r from-action/75 via-info/55 to-transparent opacity-0 group-hover:opacity-100'"
+              />
               <div>
                 <div class="flex items-start justify-between gap-2.5">
                   <div class="flex min-w-0 items-center gap-2.5">
-                    <span class="grid size-8 shrink-0 place-items-center rounded-lg border border-border/80 bg-toolbar text-fg-muted transition-colors group-hover:border-action/30 group-hover:text-brand">
+                    <span
+                      class="grid size-8.5 shrink-0 place-items-center rounded-lg border transition-colors"
+                      :class="workspace.currentProject?.id === project.id ? 'border-action/30 bg-action-soft text-action-soft-fg' : 'border-border/80 bg-toolbar text-fg-muted group-hover:border-action/30 group-hover:text-brand'"
+                    >
                       <FolderOpen class="size-4" />
                     </span>
                     <div class="min-w-0">
@@ -466,7 +471,7 @@ onMounted(() => {
                         </span>
                       </div>
                       <div class="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-fg-subtle tabular-nums">
-                        <span :data-testid="`project-rev-${project.id}`">{{ revisionLabel(project) }}</span>
+                        <span class="rounded bg-toolbar px-1.25 py-0.25 text-fg-muted" :data-testid="`project-rev-${project.id}`">{{ revisionLabel(project) }}</span>
                         <span aria-hidden="true">·</span>
                         <span class="truncate">{{ formatDate(project.modifiedAt || project.createdAt) }}</span>
                       </div>
@@ -497,7 +502,7 @@ onMounted(() => {
           </div>
 
           <!-- Compact Table View (TanStack Table v9) -->
-          <div v-else class="overflow-hidden rounded-xl border border-border bg-surface cv-shadow-card">
+          <div v-else class="cv-panel-surface overflow-hidden rounded-xl border border-border bg-surface">
             <UiDataTable
               :key="sortBy"
               :rows="filteredProjects"
@@ -562,39 +567,12 @@ onMounted(() => {
     </div>
 
     <!-- M1-B Management Dialogs -->
-    <CreateProjectDialog
-      v-model:open="createDialogOpen"
-      @created="handleCreated"
-      @open-guide="demoGuideOpen = true"
-    />
-
-    <ImportProjectDialog
-      v-model:open="importDialogOpen"
-      @imported="handleImported"
-    />
-
-    <RenameProjectDialog
-      v-model:open="renameDialogOpen"
-      :project="renameTarget"
-    />
-
-    <DeleteProjectDialog
-      v-model:open="deleteDialogOpen"
-      :project="deleteTarget"
-    />
-
+    <CreateProjectDialog v-model:open="createDialogOpen" @created="handleCreated" @open-guide="demoGuideOpen = true" />
+    <ImportProjectDialog v-model:open="importDialogOpen" @imported="handleImported" />
+    <RenameProjectDialog v-model:open="renameDialogOpen" :project="renameTarget" />
+    <DeleteProjectDialog v-model:open="deleteDialogOpen" :project="deleteTarget" />
     <DemoGuideDialog v-model:open="demoGuideOpen" />
-
-    <TemplateLibraryDialog
-      v-model:open="templateDialogOpen"
-      mode="create-project"
-      @created="(detail) => handleOpen(detail.id)"
-    />
-
-    <ExportRuntimePackageDialog
-      v-model:open="runtimeExportOpen"
-      :project-id="runtimeExportTarget?.id ?? null"
-      :project-name="runtimeExportTarget?.name"
-    />
+    <TemplateLibraryDialog v-model:open="templateDialogOpen" mode="create-project" @created="(detail) => handleOpen(detail.id)" />
+    <ExportRuntimePackageDialog v-model:open="runtimeExportOpen" :project-id="runtimeExportTarget?.id ?? null" :project-name="runtimeExportTarget?.name" />
   </div>
 </template>

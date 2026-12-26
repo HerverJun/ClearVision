@@ -1,7 +1,7 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-25 15:18:24 +08:00`
-> 算子总数 / Total Operators: **157**
+> 生成时间 / Generated At: `2026-12-26 11:12:04 +08:00`
+> 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
 | 枚举 (Enum) | 显示名 (DisplayName) | 分类 ID | 分类 (Category) | 生命周期 | 版本 (Version) |
@@ -82,10 +82,12 @@
 | `OperatorType.RoiTransform` | ROI位姿变换 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.1.0` |
 | `OperatorType.ShapeMatching` | 旋转尺度模板匹配 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.4.0` |
 | `OperatorType.TemplateMatching` | 模板匹配 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.4.0` |
+| `OperatorType.ColorAnomaly` | 颜色分布异常检测 | `DefectDetection` | 缺陷检测 | `Stable` | `1.0.0` |
 | `OperatorType.DetectionSequenceJudge` | 检测顺序判定 | `DefectDetection` | 缺陷检测 | `Experimental` | `1.0.2` |
 | `OperatorType.DualModalVoting` | 双模态投票 | `DefectDetection` | 缺陷检测 | `Stable` | `1.1.0` |
 | `OperatorType.EdgePairDefect` | 边缘间距缺陷检测 | `DefectDetection` | 缺陷检测 | `Stable` | `1.1.0` |
 | `OperatorType.SurfaceDefectDetection` | 表面缺陷检测 | `DefectDetection` | 缺陷检测 | `Experimental` | `2.0.1` |
+| `OperatorType.VariationModel` | 统计黄金模板比对 | `DefectDetection` | 缺陷检测 | `Stable` | `1.0.0` |
 | `OperatorType.AngleMeasurement` | 角度测量 | `Measurement` | 测量 | `Stable` | `1.1.0` |
 | `OperatorType.ArcCaliper` | 圆弧卡尺 | `Measurement` | 测量 | `Stable` | `1.1.0` |
 | `OperatorType.CaliperTool` | 卡尺工具 | `Measurement` | 测量 | `Stable` | `1.3.0` |
@@ -115,7 +117,7 @@
 | `OperatorType.StereoCalibration` | 双目标定 | `CalibrationAndCoordinates` | 标定与坐标 | `Stable` | `1.2.0` |
 | `OperatorType.TranslationRotationCalibration` | 平移旋转标定 | `CalibrationAndCoordinates` | 标定与坐标 | `Stable` | `1.2.0` |
 | `OperatorType.Undistort` | 畸变校正 | `CalibrationAndCoordinates` | 标定与坐标 | `Stable` | `1.1.0` |
-| `OperatorType.AnomalyDetection` | 异常检测 | `AiInference` | AI推理 | `Experimental` | `1.3.0` |
+| `OperatorType.AnomalyDetection` | 异常检测 | `AiInference` | AI推理 | `Experimental` | `1.4.0` |
 | `OperatorType.DeepLearning` | 深度学习 | `AiInference` | AI推理 | `Stable` | `1.2.0` |
 | `OperatorType.OcrRecognition` | OCR 识别 | `AiInference` | AI推理 | `Stable` | `1.1.0` |
 | `OperatorType.SemanticSegmentation` | 语义分割 | `AiInference` | AI推理 | `Stable` | `1.1.0` |
@@ -280,6 +282,8 @@
 ### OperatorType.AnomalyDetection / 异常检测
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.4.0` | `2026-12-26T11:12:04.8943437+08:00` | `C247C4C76127` | `operator-runtime-metadata-v2:image-contract-v2.1` |
+| `1.4.0` | `2026-12-26T10:31:00.6718454+08:00` | `9782ED506864` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-24T14:37:37.3729521+08:00` | `0129155C97C9` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-24T13:27:50.3636459+08:00` | `3C552DBE6361` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-23T15:17:34.7413648+08:00` | `94B786A61705` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -643,6 +647,12 @@
 | `1.0.0` | `2026-04-12T20:43:23.0238145+08:00` | `4911A54BEC5B` | `legacy-source-only` |
 | `1.0.0` | `2026-04-12T12:53:52.9929473+08:00` | `E9EA23FB99BA` | `legacy-source-only` |
 | `1.0.0` | `2026-02-26T21:18:02.8071504+08:00` | `C49C5CAA3C71` | `legacy-source-only` |
+
+### OperatorType.ColorAnomaly / 颜色分布异常检测
+| 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
+|------|------|------|------|
+| `1.0.0` | `2026-12-26T11:12:04.8943437+08:00` | `05DB8E4BAB13` | `operator-runtime-metadata-v2:image-contract-v2.1` |
+| `1.0.0` | `2026-12-26T10:31:00.6718454+08:00` | `B46D9C631E01` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 
 ### OperatorType.ColorConversion / 颜色空间转换
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |

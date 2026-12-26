@@ -337,8 +337,8 @@ onBeforeUnmount(() => {
           />
         </SplitterPanel>
 
-        <SplitterResizeHandle class="group relative w-2.5 shrink-0 cursor-col-resize flex items-center justify-center focus:outline-none">
-          <span class="h-12 w-0.5 rounded-full bg-transparent group-hover:bg-action/65 group-active:bg-action transition-colors" />
+        <SplitterResizeHandle class="cv-splitter-handle group w-2.5 focus:outline-none">
+          <span class="h-10 w-0.5 rounded-full bg-border-strong/50 group-hover:bg-action/80 group-active:bg-action transition-colors" />
         </SplitterResizeHandle>
 
         <SplitterPanel

@@ -61,14 +61,14 @@ function requestLogout(): void {
     <DropdownMenuTrigger as-child>
       <button
         type="button"
-        class="inline-flex h-8.5 max-w-[230px] items-center gap-1.5 rounded-md border border-border bg-toolbar px-2.5 text-[13px] text-fg hover:border-border-strong hover:bg-surface-2 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/25"
+        class="inline-flex h-[30px] max-w-[210px] items-center gap-1.5 rounded-md border border-border bg-surface/85 px-2 text-[12.5px] text-fg hover:border-border-strong hover:bg-surface transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/25"
         :title="`${displayLabel}（${auth.roleLabel}）`"
         data-testid="account-menu-trigger"
       >
-        <User class="size-4 shrink-0 text-fg-muted" />
-        <span class="hidden min-[1600px]:inline max-w-28 truncate font-medium">{{ displayLabel }}</span>
+        <User class="size-3.5 shrink-0 text-fg-muted" />
+        <span class="hidden min-[1280px]:inline max-w-24 truncate font-medium">{{ displayLabel }}</span>
         <span
-          class="hidden min-[1720px]:inline-flex shrink-0 items-center rounded border px-1.5 py-0.25 text-xs font-medium leading-tight"
+          class="hidden min-[1560px]:inline-flex shrink-0 items-center rounded border px-1.5 py-0.25 text-[11px] font-medium leading-tight"
           :class="
             auth.isReadOnlyRole
               ? 'border-info/30 bg-info-soft text-info-soft-fg'
@@ -86,7 +86,7 @@ function requestLogout(): void {
       <DropdownMenuContent
         align="end"
         :side-offset="6"
-        class="cv-popover-anim z-[140] w-72 overflow-hidden rounded-lg border border-border bg-surface p-1.5 cv-shadow-float"
+        class="cv-popover-anim cv-glass-popover z-[140] w-72 overflow-hidden rounded-xl border border-border-strong/75 p-1.5"
         data-testid="account-menu-content"
       >
         <!-- Account & Role Summary -->

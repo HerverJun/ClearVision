@@ -20,6 +20,7 @@ using ClearVision.Product.Core.Services;
 using ClearVision.Product.Desktop.Extensions;
 using ClearVision.Product.Desktop.Inspection;
 using ClearVision.Product.Desktop.PreviewArtifacts;
+using ClearVision.Product.Desktop.WindowChrome;
 using ClearVision.Product.Infrastructure.Calibration;
 using ClearVision.Product.Infrastructure.Data;
 using ClearVision.Product.Infrastructure.Services;
@@ -185,6 +186,16 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
         string? source,
         CancellationToken cancellationToken = default)
     {
+        if (DesktopWindowCommandChannel.IsWindowCommandMessage(messageJson) &&
+            WebMessageAdmissionService.IsTrustedOrigin(source))
+        {
+            return new WebMessageResponse
+            {
+                RequestId = string.Empty,
+                Success = true
+            };
+        }
+
         var admission = await _admissionService.AdmitAsync(messageJson, source, cancellationToken);
         if (!admission.Allowed)
         {

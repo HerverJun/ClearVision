@@ -13,11 +13,19 @@ internal static class OnnxPatchEmbeddingExtractor
     private static readonly ConcurrentDictionary<string, CachedSession> SessionCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> SessionLocks = new(StringComparer.OrdinalIgnoreCase);
 
+    internal readonly record struct OutputTensorData(float[] Values, int[] Dimensions);
+
     internal interface IEmbeddingSession : IDisposable
     {
         IReadOnlyList<int> InputDimensions { get; }
 
         float[] Run(DenseTensor<float> inputTensor);
+
+        IReadOnlyList<OutputTensorData> RunAllOutputs(DenseTensor<float> inputTensor)
+        {
+            var single = Run(inputTensor);
+            return [new OutputTensorData(single, [1, single.Length])];
+        }
     }
 
     private sealed class OnnxRuntimeEmbeddingSession : IEmbeddingSession
@@ -39,6 +47,19 @@ internal static class OnnxPatchEmbeddingExtractor
         {
             using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_inputName, inputTensor)]);
             return results.First().AsTensor<float>().ToArray();
+        }
+
+        public IReadOnlyList<OutputTensorData> RunAllOutputs(DenseTensor<float> inputTensor)
+        {
+            using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_inputName, inputTensor)]);
+            var outputs = new List<OutputTensorData>();
+            foreach (var item in results)
+            {
+                var tensor = item.AsTensor<float>();
+                outputs.Add(new OutputTensorData(tensor.ToArray(), tensor.Dimensions.ToArray()));
+            }
+
+            return outputs;
         }
 
         public void Dispose()
@@ -177,6 +198,58 @@ internal static class OnnxPatchEmbeddingExtractor
         }
 
         return ExtractEmbeddingsCore(patches, options, PreprocessPatch, PreprocessPatches);
+    }
+
+    /// <summary>
+    /// 整图一次前向推理提取多尺度空间特征图（PatchCore Feature Map 模式），
+    /// 替代逐 Patch 循环调用 ONNX，显著提升推理速度并保留全局上下文感受野。
+    /// </summary>
+    public static List<AnomalyDetectionCore.SpatialPatchFeature> ExtractSpatialFeatureMap(
+        Mat fullImage,
+        SimplePatchCoreOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(fullImage);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (fullImage.Empty())
+        {
+            throw new InvalidOperationException("Spatial feature map extraction received an empty image.");
+        }
+
+        if (string.IsNullOrWhiteSpace(options.EmbeddingModelPath))
+        {
+            throw new InvalidOperationException("EmbeddingModelPath is required when FeatureExtractorId is 'onnx_feature_map'.");
+        }
+
+        using var lease = GetOrCreateSessionLease(options.EmbeddingModelPath, options.EmbeddingModelSha256);
+        var session = lease.Session;
+        var dimensions = session.InputDimensions;
+        var inputHeight = ResolveImageDimension(dimensions, 2, 224);
+        var inputWidth = ResolveImageDimension(dimensions, 3, 224);
+
+        var tensor = PreprocessPatch(fullImage, inputWidth, inputHeight, options);
+        var outputs = session.RunAllOutputs(tensor);
+        if (outputs.Count == 0)
+        {
+            throw new InvalidOperationException("ONNX feature map model produced no outputs.");
+        }
+
+        var spatialMaps = new List<AnomalyDetectionCore.SpatialFeatureMapTensor>(outputs.Count);
+        foreach (var output in outputs)
+        {
+            if (output.Dimensions.Length is 3 or 4)
+            {
+                spatialMaps.Add(AnomalyDetectionCore.ParseSpatialFeatureMap(output.Values, output.Dimensions));
+            }
+        }
+
+        if (spatialMaps.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "ONNX model does not expose any 3D/4D spatial feature map outputs required by 'onnx_feature_map'.");
+        }
+
+        return AnomalyDetectionCore.MergeMultiScaleFeatureMaps(spatialMaps, fullImage.Cols, fullImage.Rows);
     }
 
     internal static IReadOnlyList<float[]> ExtractEmbeddingsCore<TPatch>(

@@ -865,6 +865,9 @@ public sealed class RuntimePackageExporter
             var originalDeepLearningModelPath = op.Type == OperatorType.DeepLearning
                 ? NormalizeScalar(FindParameter(op, "ModelPath")?.Value)
                 : null;
+            var originalAnomalyFeatureBankPath = op.Type == OperatorType.AnomalyDetection
+                ? NormalizeScalar(FindParameter(op, "FeatureBankPath")?.Value)
+                : null;
 
             foreach (var parameter in op.Parameters)
             {
@@ -955,6 +958,14 @@ public sealed class RuntimePackageExporter
                 packageRoot,
                 op,
                 originalDeepLearningModelPath,
+                bundledBySource,
+                assets,
+                cancellationToken);
+
+            await BundleAnomalyCompanionResourcesAsync(
+                packageRoot,
+                op,
+                originalAnomalyFeatureBankPath,
                 bundledBySource,
                 assets,
                 cancellationToken);
@@ -1054,6 +1065,97 @@ public sealed class RuntimePackageExporter
         if (labelsParameter != null)
         {
             labelsParameter.Value = labelsAsset.RelativePath;
+        }
+    }
+
+    private async Task BundleAnomalyCompanionResourcesAsync(
+        string packageRoot,
+        OperatorDto op,
+        string? originalFeatureBankPath,
+        Dictionary<string, RuntimeBundledAsset> bundledBySource,
+        List<RuntimeBundledAsset> assets,
+        CancellationToken cancellationToken)
+    {
+        if (op.Type != OperatorType.AnomalyDetection || string.IsNullOrWhiteSpace(originalFeatureBankPath))
+        {
+            return;
+        }
+
+        var resolvedBankPath = Path.GetFullPath(originalFeatureBankPath);
+        if (!File.Exists(resolvedBankPath))
+        {
+            return;
+        }
+
+        string? bankExtractorId;
+        string? bankEmbeddingModelPath;
+        string? bankEmbeddingManifestPath;
+        try
+        {
+            await using var stream = File.OpenRead(resolvedBankPath);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            var root = doc.RootElement;
+            bankExtractorId = root.TryGetProperty("feature_extractor_id", out var extEl) ? extEl.GetString() : null;
+            bankEmbeddingModelPath = root.TryGetProperty("embedding_model_path", out var modelEl) ? modelEl.GetString() : null;
+            bankEmbeddingManifestPath = root.TryGetProperty("embedding_manifest_path", out var manEl) ? manEl.GetString() : null;
+        }
+        catch
+        {
+            return;
+        }
+
+        var requiresOnnx = string.Equals(bankExtractorId?.Trim(), "onnx_embedding", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(bankExtractorId?.Trim(), "onnx_feature_map", StringComparison.OrdinalIgnoreCase);
+        if (!requiresOnnx)
+        {
+            return;
+        }
+
+        var embeddingParam = FindParameter(op, "EmbeddingModelPath");
+        var manifestParam = FindParameter(op, "EmbeddingManifestPath");
+        var extractorParam = FindParameter(op, "FeatureExtractorId");
+
+        if (extractorParam != null && !string.IsNullOrWhiteSpace(bankExtractorId))
+        {
+            extractorParam.Value = bankExtractorId.Trim();
+        }
+
+        var currentEmbeddingVal = NormalizeScalar(embeddingParam?.Value);
+        if (string.IsNullOrWhiteSpace(currentEmbeddingVal) &&
+            !string.IsNullOrWhiteSpace(bankEmbeddingModelPath) &&
+            File.Exists(Path.GetFullPath(bankEmbeddingModelPath)))
+        {
+            var bundled = await BundleResourceAsync(
+                packageRoot,
+                op,
+                "EmbeddingModelPath",
+                bankEmbeddingModelPath,
+                bundledBySource,
+                assets,
+                cancellationToken);
+            if (embeddingParam != null)
+            {
+                embeddingParam.Value = bundled.RelativePath;
+            }
+        }
+
+        var currentManifestVal = NormalizeScalar(manifestParam?.Value);
+        if (string.IsNullOrWhiteSpace(currentManifestVal) &&
+            !string.IsNullOrWhiteSpace(bankEmbeddingManifestPath) &&
+            File.Exists(Path.GetFullPath(bankEmbeddingManifestPath)))
+        {
+            var bundled = await BundleResourceAsync(
+                packageRoot,
+                op,
+                "EmbeddingManifestPath",
+                bankEmbeddingManifestPath,
+                bundledBySource,
+                assets,
+                cancellationToken);
+            if (manifestParam != null)
+            {
+                manifestParam.Value = bundled.RelativePath;
+            }
         }
     }
 

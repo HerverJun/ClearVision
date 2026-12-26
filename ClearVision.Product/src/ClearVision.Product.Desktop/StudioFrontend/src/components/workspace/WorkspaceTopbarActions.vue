@@ -76,7 +76,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 <template>
   <Teleport v-if="topbarActionsReady" :to="STUDIO_TOPBAR_ACTIONS_SELECTOR">
     <!-- Panel Collapse Controls -->
-    <div class="hidden xl:inline-flex items-center gap-0.5 rounded-md border border-border bg-toolbar p-0.5">
+    <div class="hidden md:inline-flex items-center gap-0.5 rounded-md border border-border bg-toolbar p-0.5">
       <UiTooltip :content="inspectorCollapsed ? '展开属性检查器' : '折叠属性检查器'">
         <button
           type="button"
@@ -122,22 +122,22 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       </UiTooltip>
     </div>
 
-    <span class="hidden xl:inline-block h-4 w-px bg-border shrink-0" aria-hidden="true" />
+    <span class="hidden md:inline-block h-4 w-px bg-border shrink-0" aria-hidden="true" />
 
-    <!-- Primary Flow Configuration Entrypoints (Icons + Tooltip below 2080px, Full Labels on >=2080px ultrawide) -->
+    <!-- Primary Flow Configuration Entrypoints (clear labels in dedicated workspace context bar) -->
     <UiTooltip content="打开流程模板库（套用模板或保存为模板）">
       <UiButton
         variant="ghost"
         size="sm"
-        class="px-2 min-[2080px]:px-3"
+        class="px-2 min-[1180px]:px-2.5"
         aria-label="流程模板库"
         title="打开流程模板库（套用模板或保存为模板）"
         :disabled="!hasProject"
         data-testid="btn-open-template-library"
         @click="emit('open-template-library')"
       >
-        <LayoutTemplate class="size-4 shrink-0" />
-        <span class="hidden min-[2080px]:inline">模板库</span>
+        <LayoutTemplate class="size-3.5 shrink-0" />
+        <span class="hidden min-[1180px]:inline">模板库</span>
       </UiButton>
     </UiTooltip>
 
@@ -145,15 +145,15 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       <UiButton
         variant="ghost"
         size="sm"
-        class="px-2 min-[2080px]:px-3"
+        class="px-2 min-[1180px]:px-2.5"
         aria-label="全局变量"
         title="管理工程全局变量与算子绑定"
         :disabled="!hasProject"
         data-testid="btn-open-global-variables"
         @click="emit('open-global-variables')"
       >
-        <Variable class="size-4 shrink-0" />
-        <span class="hidden min-[2080px]:inline">全局变量</span>
+        <Variable class="size-3.5 shrink-0" />
+        <span class="hidden min-[1180px]:inline">全局变量</span>
         <span
           v-if="globalVariableCount > 0"
           data-testid="topbar-gvar-count"
@@ -168,15 +168,15 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       <UiButton
         variant="ghost"
         size="sm"
-        class="px-2 min-[2080px]:px-3"
+        class="px-2 min-[1180px]:px-2.5"
         aria-label="最终判定"
         title="配置工程最终 OK/NG 判定来源"
         :disabled="!hasProject"
         data-testid="btn-open-final-decision"
         @click="emit('open-final-decision')"
       >
-        <ShieldCheck class="size-4 shrink-0" />
-        <span class="hidden min-[2080px]:inline">最终判定</span>
+        <ShieldCheck class="size-3.5 shrink-0" />
+        <span class="hidden min-[1180px]:inline">最终判定</span>
       </UiButton>
     </UiTooltip>
 
@@ -255,7 +255,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       <UiButton
         variant="secondary"
         size="sm"
-        class="px-2 min-[1840px]:px-3"
+        class="px-2 min-[1040px]:px-2.5"
         aria-label="重载工程"
         title="从服务端重新加载最新权威工程"
         :disabled="loadingProject"
@@ -263,7 +263,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         @click="emit('reload')"
       >
         <RefreshCw class="size-3.5 shrink-0" :class="loadingProject && 'animate-spin'" />
-        <span class="hidden min-[1840px]:inline">重载</span>
+        <span class="hidden min-[1040px]:inline">重载</span>
       </UiButton>
     </UiTooltip>
 
@@ -271,7 +271,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       <UiButton
         variant="secondary"
         size="sm"
-        class="px-2 min-[1840px]:px-3"
+        class="px-2 min-[1040px]:px-2.5"
         aria-label="预览选中节点"
         :title="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '预览当前选中节点'"
         :disabled="!canPreview || !hasSelectedNode || previewLoading"
@@ -279,7 +279,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         @click="emit('preview')"
       >
         <Play class="size-3.5 shrink-0 text-action" />
-        <span class="hidden min-[1840px]:inline">预览</span>
+        <span class="hidden min-[1040px]:inline">预览</span>
       </UiButton>
     </UiTooltip>
 

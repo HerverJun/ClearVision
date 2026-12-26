@@ -55,12 +55,12 @@ const widthClass = computed(() => {
 <template>
   <DialogRoot :open="open" @update:open="(v) => emit('update:open', v)">
     <DialogPortal>
-      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/40 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/38 backdrop-blur-[3px]" />
       <DialogContent
         :data-testid="testId"
         :class="
           cn(
-            'cv-drawer-right-anim fixed top-0 right-0 bottom-0 z-[160] flex flex-col overflow-hidden border-l border-border bg-surface cv-shadow-float focus:outline-none',
+            'cv-drawer-right-anim cv-glass-popover fixed top-0 right-0 bottom-0 z-[160] flex flex-col overflow-hidden border-l border-border-strong/75 focus:outline-none',
             widthClass,
             contentClass
           )

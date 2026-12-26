@@ -27,6 +27,7 @@ internal static class AnomalyDetectionCore
 
     internal const string FeatureExtractorLabGradientStats = "lab_gradient_stats";
     internal const string FeatureExtractorOnnxEmbedding = "onnx_embedding";
+    internal const string FeatureExtractorOnnxFeatureMap = "onnx_feature_map";
 
     internal const string CandidateProfileDefault = "default";
     internal const string CandidateProfileMvtecLiteV2 = "mvtec_lite_v2";
@@ -178,12 +179,15 @@ internal static class AnomalyDetectionCore
 
         var trimmed = featureExtractorId.Trim();
         return string.Equals(trimmed, FeatureExtractorLabGradientStats, StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(trimmed, FeatureExtractorOnnxEmbedding, StringComparison.OrdinalIgnoreCase);
+               string.Equals(trimmed, FeatureExtractorOnnxEmbedding, StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(trimmed, FeatureExtractorOnnxFeatureMap, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool RequiresOnnxEmbedding(string? featureExtractorId)
     {
-        return string.Equals(featureExtractorId?.Trim(), FeatureExtractorOnnxEmbedding, StringComparison.OrdinalIgnoreCase);
+        var trimmed = featureExtractorId?.Trim();
+        return string.Equals(trimmed, FeatureExtractorOnnxEmbedding, StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(trimmed, FeatureExtractorOnnxFeatureMap, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool TryValidatePatchGeometry(int patchSize, int patchStride, out string error)
@@ -974,5 +978,128 @@ internal static class AnomalyDetectionCore
         }
 
         return score >= clampedThreshold;
+    }
+
+    internal readonly record struct SpatialFeatureMapTensor(float[] Values, int Channels, int Height, int Width);
+
+    internal readonly record struct SpatialPatchFeature(AnomalyPatchRect Region, float[] Feature);
+
+    /// <summary>
+    /// 纯托管多尺度空间特征图解码与融合（标准 PatchCore 整图一次前向核心）：
+    /// 支持单层或多层 [1, C, H', W'] NCHW 特征图，以最细空间网格为基准对齐并拼接通道向量，
+    /// 对每个空间网格执行 L2 归一化并映射回原图像素坐标区域。
+    /// </summary>
+    internal static List<SpatialPatchFeature> MergeMultiScaleFeatureMaps(
+        IReadOnlyList<SpatialFeatureMapTensor> maps,
+        int imageWidth,
+        int imageHeight)
+    {
+        ArgumentNullException.ThrowIfNull(maps);
+        if (maps.Count == 0)
+        {
+            throw new InvalidOperationException("At least one spatial feature map tensor is required.");
+        }
+
+        if (imageWidth <= 0 || imageHeight <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(imageWidth), "Image dimensions must be positive.");
+        }
+
+        var targetH = 0;
+        var targetW = 0;
+        var totalChannels = 0;
+
+        foreach (var map in maps)
+        {
+            if (map.Channels <= 0 || map.Height <= 0 || map.Width <= 0)
+            {
+                throw new InvalidOperationException($"Invalid feature map shape [{map.Channels}, {map.Height}, {map.Width}].");
+            }
+
+            var expectedLen = checked(map.Channels * map.Height * map.Width);
+            if (map.Values == null || map.Values.Length < expectedLen)
+            {
+                throw new InvalidOperationException($"Feature map value buffer too short. Expected at least {expectedLen}, got {map.Values?.Length ?? 0}.");
+            }
+
+            if (map.Height > targetH) targetH = map.Height;
+            if (map.Width > targetW) targetW = map.Width;
+            totalChannels = checked(totalChannels + map.Channels);
+        }
+
+        var result = new List<SpatialPatchFeature>(checked(targetH * targetW));
+        for (var gy = 0; gy < targetH; gy++)
+        {
+            var y0 = (int)Math.Floor(gy * (double)imageHeight / targetH);
+            var y1 = (int)Math.Ceiling((gy + 1) * (double)imageHeight / targetH);
+            y0 = Math.Clamp(y0, 0, Math.Max(0, imageHeight - 1));
+            var rectH = Math.Clamp(y1 - y0, 1, imageHeight - y0);
+
+            for (var gx = 0; gx < targetW; gx++)
+            {
+                var x0 = (int)Math.Floor(gx * (double)imageWidth / targetW);
+                var x1 = (int)Math.Ceiling((gx + 1) * (double)imageWidth / targetW);
+                x0 = Math.Clamp(x0, 0, Math.Max(0, imageWidth - 1));
+                var rectW = Math.Clamp(x1 - x0, 1, imageWidth - x0);
+
+                var feature = new float[totalChannels];
+                var channelOffset = 0;
+
+                foreach (var map in maps)
+                {
+                    var sy = Math.Clamp((int)Math.Floor((gy + 0.5) * map.Height / targetH), 0, map.Height - 1);
+                    var sx = Math.Clamp((int)Math.Floor((gx + 0.5) * map.Width / targetW), 0, map.Width - 1);
+                    var spatialPlane = map.Height * map.Width;
+                    var spatialOffset = sy * map.Width + sx;
+
+                    for (var c = 0; c < map.Channels; c++)
+                    {
+                        var val = map.Values[c * spatialPlane + spatialOffset];
+                        feature[channelOffset + c] = float.IsFinite(val) ? val : 0f;
+                    }
+
+                    channelOffset += map.Channels;
+                }
+
+                // L2 归一化局部拼接特征向量
+                double normSq = 0.0;
+                for (var i = 0; i < feature.Length; i++)
+                {
+                    normSq += feature[i] * (double)feature[i];
+                }
+
+                if (normSq > MinNormEpsilon)
+                {
+                    var invNorm = (float)(1.0 / Math.Sqrt(normSq));
+                    for (var i = 0; i < feature.Length; i++)
+                    {
+                        feature[i] *= invNorm;
+                    }
+                }
+
+                result.Add(new SpatialPatchFeature(new AnomalyPatchRect(x0, y0, rectW, rectH), feature));
+            }
+        }
+
+        return result;
+    }
+
+    internal static SpatialFeatureMapTensor ParseSpatialFeatureMap(float[] values, IReadOnlyList<int> dimensions)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(dimensions);
+
+        if (dimensions.Count == 4 && dimensions[0] == 1 && dimensions[1] > 0 && dimensions[2] > 0 && dimensions[3] > 0)
+        {
+            return new SpatialFeatureMapTensor(values, dimensions[1], dimensions[2], dimensions[3]);
+        }
+
+        if (dimensions.Count == 3 && dimensions[0] > 0 && dimensions[1] > 0 && dimensions[2] > 0)
+        {
+            return new SpatialFeatureMapTensor(values, dimensions[0], dimensions[1], dimensions[2]);
+        }
+
+        throw new InvalidOperationException(
+            $"onnx_feature_map expects 4D [1, C, H, W] or 3D [C, H, W] spatial outputs, got [{string.Join(", ", dimensions)}].");
     }
 }

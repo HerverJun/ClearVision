@@ -84,6 +84,8 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         OperatorType.OnnxInference,
         OperatorType.SemanticSegmentation,
         OperatorType.AnomalyDetection,
+        OperatorType.VariationModel,
+        OperatorType.ColorAnomaly,
         OperatorType.CalibrationLoader,
         OperatorType.CameraCalibration,
         OperatorType.TranslationRotationCalibration,

@@ -7,6 +7,7 @@ export const WEB_MESSAGE_REJECTED = 'WebMessageRejected';
 
 export const IMAGE_FILE_FILTER = 'Image Files|*.bmp;*.jpg;*.png;*.jpeg;*.tif;*.tiff|All Files|*.*';
 export const ONNX_MODEL_FILTER = 'ONNX Model|*.onnx|All Files|*.*';
+export const VARIATION_MODEL_FILTER = 'Variation Model|*.cvvar|All Files|*.*';
 export const JSON_CONFIG_FILTER = 'JSON Files|*.json|All Files|*.*';
 export const ALL_FILES_FILTER = 'All Files|*.*';
 
@@ -78,6 +79,14 @@ export function resolveFilePickerFilter(
   const opType = normalizeName(operatorType);
   const name = normalizeName(param?.name ?? param?.Name);
   const desc = `${param?.displayName ?? param?.DisplayName ?? ''} ${param?.description ?? param?.Description ?? ''}`.toLowerCase();
+
+  // 0. 统计黄金模板 / 颜色异常模型路径
+  if (opType === 'variationmodel' || desc.includes('.cvvar')) {
+    return VARIATION_MODEL_FILTER;
+  }
+  if (opType === 'coloranomaly' || desc.includes('.cvcolor')) {
+    return JSON_CONFIG_FILTER;
+  }
 
   // 1. 明确的 ONNX 模型路径
   if (

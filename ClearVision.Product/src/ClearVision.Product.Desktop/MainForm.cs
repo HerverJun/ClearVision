@@ -1,5 +1,5 @@
 // MainForm.cs
-// 初始化菜单栏
+// 主窗体生命周期、WebView2 集成与关闭协调。
 // 作者：蘅芜君
 
 using System.Diagnostics;
@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Windows.Forms;
 using ClearVision.Product.Desktop.Configuration;
 using ClearVision.Product.Desktop.Triggers;
+using ClearVision.Product.Desktop.WindowChrome;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Web.WebView2.WinForms;
@@ -14,14 +15,29 @@ using Microsoft.Web.WebView2.WinForms;
 namespace ClearVision.Product.Desktop;
 
 /// <summary>
-/// 主窗体，集成 WebView2 控件。
+/// 主窗体，基于保留式 Win32 DWM 无边框帧集成 WebView2 控件。
 /// </summary>
 public partial class MainForm : Form
 {
+#if DEBUG
+    private const bool IsDebugBuild = true;
+#else
+    private const bool IsDebugBuild = false;
+#endif
+
     private readonly WebView2 _webView;
     private readonly WebView2Host _webView2Host;
     private readonly Handlers.WebMessageHandler? _messageHandler;
     private readonly EnterPhotoelectricTriggerInputService? _triggerInputService;
+    private readonly DesktopWindowStateStore _windowStateStore = new();
+
+    private DesktopWindowPalette _currentPalette = DesktopWindowPalette.Light;
+    private Rectangle _lastNormalBounds;
+    private Rectangle _lastMonitorWorkingArea;
+    private bool _isWindowActive = true;
+    private bool _lastReportedMaximized;
+    private bool _isWindowStateInitialized;
+    private bool _windowChromeSubscribed;
     private bool _allowClose;
     private bool _closingInProgress;
     private bool _disposedWebViewHost;
@@ -44,7 +60,9 @@ public partial class MainForm : Form
             ?? new StudioOptions();
         _webView2Host = new WebView2Host(_webView, studioOptions);
 
-        // 窗体加载时初始化 WebView2
+        InitializeWindowChrome();
+
+        // 窗体加载与关闭协调
         Load += MainForm_Load;
         FormClosing += MainForm_FormClosing;
     }
@@ -53,15 +71,15 @@ public partial class MainForm : Form
     {
         try
         {
-            // 初始化菜单栏（在WebView2初始化之前）
-            InitializeMenu();
-
             await _webView2Host.InitializeAsync();
+            _webView2Host.ApplyThemePalette(_currentPalette);
 
-            // S4-006: 初始化 WebMessage 处理器，挂载到 WebView2
             if (_webView.CoreWebView2 != null)
             {
+                _webView.CoreWebView2.WebMessageReceived += OnWindowChromeWebMessageReceived;
+                _windowChromeSubscribed = true;
                 _messageHandler?.Initialize(_webView);
+                PublishWindowStateToFrontend();
             }
         }
         catch (Exception ex)
@@ -78,80 +96,26 @@ public partial class MainForm : Form
     {
         base.OnHandleCreated(e);
         _triggerInputService?.AttachWindow(Handle);
+        ApplyWindowChromeOnHandleCreated();
     }
 
     protected override void WndProc(ref Message m)
     {
         _triggerInputService?.HandleWindowMessage(m.Msg, m.LParam);
+
+        if (TryHandleWindowChromeMessage(ref m))
+        {
+            return;
+        }
+
         base.WndProc(ref m);
-    }
-
-    /// <summary>
-    /// 初始化菜单栏
-    /// </summary>
-    private void InitializeMenu()
-    {
-        var menuStrip = new MenuStrip();
-
-        // 视图菜单
-        var viewMenu = new ToolStripMenuItem("视图");
-
-        // 【科学方案三】强制刷新菜单项
-        var refreshMenuItem = new ToolStripMenuItem("强制刷新 (清除缓存)", null, async (s, e) =>
-        {
-            try
-            {
-                await _webView2Host.ForceReloadAsync();
-                MessageBox.Show("缓存已清除，页面已刷新", "完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"刷新失败: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        });
-        refreshMenuItem.ShortcutKeys = Keys.F5 | Keys.Control;
-        refreshMenuItem.ToolTipText = "Ctrl+F5 强制刷新";
-
-        viewMenu.DropDownItems.Add(refreshMenuItem);
-
-        // 开发工具菜单项（仅DEBUG模式）
-#if DEBUG
-        viewMenu.DropDownItems.Add(new ToolStripSeparator());
-
-        var devToolsMenuItem = new ToolStripMenuItem("开发者工具", null, (s, e) =>
-        {
-            _webView.CoreWebView2?.OpenDevToolsWindow();
-        });
-        devToolsMenuItem.ShortcutKeys = Keys.F12;
-        viewMenu.DropDownItems.Add(devToolsMenuItem);
-
-        // 清除缓存菜单项
-        var clearCacheMenuItem = new ToolStripMenuItem("清除缓存", null, async (s, e) =>
-        {
-            try
-            {
-                await _webView2Host.ClearCacheAsync();
-                MessageBox.Show("缓存已清除", "完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"清除缓存失败: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        });
-        viewMenu.DropDownItems.Add(clearCacheMenuItem);
-#endif
-
-        menuStrip.Items.Add(viewMenu);
-
-        // 将菜单栏添加到窗体
-        Controls.Add(menuStrip);
-        MainMenuStrip = menuStrip;
     }
 
     private async void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
     {
         if (_allowClose)
         {
+            PersistWindowState();
             await DisposeWebViewHostAsync();
             return;
         }
@@ -422,6 +386,12 @@ public partial class MainForm : Form
         _disposedWebViewHost = true;
         try
         {
+            if (_windowChromeSubscribed && _webView.CoreWebView2 != null)
+            {
+                _webView.CoreWebView2.WebMessageReceived -= OnWindowChromeWebMessageReceived;
+                _windowChromeSubscribed = false;
+            }
+
             _messageHandler?.Dispose();
             await _webView2Host.DisposeAsync();
         }
@@ -437,12 +407,13 @@ public partial class MainForm : Form
         //
         // MainForm
         //
-        AutoScaleDimensions = new SizeF(7F, 17F);
-        AutoScaleMode = AutoScaleMode.Font;
-        ClientSize = new Size(1280, 720);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(1440, 880);
+        DoubleBuffered = true;
+        FormBorderStyle = FormBorderStyle.Sizable;
         Name = "MainForm";
         StartPosition = FormStartPosition.CenterScreen;
-        Text = "ClearVision Product";
+        Text = "ClearVision";
         ResumeLayout(false);
     }
 }

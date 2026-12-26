@@ -42,7 +42,7 @@ const ngPct = computed(() => {
 
 <template>
   <section
-    class="relative overflow-hidden rounded-xl border border-border bg-surface cv-shadow-card"
+    class="cv-panel-surface relative overflow-hidden rounded-xl border border-border bg-surface"
     data-testid="results-kpi-strip"
   >
     <div

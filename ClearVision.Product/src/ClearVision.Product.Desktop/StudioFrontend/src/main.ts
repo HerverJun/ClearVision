@@ -11,3 +11,11 @@ app.config.errorHandler = (err, _instance, info) => {
 app.use(createPinia());
 app.use(router);
 app.mount('#app');
+
+const splash = document.getElementById('cv-boot-splash');
+if (splash) {
+  requestAnimationFrame(() => {
+    splash.classList.add('cv-boot-done');
+    window.setTimeout(() => splash.remove(), 220);
+  });
+}

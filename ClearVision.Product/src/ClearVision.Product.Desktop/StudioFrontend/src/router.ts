@@ -13,6 +13,7 @@ import { useStationCommunicationStore } from '@/stores/stationCommunication';
 import { useStationsStore } from '@/stores/stations';
 import { useStorageSettingsStore } from '@/stores/storageSettings';
 import { useUsersStore } from '@/stores/users';
+import { useUnsupervisedModelsStore } from '@/stores/unsupervisedModels';
 import { useWorkspaceStore } from '@/stores/workspace';
 
 export const router = createRouter({
@@ -25,6 +26,7 @@ export const router = createRouter({
     { path: '/inspection', name: 'inspection', component: () => import('@/views/InspectionView.vue') },
     { path: '/results', name: 'results', component: () => import('@/views/ResultsView.vue') },
     { path: '/stations', name: 'stations', component: () => import('@/views/StationsView.vue') },
+    { path: '/unsupervised', name: 'unsupervised', component: () => import('@/views/UnsupervisedModelsView.vue') },
     { path: '/ai', name: 'ai', component: () => import('@/views/AiAssistantView.vue') },
     { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/projects' },
@@ -49,6 +51,7 @@ export function installAuthSessionHooks(targetRouter = router): void {
   const databaseMaintenance = useDatabaseMaintenanceStore();
   const aiModels = useAiModelsStore();
   const aiAgent = useAiAgentStore();
+  const unsupervisedModels = useUnsupervisedModelsStore();
 
   auth.registerSessionHooks({
     onResetWorkspace: () => {
@@ -66,6 +69,7 @@ export function installAuthSessionHooks(targetRouter = router): void {
       databaseMaintenance.reset();
       aiModels.reset();
       aiAgent.reset();
+      unsupervisedModels.reset();
       return result;
     },
     onNavigateToLogin: async ({ preserveRedirect }) => {
