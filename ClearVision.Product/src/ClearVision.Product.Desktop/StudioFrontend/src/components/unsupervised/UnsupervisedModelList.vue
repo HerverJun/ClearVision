@@ -152,7 +152,8 @@ function scenarioShortLabel(scenario: string): string {
             v-if="canEdit"
             type="button"
             title="删除模型"
-            class="opacity-0 group-hover:opacity-100 rounded-md p-1 text-fg-subtle hover:bg-ng-soft hover:text-ng transition-opacity cursor-pointer"
+            :aria-label="`删除模型 ${item.name}`"
+            class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 rounded-md p-1 text-fg-subtle hover:bg-ng-soft hover:text-ng focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ng/40 transition-opacity cursor-pointer"
             @click.stop="emit('delete', item)"
           >
             <Trash2 class="size-3.5" />

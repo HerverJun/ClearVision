@@ -137,4 +137,23 @@ public sealed class StationSyncContractsSerializationTests
         Assert.Empty(binaryFields);
         Assert.Equal(typeof(Dictionary<string, string?>), typeof(StationResultSummaryDto).GetProperty(nameof(StationResultSummaryDto.PrimaryOutputsPreview))!.PropertyType);
     }
+
+    [Fact]
+    public void StationLocalSettings_ThemeDefaultsToLightAndRoundTrips()
+    {
+        var legacyRestored = JsonSerializer.Deserialize<StationLocalSettings>(
+            """{"stationId":"station-legacy","lineName":"line-1"}""",
+            JsonOptions);
+
+        Assert.NotNull(legacyRestored);
+        Assert.Equal("light", legacyRestored!.Theme);
+
+        var darkSettings = new StationLocalSettings { StationId = "station-dark", Theme = "dark" };
+        var json = JsonSerializer.Serialize(darkSettings, JsonOptions);
+        var restored = JsonSerializer.Deserialize<StationLocalSettings>(json, JsonOptions);
+
+        Assert.Contains("\"theme\":\"dark\"", json);
+        Assert.NotNull(restored);
+        Assert.Equal("dark", restored!.Theme);
+    }
 }

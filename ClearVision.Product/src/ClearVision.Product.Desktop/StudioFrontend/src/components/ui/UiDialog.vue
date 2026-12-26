@@ -56,12 +56,12 @@ function handleOpenChange(next: boolean): void {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/42 backdrop-blur-[3px]" />
+      <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)]" />
       <DialogContent
         :data-testid="testId"
         :class="
           cn(
-            'cv-dialog-anim cv-glass-popover fixed top-1/2 left-1/2 z-[160] flex max-h-[88vh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-border-strong/75 focus:outline-none',
+            'cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] flex max-h-[88vh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border focus:outline-none',
             widthClass,
             contentClass
           )

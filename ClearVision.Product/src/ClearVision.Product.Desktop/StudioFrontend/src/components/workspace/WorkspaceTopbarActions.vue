@@ -200,7 +200,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         <DropdownMenuContent
           align="end"
           :side-offset="6"
-          class="cv-popover-anim z-[160] w-52 overflow-hidden rounded-lg border border-border bg-surface p-1.5 cv-shadow-float"
+          class="cv-popover-anim cv-glass-popover z-[var(--cv-z-popover)] w-52 overflow-hidden rounded-xl border border-border-strong/75 p-1.5"
           data-testid="workspace-more-actions-menu"
         >
           <DropdownMenuItem

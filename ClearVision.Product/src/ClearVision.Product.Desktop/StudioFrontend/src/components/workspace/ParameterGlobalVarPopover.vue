@@ -207,7 +207,7 @@ function handleOpenManager(): void {
       <PopoverContent
         align="end"
         :side-offset="6"
-        class="cv-popover-anim z-[140] w-[296px] overflow-hidden rounded-lg border border-border bg-surface cv-shadow-float focus:outline-none"
+        class="cv-popover-anim cv-glass-popover z-[var(--cv-z-popover)] w-[296px] overflow-hidden rounded-xl border border-border-strong/75 focus:outline-none"
         :data-testid="`param-gv-popover-${param.name}`"
       >
         <!-- Header -->

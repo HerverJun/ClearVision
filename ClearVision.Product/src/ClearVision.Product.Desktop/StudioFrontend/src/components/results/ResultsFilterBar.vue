@@ -252,7 +252,7 @@ const inputCls =
             <PopoverContent
               align="end"
               :side-offset="6"
-              class="cv-popover-anim z-[180] w-80 rounded-xl border border-border bg-surface p-3.5 cv-shadow-float space-y-3"
+              class="cv-popover-anim cv-glass-popover z-[var(--cv-z-modal-popover)] w-80 rounded-xl border border-border-strong/75 p-3.5 space-y-3"
               data-testid="results-filter-popover"
             >
               <div class="flex items-center justify-between border-b border-border/70 pb-2">
@@ -364,7 +364,7 @@ const inputCls =
             <DropdownMenuContent
               align="end"
               :side-offset="5"
-              class="cv-popover-anim z-[180] min-w-[168px] rounded-lg border border-border bg-surface p-1 cv-shadow-float"
+              class="cv-popover-anim cv-glass-popover z-[var(--cv-z-modal-popover)] min-w-[168px] rounded-xl border border-border-strong/75 p-1.5"
             >
               <DropdownMenuItem
                 class="flex h-8.5 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-surface-2"

@@ -240,7 +240,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col gap-4 overflow-y-auto bg-bg p-4" data-testid="user-management-tab">
+  <div class="flex flex-1 flex-col gap-4" data-testid="user-management-tab">
     <div
       v-if="errorBanner"
       class="flex items-start gap-2 rounded-lg border border-ng/30 bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"

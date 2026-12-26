@@ -223,8 +223,8 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
 </script>
 
 <template>
-  <div class="h-full overflow-y-auto bg-bg p-4" data-testid="results-view">
-    <div class="mx-auto flex w-full max-w-[1880px] flex-col gap-3.5">
+  <div class="h-full overflow-y-auto bg-bg px-4 py-4 sm:px-5" data-testid="results-view">
+    <div class="mx-auto flex w-full max-w-[1600px] flex-col gap-3.5">
       <!-- 权限不足提示 -->
       <section
         v-if="!canReadResults"

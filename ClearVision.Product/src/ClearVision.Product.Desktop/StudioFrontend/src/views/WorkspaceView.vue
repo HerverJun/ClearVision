@@ -40,8 +40,10 @@ const projectsStore = useProjectsStore();
 const workspace = useWorkspaceStore();
 
 const canvasHostRef = ref<InstanceType<typeof FlowCanvasHost> | null>(null);
+const workbenchContainerRef = ref<HTMLElement | null>(null);
 const inspectorPanelRef = ref<InstanceType<typeof SplitterPanel> | null>(null);
 const previewPanelRef = ref<InstanceType<typeof SplitterPanel> | null>(null);
+let workbenchResizeObserver: ResizeObserver | null = null;
 const loadingProject = ref(false);
 const loadError = ref('');
 const canvasFlow = shallowRef<ProjectFlowData | null>(null);
@@ -251,6 +253,7 @@ const {
   toggleInspectorPanel,
   togglePreviewPanel,
   toggleFocusMode,
+  syncContainerWidth,
 } = useWorkspacePanelFocus({
   inspectorPanelRef,
   previewPanelRef,
@@ -378,6 +381,14 @@ onMounted(() => {
   window.addEventListener('cv:workspace-add-operator', handleCommandAddOperator);
   window.addEventListener('cv:workspace-fit-canvas', handleCommandFitCanvas);
   window.addEventListener('cv:workspace-save', handleCommandSave);
+  if (typeof ResizeObserver !== 'undefined' && workbenchContainerRef.value) {
+    workbenchResizeObserver = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? workbenchContainerRef.value?.clientWidth ?? 0;
+      syncContainerWidth(width);
+    });
+    workbenchResizeObserver.observe(workbenchContainerRef.value);
+    syncContainerWidth(workbenchContainerRef.value.clientWidth);
+  }
   void loadProject(projectId.value);
 });
 
@@ -392,6 +403,8 @@ watch(() => workspace.flowIdentitySyncVersion, () => {
 });
 
 onUnmounted(() => {
+  workbenchResizeObserver?.disconnect();
+  workbenchResizeObserver = null;
   window.removeEventListener('keydown', handleKeyDown);
   window.removeEventListener('cv:workspace-add-operator', handleCommandAddOperator);
   window.removeEventListener('cv:workspace-fit-canvas', handleCommandFitCanvas);
@@ -444,8 +457,8 @@ onUnmounted(() => {
     </div>
 
     <!-- Four-Island Floating Workbench (8px breathing gap, zero edge-to-edge iron bars) -->
-    <div class="flex flex-1 min-h-0 gap-2 p-2 overflow-hidden">
-      <!-- Island 1: Fixed 68px Operator Icon Rail + Floating Flyout -->
+    <div ref="workbenchContainerRef" class="flex flex-1 min-h-0 gap-2 p-2 overflow-hidden">
+      <!-- Island 1: Fixed 78px Operator Icon Rail + Floating Flyout -->
       <OperatorSidebar :operators="workspace.operators" :loading="workspace.loadingOperators" :read-only="isReadOnly" @add-operator="handleAddOperator" />
 
       <!-- Islands 2, 3, 4: Full-Height Inspector | Dominant Engineering Canvas | Full-Height Preview Workbench -->

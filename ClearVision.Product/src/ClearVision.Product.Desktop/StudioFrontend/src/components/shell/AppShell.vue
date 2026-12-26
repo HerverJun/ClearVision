@@ -22,7 +22,6 @@ import {
   Layers,
   Bot,
   Settings,
-  User,
   Eye,
   Search,
   ChevronDown,
@@ -160,10 +159,10 @@ function handleDesktopOpenDevTools(): void {
         class="cv-window-no-drag flex h-full items-center gap-2 min-w-0 shrink-0 transition-opacity duration-150"
         :class="desktop.isDesktopHost && !desktop.isActive && 'opacity-70'"
       >
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0" :title="brandTitle">
           <ClearVisionLogo class="size-[19px] shrink-0" />
           <span
-            class="max-w-36 lg:max-w-52 truncate text-[13.5px] font-semibold tracking-tight text-fg"
+            class="hidden min-[1180px]:inline max-w-36 2xl:max-w-52 truncate text-[13.5px] font-semibold tracking-tight text-fg"
             data-testid="shell-brand-title"
           >
             {{ brandTitle }}
@@ -186,7 +185,7 @@ function handleDesktopOpenDevTools(): void {
               <DropdownMenuContent
                 align="start"
                 :side-offset="6"
-                class="cv-popover-anim cv-glass-popover cv-window-no-drag z-[170] w-56 overflow-hidden rounded-lg border border-border p-1.5"
+                class="cv-popover-anim cv-glass-popover cv-window-no-drag z-[var(--cv-z-popover)] w-56 overflow-hidden rounded-xl border border-border-strong/75 p-1.5"
                 data-testid="desktop-app-menu-content"
               >
                 <DropdownMenuItem
@@ -249,7 +248,7 @@ function handleDesktopOpenDevTools(): void {
         <nav class="flex flex-nowrap items-center gap-0.5 shrink-0" aria-label="主导航">
           <button
             type="button"
-            class="relative inline-flex h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[13px] font-medium transition-colors duration-100 cursor-pointer"
+            class="relative inline-flex h-[30px] shrink-0 items-center gap-1 xl:gap-1.5 whitespace-nowrap rounded-md border px-2 xl:px-2.5 text-[12.5px] xl:text-[13px] font-medium transition-colors duration-100 cursor-pointer"
             :class="navButtonClass(isProjectsActive)"
             @click="router.push({ name: 'projects' })"
           >
@@ -267,7 +266,7 @@ function handleDesktopOpenDevTools(): void {
 
           <button
             type="button"
-            class="relative inline-flex h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[13px] font-medium transition-colors duration-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            class="relative inline-flex h-[30px] shrink-0 items-center gap-1 xl:gap-1.5 whitespace-nowrap rounded-md border px-2 xl:px-2.5 text-[12.5px] xl:text-[13px] font-medium transition-colors duration-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             :disabled="!workspace.currentProject"
             :title="workspace.currentProject ? `打开流程工作台：${workspace.currentProject.name}` : '请先在工程列表中打开工程'"
             :class="navButtonClass(isWorkspaceActive)"
@@ -289,7 +288,7 @@ function handleDesktopOpenDevTools(): void {
             v-for="item in trailingNavItems"
             :key="item.name"
             type="button"
-            class="relative inline-flex h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[13px] font-medium transition-colors duration-100 cursor-pointer"
+            class="relative inline-flex h-[30px] shrink-0 items-center gap-1 xl:gap-1.5 whitespace-nowrap rounded-md border px-2 xl:px-2.5 text-[12.5px] xl:text-[13px] font-medium transition-colors duration-100 cursor-pointer"
             :class="navButtonClass(route.name === item.name)"
             :data-testid="item.testId"
             @click="router.push({ name: item.name })"
@@ -360,6 +359,16 @@ function handleDesktopOpenDevTools(): void {
             <Moon v-else class="size-[15px]" />
           </button>
 
+          <span
+            v-if="auth.isReadOnlyRole"
+            class="inline-flex h-[26px] shrink-0 items-center gap-1 rounded-md border border-info/30 bg-info-soft px-2 text-[11.5px] font-medium text-info-soft-fg"
+            title="当前账号为只读浏览模式"
+            data-testid="footer-readonly-badge"
+          >
+            <Eye class="size-3 shrink-0" />
+            <span>只读</span>
+          </span>
+
           <AccountMenu />
         </div>
 
@@ -377,7 +386,7 @@ function handleDesktopOpenDevTools(): void {
     >
       <div
         v-if="workspace.currentProject"
-        class="flex items-center gap-2 min-w-0 max-w-[300px]"
+        class="flex items-center gap-2 min-w-0 max-w-[360px]"
         data-testid="topbar-project-context"
       >
         <span
@@ -391,6 +400,14 @@ function handleDesktopOpenDevTools(): void {
         >
           {{ workspace.currentProject.name }}
         </span>
+        <UiBadge
+          v-if="workspace.persistenceRevision !== null"
+          mono
+          class="shrink-0"
+          data-testid="workspace-revision-badge"
+        >
+          rev #{{ workspace.persistenceRevision }}
+        </UiBadge>
         <span
           v-if="workspace.dirty"
           class="shrink-0 rounded bg-warn-soft px-1.5 py-0.25 text-[11px] font-medium text-warn-soft-fg"
@@ -411,58 +428,6 @@ function handleDesktopOpenDevTools(): void {
     <main class="flex-1 min-h-0 overflow-hidden">
       <slot />
     </main>
-
-    <!-- 26px Precision Status Footer -->
-    <footer
-      class="flex h-[26px] shrink-0 items-center justify-between gap-3 border-t border-chrome-border bg-chrome px-3.5 text-[11.5px] text-fg-muted select-none"
-    >
-      <div class="flex items-center gap-2.5 min-w-0">
-        <span class="inline-flex items-center gap-1.5 text-fg">
-          <User class="size-3 text-fg-subtle" />
-          <span class="max-w-36 truncate font-medium">
-            {{ auth.user?.displayName || auth.user?.username || '--' }}
-          </span>
-          <span class="text-[11px] text-fg-subtle">({{ auth.roleLabel }})</span>
-        </span>
-        <span class="h-3 w-px bg-border" aria-hidden="true" />
-        <span
-          v-if="auth.isReadOnlyRole"
-          class="inline-flex items-center gap-1 text-info-soft-fg font-medium"
-          data-testid="footer-readonly-badge"
-        >
-          <Eye class="size-3" />
-          只读模式
-        </span>
-        <span v-else-if="workspace.dirty" class="inline-flex items-center gap-1.5 text-warn-soft-fg font-medium">
-          <span class="size-1.5 rounded-full bg-warn" />
-          有未保存修改
-        </span>
-        <span v-else-if="workspace.currentProject" class="inline-flex items-center gap-1.5 text-ok-soft-fg">
-          <span class="size-1.5 rounded-full bg-ok" />
-          就绪
-        </span>
-        <span v-else class="text-fg-subtle">就绪</span>
-      </div>
-
-      <div class="flex items-center gap-2.5 min-w-0 shrink-0 tabular-nums">
-        <span class="hidden sm:inline text-fg-subtle">{{ brandTitle }}</span>
-        <span v-if="workspace.currentProject" class="h-3 w-px bg-border hidden sm:inline" aria-hidden="true" />
-        <span
-          v-if="workspace.currentProject"
-          class="max-w-64 truncate font-medium text-fg"
-          data-testid="footer-project-name"
-        >
-          {{ workspace.currentProject.name }}
-        </span>
-        <UiBadge
-          v-if="workspace.persistenceRevision !== null"
-          mono
-          data-testid="workspace-revision-badge"
-        >
-          rev #{{ workspace.persistenceRevision }}
-        </UiBadge>
-      </div>
-    </footer>
 
     <CommandPalette v-model:open="commandPaletteOpen" @toggle-theme="handleToggleTheme" />
   </div>

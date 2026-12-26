@@ -176,12 +176,12 @@ function handleFileChange(event: Event): void {
 
 <template>
   <header class="shrink-0 border-b border-border bg-surface" data-testid="inspection-run-control-bar">
-    <div class="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
-      <!-- Left: Project & Run Mode Controls -->
-      <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+      <!-- Leading: Project & Run Mode Context -->
+      <div class="flex flex-wrap items-center gap-2 min-w-0">
         <div class="flex items-center gap-2">
           <span class="text-[13px] font-medium text-fg-muted shrink-0">工程</span>
-          <div class="w-56">
+          <div class="w-48 lg:w-56">
             <UiSelect
               :model-value="selectedProjectId ?? ''"
               :options="projectOptions"
@@ -194,10 +194,10 @@ function handleFileChange(event: Event): void {
           </div>
         </div>
 
-        <span class="h-5 w-px bg-border" aria-hidden="true" />
+        <span class="h-4 w-px bg-border shrink-0" aria-hidden="true" />
 
         <!-- Run Mode Switch -->
-        <div class="inline-flex h-9 items-center rounded-md border border-border bg-toolbar p-0.5" role="group" aria-label="连续运行模式">
+        <div class="inline-flex h-8.5 items-center rounded-md border border-border bg-toolbar p-0.5" role="group" aria-label="连续运行模式">
           <button
             type="button"
             :disabled="isRealtimeActive"
@@ -220,7 +220,7 @@ function handleFileChange(event: Event): void {
           </button>
         </div>
 
-        <div v-if="runMode === 'camera' && cameras.length > 0" class="w-48">
+        <div v-if="runMode === 'camera' && cameras.length > 0" class="w-40 lg:w-48">
           <UiSelect
             :model-value="selectedCameraId"
             :options="cameraSelectOptions"
@@ -230,22 +230,84 @@ function handleFileChange(event: Event): void {
             @update:model-value="(v) => emit('update:selectedCameraId', v)"
           />
         </div>
+      </div>
 
-        <span class="h-5 w-px bg-border" aria-hidden="true" />
-
-        <!-- Execution Buttons -->
-        <UiButton
-          variant="primary"
-          size="sm"
-          :disabled="!canRunAction || isBusy"
-          data-testid="btn-run-single"
-          @click="emit('run-single')"
+      <!-- Trailing: Status & Utilities | Primary Execution Group -->
+      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+        <span
+          class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
+          :class="runtimeBadge.cls"
+          data-testid="inspection-runtime-badge"
         >
-          <Loader2 v-if="executingSingle" class="size-3.5 animate-spin" />
-          <Play v-else class="size-3.5" />
-          <span>单次运行</span>
-        </UiButton>
+          <span class="size-1.5 rounded-full bg-current" />
+          {{ runtimeBadge.label }}
+        </span>
 
+        <span
+          class="hidden xl:inline-flex items-center gap-1.5 text-xs font-medium"
+          :class="streamBadge.cls"
+          :title="streamError || streamBadge.label"
+          data-testid="inspection-stream-badge"
+        >
+          <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
+          {{ streamBadge.label }}
+        </span>
+
+        <UiTooltip content="刷新运行状态">
+          <UiButton
+            variant="ghost"
+            size="xs"
+            :disabled="!canRunAction"
+            aria-label="刷新运行状态"
+            data-testid="btn-refresh-runtime-state"
+            @click="emit('refresh-state')"
+          >
+            <RefreshCw class="size-3.5" />
+          </UiButton>
+        </UiTooltip>
+
+        <UiTooltip content="查看或调整运行态全局变量">
+          <UiButton
+            variant="secondary"
+            size="sm"
+            class="px-2 xl:px-3"
+            :disabled="!canRunAction"
+            aria-label="运行态变量"
+            data-testid="btn-open-runtime-variables"
+            @click="emit('open-runtime-variables')"
+          >
+            <Variable class="size-3.5" />
+            <span class="hidden xl:inline">运行态变量</span>
+            <span
+              v-if="runtimeVariableCount > 0"
+              class="rounded bg-surface-2 px-1 font-mono text-xs text-fg-muted"
+            >
+              {{ runtimeVariableCount }}
+            </span>
+          </UiButton>
+        </UiTooltip>
+
+        <UiTooltip :content="analysisCollapsed ? '展开分析结果面板' : '折叠分析结果面板（全屏看图）'">
+          <button
+            type="button"
+            :aria-pressed="!analysisCollapsed"
+            aria-label="切换分析结果面板"
+            data-testid="btn-toggle-analysis-panel"
+            class="inline-flex size-8.5 items-center justify-center rounded-md border transition-colors cursor-pointer"
+            :class="
+              !analysisCollapsed
+                ? 'border-action/45 bg-action-soft text-action-soft-fg'
+                : 'border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg'
+            "
+            @click="emit('toggle-analysis')"
+          >
+            <PanelRight class="size-4" />
+          </button>
+        </UiTooltip>
+
+        <span class="mx-0.5 h-4 w-px bg-border shrink-0" aria-hidden="true" />
+
+        <!-- Primary Execution Group (Trailing Edge, Single Prominent Action) -->
         <input
           ref="fileInputRef"
           type="file"
@@ -290,76 +352,18 @@ function handleFileChange(event: Event): void {
           <Square v-else class="size-3" />
           <span>停止运行</span>
         </UiButton>
-      </div>
-
-      <!-- Right: Status & Runtime Variables -->
-      <div class="flex items-center gap-2 shrink-0">
-        <span
-          class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
-          :class="runtimeBadge.cls"
-          data-testid="inspection-runtime-badge"
-        >
-          <span class="size-1.5 rounded-full bg-current" />
-          {{ runtimeBadge.label }}
-        </span>
-
-        <span
-          class="hidden md:inline-flex items-center gap-1.5 text-xs font-medium"
-          :class="streamBadge.cls"
-          :title="streamError || streamBadge.label"
-          data-testid="inspection-stream-badge"
-        >
-          <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
-          {{ streamBadge.label }}
-        </span>
-
-        <UiTooltip content="刷新运行状态">
-          <UiButton
-            variant="ghost"
-            size="xs"
-            :disabled="!canRunAction"
-            aria-label="刷新运行状态"
-            data-testid="btn-refresh-runtime-state"
-            @click="emit('refresh-state')"
-          >
-            <RefreshCw class="size-3.5" />
-          </UiButton>
-        </UiTooltip>
 
         <UiButton
-          variant="secondary"
+          variant="primary"
           size="sm"
-          :disabled="!canRunAction"
-          data-testid="btn-open-runtime-variables"
-          @click="emit('open-runtime-variables')"
+          :disabled="!canRunAction || isBusy"
+          data-testid="btn-run-single"
+          @click="emit('run-single')"
         >
-          <Variable class="size-3.5" />
-          <span>运行态变量</span>
-          <span
-            v-if="runtimeVariableCount > 0"
-            class="rounded bg-surface-2 px-1 font-mono text-xs text-fg-muted"
-          >
-            {{ runtimeVariableCount }}
-          </span>
+          <Loader2 v-if="executingSingle" class="size-3.5 animate-spin" />
+          <Play v-else class="size-3.5" />
+          <span>单次运行</span>
         </UiButton>
-
-        <UiTooltip :content="analysisCollapsed ? '展开分析结果面板' : '折叠分析结果面板（全屏看图）'">
-          <button
-            type="button"
-            :aria-pressed="!analysisCollapsed"
-            aria-label="切换分析结果面板"
-            data-testid="btn-toggle-analysis-panel"
-            class="inline-flex size-8.5 items-center justify-center rounded-md border transition-colors cursor-pointer"
-            :class="
-              !analysisCollapsed
-                ? 'border-action/45 bg-action-soft text-action-soft-fg'
-                : 'border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg'
-            "
-            @click="emit('toggle-analysis')"
-          >
-            <PanelRight class="size-4" />
-          </button>
-        </UiTooltip>
       </div>
     </div>
 

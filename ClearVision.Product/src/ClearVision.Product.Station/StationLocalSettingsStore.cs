@@ -53,7 +53,8 @@ public sealed class StationLocalSettingsStore
                     CurrentPackageVersion = _settings.CurrentPackageVersion,
                     LastHealthSequenceId = _settings.LastHealthSequenceId,
                     LastLogSequenceId = _settings.LastLogSequenceId,
-                    LastUnexpectedExitAtUtc = _settings.LastUnexpectedExitAtUtc
+                    LastUnexpectedExitAtUtc = _settings.LastUnexpectedExitAtUtc,
+                    Theme = NormalizeTheme(_settings.Theme)
                 };
             }
         }
@@ -152,6 +153,22 @@ public sealed class StationLocalSettingsStore
         {
             _settings.StationId = string.IsNullOrWhiteSpace(stationId) ? null : stationId.Trim();
             _settings.LineName = string.IsNullOrWhiteSpace(lineName) ? null : lineName.Trim();
+            SaveLocked();
+        }
+    }
+
+    public static string NormalizeTheme(string? theme)
+    {
+        return string.Equals(theme?.Trim(), "dark", StringComparison.OrdinalIgnoreCase)
+            ? "dark"
+            : "light";
+    }
+
+    public void UpdateTheme(string? theme)
+    {
+        lock (_syncRoot)
+        {
+            _settings.Theme = NormalizeTheme(theme);
             SaveLocked();
         }
     }

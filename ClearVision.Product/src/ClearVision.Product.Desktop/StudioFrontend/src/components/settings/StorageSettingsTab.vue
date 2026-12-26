@@ -118,7 +118,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col gap-4 overflow-y-auto bg-bg p-4" data-testid="storage-settings-tab">
+  <div class="flex flex-1 flex-col gap-4" data-testid="storage-settings-tab">
     <!-- 顶部概览与目标磁盘可用空间卡片 -->
     <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">
       <div class="space-y-1">

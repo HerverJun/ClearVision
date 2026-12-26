@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col gap-3 overflow-y-auto bg-bg p-4" data-testid="communication-settings-tab">
+  <div class="flex flex-1 flex-col gap-3" data-testid="communication-settings-tab">
     <!-- Unified Header Toolbar -->
     <header class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
       <div class="min-w-0">

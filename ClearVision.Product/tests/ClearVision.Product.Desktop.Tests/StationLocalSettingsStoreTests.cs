@@ -54,4 +54,32 @@ public sealed class StationLocalSettingsStoreTests
 
         explicitId.Should().Be("custom-station-01");
     }
+
+    [Fact]
+    public void ThemePreference_ShouldDefaultToLight_AndPersistNormalizedDarkOrLight()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ClearVisionStationThemeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+
+        try
+        {
+            var initial = new StationLocalSettingsStore(root);
+            initial.Current.Theme.Should().Be("light");
+
+            initial.UpdateTheme("  DARK ");
+            var reloadedDark = new StationLocalSettingsStore(root);
+            reloadedDark.Current.Theme.Should().Be("dark");
+
+            reloadedDark.UpdateTheme("unknown-mode");
+            var reloadedFallback = new StationLocalSettingsStore(root);
+            reloadedFallback.Current.Theme.Should().Be("light");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
 }

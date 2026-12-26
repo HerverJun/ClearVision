@@ -32,16 +32,19 @@ public sealed class MainForm : Form
     private readonly ICommunicationLifecycleCoordinator? _lifecycleCoordinator;
     private readonly System.Windows.Forms.Timer _statusRefreshTimer = new();
 
-    // Top toolbar buttons
+    // Top toolbar buttons (streamlined primary actions + overflow menu)
     private readonly AntdUI.Button _loadPackageButton;
-    private readonly AntdUI.Button _loadLastGoodButton;
-    private readonly AntdUI.Button _chooseImageButton;
     private readonly AntdUI.Button _runSingleButton;
-    private readonly AntdUI.Button _chooseFolderButton;
     private readonly AntdUI.Button _runFolderButton;
     private readonly AntdUI.Button _stopButton;
-    private readonly AntdUI.Button _hardwareSettingsButton;
-    private readonly AntdUI.Button _studioConnectionButton;
+    private readonly AntdUI.Button _moreMenuButton;
+    private readonly ContextMenuStrip _moreMenu = new();
+    private readonly ToolStripMenuItem _loadLastGoodMenuItem = new("加载上次可用运行包");
+    private readonly ToolStripMenuItem _chooseImageMenuItem = new("选择测试图片...");
+    private readonly ToolStripMenuItem _chooseFolderMenuItem = new("选择批量目录...");
+    private readonly ToolStripMenuItem _hardwareSettingsMenuItem = new("现场硬件设置...");
+    private readonly ToolStripMenuItem _studioConnectionMenuItem = new("工位标识与 Studio 连接...");
+    private readonly ToolStripMenuItem _toggleThemeMenuItem = new("切换为暗室深色主题");
     private readonly Panel _packageDivider = CreateToolbarDivider();
     private readonly Panel _runDivider = CreateToolbarDivider();
 
@@ -58,11 +61,9 @@ public sealed class MainForm : Form
     private readonly RecentResultsCard _recentResultsCard = new();
     private readonly RuntimeLogCard _runtimeLogCard = new();
 
-    // Bottom status bar controls
-    private readonly AntdUI.Input _stationIdInput;
-    private readonly AntdUI.Input _lineNameInput;
-    private readonly Label _selectedPathLabel = new();
+    // Top-right read-only station identity & sync status badge (click to configure)
     private readonly AntdUI.Badge _studioSyncBadge;
+    private readonly ToolTip _topbarToolTip = new();
 
     // Runtime state
     private readonly List<RuntimeNormalizedResult> _recentResults = [];
@@ -75,8 +76,6 @@ public sealed class MainForm : Form
     private RuntimeSiteProfile? _activeSiteProfile;
     private string? _pendingLastRunIdToPersist;
     private DateTimeOffset _lastPersistedRunAtUtc = DateTimeOffset.MinValue;
-    private bool _stationIdentityDirtyByUser;
-    private bool _suppressIdentityEvents;
 
     public MainForm(
         RuntimeHost runtimeHost,
@@ -112,21 +111,16 @@ public sealed class MainForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         StationTheme.ConfigureWindowChrome(this, StationTheme.Surface);
 
-        var toolbarPad = new Padding(7, 0, 7, 0);
-        var toolbarMargin = new Padding(0, 0, 4, 0);
+        var toolbarPad = new Padding(8, 0, 8, 0);
+        var toolbarMargin = new Padding(0, 0, 6, 0);
         _loadPackageButton = StationTheme.CreateButton("加载运行包", AntdUI.TTypeMini.Default, async (_, _) => await LoadPackageFromPickerAsync(), padding: toolbarPad, margin: toolbarMargin);
-        _loadLastGoodButton = StationTheme.CreateButton("上次可用", AntdUI.TTypeMini.Default, async (_, _) => await LoadLastGoodPackageAsync(), ghost: true, padding: toolbarPad, margin: toolbarMargin);
-        _chooseImageButton = StationTheme.CreateButton("选择图片", AntdUI.TTypeMini.Default, (_, _) => ChooseImage(), padding: toolbarPad, margin: toolbarMargin);
         _runSingleButton = StationTheme.CreateButton("单张测试", AntdUI.TTypeMini.Default, async (_, _) => await RunSingleAsync(), padding: toolbarPad, margin: toolbarMargin);
-        _chooseFolderButton = StationTheme.CreateButton("选择目录", AntdUI.TTypeMini.Default, (_, _) => ChooseFolder(), ghost: true, padding: toolbarPad, margin: toolbarMargin);
         _runFolderButton = StationTheme.CreateButton("启动系统", AntdUI.TTypeMini.Primary, async (_, _) => await RunFolderAsync(), padding: toolbarPad, margin: toolbarMargin);
         _stopButton = StationTheme.CreateButton("停止", AntdUI.TTypeMini.Error, async (_, _) => await StopAsync(), padding: toolbarPad, margin: toolbarMargin);
-        _hardwareSettingsButton = StationTheme.CreateButton("现场设置", AntdUI.TTypeMini.Default, (_, _) => ShowHardwareSettingsDialog(), ghost: true, padding: toolbarPad, margin: toolbarMargin);
-        _studioConnectionButton = StationTheme.CreateButton("Studio 连接", AntdUI.TTypeMini.Default, (_, _) => ShowStudioConnectionDialog(), ghost: true, padding: toolbarPad, margin: new Padding(0));
+        _moreMenuButton = StationTheme.CreateButton("更多 ⋯", AntdUI.TTypeMini.Default, (_, _) => ShowMoreMenu(), ghost: true, padding: toolbarPad, margin: new Padding(0));
 
-        var statusInputHeight = ComputeStatusBarInputHeight(DeviceDpi);
-        _stationIdInput = StationTheme.CreateInput("工位编号", height: statusInputHeight);
-        _lineNameInput = StationTheme.CreateInput("产线名称", height: statusInputHeight);
+        ConfigureMoreMenu();
+
         _studioSyncBadge = StationTheme.CreateStatusBadge("Studio 未连接", AntdUI.TState.Default);
 
         _leftToolsCard = new LeftToolsCard(_runtimeParameterPanel, _projectVariableCard);
@@ -153,8 +147,9 @@ public sealed class MainForm : Form
     {
         _statusRefreshTimer.Stop();
         _statusRefreshTimer.Dispose();
+        _moreMenu.Dispose();
+        _topbarToolTip.Dispose();
         FlushPendingLastRun(force: true);
-        PersistStationIdentity();
         base.OnFormClosing(e);
     }
 
@@ -164,7 +159,7 @@ public sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 2,
             Padding = new Padding(0),
             Margin = new Padding(0),
             BackColor = StationTheme.BgCanvas
@@ -172,12 +167,10 @@ public sealed class MainForm : Form
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, ComputeStatusBarHeight(DeviceDpi)));
         Controls.Add(root);
 
         root.Controls.Add(BuildNavigationBar(), 0, 0);
         root.Controls.Add(BuildDashboardPanel(), 0, 1);
-        root.Controls.Add(BuildStatusBar(), 0, 2);
     }
 
     private Control BuildNavigationBar()
@@ -249,15 +242,12 @@ public sealed class MainForm : Form
         };
         leftActions.Controls.Add(_packageDivider);
         leftActions.Controls.Add(_loadPackageButton);
-        leftActions.Controls.Add(_loadLastGoodButton);
         leftActions.Controls.Add(_runDivider);
-        leftActions.Controls.Add(_chooseImageButton);
         leftActions.Controls.Add(_runSingleButton);
-        leftActions.Controls.Add(_chooseFolderButton);
         leftActions.Controls.Add(_runFolderButton);
         leftActions.Controls.Add(_stopButton);
 
-        // Right system settings controls
+        // Right station identity + sync badge & overflow menu
         var rightActions = new FlowLayoutPanel
         {
             AutoSize = true,
@@ -267,9 +257,11 @@ public sealed class MainForm : Form
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
-        _studioConnectionButton.Margin = new Padding(0);
-        rightActions.Controls.Add(_hardwareSettingsButton);
-        rightActions.Controls.Add(_studioConnectionButton);
+        _studioSyncBadge.Margin = new Padding(0, 6, 10, 0);
+        _studioSyncBadge.Cursor = Cursors.Hand;
+        _studioSyncBadge.Click += (_, _) => ShowStudioConnectionDialog();
+        rightActions.Controls.Add(_studioSyncBadge);
+        rightActions.Controls.Add(_moreMenuButton);
 
         layout.Controls.Add(brandPanel, 0, 0);
         layout.Controls.Add(leftActions, 1, 0);
@@ -332,104 +324,6 @@ public sealed class MainForm : Form
         _dashboardLayout.Controls.Add(_previewStage, 1, 0);
         _dashboardLayout.Controls.Add(_rightSidebar, 2, 0);
         return _dashboardLayout;
-    }
-
-    private Control BuildStatusBar()
-    {
-        var bar = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = StationTheme.SurfaceSubtle,
-            Padding = new Padding(12, 0, 12, 0),
-            Margin = new Padding(0)
-        };
-
-        var topLine = new Panel
-        {
-            Dock = DockStyle.Top,
-            Height = 1,
-            BackColor = StationTheme.Border
-        };
-
-        var layout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 3,
-            RowCount = 1,
-            BackColor = Color.Transparent,
-            Margin = new Padding(0)
-        };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-
-        // Inline station identity editors (persisted on leave/close)
-        var identityStrip = new FlowLayoutPanel
-        {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            WrapContents = false,
-            Anchor = AnchorStyles.Left,
-            BackColor = Color.Transparent,
-            Margin = new Padding(0)
-        };
-
-        var identityInputWidth = ScaleSidebarWidth(116, DeviceDpi);
-        _stationIdInput.Width = identityInputWidth;
-        _stationIdInput.Font = StationTheme.CaptionFont;
-        _stationIdInput.Margin = new Padding(4, 0, 10, 0);
-        _stationIdInput.TextChanged += (_, _) =>
-        {
-            if (!_suppressIdentityEvents)
-            {
-                _stationIdentityDirtyByUser = true;
-            }
-        };
-        _stationIdInput.Leave += (_, _) => PersistStationIdentity();
-
-        _lineNameInput.Width = identityInputWidth;
-        _lineNameInput.Font = StationTheme.CaptionFont;
-        _lineNameInput.Margin = new Padding(4, 0, 12, 0);
-        _lineNameInput.TextChanged += (_, _) =>
-        {
-            if (!_suppressIdentityEvents)
-            {
-                _stationIdentityDirtyByUser = true;
-            }
-        };
-        _lineNameInput.Leave += (_, _) => PersistStationIdentity();
-
-        var labelTopPad = Math.Max(4, (_stationIdInput.Height - StationTheme.CaptionFont.Height) / 2);
-        var idLbl = StationTheme.CreateMutedLabel("工位");
-        idLbl.Margin = new Padding(0, labelTopPad, 0, 0);
-        var lineLbl = StationTheme.CreateMutedLabel("产线");
-        lineLbl.Margin = new Padding(0, labelTopPad, 0, 0);
-
-        identityStrip.Controls.Add(idLbl);
-        identityStrip.Controls.Add(_stationIdInput);
-        identityStrip.Controls.Add(lineLbl);
-        identityStrip.Controls.Add(_lineNameInput);
-
-        _selectedPathLabel.Dock = DockStyle.Fill;
-        _selectedPathLabel.AutoEllipsis = true;
-        _selectedPathLabel.TextAlign = ContentAlignment.MiddleLeft;
-        _selectedPathLabel.Font = StationTheme.CaptionFont;
-        _selectedPathLabel.ForeColor = StationTheme.TextSubtle;
-        _selectedPathLabel.Text = "当前选择：-";
-        _selectedPathLabel.Margin = new Padding(8, 0, 12, 0);
-
-        _studioSyncBadge.Anchor = AnchorStyles.Right;
-        _studioSyncBadge.Cursor = Cursors.Hand;
-        _studioSyncBadge.Click += (_, _) => ShowStudioConnectionDialog();
-
-        layout.Controls.Add(identityStrip, 0, 0);
-        layout.Controls.Add(_selectedPathLabel, 1, 0);
-        layout.Controls.Add(_studioSyncBadge, 2, 0);
-
-        bar.Controls.Add(layout);
-        bar.Controls.Add(topLine);
-        return bar;
     }
 
     private void WireCardEvents()
@@ -517,17 +411,13 @@ public sealed class MainForm : Form
             }
 
             _loadPackageButton.Visible = nextPlan.AllowLocalPackagePicker;
-            _loadLastGoodButton.Visible = nextPlan.AllowLocalPackagePicker;
             _packageDivider.Visible = nextPlan.AllowLocalPackagePicker;
-            _hardwareSettingsButton.Visible = nextPlan.AllowHardwareSettings;
 
             // Show/subdue offline test buttons according to package mode & policy
             var showOfflineButtons = nextPlan.ShowOfflineInputButtons;
-            _chooseImageButton.Visible = showOfflineButtons;
-            _chooseImageButton.Ghost = false;
-            _chooseImageButton.BorderWidth = 1f;
             _runSingleButton.Visible = showOfflineButtons || !nextPlan.HasPackage;
             _runFolderButton.Text = nextPlan.InputMode == StationInputMode.Camera ? "启动采集" : "启动系统";
+            SyncMoreMenuItems();
         }
         finally
         {
@@ -541,7 +431,6 @@ public sealed class MainForm : Form
     private void LoadSettings()
     {
         var settings = _settingsStore.Current;
-        SyncStationIdentityInputsFromStore(settings);
 
         if (settings.LastUnexpectedExitAtUtc.HasValue)
         {
@@ -599,7 +488,6 @@ public sealed class MainForm : Form
 
             var resolvedVersion = TryReadDeployedPackageVersion(resolvedPackagePath);
             _settingsStore.UpdateLastGoodPackage(resolvedPackagePath, resolvedVersion);
-            StationTheme.SetLabelIfChanged(_selectedPathLabel, $"当前选择：{resolvedPackagePath}");
             AppendLog($"运行包加载成功：{_loadedPackage.Manifest.PackageName}");
             AppendLog($"现场参数 Profile：Revision {_activeSiteProfile.Revision}，{_activeSiteProfile.Overrides.Count} 项覆盖。");
             LogDevicePreflightWarningIfNeeded(_loadedPackage);
@@ -750,8 +638,8 @@ public sealed class MainForm : Form
 
         _selectedImagePath = dialog.FileName;
         _selectedFolderPath = null;
-        StationTheme.SetLabelIfChanged(_selectedPathLabel, $"当前选择：{_selectedImagePath}");
         LoadPreviewFromFile(_selectedImagePath);
+        RefreshHeaderCards();
         UpdateButtonStates();
     }
 
@@ -772,7 +660,7 @@ public sealed class MainForm : Form
 
         _selectedFolderPath = dialog.SelectedPath;
         _selectedImagePath = null;
-        StationTheme.SetLabelIfChanged(_selectedPathLabel, $"当前选择：{_selectedFolderPath}");
+        RefreshHeaderCards();
         UpdateButtonStates();
     }
 
@@ -949,9 +837,11 @@ public sealed class MainForm : Form
     {
         var snapshot = _runtimeHost.GetSnapshot();
         var packageName = _loadedPackage?.Manifest.PackageName ?? "未加载";
-        var stateDetail = string.IsNullOrWhiteSpace(_selectedImagePath)
-            ? $"当前运行包：{packageName}"
-            : $"当前图片：{Path.GetFileName(_selectedImagePath)}";
+        var stateDetail = !string.IsNullOrWhiteSpace(_selectedImagePath)
+            ? $"当前图片：{Path.GetFileName(_selectedImagePath)}"
+            : !string.IsNullOrWhiteSpace(_selectedFolderPath)
+                ? $"当前目录：{Path.GetFileName(_selectedFolderPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))}"
+                : $"当前运行包：{packageName}";
         _overviewCard.UpdateRuntimeState(snapshot.State, stateDetail);
 
         var localConfig = _hardwareSettingsService.GetCurrentConfig();
@@ -1005,15 +895,22 @@ public sealed class MainForm : Form
             ComputeP95Ms(),
             _durations.Count > 0);
 
+        var localSettings = _settingsStore.Current;
+        var stationId = string.IsNullOrWhiteSpace(localSettings.StationId) ? "未命名工位" : localSettings.StationId.Trim();
+        var lineName = localSettings.LineName?.Trim();
+        var syncStateText = _stationHubClient.IsConnected ? "已连接" : "未连接";
+        var badgeText = $"{stationId} · {syncStateText}";
         StationTheme.SetBadgeIfChanged(
             _studioSyncBadge,
-            _stationHubClient.IsConnected ? "Studio 已连接" : "Studio 未连接",
+            badgeText,
             _stationHubClient.IsConnected ? AntdUI.TState.Success : AntdUI.TState.Default,
             _stationHubClient.IsConnected ? StationTheme.Ok : StationTheme.TextSecondary);
-
-        if (!_stationIdentityDirtyByUser && !_stationIdInput.Focused && !_lineNameInput.Focused)
+        var tipText = string.IsNullOrWhiteSpace(lineName)
+            ? $"工位：{stationId} | Studio {syncStateText}（点击配置工位标识与连接）"
+            : $"工位：{stationId} · 产线：{lineName} | Studio {syncStateText}（点击配置工位标识与连接）";
+        if (!string.Equals(_topbarToolTip.GetToolTip(_studioSyncBadge), tipText, StringComparison.Ordinal))
         {
-            SyncStationIdentityInputsFromStore(_settingsStore.Current);
+            _topbarToolTip.SetToolTip(_studioSyncBadge, tipText);
         }
     }
 
@@ -1025,13 +922,10 @@ public sealed class MainForm : Form
         var hasLastGood = !string.IsNullOrWhiteSpace(_settingsStore.Current.LastGoodPackagePath);
 
         _loadPackageButton.Enabled = !running && _capabilities.AllowLocalPackagePicker;
-        _loadLastGoodButton.Enabled = !running && _capabilities.AllowLocalPackagePicker && hasLastGood;
-        _chooseImageButton.Enabled = !running && _capabilities.ShowOfflineInputButtons;
         _runSingleButton.Enabled = hasPackage && !running && _capabilities.ShowOfflineInputButtons;
-        _chooseFolderButton.Enabled = !running;
         _runFolderButton.Enabled = hasPackage && !running;
         _stopButton.Enabled = running;
-        _hardwareSettingsButton.Enabled = !running && _capabilities.AllowHardwareSettings;
+        SyncMoreMenuItems();
         _runtimeParameterPanel.SetEditingEnabled(hasPackage && !running && _capabilities.ShowRuntimeParameters);
 
         var hasSelectedVariable = _projectVariableCard.TryGetSelected(out var selectedVariable, out _);
@@ -1190,7 +1084,8 @@ public sealed class MainForm : Form
         using var dialog = new StudioConnectionDialog(
             _syncSettingsStore,
             _stationHubClient,
-            _studioConnectionTester);
+            _studioConnectionTester,
+            _settingsStore);
         dialog.ShowDialog(this);
         RefreshHeaderCards();
     }
@@ -1216,27 +1111,71 @@ public sealed class MainForm : Form
         RefreshHeaderCards();
     }
 
-    private void SyncStationIdentityInputsFromStore(StationLocalSettings settings)
+    private void ConfigureMoreMenu()
     {
-        var expectedStationId = settings.StationId ?? string.Empty;
-        var expectedLineName = settings.LineName ?? string.Empty;
-        if (string.Equals(_stationIdInput.Text, expectedStationId, StringComparison.Ordinal) &&
-            string.Equals(_lineNameInput.Text, expectedLineName, StringComparison.Ordinal))
-        {
-            return;
-        }
+        StationTheme.StyleContextMenu(_moreMenu);
 
-        _suppressIdentityEvents = true;
-        try
-        {
-            _stationIdInput.Text = expectedStationId;
-            _lineNameInput.Text = expectedLineName;
-            _stationIdentityDirtyByUser = false;
-        }
-        finally
-        {
-            _suppressIdentityEvents = false;
-        }
+        _loadLastGoodMenuItem.Click += async (_, _) => await LoadLastGoodPackageAsync();
+        _chooseImageMenuItem.Click += (_, _) => ChooseImage();
+        _chooseFolderMenuItem.Click += (_, _) => ChooseFolder();
+        _hardwareSettingsMenuItem.Click += (_, _) => ShowHardwareSettingsDialog();
+        _studioConnectionMenuItem.Click += (_, _) => ShowStudioConnectionDialog();
+        _toggleThemeMenuItem.Click += (_, _) => ToggleThemePreference();
+
+        _moreMenu.Items.Add(_loadLastGoodMenuItem);
+        _moreMenu.Items.Add(_chooseImageMenuItem);
+        _moreMenu.Items.Add(_chooseFolderMenuItem);
+        _moreMenu.Items.Add(new ToolStripSeparator());
+        _moreMenu.Items.Add(_hardwareSettingsMenuItem);
+        _moreMenu.Items.Add(_studioConnectionMenuItem);
+        _moreMenu.Items.Add(new ToolStripSeparator());
+        _moreMenu.Items.Add(_toggleThemeMenuItem);
+        _moreMenu.Opening += (_, _) => SyncMoreMenuItems();
+    }
+
+    private void ShowMoreMenu()
+    {
+        SyncMoreMenuItems();
+        _moreMenu.Show(_moreMenuButton, new Point(0, _moreMenuButton.Height + 4));
+    }
+
+    private void SyncMoreMenuItems()
+    {
+        var snapshot = _runtimeHost.GetSnapshot();
+        var running = snapshot.State is RuntimeHostState.Running or RuntimeHostState.Stopping;
+        var localSettings = _settingsStore.Current;
+        var hasLastGood = !string.IsNullOrWhiteSpace(localSettings.LastGoodPackagePath);
+
+        _loadLastGoodMenuItem.Visible = _capabilities.AllowLocalPackagePicker;
+        _loadLastGoodMenuItem.Enabled = !running && _capabilities.AllowLocalPackagePicker && hasLastGood;
+
+        _chooseImageMenuItem.Visible = _capabilities.ShowOfflineInputButtons;
+        _chooseImageMenuItem.Enabled = !running && _capabilities.ShowOfflineInputButtons;
+
+        _chooseFolderMenuItem.Enabled = !running;
+
+        _hardwareSettingsMenuItem.Visible = _capabilities.AllowHardwareSettings;
+        _hardwareSettingsMenuItem.Enabled = !running && _capabilities.AllowHardwareSettings;
+
+        var savedIsDark = string.Equals(localSettings.Theme, "dark", StringComparison.OrdinalIgnoreCase);
+        var pendingRestart = !string.Equals(localSettings.Theme, StationTheme.CurrentTheme, StringComparison.OrdinalIgnoreCase);
+        var targetLabel = savedIsDark ? "切换为浅色主题" : "切换为暗室深色主题";
+        _toggleThemeMenuItem.Text = pendingRestart ? $"{targetLabel}（重启后生效）" : targetLabel;
+    }
+
+    private void ToggleThemePreference()
+    {
+        var currentSaved = _settingsStore.Current.Theme;
+        var nextTheme = string.Equals(currentSaved, "dark", StringComparison.OrdinalIgnoreCase) ? "light" : "dark";
+        _settingsStore.UpdateTheme(nextTheme);
+        var themeName = nextTheme == "dark" ? "暗室深色主题" : "浅色主题";
+        AppendLog($"外观主题偏好已切换为{themeName}，重新启动 ClearVision 工作站后生效。");
+        MessageBox.Show(
+            this,
+            $"已保存为{themeName}，重新启动 ClearVision 工作站后生效。",
+            "外观主题已更新",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
     }
 
     internal static Size ComputeInitialWindowSize(int deviceDpi, Rectangle? workingArea)
@@ -1253,35 +1192,10 @@ public sealed class MainForm : Form
         return new Size(targetWidth, targetHeight);
     }
 
-    internal static int ComputeStatusBarInputHeight(int deviceDpi)
-    {
-        var scale = deviceDpi > 96 ? Math.Min(deviceDpi / 96f, 1.5f) : 1f;
-        return Math.Max(28, (int)Math.Round(28 * Math.Min(scale, 1.2f)));
-    }
-
-    internal static int ComputeStatusBarHeight(int deviceDpi) =>
-        ComputeStatusBarInputHeight(deviceDpi) + 12;
-
     internal static int ScaleSidebarWidth(int baseWidth, int deviceDpi)
     {
         var scale = deviceDpi > 96 ? Math.Min(deviceDpi / 96f, 1.25f) : 1f;
         return (int)Math.Round(baseWidth * scale);
-    }
-
-    private void PersistStationIdentity()
-    {
-        if (!_stationIdentityDirtyByUser)
-        {
-            return;
-        }
-
-        var existing = _settingsStore.Current;
-        var (stationId, lineName) = StationLocalSettingsStore.ResolvePersistedStationIdentity(
-            _stationIdInput.Text,
-            _lineNameInput.Text,
-            existing.StationId);
-        _settingsStore.UpdateStationIdentity(stationId, lineName);
-        SyncStationIdentityInputsFromStore(_settingsStore.Current);
     }
 
     private void ScheduleLastRunPersist(string runId)

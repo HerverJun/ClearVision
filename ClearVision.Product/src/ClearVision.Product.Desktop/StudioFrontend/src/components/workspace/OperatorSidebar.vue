@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
-import { Search, Clock, Star, X, GripVertical, Plus } from 'lucide-vue-next';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { Search, Clock, Star, X, GripVertical, Plus, ChevronUp, ChevronDown } from 'lucide-vue-next';
 import { searchOperators } from '@/engine/shared/operatorSearch.js';
 import { getOperatorTypeDisplayName } from '@/engine/shared/operatorDisplayNames.js';
 import OperatorIcon from '@/components/ui/OperatorIcon.vue';
@@ -33,9 +33,25 @@ type RailSelection =
   | { kind: 'category'; category: string };
 
 const rootRef = ref<HTMLElement | null>(null);
+const railScrollRef = ref<HTMLElement | null>(null);
 const searchInputRef = ref<HTMLInputElement | null>(null);
 const activeRail = ref<RailSelection | null>(null);
 const query = ref('');
+const canScrollTop = ref(false);
+const canScrollBottom = ref(false);
+let railResizeObserver: ResizeObserver | null = null;
+
+function updateRailScrollHints(): void {
+  const el = railScrollRef.value;
+  if (!el) {
+    canScrollTop.value = false;
+    canScrollBottom.value = false;
+    return;
+  }
+  const threshold = 4;
+  canScrollTop.value = el.scrollTop > threshold;
+  canScrollBottom.value = el.scrollTop + el.clientHeight < el.scrollHeight - threshold;
+}
 
 function loadStoredTypes(key: string): string[] {
   try {
@@ -211,12 +227,26 @@ function handleDocumentKeyDown(event: KeyboardEvent): void {
   }
 }
 
+watch(
+  () => categories.value.length,
+  () => {
+    void nextTick(updateRailScrollHints);
+  }
+);
+
 onMounted(() => {
   document.addEventListener('mousedown', handleDocumentPointerDown);
   window.addEventListener('keydown', handleDocumentKeyDown);
+  if (typeof ResizeObserver !== 'undefined' && railScrollRef.value) {
+    railResizeObserver = new ResizeObserver(updateRailScrollHints);
+    railResizeObserver.observe(railScrollRef.value);
+  }
+  void nextTick(updateRailScrollHints);
 });
 
 onUnmounted(() => {
+  railResizeObserver?.disconnect();
+  railResizeObserver = null;
   document.removeEventListener('mousedown', handleDocumentPointerDown);
   window.removeEventListener('keydown', handleDocumentKeyDown);
 });
@@ -226,15 +256,29 @@ onUnmounted(() => {
   <div ref="rootRef" class="relative flex h-full shrink-0">
     <!-- 78px Operator Category Icon Rail (Floating Island, 1080P comfortable scale) -->
     <aside
-      class="cv-panel-surface flex h-full w-[78px] shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-surface"
+      class="cv-panel-surface relative flex h-full w-[78px] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-surface"
       aria-label="算子分类轨"
       data-testid="operator-rail"
     >
-      <div class="flex-1 min-h-0 overflow-y-auto p-1.5 space-y-1">
+      <!-- Top Scroll Edge Effect -->
+      <div
+        v-if="canScrollTop"
+        aria-hidden="true"
+        data-testid="operator-rail-scroll-top-hint"
+        class="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-6 items-start justify-center bg-gradient-to-b from-surface via-surface/90 to-transparent pt-0.5 text-fg-subtle"
+      >
+        <ChevronUp class="size-3" />
+      </div>
+
+      <div
+        ref="railScrollRef"
+        class="flex-1 min-h-0 overflow-y-auto p-1.5 space-y-1 [scrollbar-width:none]"
+        @scroll="updateRailScrollHints"
+      >
         <!-- Quick Utilities: Search / Recent / Favorites -->
         <button
           type="button"
-          class="flex w-full min-h-[56px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1.5 text-center transition-colors duration-100 cursor-pointer"
+          class="flex w-full min-h-[50px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1 text-center transition-colors duration-100 cursor-pointer"
           :class="
             isRailSelected({ kind: 'search' })
               ? 'border-action/45 bg-action-soft text-action-soft-fg'
@@ -244,13 +288,13 @@ onUnmounted(() => {
           data-testid="rail-btn-search"
           @click="toggleRail({ kind: 'search' })"
         >
-          <Search class="size-5" />
+          <Search class="size-4.5" />
           <span class="max-w-[66px] truncate text-xs font-semibold leading-tight">搜索</span>
         </button>
 
         <button
           type="button"
-          class="flex w-full min-h-[56px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1.5 text-center transition-colors duration-100 cursor-pointer"
+          class="flex w-full min-h-[50px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1 text-center transition-colors duration-100 cursor-pointer"
           :class="
             isRailSelected({ kind: 'recent' })
               ? 'border-action/45 bg-action-soft text-action-soft-fg'
@@ -260,13 +304,13 @@ onUnmounted(() => {
           data-testid="rail-btn-recent"
           @click="toggleRail({ kind: 'recent' })"
         >
-          <Clock class="size-5" />
+          <Clock class="size-4.5" />
           <span class="max-w-[66px] truncate text-xs font-semibold leading-tight">最近</span>
         </button>
 
         <button
           type="button"
-          class="flex w-full min-h-[56px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1.5 text-center transition-colors duration-100 cursor-pointer"
+          class="flex w-full min-h-[50px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1 text-center transition-colors duration-100 cursor-pointer"
           :class="
             isRailSelected({ kind: 'favorites' })
               ? 'border-action/45 bg-action-soft text-action-soft-fg'
@@ -276,7 +320,7 @@ onUnmounted(() => {
           data-testid="rail-btn-favorites"
           @click="toggleRail({ kind: 'favorites' })"
         >
-          <Star class="size-5" />
+          <Star class="size-4.5" />
           <span class="max-w-[66px] truncate text-xs font-semibold leading-tight">收藏</span>
         </button>
 
@@ -293,7 +337,7 @@ onUnmounted(() => {
         >
           <button
             type="button"
-            class="flex w-full min-h-[56px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1.5 text-center transition-colors duration-100 cursor-pointer"
+            class="flex w-full min-h-[50px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1 text-center transition-colors duration-100 cursor-pointer"
             :class="
               isRailSelected({ kind: 'category', category: cat.category })
                 ? 'border-action/45 bg-action-soft text-action-soft-fg'
@@ -306,7 +350,7 @@ onUnmounted(() => {
             <OperatorIcon
               kind="category"
               :category="cat.category"
-              size="lg"
+              size="md"
               :monochrome="!isRailSelected({ kind: 'category', category: cat.category })"
             />
             <span class="max-w-[66px] truncate text-xs font-semibold leading-tight">
@@ -315,13 +359,23 @@ onUnmounted(() => {
           </button>
         </UiTooltip>
       </div>
+
+      <!-- Bottom Scroll Edge Effect -->
+      <div
+        v-if="canScrollBottom"
+        aria-hidden="true"
+        data-testid="operator-rail-scroll-bottom-hint"
+        class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex h-6 items-end justify-center bg-gradient-to-t from-surface via-surface/90 to-transparent pb-0.5 text-fg-subtle"
+      >
+        <ChevronDown class="size-3" />
+      </div>
     </aside>
 
     <!-- Floating Flyout Drawer (Overlays Without Compressing Canvas) -->
     <Transition name="cv-flyout">
       <section
         v-if="activeRail"
-        class="cv-glass-popover absolute top-0 bottom-0 left-[86px] z-[120] flex w-[min(420px,calc(100vw-110px))] flex-col overflow-hidden rounded-lg border border-border"
+        class="cv-glass-popover absolute top-0 bottom-0 left-[86px] z-[var(--cv-z-flyout)] flex w-[min(420px,calc(100vw-110px))] flex-col overflow-hidden rounded-xl border border-border-strong/75"
         data-testid="operator-flyout"
         aria-label="算子选择抽屉"
       >

@@ -139,7 +139,7 @@ function handleChoose(key: string | null): void {
       <PopoverContent
         :align="buttonMode === 'add' ? 'end' : 'start'"
         :side-offset="5"
-        class="cv-popover-anim z-[180] w-[320px] max-w-[calc(100vw-32px)] overflow-hidden rounded-lg border border-border bg-surface cv-shadow-float focus:outline-none"
+        class="cv-popover-anim cv-glass-popover z-[var(--cv-z-modal-popover)] w-[320px] max-w-[calc(100vw-32px)] overflow-hidden rounded-xl border border-border-strong/75 focus:outline-none"
       >
         <!-- Search -->
         <div class="border-b border-border bg-toolbar/50 p-2">

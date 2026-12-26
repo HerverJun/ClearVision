@@ -11,10 +11,13 @@ public sealed class StudioConnectionDialog : Form
     private static readonly Color WarnPillBorder = Color.FromArgb(0xE8, 0xC8, 0x90);
 
     private readonly StationSyncSettingsStore _settingsStore;
+    private readonly StationLocalSettingsStore? _localSettingsStore;
     private readonly StationHubClient _hubClient;
     private readonly StationStudioConnectionTester _connectionTester;
     private readonly StationLanDiscoveryClient _discoveryClient = new();
     private readonly System.Windows.Forms.Timer _statusTimer = new();
+    private readonly AntdUI.Input _stationIdTextBox;
+    private readonly AntdUI.Input _lineNameTextBox;
     private readonly AntdUI.Checkbox _enabledCheckBox;
     private readonly ListBox _discoveredListBox = new();
     private readonly Label _discoveryEmptyLabel = new();
@@ -37,12 +40,16 @@ public sealed class StudioConnectionDialog : Form
     public StudioConnectionDialog(
         StationSyncSettingsStore settingsStore,
         StationHubClient hubClient,
-        StationStudioConnectionTester connectionTester)
+        StationStudioConnectionTester connectionTester,
+        StationLocalSettingsStore? localSettingsStore = null)
     {
         _settingsStore = settingsStore;
+        _localSettingsStore = localSettingsStore;
         _hubClient = hubClient;
         _connectionTester = connectionTester;
 
+        _stationIdTextBox = StationTheme.CreateInput("例如 ST-01");
+        _lineNameTextBox = StationTheme.CreateInput("例如 A线（选填）");
         _enabledCheckBox = StationTheme.CreateCheckbox("启用与 Studio 同步");
         _scanLanButton = StationTheme.CreateButton(
             "扫描局域网",
@@ -71,10 +78,10 @@ public sealed class StudioConnectionDialog : Form
             ghost: true);
         _connectionStatusBadge = StationTheme.CreateStatusBadge("未连接", AntdUI.TState.Default);
 
-        Text = "Studio 连接";
+        Text = "工位标识与 Studio 连接";
         Width = 700;
-        Height = 680;
-        MinimumSize = new Size(620, 620);
+        Height = 735;
+        MinimumSize = new Size(640, 660);
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -247,7 +254,7 @@ public sealed class StudioConnectionDialog : Form
         {
             Dock = DockStyle.Top,
             ColumnCount = 2,
-            RowCount = 4,
+            RowCount = _localSettingsStore != null ? 5 : 4,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = StationTheme.Surface,
@@ -255,30 +262,67 @@ public sealed class StudioConnectionDialog : Form
         };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (var i = 0; i < panel.RowCount; i += 1)
+        {
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        }
 
-        var title = StationTheme.CreateSectionTitle("连接配置");
+        var title = StationTheme.CreateSectionTitle(_localSettingsStore != null ? "工位标识与连接配置" : "连接配置");
         title.Margin = new Padding(0, 0, 0, 10);
         panel.Controls.Add(title, 0, 0);
         panel.SetColumnSpan(title, 2);
 
-        _enabledCheckBox.Margin = new Padding(0, 0, 0, 10);
-        panel.Controls.Add(_enabledCheckBox, 1, 1);
+        var row = 1;
+        if (_localSettingsStore != null)
+        {
+            panel.Controls.Add(CreateFieldLabel("工位 / 产线", bottomMargin: 10), 0, row);
+            panel.Controls.Add(BuildStationIdentityInputs(), 1, row);
+            row += 1;
+        }
 
-        panel.Controls.Add(CreateFieldLabel("Studio 地址", bottomMargin: 10), 0, 2);
+        _enabledCheckBox.Margin = new Padding(0, 0, 0, 10);
+        panel.Controls.Add(_enabledCheckBox, 1, row);
+        row += 1;
+
+        panel.Controls.Add(CreateFieldLabel("Studio 地址", bottomMargin: 10), 0, row);
         _studioBaseUrlTextBox.Dock = DockStyle.Top;
         _studioBaseUrlTextBox.Margin = new Padding(0, 0, 0, 10);
         _studioBaseUrlTextBox.TextChanged += (_, _) => RefreshTargetHub();
-        panel.Controls.Add(_studioBaseUrlTextBox, 1, 2);
+        panel.Controls.Add(_studioBaseUrlTextBox, 1, row);
+        row += 1;
 
-        panel.Controls.Add(CreateFieldLabel("连接口令（选填）", bottomMargin: 0), 0, 3);
-        panel.Controls.Add(BuildTokenInput(), 1, 3);
+        panel.Controls.Add(CreateFieldLabel("连接口令（选填）", bottomMargin: 0), 0, row);
+        panel.Controls.Add(BuildTokenInput(), 1, row);
 
         card.Controls.Add(panel);
         return card;
+    }
+
+    private Control BuildStationIdentityInputs()
+    {
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            ColumnCount = 2,
+            RowCount = 1,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = StationTheme.Surface,
+            Margin = new Padding(0, 0, 0, 10),
+            Padding = new Padding(0)
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        _stationIdTextBox.Dock = DockStyle.Top;
+        _stationIdTextBox.Margin = new Padding(0, 0, 8, 0);
+        _lineNameTextBox.Dock = DockStyle.Top;
+        _lineNameTextBox.Margin = new Padding(0);
+
+        layout.Controls.Add(_stationIdTextBox, 0, 0);
+        layout.Controls.Add(_lineNameTextBox, 1, 0);
+        return layout;
     }
 
     private Control BuildTokenInput()
@@ -490,12 +534,36 @@ public sealed class StudioConnectionDialog : Form
 
     private void LoadSettings()
     {
+        if (_localSettingsStore != null)
+        {
+            var local = _localSettingsStore.Current;
+            _stationIdTextBox.Text = local.StationId ?? string.Empty;
+            _lineNameTextBox.Text = local.LineName ?? string.Empty;
+        }
+
         var settings = _settingsStore.Current;
         _enabledCheckBox.Checked = settings.Enabled;
         _studioBaseUrlTextBox.Text = settings.StudioBaseUrl;
         _sharedTokenTextBox.Text = settings.SharedToken;
         StationTheme.SetLabelIfChanged(_settingsPathLabel, settings.SettingsPath);
         RefreshTargetHub();
+    }
+
+    private void PersistStationIdentityIfAvailable()
+    {
+        if (_localSettingsStore == null)
+        {
+            return;
+        }
+
+        var existing = _localSettingsStore.Current;
+        var (stationId, lineName) = StationLocalSettingsStore.ResolvePersistedStationIdentity(
+            _stationIdTextBox.Text,
+            _lineNameTextBox.Text,
+            existing.StationId);
+        _localSettingsStore.UpdateStationIdentity(stationId, lineName);
+        _stationIdTextBox.Text = _localSettingsStore.Current.StationId ?? string.Empty;
+        _lineNameTextBox.Text = _localSettingsStore.Current.LineName ?? string.Empty;
     }
 
     private async Task ScanStudiosAsync(bool autoTriggered)
@@ -658,10 +726,12 @@ public sealed class StudioConnectionDialog : Form
 
     private void SaveAndConnect()
     {
+        PersistStationIdentityIfAvailable();
+
         var shouldEnable = _enabledCheckBox.Checked;
         if (!shouldEnable)
         {
-            DisableSync();
+            DisableSync(alreadyPersistedIdentity: true);
             return;
         }
 
@@ -676,21 +746,28 @@ public sealed class StudioConnectionDialog : Form
         StationTheme.SetLabelIfChanged(
             _operationMessageLabel,
             string.IsNullOrWhiteSpace(saved.SharedToken)
-                ? "已保存配置（免密模式），正在实时连接 Studio..."
-                : "已保存配置，正在实时连接 Studio...",
+                ? "已保存工位标识与配置（免密模式），正在实时连接 Studio..."
+                : "已保存工位标识与配置，正在实时连接 Studio...",
             StationTheme.Info);
         StationTheme.SetLabelIfChanged(_targetHubLabel, saved.ResolvedStudioHubUrl);
         RefreshConnectionStatus();
     }
 
-    private void DisableSync()
+    private void DisableSync(bool alreadyPersistedIdentity = false)
     {
+        if (!alreadyPersistedIdentity)
+        {
+            PersistStationIdentityIfAvailable();
+        }
+
         var settings = BuildSettings(enabled: false);
         _enabledCheckBox.Checked = false;
         _settingsStore.SaveConnectionSettings(settings);
         StationTheme.SetLabelIfChanged(
             _operationMessageLabel,
-            "已关闭同步，Station 将停止向 Studio 上报。",
+            _localSettingsStore != null
+                ? "已保存工位标识并关闭同步，Station 将停止向 Studio 上报。"
+                : "已关闭同步，Station 将停止向 Studio 上报。",
             StationTheme.TextSecondary);
         RefreshConnectionStatus();
     }

@@ -50,6 +50,10 @@ const canAccessActiveTab = computed(
 );
 
 const activeTabMeta = computed(() => getSettingsTabMeta(activeTab.value));
+const WIDE_SETTINGS_TABS = new Set<SettingsTabId>(['camera', 'communication', 'ai', 'users']);
+const contentGuideClass = computed(() =>
+  WIDE_SETTINGS_TABS.has(activeTab.value) ? 'max-w-[1280px]' : 'max-w-[960px]'
+);
 
 watch(
   resolvedTarget,
@@ -144,25 +148,31 @@ function selectCommSection(section: CommSectionId): void {
       </nav>
     </aside>
 
-    <!-- Right Content Pane -->
-    <section class="min-w-0 flex-1 overflow-hidden bg-bg">
-      <div :key="activeTab" class="cv-view-enter h-full min-h-0 overflow-hidden">
-        <div
-          v-if="!canAccessActiveTab"
-          class="flex h-full items-center justify-center p-6"
-          data-testid="settings-access-denied"
-        >
-          <div class="max-w-md rounded-lg border border-border bg-surface p-6 text-center cv-shadow-card">
-            <div class="mx-auto mb-3 grid size-10 place-items-center rounded-lg border border-info/30 bg-info-soft text-info">
-              <Lock class="size-5" />
-            </div>
-            <h2 class="text-sm font-semibold text-fg">当前账号无权访问「{{ activeTabMeta.label }}」</h2>
-            <p class="mt-1.5 text-xs leading-relaxed text-fg-muted">
-              {{ activeTabMeta.deniedHint || '当前账号缺少该设置模块的访问权限，请切换具备相应权限的账号。' }}
-            </p>
+    <!-- Right Content Pane (edge-aligned scrollbar + Apple-HIG readable width guide) -->
+    <section class="min-w-0 flex-1 overflow-y-auto bg-bg px-4 py-4 sm:px-5">
+      <div
+        v-if="!canAccessActiveTab"
+        class="flex min-h-full items-center justify-center p-6"
+        data-testid="settings-access-denied"
+      >
+        <div class="max-w-md rounded-lg border border-border bg-surface p-6 text-center cv-shadow-card">
+          <div class="mx-auto mb-3 grid size-10 place-items-center rounded-lg border border-info/30 bg-info-soft text-info">
+            <Lock class="size-5" />
           </div>
+          <h2 class="text-sm font-semibold text-fg">当前账号无权访问「{{ activeTabMeta.label }}」</h2>
+          <p class="mt-1.5 text-xs leading-relaxed text-fg-muted">
+            {{ activeTabMeta.deniedHint || '当前账号缺少该设置模块的访问权限，请切换具备相应权限的账号。' }}
+          </p>
         </div>
-        <GeneralSettingsTab v-else-if="activeTab === 'general'" />
+      </div>
+      <div
+        v-else
+        :key="activeTab"
+        class="cv-view-enter mx-auto flex min-h-full w-full flex-col"
+        :class="contentGuideClass"
+        data-testid="settings-content-guide"
+      >
+        <GeneralSettingsTab v-if="activeTab === 'general'" />
         <CameraSettingsTab v-else-if="activeTab === 'camera'" />
         <CommunicationSettingsTab
           v-else-if="activeTab === 'communication'"
