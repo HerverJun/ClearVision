@@ -87,7 +87,7 @@ Operators are **attribute-driven**. Each operator class in `Infrastructure/Opera
 2. `OperatorFactory` uses that metadata to instantiate operators with the right ports/params — it **fails hard** if metadata is missing for a type (no fail-open fallback).
 3. Executors are registered as `IOperatorExecutor` singletons in `VisionRuntimeServiceCollectionExtensions`.
 
-When adding or changing an operator you typically touch: the operator class, the `OperatorType` enum (`Core/Enums/OperatorEnums.cs`), and DI registration. The **git pre-commit hook** (`.githooks/pre-commit`) auto-regenerates the operator catalog (`算子资料/算子目录.{json,md}`) via `scripts/OperatorDocGenerator` whenever operator sources, attributes, `OperatorEnums.cs`, or the generator change. Install hooks with `scripts/install-githooks.ps1`.
+When adding or changing an operator you typically touch: the operator class, the `OperatorType` enum (`Core/Enums/OperatorEnums.cs`), and DI registration. The **git pre-commit hook** (`.githooks/pre-commit`) auto-regenerates the operator catalog (`docs/算子资料/算子目录.{json,md}` and `docs/operators/catalog.json`) via `scripts/OperatorDocGenerator` whenever operator sources, attributes, `OperatorEnums.cs`, or the generator change. Install hooks with `scripts/install-githooks.ps1`.
 
 ### Frontend — single StudioFrontend entry
 
@@ -101,7 +101,7 @@ Studio builds/executes flows locally, exports a **runtime package** (`Runtime/Ru
 
 ## Repository conventions
 
-- **Docs must stay in sync with code.** `DEVELOPMENT_RULES.md` requires updating the relevant doc entry when you change code/config/CI, runtime or operator contracts, Station sync, deployment, or quality gates. The doc entry points are `docs/README.md` / `docs/导航.md`; in-progress work is under `docs/进行中/`, archived under `docs/归档/`. Do not reference the old "active 待办总表" path.
+- **Docs must stay in sync with code.** `DEVELOPMENT_RULES.md` requires updating the relevant doc entry when you change code/config/CI, runtime or operator contracts, Station sync, deployment, or quality gates. The canonical doc entry point is `docs/README.md`.
 - **Temp/scratch output** for ad-hoc `dotnet publish` or packaging verification goes under `./.tmp/publish-check/` (disposable) or outside the repo — never new unignored temp dirs in the repo root.
 - **Secrets** (AI provider keys, etc.) are never committed; configure them in local config or environment. The secret scanner runs in CI.
 - Much of the codebase and docs are in **Chinese**; match the surrounding language when editing comments and docs. XML doc comments are expected on public APIs and complex lifecycle logic (concurrency, cancellation, `ImageWrapper` lifetime, Station sync, persistence recovery).

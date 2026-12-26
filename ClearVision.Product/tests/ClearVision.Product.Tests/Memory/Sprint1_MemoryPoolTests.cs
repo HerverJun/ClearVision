@@ -4,7 +4,6 @@
 // 1. 单元测试：引用计数验证
 // 2. CoW 测试：并发写时复制
 // 3. 内存池效率验证：Rent() 命中率 ≥ 90%
-// 作者：蘅芜君
 
 using ClearVision.Product.Infrastructure.Memory;
 using ClearVision.Product.Infrastructure.Operators;

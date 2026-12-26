@@ -1,6 +1,5 @@
 // SerialCommunicationOperator.cs
 // 串口通信算子 - RS-232/485 工业设备通信
-// 作者：蘅芜君
 
 using System.Diagnostics;
 using System.Globalization;

@@ -1,6 +1,5 @@
 // TcpCommunicationOperator.cs
 // TCP/IP 通信算子 - 委托全局 TCP 设备管理器执行精简收发通信
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text;

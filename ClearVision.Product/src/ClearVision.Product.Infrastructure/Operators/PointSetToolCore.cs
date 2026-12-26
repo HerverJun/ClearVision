@@ -5,7 +5,6 @@
 // 3. Distance 排序采用防上下溢范数（double.Hypot + 超大指数半尺度分级键），全排序模式提供 (Primary -> X -> Y -> OriginalIndex) 确定性多级破平局
 // 4. 纯托管 IEEE-754 双精度 Andrew 单调链（Monotone Chain）凸包：O(N log N) 二维滑动带近似重合预去重 + 局部锚点叉积 + 尺度自适应共线容差，兼顾亚像素与 1e10+ 大坐标无损精度
 // 5. 局部锚点 + Neumaier 补偿求和计算质心与 Shoelace 包络面积，全程双精度轴对齐包围盒杜绝 Int32 截断回绕
-// 作者：蘅芜君
 
 using System.Collections;
 using System.Globalization;

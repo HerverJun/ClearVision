@@ -1,6 +1,5 @@
 // OcrRecognitionOperator.cs
 // OCR识别算子实现
-// 作者：蘅芜君
 
 using System;
 using System.Collections.Generic;

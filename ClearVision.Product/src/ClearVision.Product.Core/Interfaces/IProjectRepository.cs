@@ -1,6 +1,5 @@
 // IProjectRepository.cs
 // 更新工程流程
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 

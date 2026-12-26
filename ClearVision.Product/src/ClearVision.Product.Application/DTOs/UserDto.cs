@@ -1,6 +1,5 @@
 // UserDto.cs
 // 登录响应
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Enums;
 

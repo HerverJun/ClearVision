@@ -1,6 +1,5 @@
 // FrameAveragingCore.cs
 // 帧平均算子纯托管参数严格解析、滑动窗口状态机、防溢出无漂移时域均值/符号感知中值融合与 28 变体精确图像契约核心（零 OpenCV 原生依赖）
-// 作者：蘅芜君
 
 using System.Collections.Concurrent;
 using System.Globalization;

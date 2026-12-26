@@ -1,6 +1,5 @@
 // FindContoursOperator.cs
 // 轮廓查找算子 - 查找图像中的轮廓
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

@@ -1,7 +1,6 @@
 // FlowLinter.cs
 // 工程静态检查器 - Sprint 4 Task 4.1
 // 三层检查规则：结构合法性、语义安全、参数值合理性
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Reflection;

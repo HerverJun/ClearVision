@@ -1,6 +1,5 @@
 // PlcOperatorParameterContract.cs
 // PLC 算子统一参数契约、轮询条件评估与严格类型安全编解码工具
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text;

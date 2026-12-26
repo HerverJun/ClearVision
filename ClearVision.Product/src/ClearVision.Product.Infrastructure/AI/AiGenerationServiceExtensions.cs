@@ -1,7 +1,6 @@
 // AiGenerationServiceExtensions.cs
 // AI 服务注入扩展
 // 提供 AI 相关服务的依赖注入扩展方法
-// 作者：蘅芜君
 using System.Net;
 using System.Net.Sockets;
 using ClearVision.Product.Core.Services;

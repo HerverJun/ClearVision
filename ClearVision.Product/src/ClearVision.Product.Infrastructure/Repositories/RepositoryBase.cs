@@ -1,6 +1,5 @@
 // RepositoryBase.cs
 // 通用仓储基类
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Interfaces;

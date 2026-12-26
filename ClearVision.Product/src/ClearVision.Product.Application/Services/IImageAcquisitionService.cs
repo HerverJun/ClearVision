@@ -1,6 +1,5 @@
 // IImageAcquisitionService.cs
 // 图像信息DTO
-// 作者：蘅芜君
 
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Streaming;

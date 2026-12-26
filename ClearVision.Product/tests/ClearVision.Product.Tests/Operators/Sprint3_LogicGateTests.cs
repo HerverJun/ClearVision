@@ -1,6 +1,5 @@
 // Sprint3_LogicGateTests.cs
 // Sprint 3 Task 3.2 LogicGate 算子单元测试
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

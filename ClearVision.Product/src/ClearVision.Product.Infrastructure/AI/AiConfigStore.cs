@@ -1,6 +1,5 @@
 // AiConfigStore.cs
 // AI 配置存储：Provider-First 模型与服务商运行时存储、角色路由与 CRUD
-// 作者：蘅芜君
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;

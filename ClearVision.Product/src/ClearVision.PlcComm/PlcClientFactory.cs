@@ -1,6 +1,5 @@
 // PlcClientFactory.cs
 // PLC 客户端工厂
-// 作者：蘅芜君
 
 using System.Collections.Specialized;
 using System.Globalization;

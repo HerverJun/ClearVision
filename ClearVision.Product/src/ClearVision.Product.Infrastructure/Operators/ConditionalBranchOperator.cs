@@ -1,6 +1,5 @@
 // ConditionalBranchOperator.cs
 // 条件分支算子 - 流程控制（True// 功能实现False分支）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Reflection;

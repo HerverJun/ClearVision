@@ -2,7 +2,6 @@
 // LINEMOD 形状匹配算法 - 基于梯度响应图的高效模板匹配
 // 参考实现: meiqua/shape_based_matching (GitHub)
 // 论文: Hinterstoisser et al., "Gradient Response Maps for Real-Time Detection of Texture-Less Objects", IEEE TPAMI 2012
-// 作者：蘅芜君
 
 using System.Collections.Concurrent;
 using OpenCvSharp;

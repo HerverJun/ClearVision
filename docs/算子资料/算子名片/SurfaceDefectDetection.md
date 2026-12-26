@@ -143,7 +143,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`EB7FD2F7F1D1359172335774E95C79EA8D6EEB395BF5F4AB69232BCE198D1477`
+- 组合指纹 (Generation Fingerprint)：`71BCCD25EF5048881D63AF7B0B782BF46CE46A1FE987904802FC51FFCF74FD3E`
 - `type:ClearVision.Product.Infrastructure.Memory.MatPool`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionCore`
@@ -187,4 +187,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.1 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.1 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

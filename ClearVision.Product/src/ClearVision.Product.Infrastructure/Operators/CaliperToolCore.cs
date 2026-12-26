@@ -5,7 +5,6 @@
 // 3. 高位深（CV_8U / CV_16U / CV_32F）保精度连续 [0, 255] 强度域映射规划与次正规极差防上溢保护
 // 4. 纯托管一维扫描几何构建、双线性 α-截尾鲁棒条带投影、Steger 1D 高斯导数与梯度矩/质心亚像素边缘测量、有限值门禁
 // 5. [-16384, 16384] Liang-Barsky 视口安全叠加裁剪规划与 28 变体精确契约提供器 CaliperToolImageContractProvider
-// 作者：蘅芜君
 
 using System.Collections;
 using System.Globalization;

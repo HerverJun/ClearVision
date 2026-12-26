@@ -1,6 +1,5 @@
 // ColorConversionOperator.cs
 // 颜色空间转换算子 - 支持BGR/BGRA/RGBA/GRAY/HSV/Lab/YUV/RGB/XYZ/HLS等颜色空间转换
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

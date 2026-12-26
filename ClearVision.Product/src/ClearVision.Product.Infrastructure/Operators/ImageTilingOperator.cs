@@ -1,7 +1,6 @@
 // ImageTilingOperator.cs
 // 图像切片算子
 // 将图像按网格切分为多个子图块输出
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

@@ -1,7 +1,6 @@
 // Sprint2_ForEachTests.cs
 // Sprint 2 Task 2.1 ForEach 算子单元测试
 // 测试 IoMode 双模式：Parallel（并行）/ Sequential（串行）
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

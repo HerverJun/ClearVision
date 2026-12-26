@@ -1,6 +1,5 @@
 // SimdHelper.cs
 // SIMD 辅助函数 - 使用 System.Runtime.Intrinsics 加速图像处理
-// 作者：蘅芜君
 
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;

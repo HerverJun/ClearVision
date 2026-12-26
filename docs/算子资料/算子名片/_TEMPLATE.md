@@ -7,7 +7,7 @@
 | 枚举值 (Enum) | OperatorType.Xxx |
 | 分类 (Category) | 测量 Measurement / 滤波 Filtering / ... |
 | 成熟度 (Maturity) | 稳定 Stable / 实验性 Experimental / 弃用 Deprecated |
-| 作者 (Author) | 蘅芜君 |
+| 作者 (Author) | ClearVision Contributors |
 
 ## 算法原理 / Algorithm Principle
 > 中文：简述核心算法思想、数学公式、信号处理原理等。

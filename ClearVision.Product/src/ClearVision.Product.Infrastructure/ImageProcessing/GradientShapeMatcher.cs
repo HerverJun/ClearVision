@@ -1,6 +1,5 @@
 // GradientShapeMatcher.cs
 // GradientShapeMatcher实现
-// 作者：蘅芜君
 
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
@@ -99,7 +98,7 @@ public sealed class GradientShapeInvalidTemplateException : GradientShapeMatchEx
 }
 
 /// <summary>
-/// 基于梯度形状的模板匹配器 - 从清霜V3移植
+/// 基于梯度形状的模板匹配器
 /// </summary>
 public sealed class GradientShapeMatcher : IDisposable
 {

@@ -1,6 +1,5 @@
 // UserManagementService.cs
 // 更新用户请求
-// 作者：蘅芜君
 
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Entities;

@@ -156,18 +156,15 @@ python quality/tools/run_quality_suite.py --suite quick_contract_suite --validat
 python quality/tools/run_quality_suite.py --suite quick_contract_suite --dry-run
 ```
 
-Benchmark evidence currently lives in two lanes:
+Benchmark evidence lives under `quality/evals/reports/*_baseline.json` and `*_baseline.md`.
 
-- focused runner reports under `quality/evals/reports/*_baseline.json` and `*_baseline.md`
-- product benchmark reports under `ClearVision.Product/test_results/*benchmark_report.md`
-
-For ad hoc baseline performance checks:
+For ad hoc baseline performance checks (write disposable output under `.tmp/`):
 
 ```powershell
 ./scripts/dotnet.ps1 run --project scripts/BaselineBenchmark/BaselineBenchmark.csproj -- `
   --iterations 8 `
   --warmup 1 `
-  --output docs/审计资料/报告/baseline_performance.json
+  --output .tmp/baseline_performance.json
 ```
 
 Do not treat a single local benchmark run as a release gate by itself. Prefer comparing the generated report with the checked-in baseline evidence and the current `quality/evals/reports/operator_quality_matrix.md`.

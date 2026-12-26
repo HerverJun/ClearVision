@@ -2,7 +2,6 @@
 // 检测应用服务
 // 职责：API 门面，协调单次检测和实时检测
 // 生命周期：Scoped（无状态，不保存运行时状态）
-// 作者：蘅芜君 + 架构修复方案 v2
 
 using System.Collections;
 using System.Security.Cryptography;

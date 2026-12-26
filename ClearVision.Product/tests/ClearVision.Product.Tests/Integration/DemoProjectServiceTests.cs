@@ -1,6 +1,5 @@
 // DemoProjectServiceTests.cs
 // DemoProjectService 集成测试
-// 作者：蘅芜君
 
 using ClearVision.Product.Application.Services;
 using ClearVision.Product.Core.Decisions;

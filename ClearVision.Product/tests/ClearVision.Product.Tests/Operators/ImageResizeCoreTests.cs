@@ -1,6 +1,5 @@
 // ImageResizeCoreTests.cs
 // ImageResizeCore 纯托管单元测试（零 OpenCV 调用）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Reflection;

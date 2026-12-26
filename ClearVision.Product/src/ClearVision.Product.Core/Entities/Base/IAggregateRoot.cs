@@ -1,6 +1,5 @@
 // IAggregateRoot.cs
 // 清空所有领域事件
-// 作者：蘅芜君
 
 namespace ClearVision.Product.Core.Entities.Base;
 

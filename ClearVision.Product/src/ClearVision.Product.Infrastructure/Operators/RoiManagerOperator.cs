@@ -1,6 +1,5 @@
 // RoiManagerOperator.cs
 // ROI 裁剪与掩膜算子 - 支持矩形、圆形和多边形区域（CV_8U/CV_16U/CV_32F × C1/C3/C4 原生保位深保通道与防定点溢出安全光栅化）
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

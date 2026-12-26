@@ -1,6 +1,5 @@
 // WebMessage.cs
 // 响应时间戳。
-// 作者：蘅芜君
 
 namespace ClearVision.Product.Contracts.Messages;
 

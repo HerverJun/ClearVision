@@ -1,7 +1,6 @@
 // GeometricFittingOperator.cs
 // 几何拟合算子
 // 对输入图像轮廓、Devernay 亚像素梯度边缘或上游点集执行直线、圆或椭圆鲁棒几何拟合
-// 作者：蘅芜君
 using System.Collections;
 using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;

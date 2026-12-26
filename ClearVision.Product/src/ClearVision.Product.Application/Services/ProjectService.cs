@@ -1,6 +1,5 @@
 // ProjectService.cs
 // 将 OperatorConnection 值对象映射为 DTO
-// 作者：蘅芜君
 
 using System.Text.Json;
 using ClearVision.Product.Application.DTOs;

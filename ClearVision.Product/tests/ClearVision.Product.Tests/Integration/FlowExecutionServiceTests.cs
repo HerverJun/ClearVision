@@ -1,6 +1,5 @@
 // FlowExecutionServiceTests.cs
 // FlowExecutionService 集成测试
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Entities;

@@ -1,6 +1,5 @@
 // ImageStitchingOperator.cs
 // 图像拼接算子 - 特征单应配准与线性羽化/多频段金字塔融合双图全景拼接（核心参数/规则/单应退化校验/画布防OOM规划/契约委托给 ImageStitchingCore）
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

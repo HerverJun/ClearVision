@@ -1,6 +1,5 @@
 // BlobDetectionOperator.cs
 // Blob检测算子 - 检测图像中的连通区域
-// 作者：蘅芜君
 
 using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;

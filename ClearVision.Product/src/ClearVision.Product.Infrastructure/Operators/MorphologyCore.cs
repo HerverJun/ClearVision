@@ -1,6 +1,5 @@
 // MorphologyCore.cs
 // 旧版形态学算子纯托管参数解析、输入归一化与锚点边界校验核心（零 OpenCV 依赖）
-// 作者：蘅芜君
 
 using System.Globalization;
 using ClearVision.Product.Core.Entities;

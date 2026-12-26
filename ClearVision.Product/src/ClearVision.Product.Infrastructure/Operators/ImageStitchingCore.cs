@@ -1,6 +1,5 @@
 // ImageStitchingCore.cs
 // 图像拼接算子纯托管参数严格解析、条件参数物理隔离、单应矩阵退化与画布包围盒推导、手动拼接布局、多频段金字塔层数规划与双端口图像契约（零 OpenCV 原生依赖）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text.Json;

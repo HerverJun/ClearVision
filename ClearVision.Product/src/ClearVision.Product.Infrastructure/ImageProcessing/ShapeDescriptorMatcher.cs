@@ -1,7 +1,6 @@
 // ShapeDescriptorMatcher.cs
 // 形状描述符匹配器 - 基于轮廓几何特征的匹配
 // 支持 Hu 矩和傅里叶描述符
-// 作者：蘅芜君
 
 using OpenCvSharp;
 

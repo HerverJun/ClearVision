@@ -1,6 +1,5 @@
 // ProjectJsonSerializer.cs
 // ProjectJsonSerializer实现
-// 作者：蘅芜君
 
 using System.Text.Json;
 using ClearVision.Product.Application.DTOs;

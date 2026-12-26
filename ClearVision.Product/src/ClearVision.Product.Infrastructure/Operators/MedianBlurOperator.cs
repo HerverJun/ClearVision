@@ -1,6 +1,5 @@
 // MedianBlurOperator.cs
 // 中值滤波算子 - 有效去除椒盐噪声同时保留边缘
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

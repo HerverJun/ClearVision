@@ -1,7 +1,6 @@
 // ShadingCorrectionOperator.cs
 // 光照校正算子
 // 对不均匀光照造成的阴影进行补偿校正（支持白板平场、高斯模型、顶帽、鲁棒多项式曲面与降采样形态学背景包络）
-// 作者：蘅芜君
 using System.Globalization;
 using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;

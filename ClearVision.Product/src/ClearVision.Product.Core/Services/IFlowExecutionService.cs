@@ -1,6 +1,5 @@
 // IFlowExecutionService.cs
 // 开始时间
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.ProjectVariables;

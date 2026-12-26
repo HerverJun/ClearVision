@@ -1,6 +1,5 @@
 // InspectionResultDto.cs
 // 工程ID
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Outcomes;

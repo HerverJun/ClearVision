@@ -1,6 +1,5 @@
 // McFrameBuilder.cs
 // 三菱 MC 协议 3E Binary 帧构造与响应解析器
-// 作者：蘅芜君
 
 using System.Buffers.Binary;
 

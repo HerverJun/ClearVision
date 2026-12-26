@@ -1,7 +1,6 @@
 // PointCorrectionOperator.cs
 // 点位刚性补偿算子
 // 根据检测点与参考点计算二维刚性补偿及可选点集映射
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

@@ -1,6 +1,5 @@
 // ResultAnalysisService.cs
 // 时间间隔枚举
-// 作者：蘅芜君
 
 using System.Globalization;
 using ClearVision.Product.Application.DTOs;

@@ -1,6 +1,5 @@
 // ImageDiffOperator.cs
 // 图像差异率分析算子实现
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

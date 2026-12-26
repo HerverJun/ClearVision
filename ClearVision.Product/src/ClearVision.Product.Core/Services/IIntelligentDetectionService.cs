@@ -1,6 +1,5 @@
 // IIntelligentDetectionService.cs
 // 优先传统算法 - 传统算法权重更高
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Entities;

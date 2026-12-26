@@ -1,6 +1,5 @@
 // DeepLearningOperatorTests.cs
 // 深度学习算子测试
-// 作者：蘅芜君
 
 using System.Reflection;
 using ClearVision.Product.Core.Entities;

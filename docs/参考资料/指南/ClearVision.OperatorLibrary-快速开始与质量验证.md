@@ -193,26 +193,16 @@ quality/evals/reports/operator_quality_matrix.md
 
 ## 6. Benchmark 入口
 
-当前 benchmark 证据有两类：
+当前 benchmark 证据主要保存在质量 runner 产物目录：`quality/evals/reports/*_baseline.json` 与 `*_baseline.md`。
 
-1. 质量 runner 产物：`quality/evals/reports/*_baseline.json` 与 `*_baseline.md`。
-2. 产品测试产物：`ClearVision.Product/test_results/*benchmark_report.md`。
-
-通用 baseline benchmark 入口：
+通用 baseline benchmark 入口（临时输出写入已忽略的 `.tmp/` 目录）：
 
 ```powershell
 dotnet run --project scripts/BaselineBenchmark/BaselineBenchmark.csproj -- `
   --iterations 8 `
   --warmup 1 `
-  --output docs/审计资料/报告/baseline_performance.json
+  --output .tmp/baseline_performance.json
 ```
-
-产品侧已有 benchmark 测试会生成报告：
-
-- `ClearVision.Product/test_results/operator_benchmark_report.md`
-- `ClearVision.Product/test_results/calibration_operator_benchmark_report.md`
-- `ClearVision.Product/test_results/measurement_operator_benchmark_report.md`
-- `ClearVision.Product/test_results/preprocessing_benchmark_report.md`
 
 单次本机 benchmark 只能说明当前机器、当前输入、当前迭代次数下的趋势。用于 CI 或发布判断时，应同时看：
 
@@ -227,5 +217,5 @@ dotnet run --project scripts/BaselineBenchmark/BaselineBenchmark.csproj -- `
 - 先找源码、测试、suite manifest、baseline report，再写说明。
 - 示例代码优先来自已有测试或最小可验证路径。
 - 不在文档里虚构参数名、输出键、服务注册方式或 CI 工作流名称。
-- 只把稳定入口写到 `docs/参考资料/指南/`；仍在推进中的计划放到 `docs/进行中/当前计划/`。
+- 稳定指南统一维护在 `docs/参考资料/指南/` 与 `docs/operator-library/`。
 - 如果更改了算子行为，至少同步检查对应算子名片、质量矩阵、baseline report 和 README 入口。

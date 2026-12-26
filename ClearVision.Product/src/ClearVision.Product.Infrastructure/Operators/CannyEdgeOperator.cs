@@ -1,7 +1,6 @@
 // CannyEdgeOperator.cs
 // 多算法边缘检测算子（Canny / Sobel / Scharr / Laplacian / OnnxEdge）
 // 支持条件参数物理隔离、CV_8U/CV_16U/CV_32F 高位深保精度连续浮点梯度提取与 ONNX 会话缓存推理
-// 作者：蘅芜君
 using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

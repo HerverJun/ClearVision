@@ -1,7 +1,6 @@
 // AffineTransformOperator.cs
 // 仿射变换算子
 // 执行旋转、缩放、平移及三点对应仿射变换
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

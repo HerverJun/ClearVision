@@ -1,6 +1,5 @@
 // TestHelpers.cs
 // 将 ImageWrapper 放入 inputs 字典
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Operators;

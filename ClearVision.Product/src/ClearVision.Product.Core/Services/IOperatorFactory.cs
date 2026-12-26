@@ -1,6 +1,5 @@
 // IOperatorFactory.cs
 // 选项列表（用于enum类型）
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

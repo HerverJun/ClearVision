@@ -1,6 +1,5 @@
 // GetInspectionHistoryQuery.cs
 // GetInspectionHistory查询
-// 作者：蘅芜君
 
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Interfaces;

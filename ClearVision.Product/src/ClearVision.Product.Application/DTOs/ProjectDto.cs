@@ -1,6 +1,5 @@
 // ProjectDto.cs
 // 算子流程（可选）
-// 作者：蘅芜君
 
 namespace ClearVision.Product.Application.DTOs;
 

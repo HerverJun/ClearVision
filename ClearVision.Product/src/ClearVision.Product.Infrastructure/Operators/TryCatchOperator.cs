@@ -1,6 +1,5 @@
 // TryCatchOperator.cs
 // Try 分支透传算子
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

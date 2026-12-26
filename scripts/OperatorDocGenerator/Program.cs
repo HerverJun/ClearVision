@@ -19,7 +19,6 @@ var onlyOperators = ParseOnlyOperators(args);
 var operatorDocsRoot = Path.Combine(repoRoot, "docs", "算子资料");
 var docsRoot = Path.Combine(operatorDocsRoot, "算子名片");
 var legacyOperatorsRoot = Path.Combine(repoRoot, "docs", "operators");
-var legacyMirrorRoot = Path.Combine(repoRoot, "算子资料");
 var qualityContext = BuildQualityContext(repoRoot, docsRoot);
 
 Directory.CreateDirectory(operatorDocsRoot);
@@ -94,7 +93,6 @@ GenerateCatalogMarkdown(operators, docsRoot, "./", generatedAt);
 var versionTracking = GenerateVersionTrackingArtifacts(operators, docsRoot, generatedAt);
 SyncRootCatalogArtifacts(operators, docsRoot, operatorDocsRoot, generatedAt);
 SyncLegacyOperatorsArtifacts(operators, docsRoot, legacyOperatorsRoot, repoRoot, generatedAt);
-SyncLegacyMirrorArtifacts(operatorDocsRoot, docsRoot, legacyMirrorRoot);
 GenerateFourAxisQualityReport(operators, repoRoot, generatedAt);
 
 Console.WriteLine($"repoRoot={repoRoot} operatorDocsRoot={operatorDocsRoot} cardsRoot={docsRoot} operators={candidates.Count} generated={generated} skipped={skipped} overwrite={overwrite}");
@@ -570,72 +568,6 @@ static void SyncRootCatalogArtifacts(IReadOnlyList<CatalogOperator> operators, s
             File.WriteAllText(Path.Combine(docsParentRoot, destinationFileName), content, new UTF8Encoding(false));
         }
     }
-}
-
-static void SyncLegacyMirrorArtifacts(string activeDocsRoot, string activeCardsRoot, string legacyMirrorRoot)
-{
-    Directory.CreateDirectory(legacyMirrorRoot);
-
-    foreach (var fileName in new[]
-    {
-        "README.md",
-        "算子目录.json",
-        "算子目录.md",
-        "算子变更记录.md",
-        "算子版本记录.json",
-        "算子手册.md",
-        "算子文档现状对齐说明-2026-04.md",
-        "测量类算子精度升级说明-2026-04.md",
-        "导航.md"
-    })
-    {
-        var sourcePath = Path.Combine(activeDocsRoot, fileName);
-        if (!File.Exists(sourcePath))
-        {
-            continue;
-        }
-
-        var destinationPath = Path.Combine(legacyMirrorRoot, fileName);
-        if (string.Equals(Path.GetExtension(fileName), ".md", StringComparison.OrdinalIgnoreCase))
-        {
-            var content = RewriteRootMirrorLinks(File.ReadAllText(sourcePath));
-            File.WriteAllText(destinationPath, content, new UTF8Encoding(false));
-        }
-        else
-        {
-            File.Copy(sourcePath, destinationPath, overwrite: true);
-        }
-    }
-
-    var legacyCardsRoot = Path.Combine(legacyMirrorRoot, "算子名片");
-    Directory.CreateDirectory(legacyCardsRoot);
-    RemoveDisabledOperatorDocuments(legacyCardsRoot);
-
-    foreach (var cardPath in Directory.EnumerateFiles(activeCardsRoot, "*.md", SearchOption.TopDirectoryOnly))
-    {
-        File.Copy(cardPath, Path.Combine(legacyCardsRoot, Path.GetFileName(cardPath)), overwrite: true);
-    }
-
-    foreach (var artifact in new[] { "catalog.json", "CATALOG.md", "CHANGELOG.md", "version-history.json" })
-    {
-        var sourcePath = Path.Combine(activeCardsRoot, artifact);
-        if (!File.Exists(sourcePath))
-        {
-            continue;
-        }
-
-        File.Copy(sourcePath, Path.Combine(legacyCardsRoot, artifact), overwrite: true);
-    }
-}
-
-static string RewriteRootMirrorLinks(string content)
-{
-    return content
-        .Replace("](../参考资料/", "](../docs/参考资料/", StringComparison.Ordinal)
-        .Replace("](../进行中/", "](../docs/进行中/", StringComparison.Ordinal)
-        .Replace("](../../quality/", "](../quality/", StringComparison.Ordinal)
-        .Replace("`../进行中/", "`../docs/进行中/", StringComparison.Ordinal)
-        .Replace("`../../quality/", "`../quality/", StringComparison.Ordinal);
 }
 
 static void SyncLegacyOperatorsArtifacts(
@@ -1858,7 +1790,7 @@ static CatalogOperator ToCatalogOperator(OperatorDocModel item, QualityContext q
             .OrderBy(dependency => dependency, StringComparer.Ordinal)
             .ToList(),
         GenerationFingerprint = ComputeOperatorGenerationFingerprint(item, qualityContext),
-        DocPath = $"算子资料/算子名片/{id}.md"
+        DocPath = $"docs/算子资料/算子名片/{id}.md"
     };
 }
 

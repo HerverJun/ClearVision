@@ -1,7 +1,6 @@
 // ImageSaveOperator.cs
 // 图像保存算子 - Sprint 3 Task 3.6b
 // NG 图像存档，支持多种格式
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

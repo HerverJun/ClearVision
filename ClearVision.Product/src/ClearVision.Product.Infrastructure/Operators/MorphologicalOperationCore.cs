@@ -1,6 +1,5 @@
 // MorphologicalOperationCore.cs
 // 形态学操作算子纯托管参数严格解析、锚点边界门禁、二维结构元素构建、纯托管多通道极值形态学核心与精确图像契约（零 OpenCV 原生依赖）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text.Json;

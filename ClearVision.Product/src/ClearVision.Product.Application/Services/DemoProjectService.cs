@@ -1,6 +1,5 @@
 // DemoProjectService.cs
 // 演示步骤DTO
-// 作者：蘅芜君
 
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Decisions;

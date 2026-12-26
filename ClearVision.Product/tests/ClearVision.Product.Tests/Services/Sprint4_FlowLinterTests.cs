@@ -1,6 +1,5 @@
 // Sprint4_FlowLinterTests.cs
 // FlowLinter 静态检查器单元测试 - Sprint 4 Task 4.1
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

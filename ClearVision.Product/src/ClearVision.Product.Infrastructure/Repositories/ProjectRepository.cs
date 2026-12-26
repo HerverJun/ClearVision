@@ -1,6 +1,5 @@
 // ProjectRepository.cs
 // 更新工程流程 - 显式处理 EF Core 变更追踪
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Interfaces;

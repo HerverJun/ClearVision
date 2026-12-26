@@ -1,6 +1,5 @@
 // VisionEvents.cs
 // 检测完成事件
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Events;
 

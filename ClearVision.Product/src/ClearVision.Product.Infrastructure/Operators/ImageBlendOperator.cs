@@ -1,6 +1,5 @@
 // ImageBlendOperator.cs
 // 图像融合算子 - 加权混合// 功能实现透明叠加
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

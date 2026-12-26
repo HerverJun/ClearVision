@@ -1,6 +1,5 @@
 // CodeRecognitionOperatorTests.cs
 // CodeRecognitionOperatorTests测试
-// 作者：蘅芜君
 
 using System.Diagnostics;
 using ClearVision.Product.Core.Entities;

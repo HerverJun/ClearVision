@@ -1,7 +1,6 @@
 // PositionCorrectionOperator.cs
 // ROI 位姿补偿算子
 // 基于像素偏差对 ROI 坐标执行位姿补偿
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

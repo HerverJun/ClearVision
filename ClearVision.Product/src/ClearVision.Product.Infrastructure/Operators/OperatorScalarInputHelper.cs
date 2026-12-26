@@ -1,6 +1,5 @@
 // OperatorScalarInputHelper.cs
 // 纯托管算子共享的 JSON 标量安全解包与声明输入端口原位归一化辅助工具
-// 作者：蘅芜君
 
 using System.Text.Json;
 using System.Text.Json.Nodes;

@@ -1,6 +1,5 @@
 // IPasswordHasher.cs
 // 验证密码
-// 作者：蘅芜君
 
 namespace ClearVision.Product.Application.Services;
 

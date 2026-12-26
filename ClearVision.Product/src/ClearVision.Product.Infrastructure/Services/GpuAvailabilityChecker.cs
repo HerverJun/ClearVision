@@ -1,6 +1,5 @@
 // GpuAvailabilityChecker.cs
 // DirectML
-// 作者：蘅芜君
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;

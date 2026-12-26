@@ -31,5 +31,3 @@ node ClearVision.Product/tests/ClearVision.Product.UI.Tests/node_modules/http-se
 ```
 
 Open `http://127.0.0.1:5018/quality/evidence/ai-flow-state-audit-20260905/browser-harness.html`, select a scenario and click Load Scenario. Use an unused port if needed and stop the server after inspecting it. The root server is bound to localhost only. Backend probes create and clean isolated temporary session/event storage. Probe build outputs are disposable.
-
-The detailed Chinese report is [AI state and recovery audit](../../../docs/审计资料/报告/AI生成流程状态与恢复深度审计-2026-09-05.md).

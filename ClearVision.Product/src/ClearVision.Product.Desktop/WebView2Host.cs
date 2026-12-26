@@ -1,6 +1,5 @@
 // WebView2Host.cs
 // 异步释放资源。
-// 作者：蘅芜君
 
 using System.Net;
 using System.Reflection;

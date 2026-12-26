@@ -1,6 +1,5 @@
 // LaplacianSharpenCore.cs
 // 拉普拉斯锐化算子纯托管参数严格解析、二维有符号拉普拉斯卷积核生成与单通道/LuminanceBroadcast 饱和回写核心（零 OpenCV 原生依赖）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text.Json;

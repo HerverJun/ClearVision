@@ -1,6 +1,5 @@
 // LineModShapeMatcherTests.cs
 // LINEMOD 形状匹配算法单元测试
-// 作者：蘅芜君
 
 using ClearVision.Product.Infrastructure.ImageProcessing;
 using OpenCvSharp;

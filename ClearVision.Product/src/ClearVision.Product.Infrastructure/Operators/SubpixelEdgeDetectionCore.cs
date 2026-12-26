@@ -5,7 +5,6 @@
 // 3. 纯托管梯度候选点法向归一化、三点抛物线插值（GradientInterp）、对数高斯三点拟合（GaussianFit）与 Steger 海森/方向阶跃亚像素求解
 // 4. Reference 非工业级计量披露元数据构造与 [-16384, 16384] Liang-Barsky 视口安全叠加裁剪规划
 // 5. 28 变体精确图像输入契约提供器 SubpixelEdgeDetectionImageContractProvider（零 OpenCV 原生调用）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text.Json;

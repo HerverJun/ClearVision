@@ -1,7 +1,6 @@
 // ImageComposeOperator.cs
 // 图像拼接合成算子
 // 按布局规则将多张图像组合为一张输出
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

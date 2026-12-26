@@ -1,7 +1,6 @@
 // StatisticsOperator.cs
 // 统计算子
 // 对输入数据执行统计聚合与指标输出
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

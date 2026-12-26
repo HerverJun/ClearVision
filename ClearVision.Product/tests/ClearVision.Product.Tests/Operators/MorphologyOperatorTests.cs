@@ -1,6 +1,5 @@
 // MorphologyOperatorTests.cs
 // MorphologyOperatorTests测试
-// 作者：蘅芜君
 
 using System.Reflection;
 using ClearVision.Product.Core.Attributes;

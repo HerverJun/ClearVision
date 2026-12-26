@@ -1,7 +1,6 @@
 // PointSetToolOperator.cs
 // 点集工具算子
 // 对二维点集执行合并、确定性排序、范围过滤及双精度凸包/外接矩形与集合属性计算
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

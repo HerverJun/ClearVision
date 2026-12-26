@@ -1,6 +1,5 @@
 // SiemensS7CommunicationOperator.cs
 // 西门子 S7 系列 PLC 通信算子
-// 作者：蘅芜君
 
 using ClearVision.PlcComm;
 using ClearVision.PlcComm.Common;

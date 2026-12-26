@@ -1,7 +1,6 @@
 // TriggerModuleOperator.cs
 // 触发模块算子
 // 管理软件触发、定时触发与外部触发流程
-// 作者：蘅芜君
 using System.Collections.Concurrent;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

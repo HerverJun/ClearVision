@@ -1,6 +1,5 @@
 // OperatorDto.cs
 // 算子连接数据传输对象
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;

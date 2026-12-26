@@ -1,6 +1,5 @@
 // CircleMeasurementOperator.cs
 // 圆测量算子 - 霍夫圆检测与测量
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

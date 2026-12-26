@@ -1,7 +1,6 @@
 // OperatorMetaAttribute.cs
 // 算子元数据特性
 // 定义算子展示信息、分类与运行标记
-// 作者：蘅芜君
 using System;
 using ClearVision.Product.Core.Enums;
 

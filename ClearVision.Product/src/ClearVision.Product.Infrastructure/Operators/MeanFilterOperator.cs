@@ -1,7 +1,6 @@
 // MeanFilterOperator.cs
 // 均值滤波算子
 // 使用均值核对图像进行平滑降噪处理
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

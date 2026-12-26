@@ -50,7 +50,7 @@
 - 当运行环境为已安装 `.NET 8 SDK`（及可选 `Node.js`）的远程 Linux 开发机（如 Spark ARM64 Linux）时生效；不适用上文“禁止运行 `OperatorDocGenerator`”的轻量容器限制，本机 Windows 仍严格遵守全部构建与测试门禁。
 - **构建与算子目录同步**：
   - 跨平台构建须加 `-p:EnableWindowsTargeting=true`（ARM64 需配合 `-p:PlatformTarget=AnyCPU`）；禁止提交因 Linux 环境产生的无关 `packages.lock.json` 变更。
-  - 凡修改 `Operators/`、算子属性/枚举、`OperatorEnums.cs` 或 `OperatorDocGenerator`，推送 PR 前须运行 `dotnet run --project scripts/OperatorDocGenerator/OperatorDocGenerator.csproj -p:PlatformTarget=AnyCPU -p:EnableWindowsTargeting=true -- .` 同步目录/变更记录/四轴报告文件（复跑一次确认幂等，仅提交 `docs/`、`quality/evals/reports/`、`算子资料/` 下的生成产物），避免 GitHub CI 在 `Verify Operator Catalog Sync` 中断。
+  - 凡修改 `Operators/`、算子属性/枚举、`OperatorEnums.cs` 或 `OperatorDocGenerator`，推送 PR 前须运行 `dotnet run --project scripts/OperatorDocGenerator/OperatorDocGenerator.csproj -p:PlatformTarget=AnyCPU -p:EnableWindowsTargeting=true -- .` 同步目录/变更记录/四轴报告文件（复跑一次确认幂等，仅提交 `docs/`、`quality/evals/reports/` 下的生成产物），避免 GitHub CI 在 `Verify Operator Catalog Sync` 中断。
 - **测试与云端闭环**：
   - 本地必跑非 OpenCV / 非 WinForms 的纯托管 `net8.0` 单测与 `StudioFrontend`（`typecheck` / `test:unit`）；涉及 OpenCV 算子新增模式或参数时，须同步在对应 `*OperatorTests.cs` 补齐 `ExecuteAsync` 端到端测试并确保测试项目 0 错误编译，由 GitHub Windows CI 执行实测。
   - 始终基于 `main` 新建独立分支提交并推送，不直接推送 `main`；推送 PR 后主动跟踪 GitHub CI 与自动代码审查（如 Codex）反馈并修复带复现路径的真实缺陷，待 CI 全绿后再提请合入；本地未运行的 Windows/OpenCV 实测须明确标注 `NOT RUN (remote Linux)`。

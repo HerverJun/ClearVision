@@ -1,7 +1,6 @@
 // CommentOperator.cs
 // 注释算子
 // 在流程中承载备注信息，不参与图像计算
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

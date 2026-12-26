@@ -1,6 +1,5 @@
 // MindVisionCamera.cs
 // 华睿 (Huaray) 工业相机实现 — 直接引用 MVSDK_Net
-// 作者：蘅芜君
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
