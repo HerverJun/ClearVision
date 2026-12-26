@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="light" data-ui-style="macos">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -66,6 +66,20 @@
       html[data-theme="dark"] .cv-boot-bar::after {
         background: #e06a5f;
       }
+      html[data-ui-style="macos"] #cv-boot-splash {
+        background: #f5f5f7;
+        color: #1d1d1f;
+      }
+      html[data-ui-style="macos"][data-theme="dark"] #cv-boot-splash {
+        background: #0c0d10;
+        color: #f5f5f7;
+      }
+      html[data-ui-style="macos"] .cv-boot-bar::after {
+        background: #007aff;
+      }
+      html[data-ui-style="macos"][data-theme="dark"] .cv-boot-bar::after {
+        background: #0a84ff;
+      }
       @keyframes cv-boot-slide {
         0% { transform: translateX(-110%); }
         100% { transform: translateX(270%); }
@@ -78,12 +92,16 @@
       (function () {
         var key = 'cv_theme';
         var theme = 'light';
+        var uiStyle = 'macos';
         try {
           var stored = window.localStorage.getItem(key);
           if (stored === 'light' || stored === 'dark') theme = stored;
+          var storedStyle = window.localStorage.getItem('cv_ui_style');
+          if (storedStyle === 'classic' || storedStyle === 'macos') uiStyle = storedStyle;
         } catch (e) {}
         var root = document.documentElement;
         root.dataset.theme = theme;
+        root.dataset.uiStyle = uiStyle;
         root.style.colorScheme = theme;
         root.classList.toggle('dark', theme === 'dark');
       })();

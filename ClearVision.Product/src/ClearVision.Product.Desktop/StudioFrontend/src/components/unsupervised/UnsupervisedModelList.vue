@@ -50,12 +50,12 @@ function scenarioShortLabel(scenario: string): string {
 </script>
 
 <template>
-  <aside class="flex h-full w-80 shrink-0 flex-col border-r border-border bg-surface/80">
-    <div class="flex items-center justify-between gap-2 border-b border-border px-3.5 py-3">
+  <aside class="cv-mac-card m-3 mr-0 flex h-[calc(100%-24px)] w-80 shrink-0 flex-col rounded-2xl border border-border bg-surface/90 overflow-hidden">
+    <div class="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
       <div class="flex items-center gap-2 min-w-0">
         <Layers class="size-4 shrink-0 text-action" />
-        <h2 class="truncate text-sm font-semibold text-fg">全局无监督模型库</h2>
-        <UiBadge tone="neutral">{{ models.length }}</UiBadge>
+        <h2 class="truncate text-[16px] font-semibold tracking-[-0.015em] text-fg">无监督模型库</h2>
+        <UiBadge tone="neutral" pill>{{ models.length }}</UiBadge>
       </div>
       <div class="flex items-center gap-1">
         <UiButton

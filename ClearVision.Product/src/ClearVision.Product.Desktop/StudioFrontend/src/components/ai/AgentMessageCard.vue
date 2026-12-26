@@ -208,40 +208,40 @@ function openUserAttachment(att: AgentV2Attachment): void {
 </script>
 
 <template>
-  <!-- User Message -->
+  <!-- User Message (Apple Messages Bubble) -->
   <article
     v-if="turn.role === 'user'"
-    class="cv-ai-step-enter flex justify-end"
+    class="cv-ai-step-enter cv-mac-msg-user flex justify-end"
     :data-testid="`turn-user-${turn.id}`"
   >
-    <div class="max-w-[78%] space-y-2 rounded-xl rounded-tr-sm border border-action/25 bg-action-soft/65 px-3.5 py-2.5 text-fg">
+    <div class="max-w-[76%] space-y-2 rounded-[22px] rounded-br-[6px] bg-action px-4 py-3 text-action-fg shadow-sm">
       <div v-if="userAttachments.length > 0" class="flex flex-wrap gap-1.5" data-testid="user-turn-attachments">
         <button
           v-for="(att, idx) in userAttachments"
           :key="`${att.imageId}-${idx}`"
           type="button"
-          class="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-md border border-border bg-surface/90 px-2 py-1 text-left text-xs text-fg-muted transition-colors hover:border-border-strong hover:text-fg"
+          class="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-xl bg-white/18 px-2.5 py-1.5 text-left text-xs text-white transition-colors hover:bg-white/25"
           @click="openUserAttachment(att)"
         >
-          <span v-if="userAttachments.length > 1" class="font-mono text-[10px] text-fg-subtle">#{{ idx + 1 }}</span>
+          <span v-if="userAttachments.length > 1" class="font-mono text-[10px] opacity-80">#{{ idx + 1 }}</span>
           <img
             v-if="att.previewUrl"
             :src="att.previewUrl"
             :alt="att.fileName"
-            class="size-7 shrink-0 rounded object-cover"
+            class="size-7 shrink-0 rounded-lg object-cover"
           />
-          <ImageIcon v-else class="size-4 shrink-0 text-fg-subtle" />
+          <ImageIcon v-else class="size-4 shrink-0 opacity-80" />
           <span class="truncate">{{ att.fileName }} ({{ att.width }}×{{ att.height }})</span>
         </button>
       </div>
-      <p class="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-fg">{{ turn.text }}</p>
+      <p class="whitespace-pre-wrap break-words text-[14px] leading-relaxed text-action-fg">{{ turn.text }}</p>
     </div>
   </article>
 
-  <!-- Assistant Message -->
+  <!-- Assistant Message (Apple Editorial Card) -->
   <article
     v-else
-    class="cv-ai-step-enter min-w-0 overflow-hidden rounded-xl border border-border bg-surface p-4 cv-shadow-card space-y-3"
+    class="cv-mac-card cv-ai-step-enter cv-mac-msg-assistant min-w-0 overflow-hidden rounded-[20px] border border-border bg-surface p-5 cv-shadow-card space-y-3.5"
     :data-testid="`turn-assistant-${turn.id}`"
   >
     <!-- 1. 极简元信息栏 -->
@@ -289,7 +289,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
     <!-- 3. 最终正式回复 -->
     <div v-if="presentation.finalAnswerText" class="min-w-0">
       <div
-        class="cv-aiv2-markdown min-w-0 max-w-full break-words text-[13px] leading-relaxed text-fg"
+        class="cv-aiv2-markdown min-w-0 max-w-full break-words text-[14px] leading-[1.68] text-fg"
         data-testid="agent-markdown-body"
         @click="handleMarkdownCopyClick"
         v-html="renderedFinalMarkdown"
@@ -321,16 +321,16 @@ function openUserAttachment(att: AgentV2Attachment): void {
           展开过程查看全部 {{ turn.images.length }} 张
         </button>
       </div>
-      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <button
           v-for="img in presentation.latestKeyImages"
           :key="img.imageId"
           type="button"
-          class="group flex items-center gap-3 overflow-hidden rounded-lg border border-border/85 bg-toolbar/35 p-1.5 text-left transition-colors hover:border-border-strong cursor-pointer"
+          class="group flex items-center gap-3.5 overflow-hidden rounded-2xl bg-toolbar/75 p-2 text-left transition-colors hover:bg-surface-2 cursor-pointer"
           :data-testid="`agent-latest-image-${img.imageId}`"
           @click="openTurnImage(img)"
         >
-          <div class="relative flex h-20 w-28 shrink-0 items-center justify-center overflow-hidden rounded bg-stage-bg">
+          <div class="relative flex h-22 w-32 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-stage-bg">
             <img
               v-if="img.objectUrl"
               :src="img.objectUrl"
@@ -461,10 +461,10 @@ function openUserAttachment(att: AgentV2Attachment): void {
       </UiButton>
     </div>
 
-    <!-- Apply / Undo / Go To Canvas Action Bar（仅主按钮保留 ClearVision 朱砂品牌色） -->
+    <!-- Apply / Undo / Go To Canvas Action Bar -->
     <div
       v-if="hasApplicableFlow"
-      class="space-y-2 rounded-lg border border-border bg-toolbar/50 px-3 py-2.5"
+      class="space-y-2.5 rounded-2xl bg-toolbar/80 p-3.5"
       data-testid="agent-flow-action-bar"
     >
       <div class="flex flex-wrap items-center justify-between gap-2.5">

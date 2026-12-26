@@ -2,6 +2,7 @@
 import { ArrowUpRight, BookOpen, FolderPlus, LayoutTemplate, RefreshCw, Sparkles, Upload } from 'lucide-vue-next';
 import ClearVisionLogo from '@/components/ui/ClearVisionLogo.vue';
 import UiButton from '@/components/ui/UiButton.vue';
+import { handleCardPointerLeave, handleCardPointerMove } from '@/lib/pointerGlow';
 
 defineProps<{
   canEdit: boolean;
@@ -38,15 +39,15 @@ const emit = defineEmits<{
       {{ loadError }}
     </div>
 
-    <div class="cv-ai-step-enter relative z-10 mx-auto my-auto flex w-full max-w-[680px] flex-col items-center py-6 text-center">
-      <div class="mb-4 grid size-13 place-items-center rounded-2xl border border-border/75 bg-surface/85 cv-shadow-card backdrop-blur-sm">
-        <ClearVisionLogo class="size-8" />
+    <div class="cv-ai-step-enter relative z-10 mx-auto my-auto flex w-full max-w-[700px] flex-col items-center py-8 text-center">
+      <div class="mb-5 grid size-15 place-items-center rounded-[20px] bg-surface cv-shadow-card">
+        <ClearVisionLogo class="size-8.5" />
       </div>
 
-      <h1 class="cv-ai-hero-title text-[26px] text-fg sm:text-[32px]">
+      <h1 class="cv-ai-hero-title text-[30px] tracking-[-0.03em] text-fg sm:text-[36px]">
         开始你的视觉检测工程
       </h1>
-      <p class="mt-2.5 max-w-lg text-[13.5px] leading-relaxed text-fg-muted">
+      <p class="mt-3 max-w-lg text-[14px] leading-relaxed text-fg-muted">
         {{
           canEdit
             ? '手动新建流程工程，或直接用 AI 助手从样本图自动搭建、试跑与调参。'
@@ -55,24 +56,27 @@ const emit = defineEmits<{
       </p>
 
       <!-- Dual Primary Entry Cards -->
-      <div class="mt-7 grid w-full grid-cols-1 gap-3.5 sm:grid-cols-2">
+      <div class="mt-8 grid w-full grid-cols-1 gap-4 sm:grid-cols-2">
         <button
           type="button"
           :disabled="!canEdit"
           :title="canEdit ? '新建标准工程或示例工程' : '只读模式：新建工程需要工程师或管理员权限'"
           data-testid="btn-create-project"
-          class="cv-ai-prompt-card group flex min-w-0 cursor-pointer items-start gap-3.5 rounded-2xl p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30 disabled:cursor-not-allowed disabled:opacity-50"
+          style="--cv-stagger-i: 2"
+          class="cv-ai-prompt-card cv-mac-stagger cv-mac-specular cv-mac-tactile group flex min-w-0 cursor-pointer items-start gap-4 overflow-hidden rounded-[22px] p-5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35 disabled:cursor-not-allowed disabled:opacity-50"
+          @pointermove="handleCardPointerMove"
+          @pointerleave="handleCardPointerLeave"
           @click="emit('create-project')"
         >
-          <span class="mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl bg-action-soft text-action transition-transform duration-150 ease-out group-hover:scale-[1.04]">
-            <FolderPlus class="size-5" :stroke-width="1.8" />
+          <span class="mt-0.5 grid size-11 shrink-0 place-items-center rounded-2xl bg-action-soft text-action transition-transform duration-200 ease-out group-hover:scale-[1.06]">
+            <FolderPlus class="size-5" :stroke-width="1.9" />
           </span>
           <span class="min-w-0 flex-1">
             <span class="flex items-center justify-between gap-2">
-              <span class="text-[15px] font-semibold text-fg">新建工程</span>
-              <ArrowUpRight class="size-4 shrink-0 text-fg-subtle opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-action group-hover:opacity-100" />
+              <span class="text-[15.5px] font-semibold tracking-[-0.01em] text-fg">新建工程</span>
+              <ArrowUpRight class="size-4 shrink-0 text-action opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" />
             </span>
-            <span class="mt-1 block text-xs leading-relaxed text-fg-muted">
+            <span class="mt-1.5 block text-[12.5px] leading-relaxed text-fg-muted">
               创建空白流程，或从内置示例工程快速上手
             </span>
           </span>
@@ -83,18 +87,21 @@ const emit = defineEmits<{
           :disabled="!canEdit"
           :title="canEdit ? '前往 AI 助手上传样本图并自动设计流程' : '只读模式：AI 设计流程需要工程师或管理员权限'"
           data-testid="btn-empty-goto-ai"
-          class="cv-ai-prompt-card group flex min-w-0 cursor-pointer items-start gap-3.5 rounded-2xl p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/35 disabled:cursor-not-allowed disabled:opacity-50"
+          style="--cv-stagger-i: 3"
+          class="cv-ai-prompt-card cv-mac-stagger cv-mac-specular cv-mac-tactile group flex min-w-0 cursor-pointer items-start gap-4 overflow-hidden rounded-[22px] p-5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/35 disabled:cursor-not-allowed disabled:opacity-50"
+          @pointermove="handleCardPointerMove"
+          @pointerleave="handleCardPointerLeave"
           @click="emit('goto-ai')"
         >
-          <span class="mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl bg-info-soft text-info-soft-fg transition-transform duration-150 ease-out group-hover:scale-[1.04]">
-            <Sparkles class="size-5" :stroke-width="1.8" />
+          <span class="mt-0.5 grid size-11 shrink-0 place-items-center rounded-2xl bg-info-soft text-info-soft-fg transition-transform duration-200 ease-out group-hover:scale-[1.06]">
+            <Sparkles class="size-5" :stroke-width="1.9" />
           </span>
           <span class="min-w-0 flex-1">
             <span class="flex items-center justify-between gap-2">
-              <span class="text-[15px] font-semibold text-fg">用 AI 从样本图设计</span>
-              <ArrowUpRight class="size-4 shrink-0 text-fg-subtle opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-info-soft-fg group-hover:opacity-100" />
+              <span class="text-[15.5px] font-semibold tracking-[-0.01em] text-fg">用 AI 从样本图设计</span>
+              <ArrowUpRight class="size-4 shrink-0 text-info-soft-fg opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" />
             </span>
-            <span class="mt-1 block text-xs leading-relaxed text-fg-muted">
+            <span class="mt-1.5 block text-[12.5px] leading-relaxed text-fg-muted">
               上传样本图，自动搭链试跑并调参
             </span>
           </span>

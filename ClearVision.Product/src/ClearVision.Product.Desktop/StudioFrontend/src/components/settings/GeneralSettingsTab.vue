@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Save,
   SlidersHorizontal,
+  Sparkles,
   Sun,
 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
@@ -17,6 +18,7 @@ import { describeApiError, isPersistenceConflictError, isStaleSessionError } fro
 import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
 import { getCurrentTheme, setStudioTheme, type StudioTheme } from '@/lib/theme';
+import { getCurrentUiStyle, setUiStyle, type StudioUiStyle } from '@/lib/uiStyle';
 import { MAX_SOFTWARE_TITLE_LENGTH } from '@/types/generalSettings';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
@@ -31,6 +33,7 @@ const generalStore = useGeneralSettingsStore();
 
 const errorBanner = ref('');
 const currentTheme = ref<StudioTheme>(getCurrentTheme());
+const currentUiStyle = ref<StudioUiStyle>(getCurrentUiStyle());
 
 const canUpdateSettings = computed(() => auth.hasCapability(Capabilities.SETTINGS_UPDATE));
 const isReadOnly = computed(() => !canUpdateSettings.value || generalStore.safeSubset);
@@ -47,10 +50,20 @@ const titleLength = computed(() => generalStore.draft.softwareTitle.trim().lengt
 
 function syncLocalTheme(): void {
   currentTheme.value = getCurrentTheme();
+  currentUiStyle.value = getCurrentUiStyle();
 }
 
 function handleThemeSelect(value: string): void {
   currentTheme.value = setStudioTheme(value === 'dark' ? 'dark' : 'light');
+}
+
+function handleUiStyleSelect(style: StudioUiStyle, event?: MouseEvent): void {
+  currentUiStyle.value = setUiStyle(style, event);
+  pushToast(
+    style === 'macos' ? '已切换至 Apple macOS 原生风格' : '已回归经典稳定工作台风格',
+    'info',
+    2200
+  );
 }
 
 async function handleLoadSettings(): Promise<void> {
@@ -97,11 +110,13 @@ async function handleSaveSettings(): Promise<void> {
 onMounted(() => {
   syncLocalTheme();
   window.addEventListener('cv:theme-changed', syncLocalTheme);
+  window.addEventListener('cv:ui-style-changed', syncLocalTheme);
   void handleLoadSettings();
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('cv:theme-changed', syncLocalTheme);
+  window.removeEventListener('cv:ui-style-changed', syncLocalTheme);
 });
 </script>
 
@@ -214,25 +229,78 @@ onBeforeUnmount(() => {
     </section>
 
     <!-- 外观偏好（本机前端单一真相源，实时生效，全角色可用） -->
-    <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card" data-testid="general-appearance-section">
-      <div class="mb-3 flex items-center gap-2">
+    <section class="cv-mac-card rounded-lg border border-border bg-surface p-5 cv-shadow-card" data-testid="general-appearance-section">
+      <div class="mb-4 flex items-center gap-2">
         <Sun v-if="currentTheme === 'light'" class="size-4 text-action" />
         <Moon v-else class="size-4 text-action" />
-        <h3 class="text-[13px] font-semibold text-fg">本机外观偏好</h3>
-        <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 text-xs text-fg-muted">即时生效</span>
+        <h3 class="text-[14px] font-semibold text-fg">本机外观与界面风格</h3>
+        <span class="rounded-full bg-toolbar px-2 py-0.5 text-[11px] font-medium text-fg-muted">即时生效</span>
       </div>
 
-      <div class="grid max-w-xl gap-1">
-        <span class="text-xs font-medium text-fg-muted">界面主题</span>
-        <UiSelect
-          :model-value="currentTheme"
-          :options="THEME_OPTIONS"
-          aria-label="界面主题"
-          test-id="general-theme-select"
-          trigger-class="bg-surface"
-          @update:model-value="handleThemeSelect"
-        />
-        <p class="text-xs text-fg-subtle">仅保存在当前浏览器本地偏好中，与顶栏明暗按钮及命令面板实时同步，不影响其他配置版本。</p>
+      <div class="grid gap-5">
+        <!-- 界面风格一键切换（macOS 原生美学 / 回归稳定经典 UI） -->
+        <div class="grid gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-medium text-fg-muted">界面风格</span>
+            <span class="text-[11px] text-fg-subtle">支持随时一键回归稳定经典工作台</span>
+          </div>
+          <div class="grid max-w-xl grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <button
+              type="button"
+              data-testid="btn-ui-style-macos"
+              :aria-pressed="currentUiStyle === 'macos'"
+              class="cv-mac-tactile flex cursor-pointer items-start gap-3 rounded-xl p-3 text-left transition-all"
+              :class="
+                currentUiStyle === 'macos'
+                  ? 'bg-action-soft text-action-soft-fg ring-2 ring-action/50'
+                  : 'bg-toolbar text-fg hover:bg-surface-2'
+              "
+              @click="handleUiStyleSelect('macos', $event)"
+            >
+              <span class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-action text-action-fg">
+                <Sparkles class="size-4" />
+              </span>
+              <span class="min-w-0">
+                <span class="block text-[13px] font-semibold">Apple macOS 风格</span>
+                <span class="mt-0.5 block text-[11.5px] opacity-80">毛玻璃侧栏、一体化悬浮顶栏与 Apple 系统蓝</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="btn-ui-style-classic"
+              :aria-pressed="currentUiStyle === 'classic'"
+              class="cv-mac-tactile flex cursor-pointer items-start gap-3 rounded-xl p-3 text-left transition-all"
+              :class="
+                currentUiStyle === 'classic'
+                  ? 'bg-action-soft text-action-soft-fg ring-2 ring-action/50'
+                  : 'bg-toolbar text-fg hover:bg-surface-2'
+              "
+              @click="handleUiStyleSelect('classic', $event)"
+            >
+              <span class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-surface text-fg-muted shadow-xs">
+                <SlidersHorizontal class="size-4" />
+              </span>
+              <span class="min-w-0">
+                <span class="block text-[13px] font-semibold">经典工作台（稳定回归）</span>
+                <span class="mt-0.5 block text-[11.5px] opacity-80">保留原双层顶栏与朱砂工业界面布局</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid max-w-xl gap-1.5">
+          <span class="text-xs font-medium text-fg-muted">明暗主题</span>
+          <UiSelect
+            :model-value="currentTheme"
+            :options="THEME_OPTIONS"
+            aria-label="界面主题"
+            test-id="general-theme-select"
+            trigger-class="bg-surface"
+            @update:model-value="handleThemeSelect"
+          />
+          <p class="text-xs text-fg-subtle">仅保存在当前浏览器本地偏好中，与全局明暗按钮及命令面板实时同步，不影响其他配置版本。</p>
+        </div>
       </div>
     </section>
   </div>

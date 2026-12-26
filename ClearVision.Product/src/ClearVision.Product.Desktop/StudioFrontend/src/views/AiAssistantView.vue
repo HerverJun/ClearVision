@@ -362,19 +362,18 @@ async function handleUndoFlow(turnId: string): Promise<void> {
       <div class="cv-ai-hero-grid absolute inset-0" />
     </div>
 
-    <!-- Lightweight Top Bar -->
+    <!-- Lightweight Translucent Floating Header -->
     <header
-      class="relative z-10 flex h-12 shrink-0 items-center justify-between gap-3 px-4 transition-colors duration-200"
-      :class="isWelcomeStage ? 'bg-transparent' : 'border-b border-border/75 bg-surface/90 backdrop-blur-sm'"
+      class="relative z-10 flex h-13 shrink-0 items-center justify-between gap-3 px-5 transition-colors duration-200"
+      :class="isWelcomeStage ? 'bg-transparent' : 'bg-gradient-to-b from-bg via-bg/85 to-transparent'"
     >
       <div class="flex min-w-0 items-center gap-2">
         <span
-          class="inline-flex max-w-[360px] items-center gap-2 truncate rounded-full border px-2.5 py-1 text-xs text-fg-muted"
-          :class="isWelcomeStage ? 'border-border/55 bg-surface/65 backdrop-blur-sm' : 'border-border bg-toolbar'"
+          class="cv-mac-glass-pill inline-flex max-w-[360px] items-center gap-2 truncate rounded-full border border-border/60 bg-surface/75 px-3 py-1.5 text-xs font-medium text-fg-muted"
           data-testid="ai-project-status-badge"
         >
           <span
-            class="size-1.5 shrink-0 rounded-full"
+            class="size-2 shrink-0 rounded-full"
             :class="workspaceStore.currentProject ? 'bg-ok' : 'bg-fg-subtle/60'"
             aria-hidden="true"
           />
@@ -382,7 +381,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
         </span>
       </div>
 
-      <div class="flex shrink-0 items-center gap-1.5">
+      <div class="cv-mac-glass-pill flex shrink-0 items-center gap-1 rounded-full border border-border/60 bg-surface/75 p-1">
         <UiButton
           variant="ghost"
           size="xs"
@@ -400,7 +399,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
           size="xs"
           :disabled="isForbidden || attachmentBusy"
           data-testid="btn-new-session"
-          class="rounded-full px-2.5"
+          class="rounded-full px-3"
           @click="handleNewSession"
         >
           <Plus class="size-3.5" />
@@ -457,64 +456,66 @@ async function handleUndoFlow(turnId: string): Promise<void> {
       class="relative z-10 flex-1 overflow-y-auto px-5"
       :class="isWelcomeStage ? 'flex flex-col py-6' : 'py-5'"
     >
-      <div v-if="isWelcomeStage" class="my-auto w-full">
-        <AgentWelcomeHero
-          :prompts="QUICK_PROMPTS"
-          :disabled="isForbidden"
-          :has-active-project="Boolean(workspaceStore.currentProject)"
-          @select-prompt="handleSelectPrompt"
-        >
-          <template #composer>
-            <div class="mx-auto w-full max-w-[760px] space-y-2">
-              <AgentAttachmentBar
-                v-if="!aiStore.activeAttachment && showCameraCapture"
-                :attachments="aiStore.attachments"
-                :active-attachment="null"
-                :disabled="attachmentControlDisabled"
-              />
-              <AgentComposer
-                ref="composerRef"
-                v-model="inputText"
-                v-model:selected-model-id="aiStore.selectedModelId"
-                mode="hero"
-                v-bind="composerBindings"
-              />
-            </div>
-          </template>
-        </AgentWelcomeHero>
-      </div>
+      <Transition name="cv-ai-stage" mode="out-in">
+        <div v-if="isWelcomeStage" key="welcome" class="my-auto w-full">
+          <AgentWelcomeHero
+            :prompts="QUICK_PROMPTS"
+            :disabled="isForbidden"
+            :has-active-project="Boolean(workspaceStore.currentProject)"
+            @select-prompt="handleSelectPrompt"
+          >
+            <template #composer>
+              <div class="mx-auto w-full max-w-[760px] space-y-2">
+                <AgentAttachmentBar
+                  v-if="!aiStore.activeAttachment && showCameraCapture"
+                  :attachments="aiStore.attachments"
+                  :active-attachment="null"
+                  :disabled="attachmentControlDisabled"
+                />
+                <AgentComposer
+                  ref="composerRef"
+                  v-model="inputText"
+                  v-model:selected-model-id="aiStore.selectedModelId"
+                  mode="hero"
+                  v-bind="composerBindings"
+                />
+              </div>
+            </template>
+          </AgentWelcomeHero>
+        </div>
 
-      <div v-else class="mx-auto max-w-[960px] space-y-4">
-        <AgentMessageCard
-          v-for="turn in aiStore.turns"
-          :key="turn.id"
-          :turn="turn"
-          :is-latest-assistant="turn.id === latestAssistantTurnId"
-          :can-edit-project="authStore.canEditProject"
-          :can-undo="aiStore.canUndoTurn(turn.id)"
-          :applying="aiStore.applyingTurnId === turn.id"
-          :undoing="aiStore.undoingTurnId === turn.id"
-          :streaming="aiStore.streaming"
-          :attachment-busy="attachmentBusy"
-          :selected-model-id="aiStore.selectedModelId"
-          :has-active-project="Boolean(workspaceStore.currentProject)"
-          :current-project-id="workspaceStore.currentProject?.id ?? null"
-          @retry="handleRetryTurn"
-          @continue="handleContinueTurn"
-          @apply="handleApplyFlow"
-          @undo="handleUndoFlow"
-          @goto-canvas="gotoCanvas"
-          @open-lightbox="openLightbox"
-        />
-      </div>
+        <div v-else key="timeline" class="mx-auto max-w-[840px] space-y-6 pb-4">
+          <AgentMessageCard
+            v-for="turn in aiStore.turns"
+            :key="turn.id"
+            :turn="turn"
+            :is-latest-assistant="turn.id === latestAssistantTurnId"
+            :can-edit-project="authStore.canEditProject"
+            :can-undo="aiStore.canUndoTurn(turn.id)"
+            :applying="aiStore.applyingTurnId === turn.id"
+            :undoing="aiStore.undoingTurnId === turn.id"
+            :streaming="aiStore.streaming"
+            :attachment-busy="attachmentBusy"
+            :selected-model-id="aiStore.selectedModelId"
+            :has-active-project="Boolean(workspaceStore.currentProject)"
+            :current-project-id="workspaceStore.currentProject?.id ?? null"
+            @retry="handleRetryTurn"
+            @continue="handleContinueTurn"
+            @apply="handleApplyFlow"
+            @undo="handleUndoFlow"
+            @goto-canvas="gotoCanvas"
+            @open-lightbox="openLightbox"
+          />
+        </div>
+      </Transition>
     </section>
 
-    <!-- Docked Composer Footer (shown after first message) -->
+    <!-- Floating Liquid Glass Composer Footer (shown after first message) -->
     <footer
       v-if="!isWelcomeStage"
-      class="relative z-10 shrink-0 bg-gradient-to-t from-bg via-bg/95 to-transparent px-5 pt-2 pb-3"
+      class="relative z-10 shrink-0 bg-gradient-to-t from-bg via-bg/92 to-transparent px-5 pt-2 pb-4"
     >
-      <div class="mx-auto w-full max-w-[960px] space-y-2">
+      <div class="mx-auto w-full max-w-[840px] space-y-2">
         <AgentAttachmentBar
           v-if="!aiStore.activeAttachment && showCameraCapture"
           :attachments="aiStore.attachments"

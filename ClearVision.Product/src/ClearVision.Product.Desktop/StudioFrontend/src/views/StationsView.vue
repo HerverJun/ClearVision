@@ -254,71 +254,77 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-full flex-col overflow-hidden bg-bg" data-testid="stations-view">
-    <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-      <div class="mx-auto flex max-w-[1600px] flex-col gap-3.5">
-        <!-- Single-row streamlined control bar (aligned with Projects / Results) -->
-        <header class="cv-panel-surface flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-2">
-          <div class="flex flex-wrap items-center gap-2.5 min-w-0">
-            <div class="relative w-60 sm:w-68">
-              <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
-              <input
-                v-model="keyword"
-                type="text"
-                placeholder="搜索工位名称、ID 或产线..."
-                data-testid="stations-search-input"
-                class="h-8.5 w-full rounded-md border border-border bg-toolbar pl-8 pr-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
-              />
+    <div class="flex-1 overflow-y-auto px-5 py-5 sm:px-7">
+      <div class="mx-auto flex max-w-[1600px] flex-col gap-5">
+        <!-- Apple Large Title Header -->
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div class="min-w-0">
+            <div class="flex items-center gap-3">
+              <h1 class="text-[28px] font-semibold tracking-[-0.03em] text-fg leading-tight">工位监控</h1>
+              <span
+                class="inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 text-xs font-medium cv-shadow-card shrink-0"
+                :class="streamBadge.cls"
+                :title="stationsStore.lastStreamError || `离线判定阈值 ${stationsStore.offlineThresholdSeconds}s`"
+                data-testid="stations-stream-status"
+              >
+                <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
+                <span>{{ streamBadge.label }}</span>
+              </span>
             </div>
-
-            <span
-              class="inline-flex items-center gap-1.5 text-xs font-medium shrink-0"
-              :class="streamBadge.cls"
-              :title="stationsStore.lastStreamError || `离线判定阈值 ${stationsStore.offlineThresholdSeconds}s`"
-              data-testid="stations-stream-status"
-            >
-              <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
-              <span>{{ streamBadge.label }}</span>
-            </span>
+            <p class="mt-1 text-[13px] text-fg-muted">实时监测产线工站在线状态、运行包部署与指令回执</p>
           </div>
 
-          <div class="flex shrink-0 items-center gap-2">
-            <!-- Animated sliding status filter -->
-            <div
-              class="inline-flex h-8.5 items-center rounded-md border border-border bg-toolbar p-0.5"
-              role="group"
-              aria-label="工位状态筛选"
-            >
-              <button
-                v-for="tab in filterOptions"
-                :key="tab.id"
-                type="button"
-                :data-testid="tab.testId"
-                class="relative inline-flex h-7 items-center gap-1 rounded px-2.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
-                :class="statusFilter === tab.id ? 'text-fg' : 'text-fg-muted hover:text-fg'"
-                @click="statusFilter = tab.id"
-              >
-                <m.span
-                  v-if="statusFilter === tab.id"
-                  layout-id="stations-filter-pill"
-                  :transition="SPRING_SNAPPY"
-                  aria-hidden="true"
-                  class="pointer-events-none absolute inset-0 rounded bg-surface cv-shadow-card"
-                />
-                <span class="relative z-10">{{ tab.label }}</span>
-                <span class="relative z-10 font-mono text-[11px] tabular-nums opacity-70">{{ tab.count }}</span>
-              </button>
-            </div>
+          <UiButton
+            variant="secondary"
+            size="sm"
+            class="rounded-full px-3.5"
+            :disabled="stationsStore.loadingFleet"
+            data-testid="btn-refresh-stations"
+            @click="refreshAll"
+          >
+            <RefreshCw class="size-3.5" :class="stationsStore.loadingFleet && 'animate-spin'" />
+            <span>刷新</span>
+          </UiButton>
+        </div>
 
-            <UiButton
-              variant="secondary"
-              size="sm"
-              :disabled="stationsStore.loadingFleet"
-              data-testid="btn-refresh-stations"
-              @click="refreshAll"
+        <!-- Frameless Filter & Segmented Control Bar -->
+        <header class="flex flex-wrap items-center justify-between gap-3">
+          <div class="relative w-64 sm:w-80">
+            <Search class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-fg-subtle" />
+            <input
+              v-model="keyword"
+              type="text"
+              placeholder="搜索工位名称、ID 或产线..."
+              data-testid="stations-search-input"
+              class="h-9.5 w-full rounded-full border border-transparent bg-surface pl-10 pr-4 text-[13.5px] text-fg cv-shadow-card placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-[3px] focus:ring-action/18 transition-all"
+            />
+          </div>
+
+          <!-- Apple Capsule Segmented Status Filter -->
+          <div
+            class="inline-flex h-9 items-center rounded-full bg-toolbar p-1"
+            role="group"
+            aria-label="工位状态筛选"
+          >
+            <button
+              v-for="tab in filterOptions"
+              :key="tab.id"
+              type="button"
+              :data-testid="tab.testId"
+              class="relative inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+              :class="statusFilter === tab.id ? 'text-fg' : 'text-fg-muted hover:text-fg'"
+              @click="statusFilter = tab.id"
             >
-              <RefreshCw class="size-3.5" :class="stationsStore.loadingFleet && 'animate-spin'" />
-              <span class="hidden sm:inline">刷新</span>
-            </UiButton>
+              <m.span
+                v-if="statusFilter === tab.id"
+                layout-id="stations-filter-pill"
+                :transition="SPRING_SNAPPY"
+                aria-hidden="true"
+                class="pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
+              />
+              <span class="relative z-10">{{ tab.label }}</span>
+              <span class="relative z-10 font-mono text-[11px] tabular-nums opacity-70">{{ tab.count }}</span>
+            </button>
           </div>
         </header>
 
