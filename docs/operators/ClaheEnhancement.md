@@ -90,7 +90,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`9FB8866585A9B59BC33886AECA8FF04DE654B8500EE05289101181DB902E18E5`
+- 组合指纹 (Generation Fingerprint)：`B1D537660B62EE49A3BA639211DBAF6D6EAA85169BA8E72E48FC15FA87749726`
 - `type:ClearVision.Product.Infrastructure.Memory.MatPool`
 - `type:ClearVision.Product.Infrastructure.Operators.ClaheEnhancementCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ClaheEnhancementImageContractProvider`
@@ -134,4 +134,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

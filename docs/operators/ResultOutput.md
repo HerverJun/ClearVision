@@ -94,7 +94,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F32F3857B3DD79FDAA845DCF24E7E1AB54D09418DA69A1959E02994C281CEAE6`
+- 组合指纹 (Generation Fingerprint)：`0A5F6A21C09E8E2F95D46FCA31084D698F428B39D4D078C555B4F1B6EA1AB229`
 - `source:ClearVision.Product/src/ClearVision.Product.Application/Exports/CsvSanitizer.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
@@ -134,4 +134,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

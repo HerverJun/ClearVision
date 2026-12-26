@@ -89,7 +89,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F74C9C3C7CE846BD67AA4A1E4C0D0C25284A6A974C369C464FA36C379516E35C`
+- 组合指纹 (Generation Fingerprint)：`827F043A54B0932DDE16A0A3DD247C6099DA1A23E2D212C87187DE097B4E3703`
 - `type:ClearVision.Product.Infrastructure.Operators.PointAlignmentCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -122,4 +122,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-18 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

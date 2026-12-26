@@ -98,7 +98,7 @@ public sealed class GradientShapeInvalidTemplateException : GradientShapeMatchEx
 }
 
 /// <summary>
-/// 基于梯度形状的模板匹配器 - 从清霜V3移植
+/// 基于梯度形状的模板匹配器
 /// </summary>
 public sealed class GradientShapeMatcher : IDisposable
 {

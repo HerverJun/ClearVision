@@ -73,7 +73,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`283E78732DC2B3982211E8694B6296AD9A8834C5CF51A96F7207A6253BB7E3EE`
+- 组合指纹 (Generation Fingerprint)：`05E417E1FA5869F137A2EBA9F3E1841EF127EE192E6A0AD04AA095110EC1EAF6`
 - `type:ClearVision.Product.Infrastructure.Operators.ArrayIndexerCore`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
@@ -113,4 +113,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
