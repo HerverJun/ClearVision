@@ -91,14 +91,28 @@ internal static class DesktopWindowGeometry
     private const int MinVisibleOverlapHeight = 64;
 
     /// <summary>
-    /// 按窗口 DPI 计算最小窗口尺寸（物理像素）。
+    /// 按窗口 DPI 计算最小窗口尺寸（物理像素），并在提供当前显示器工作区时进行安全钳位，
+    /// 避免 1366×768@125% 等高缩放小屏上窗口最小尺寸超出屏幕工作区而无法缩放。
     /// </summary>
-    public static Size ComputeMinimumWindowSize(int dpi)
+    public static Size ComputeMinimumWindowSize(int dpi, Rectangle? workingArea = null)
     {
-        var scale = Math.Max(1.0, dpi / 96.0);
+        var safeDpi = dpi > 0 ? dpi : 96;
+        var scale = Math.Max(1.0, safeDpi / 96.0);
+        var rawWidth = (int)Math.Round(BaseMinWidth * scale);
+        var rawHeight = (int)Math.Round(BaseMinHeight * scale);
+
+        if (workingArea is null || workingArea.Value.IsEmpty)
+        {
+            return new Size(rawWidth, rawHeight);
+        }
+
+        var work = workingArea.Value;
+        var maxWidth = Math.Min(work.Width, Math.Max(Math.Min(640, work.Width), (int)Math.Floor(work.Width * 0.92)));
+        var maxHeight = Math.Min(work.Height, Math.Max(Math.Min(480, work.Height), (int)Math.Floor(work.Height * 0.92)));
+
         return new Size(
-            (int)Math.Round(BaseMinWidth * scale),
-            (int)Math.Round(BaseMinHeight * scale));
+            Math.Min(rawWidth, Math.Max(1, maxWidth)),
+            Math.Min(rawHeight, Math.Max(1, maxHeight)));
     }
 
     /// <summary>
@@ -106,10 +120,11 @@ internal static class DesktopWindowGeometry
     /// </summary>
     public static Size ComputeDefaultInitialSize(int dpi, Rectangle? primaryWorkingArea)
     {
-        var scale = Math.Max(1.0, dpi / 96.0);
+        var safeDpi = dpi > 0 ? dpi : 96;
+        var scale = Math.Max(1.0, safeDpi / 96.0);
         var targetWidth = (int)Math.Round(BaseDefaultWidth * scale);
         var targetHeight = (int)Math.Round(BaseDefaultHeight * scale);
-        var minSize = ComputeMinimumWindowSize(dpi);
+        var minSize = ComputeMinimumWindowSize(safeDpi, primaryWorkingArea);
 
         if (primaryWorkingArea is null || primaryWorkingArea.Value.IsEmpty)
         {
@@ -117,8 +132,8 @@ internal static class DesktopWindowGeometry
         }
 
         var work = primaryWorkingArea.Value;
-        var maxWidth = Math.Max(640, (int)Math.Floor(work.Width * 0.92));
-        var maxHeight = Math.Max(480, (int)Math.Floor(work.Height * 0.92));
+        var maxWidth = Math.Min(work.Width, Math.Max(Math.Min(640, work.Width), (int)Math.Floor(work.Width * 0.92)));
+        var maxHeight = Math.Min(work.Height, Math.Max(Math.Min(480, work.Height), (int)Math.Floor(work.Height * 0.92)));
         var effectiveMinWidth = Math.Min(minSize.Width, maxWidth);
         var effectiveMinHeight = Math.Min(minSize.Height, maxHeight);
 

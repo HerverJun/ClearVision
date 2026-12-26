@@ -24,6 +24,7 @@ public partial class MainForm
     {
         base.OnMove(e);
         CaptureNormalBoundsIfRestored();
+        SyncMinimumSizeIfMonitorChanged();
     }
 
     protected override void OnResize(EventArgs e)
@@ -267,17 +268,30 @@ public partial class MainForm
     private void ApplySavedOrDefaultWindowBounds(DesktopWindowStateRecord? savedState)
     {
         var primaryWork = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1440, 900);
-        var minSize = DesktopWindowGeometry.ComputeMinimumWindowSize(DeviceDpi);
+        var minSize = DesktopWindowGeometry.ComputeMinimumWindowSize(DeviceDpi, primaryWork);
         MinimumSize = minSize;
 
         if (savedState is { Width: > 0, Height: > 0 })
         {
             var workingAreas = Screen.AllScreens.Select(s => s.WorkingArea).ToArray();
+            var savedRect = new Rectangle(savedState.X, savedState.Y, savedState.Width, savedState.Height);
+            var candidateWork = workingAreas.Length > 0
+                ? Screen.FromRectangle(savedRect).WorkingArea
+                : primaryWork;
+            var candidateMinSize = DesktopWindowGeometry.ComputeMinimumWindowSize(DeviceDpi, candidateWork);
+
             var restored = DesktopWindowGeometry.ResolveRestoredBounds(
-                new Rectangle(savedState.X, savedState.Y, savedState.Width, savedState.Height),
+                savedRect,
                 workingAreas,
                 primaryWork,
-                minSize);
+                candidateMinSize);
+
+            var resolvedWork = workingAreas.Length > 0
+                ? Screen.FromRectangle(restored).WorkingArea
+                : primaryWork;
+            var resolvedMinSize = DesktopWindowGeometry.ComputeMinimumWindowSize(DeviceDpi, resolvedWork);
+            MinimumSize = resolvedMinSize;
+            _lastMonitorWorkingArea = resolvedWork;
 
             StartPosition = FormStartPosition.Manual;
             Bounds = restored;
@@ -291,6 +305,7 @@ public partial class MainForm
         else
         {
             var initialSize = DesktopWindowGeometry.ComputeDefaultInitialSize(DeviceDpi, primaryWork);
+            _lastMonitorWorkingArea = primaryWork;
             ClientSize = initialSize;
             StartPosition = FormStartPosition.CenterScreen;
             _lastNormalBounds = new Rectangle(Location, Size);
@@ -319,7 +334,29 @@ public partial class MainForm
     private void SyncMinimumSizeForCurrentDpi()
     {
         var dpi = DesktopWindowNative.GetWindowDpi(Handle, DeviceDpi);
-        MinimumSize = DesktopWindowGeometry.ComputeMinimumWindowSize(dpi);
+        var workingArea = IsHandleCreated
+            ? Screen.FromHandle(Handle).WorkingArea
+            : Screen.PrimaryScreen?.WorkingArea;
+        if (workingArea.HasValue)
+        {
+            _lastMonitorWorkingArea = workingArea.Value;
+        }
+
+        MinimumSize = DesktopWindowGeometry.ComputeMinimumWindowSize(dpi, workingArea);
+    }
+
+    private void SyncMinimumSizeIfMonitorChanged()
+    {
+        if (!_isWindowStateInitialized || !IsHandleCreated)
+        {
+            return;
+        }
+
+        var currentWork = Screen.FromHandle(Handle).WorkingArea;
+        if (currentWork != _lastMonitorWorkingArea)
+        {
+            SyncMinimumSizeForCurrentDpi();
+        }
     }
 
     private void SyncTopResizePadding()

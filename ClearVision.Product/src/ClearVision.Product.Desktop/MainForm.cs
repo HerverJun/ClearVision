@@ -33,6 +33,7 @@ public partial class MainForm : Form
 
     private DesktopWindowPalette _currentPalette = DesktopWindowPalette.Light;
     private Rectangle _lastNormalBounds;
+    private Rectangle _lastMonitorWorkingArea;
     private bool _isWindowActive = true;
     private bool _lastReportedMaximized;
     private bool _isWindowStateInitialized;

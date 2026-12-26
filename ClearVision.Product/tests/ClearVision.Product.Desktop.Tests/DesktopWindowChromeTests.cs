@@ -24,6 +24,21 @@ public class DesktopWindowChromeTests
         DesktopWindowGeometry.ComputeTopResizeBandHeight(dpi).Should().Be(expected);
     }
 
+    [Fact]
+    public void ComputeMinimumWindowSize_ShouldClampToMonitorWorkingAreaOnHighScaleSmallDisplays()
+    {
+        // 1366x768 @ 125% (120 DPI) 扣除任务栏后工作区约 1366x718；未钳位时会算出 1300x800 超出屏幕高度
+        var compactWork = new Rectangle(0, 0, 1366, 718);
+        var compactMin = DesktopWindowGeometry.ComputeMinimumWindowSize(120, compactWork);
+        compactMin.Width.Should().BeLessThanOrEqualTo(compactWork.Width);
+        compactMin.Height.Should().BeLessThanOrEqualTo(compactWork.Height);
+        compactMin.Height.Should().BeLessThan(718);
+
+        // 1920x1040 @ 100% (96 DPI) 保持标准 1040x640 最小尺寸
+        var standardMin = DesktopWindowGeometry.ComputeMinimumWindowSize(96, new Rectangle(0, 0, 1920, 1040));
+        standardMin.Should().Be(new Size(1040, 640));
+    }
+
     [Theory]
     [InlineData(2, 1, 1200, 4, 14, false, DesktopWindowGeometry.HtTopLeft)]
     [InlineData(1195, 2, 1200, 4, 14, false, DesktopWindowGeometry.HtTopRight)]
