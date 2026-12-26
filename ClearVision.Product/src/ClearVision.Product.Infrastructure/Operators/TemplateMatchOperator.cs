@@ -1501,12 +1501,17 @@ public class TemplateMatchOperator : OperatorBase
         double scale,
         int pyramidLevels)
     {
-        using var scoreMap = BuildThresholdScoreMap(result, matchMethod, templateSize);
-        using var normalizedScoreMap = BuildNormalizedScoreMap(result, matchMethod, templateSize);
-        if (searchMask != null && !searchMask.Empty())
+        using var eligibleMask = searchMask != null && !searchMask.Empty()
+            ? BuildEligibleSearchMask(result.Size(), searchMask, templateSize, templateMask)
+            : null;
+        using var scoreMap = BuildThresholdScoreMap(result, matchMethod, templateSize, eligibleMask);
+        using var normalizedScoreMap = BuildNormalizedScoreMap(result, matchMethod, templateSize, eligibleMask);
+        if (eligibleMask != null)
         {
-            ApplySearchMask(scoreMap, searchMask, templateSize, templateMask, float.NegativeInfinity);
-            ApplySearchMask(normalizedScoreMap, searchMask, templateSize, templateMask, 0f);
+            using var invalidMask = new Mat();
+            Cv2.BitwiseNot(eligibleMask, invalidMask);
+            scoreMap.SetTo(Scalar.All(float.NegativeInfinity), invalidMask);
+            normalizedScoreMap.SetTo(Scalar.All(0f), invalidMask);
         }
 
         SuppressNonFinite(scoreMap, float.NegativeInfinity);
@@ -1541,20 +1546,20 @@ public class TemplateMatchOperator : OperatorBase
         return ApplyNms(candidates, 0.35, maxMatches);
     }
 
-    private static Mat BuildThresholdScoreMap(Mat result, TemplateMatchModes matchMethod, Size templateSize)
+    private static Mat BuildThresholdScoreMap(Mat result, TemplateMatchModes matchMethod, Size templateSize, Mat? eligibleMask = null)
     {
         return matchMethod switch
         {
             TemplateMatchModes.SqDiff => BuildSqDiffScoreMap(result, templateSize.Width * templateSize.Height),
             TemplateMatchModes.SqDiffNormed => BuildInvertedNormedMap(result),
-            TemplateMatchModes.CCorr => BuildMinMaxNormalizedMap(result, invert: false),
-            TemplateMatchModes.CCoeff => BuildMinMaxNormalizedMap(result, invert: false),
+            TemplateMatchModes.CCorr => BuildMinMaxNormalizedMap(result, invert: false, eligibleMask),
+            TemplateMatchModes.CCoeff => BuildMinMaxNormalizedMap(result, invert: false, eligibleMask),
             TemplateMatchModes.CCorrNormed => ClampToUnitRange(result),
             _ => result.Clone()
         };
     }
 
-    private static Mat BuildNormalizedScoreMap(Mat result, TemplateMatchModes matchMethod, Size templateSize)
+    private static Mat BuildNormalizedScoreMap(Mat result, TemplateMatchModes matchMethod, Size templateSize, Mat? eligibleMask = null)
     {
         return matchMethod switch
         {
@@ -1562,7 +1567,7 @@ public class TemplateMatchOperator : OperatorBase
             TemplateMatchModes.SqDiffNormed => BuildInvertedNormedMap(result),
             TemplateMatchModes.CCoeffNormed => BuildShiftedNormedMap(result),
             TemplateMatchModes.CCorrNormed => ClampToUnitRange(result),
-            _ => BuildMinMaxNormalizedMap(result, invert: false)
+            _ => BuildMinMaxNormalizedMap(result, invert: false, eligibleMask)
         };
     }
 
@@ -1576,9 +1581,27 @@ public class TemplateMatchOperator : OperatorBase
         return normalized;
     }
 
-    private static Mat BuildMinMaxNormalizedMap(Mat result, bool invert)
+    private static Mat BuildMinMaxNormalizedMap(Mat result, bool invert, Mat? eligibleMask = null)
     {
-        Cv2.MinMaxLoc(result, out double minVal, out double maxVal);
+        int eligibleCount;
+        double minVal;
+        double maxVal;
+        if (eligibleMask != null)
+        {
+            eligibleCount = Cv2.CountNonZero(eligibleMask);
+            if (eligibleCount == 0)
+            {
+                return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(0.0));
+            }
+
+            Cv2.MinMaxLoc(result, out minVal, out maxVal, out _, out _, eligibleMask);
+        }
+        else
+        {
+            eligibleCount = result.Rows * result.Cols;
+            Cv2.MinMaxLoc(result, out minVal, out maxVal);
+        }
+
         if (!double.IsFinite(minVal) || !double.IsFinite(maxVal))
         {
             return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(0.0));
@@ -1596,22 +1619,33 @@ public class TemplateMatchOperator : OperatorBase
             var effectiveMin = Math.Max(0.0, minVal);
             if (maxVal - effectiveMin <= 1e-12)
             {
-                // When search image/ROI equals template size (1x1 response map), a positive unnormalized correlation
-                // response represents a valid single-position match rather than a degenerate flat multi-pixel response.
-                var constantFill = result.Rows == 1 && result.Cols == 1 ? 1.0 : 0.0;
-                return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(constantFill));
+                // When only a single eligible search position exists (e.g., search/ROI/mask equals template size),
+                // a positive unnormalized correlation response represents a valid single-position match.
+                var singlePointMap = new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(0.0));
+                if (eligibleCount == 1)
+                {
+                    if (eligibleMask != null)
+                    {
+                        singlePointMap.SetTo(Scalar.All(1.0), eligibleMask);
+                    }
+                    else
+                    {
+                        singlePointMap.SetTo(Scalar.All(1.0));
+                    }
+                }
+                return singlePointMap;
             }
 
-            using var positiveOnly = minVal < 0.0 ? new Mat() : null;
-            var source = result;
-            if (positiveOnly != null)
-            {
-                Cv2.Max(result, Scalar.All(0.0), positiveOnly);
-                source = positiveOnly;
-            }
-
+            var scale = 1.0 / (maxVal - effectiveMin);
             var normalizedPositive = new Mat();
-            Cv2.Normalize(source, normalizedPositive, 0, 1, NormTypes.MinMax, MatType.CV_32FC1);
+            result.ConvertTo(normalizedPositive, MatType.CV_32FC1, scale, -effectiveMin * scale);
+            ClampInPlace(normalizedPositive);
+            if (eligibleMask != null)
+            {
+                using var invalidMask = new Mat();
+                Cv2.BitwiseNot(eligibleMask, invalidMask);
+                normalizedPositive.SetTo(Scalar.All(0.0), invalidMask);
+            }
             return normalizedPositive;
         }
 
@@ -1620,12 +1654,17 @@ public class TemplateMatchOperator : OperatorBase
             return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(0.0));
         }
 
+        var invScale = 1.0 / (maxVal - minVal);
         var normalized = new Mat();
-        Cv2.Normalize(result, normalized, 0, 1, NormTypes.MinMax, MatType.CV_32FC1);
-        var inverted = new Mat();
-        Cv2.Subtract(Scalar.All(1.0), normalized, inverted);
-        normalized.Dispose();
-        return inverted;
+        result.ConvertTo(normalized, MatType.CV_32FC1, -invScale, maxVal * invScale);
+        ClampInPlace(normalized);
+        if (eligibleMask != null)
+        {
+            using var invalidMask = new Mat();
+            Cv2.BitwiseNot(eligibleMask, invalidMask);
+            normalized.SetTo(Scalar.All(0.0), invalidMask);
+        }
+        return normalized;
     }
 
     private static Mat BuildInvertedNormedMap(Mat result)
@@ -1659,21 +1698,24 @@ public class TemplateMatchOperator : OperatorBase
         Cv2.Max(map, Scalar.All(0.0), map);
     }
 
-    private static void ApplySearchMask(Mat scoreMap, Mat searchMask, Size templateSize, Mat? templateMask, float invalidFillValue = float.NegativeInfinity)
+    private static Mat BuildEligibleSearchMask(Size scoreMapSize, Mat searchMask, Size templateSize, Mat? templateMask)
     {
         if (templateMask != null && !templateMask.Empty())
         {
+            using var searchBinary = new Mat();
+            Cv2.Compare(searchMask, Scalar.All(0), searchBinary, CmpType.GT);
+            using var templateBinary = new Mat();
+            Cv2.Compare(templateMask, Scalar.All(0), templateBinary, CmpType.GT);
             using var searchMaskFloat = new Mat();
             using var templateMaskFloat = new Mat();
-            searchMask.ConvertTo(searchMaskFloat, MatType.CV_32FC1, 1.0 / 255.0);
-            templateMask.ConvertTo(templateMaskFloat, MatType.CV_32FC1, 1.0 / 255.0);
+            searchBinary.ConvertTo(searchMaskFloat, MatType.CV_32FC1, 1.0 / 255.0);
+            templateBinary.ConvertTo(templateMaskFloat, MatType.CV_32FC1, 1.0 / 255.0);
             using var coverage = new Mat();
             Cv2.MatchTemplate(searchMaskFloat, templateMaskFloat, coverage, TemplateMatchModes.CCorr);
-            var requiredCoverage = Cv2.CountNonZero(templateMask);
-            using var invalidMask = new Mat();
-            Cv2.Compare(coverage, new Scalar(requiredCoverage - 0.5), invalidMask, CmpType.LT);
-            scoreMap.SetTo(Scalar.All(invalidFillValue), invalidMask);
-            return;
+            var requiredCoverage = Cv2.CountNonZero(templateBinary);
+            var eligible = new Mat();
+            Cv2.Compare(coverage, new Scalar(requiredCoverage - 0.5), eligible, CmpType.GE);
+            return eligible;
         }
 
         var maskIndexer = searchMask.GetGenericIndexer<byte>();
@@ -1692,19 +1734,31 @@ public class TemplateMatchOperator : OperatorBase
         }
 
         var required = (long)templateSize.Width * templateSize.Height;
-        for (var y = 0; y < scoreMap.Rows; y++)
+        var eligibleMask = new Mat(scoreMapSize, MatType.CV_8UC1, Scalar.All(0));
+        var eligibleIndexer = eligibleMask.GetGenericIndexer<byte>();
+        for (var y = 0; y < scoreMapSize.Height; y++)
         {
-            for (var x = 0; x < scoreMap.Cols; x++)
+            for (var x = 0; x < scoreMapSize.Width; x++)
             {
                 var right = x + templateSize.Width;
                 var bottom = y + templateSize.Height;
                 var sum = integral[bottom, right] - integral[y, right] - integral[bottom, x] + integral[y, x];
-                if (sum < required)
+                if (sum >= required)
                 {
-                    scoreMap.Set(y, x, invalidFillValue);
+                    eligibleIndexer[y, x] = 255;
                 }
             }
         }
+
+        return eligibleMask;
+    }
+
+    private static void ApplySearchMask(Mat scoreMap, Mat searchMask, Size templateSize, Mat? templateMask, float invalidFillValue = float.NegativeInfinity)
+    {
+        using var eligibleMask = BuildEligibleSearchMask(scoreMap.Size(), searchMask, templateSize, templateMask);
+        using var invalidMask = new Mat();
+        Cv2.BitwiseNot(eligibleMask, invalidMask);
+        scoreMap.SetTo(Scalar.All(invalidFillValue), invalidMask);
     }
 
     private static void SuppressNonFinite(Mat scoreMap, float invalidFillValue = float.NegativeInfinity)

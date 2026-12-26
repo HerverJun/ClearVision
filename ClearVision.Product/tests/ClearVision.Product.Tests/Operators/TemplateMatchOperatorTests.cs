@@ -1247,4 +1247,46 @@ public class TemplateMatchOperatorTests
         result.OutputData!["IsMatch"].Should().Be(false);
         Convert.ToInt32(result.OutputData["MatchCount"]).Should().Be(0);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCCorrAndSearchMask_ShouldIgnoreMaskedOutBrighterCopyDuringNormalization()
+    {
+        var op = new Operator("template_ccorr_masked_norm", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "CCorr", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Domain", "Gray", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.8, "double"));
+
+        using var template = new Mat(16, 16, MatType.CV_8UC1, Scalar.Black);
+        using (var rightHalf = new Mat(template, new Rect(8, 0, 8, 16)))
+        {
+            rightHalf.SetTo(Scalar.All(100));
+        }
+
+        using var search = new Mat(16, 64, MatType.CV_8UC1, Scalar.Black);
+        using (var validCopy = new Mat(search, new Rect(8, 0, 16, 16)))
+        {
+            template.CopyTo(validCopy);
+        }
+        using (var brighterMaskedCopy = new Mat(search, new Rect(40, 0, 16, 16)))
+        {
+            template.ConvertTo(brighterMaskedCopy, MatType.CV_8UC1, 2.0);
+        }
+
+        using var mask = new Mat(16, 64, MatType.CV_8UC1, Scalar.Black);
+        using (var allowedRegion = new Mat(mask, new Rect(8, 0, 16, 16)))
+        {
+            allowedRegion.SetTo(Scalar.White);
+        }
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = search.ToBytes(".png"),
+            ["Template"] = template.ToBytes(".png"),
+            ["Mask"] = mask.ToBytes(".png")
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["IsMatch"].Should().Be(true);
+        Convert.ToDouble(result.OutputData["Score"]).Should().BeApproximately(1.0, 1e-6);
+    }
 }
