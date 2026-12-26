@@ -256,7 +256,7 @@ onUnmounted(() => {
   <div ref="rootRef" class="relative flex h-full shrink-0">
     <!-- 78px Operator Category Icon Rail (Floating Island, 1080P comfortable scale) -->
     <aside
-      class="cv-panel-surface relative flex h-full w-[78px] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-surface"
+      class="cv-operator-rail cv-panel-surface relative flex h-full w-[78px] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-surface"
       aria-label="算子分类轨"
       data-testid="operator-rail"
     >
@@ -368,7 +368,7 @@ onUnmounted(() => {
           v-if="canScrollBottom"
           aria-hidden="true"
           data-testid="operator-rail-scroll-bottom-hint"
-          class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex h-6 items-end justify-center bg-gradient-to-t from-surface via-surface/90 to-transparent pb-0.5 text-fg-subtle"
+          class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex h-7 items-end justify-center bg-gradient-to-t from-surface via-surface/85 to-transparent pb-1.5 text-fg-subtle"
         >
           <ChevronDown class="size-3" />
         </div>
