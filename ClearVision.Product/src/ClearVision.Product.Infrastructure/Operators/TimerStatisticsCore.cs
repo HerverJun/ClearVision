@@ -1,6 +1,5 @@
 // TimerStatisticsCore.cs
 // 计时统计算子纯托管参数严格解析、输入端口归一化、补偿累加与无锁序反转 TTL 状态存储核心
-// 作者：蘅芜君
 
 using System.Collections.Concurrent;
 using System.Diagnostics;

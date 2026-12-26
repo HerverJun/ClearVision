@@ -1,6 +1,5 @@
 // IOperatorExecutor.cs
 // 错误信息
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.ValueObjects;

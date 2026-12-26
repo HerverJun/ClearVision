@@ -1,7 +1,6 @@
 // BoxNmsOperator.cs
 // 非极大值抑制算子
 // 基于纯托管双精度 BoxNmsCore 对候选检测框执行类别分组或跨类别贪心 IoU 去重，并在可选底图上安全裁剪绘制保留框与被抑制框
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

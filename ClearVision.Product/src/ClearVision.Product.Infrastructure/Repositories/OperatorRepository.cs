@@ -1,6 +1,5 @@
 // OperatorRepository.cs
 // 算子仓储实现
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

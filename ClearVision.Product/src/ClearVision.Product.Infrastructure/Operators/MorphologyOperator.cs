@@ -1,7 +1,6 @@
 // MorphologyOperator.cs
 // 形态学算子
 // 提供标准形态学处理入口与参数映射
-// 作者：蘅芜君
 using System.Threading;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

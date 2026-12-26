@@ -1,6 +1,5 @@
 // ImageRotateOperator.cs
 // 图像旋转算子 - 任意角度旋转
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

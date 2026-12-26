@@ -1,6 +1,5 @@
 // ImageComposeCore.cs
 // 图像组合算子纯托管参数严格解析、四端口原位规范化、排版/合并画布规划与 28 变体精确图像契约（零 OpenCV 原生依赖）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text.Json;

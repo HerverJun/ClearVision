@@ -1,6 +1,5 @@
 // ImageSubtractCore.cs
 // 图像减法算子纯托管参数严格解析、双图布局对齐决策、无损高精度差分统计与双端口图像契约（零 OpenCV 原生依赖）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text.Json;

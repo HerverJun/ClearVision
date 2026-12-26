@@ -1,6 +1,5 @@
 // OperatorService.cs
 // 初始化算子元数据缓存
-// 作者：蘅芜君
 
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Entities;

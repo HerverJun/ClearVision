@@ -1,6 +1,5 @@
 // ImageBlendCore.cs
 // 图像融合算子纯托管参数严格解析、双端口输入规范化、尺寸/类型契约规划、线性混合参考计算与 28 变体图像契约（零 OpenCV 原生依赖）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text.Json;

@@ -1,6 +1,5 @@
 // OperatorFlow.cs
 // 算子流程实体 - 包含算子列表和连接关系
-// 作者：蘅芜君
 
 using System.Text.Json.Serialization;
 using ClearVision.Product.Core.Decisions;

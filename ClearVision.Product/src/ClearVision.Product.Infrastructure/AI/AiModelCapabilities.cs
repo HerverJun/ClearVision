@@ -1,7 +1,6 @@
 // AiModelCapabilities.cs
 // AI 模型能力定义
 // 描述模型支持的功能范围与限制项
-// 作者：蘅芜君
 namespace ClearVision.Product.Infrastructure.AI;
 
 /// <summary>

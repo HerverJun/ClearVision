@@ -6,7 +6,6 @@
 // 4. 纯托管双精度 Sutherland-Hodgman 多边形-矩形精确裁剪与大坐标/大半径圆及多边形防 OpenCV 16 位定点溢出扫描线掩膜光栅化
 // 5. SpatialContextV1 上游解析、Crop 局部平移复合（RoiLocal -> Parent）与 Mask 原坐标系透传
 // 6. RoiManagerImageContractProvider 28 个精确变体（CV_8U/CV_16U/CV_32F × C1/C3/C4 原生保位深保通道，32F 非有限值门禁）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text.Json;

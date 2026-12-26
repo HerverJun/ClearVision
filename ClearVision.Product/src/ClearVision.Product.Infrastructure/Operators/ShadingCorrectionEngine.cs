@@ -1,7 +1,6 @@
 // ShadingCorrectionEngine.cs
 // 光照校正纯托管核心算法引擎（零 OpenCV 依赖，可跨平台单元测试）
 // 提供极性感知 2D 多项式 Tukey-IRLS 鲁棒背景曲面拟合、行分离解析求值、安全平场除法与降采样尺寸计算
-// 作者：蘅芜君
 
 namespace ClearVision.Product.Infrastructure.Operators;
 

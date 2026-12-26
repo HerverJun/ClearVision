@@ -1,6 +1,5 @@
 // ImageDiffCore.cs
 // 图像差异率分析算子纯托管参数校验、双端口规范化、双图配对几何/格式门禁、防溢出差异率计算与双端口 28 变体图像契约（零 OpenCV 原生依赖）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Numerics;

@@ -1,6 +1,5 @@
 // ImageResizeCore.cs
 // 图像缩放算子纯托管参数校验、目标尺寸推导、输入键规范化与图像契约提供器（零 OpenCV 依赖）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text.Json;

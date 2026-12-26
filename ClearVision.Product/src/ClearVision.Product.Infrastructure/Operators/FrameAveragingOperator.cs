@@ -1,7 +1,6 @@
 // FrameAveragingOperator.cs
 // 帧平均算子
 // 对连续帧进行时域均值或时域中值融合降噪
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

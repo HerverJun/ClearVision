@@ -1,6 +1,5 @@
 // RoiManagerCoreTests.cs
 // RoiManagerCore 纯托管单元测试（零 OpenCV 原生运行时依赖，Spark Linux 本地直接全量实跑）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Reflection;

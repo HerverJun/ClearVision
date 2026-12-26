@@ -1,6 +1,5 @@
 // ImageResizeOperator.cs
 // 图像缩放算子 - 调整图像尺寸
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

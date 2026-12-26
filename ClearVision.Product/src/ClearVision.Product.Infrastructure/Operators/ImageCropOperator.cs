@@ -1,6 +1,5 @@
 // ImageCropOperator.cs
 // 图像裁剪算子 - 提取ROI区域
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

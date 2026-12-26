@@ -1,6 +1,5 @@
 // VisionDbContext.cs
 // VisionDbContext实现
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Decisions;
 using ClearVision.Product.Core.Entities;

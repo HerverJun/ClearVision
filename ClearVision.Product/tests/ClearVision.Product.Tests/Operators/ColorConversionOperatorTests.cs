@@ -1,6 +1,5 @@
 // ColorConversionOperatorTests.cs
 // ColorConversionOperatorTests测试
-// 作者：蘅芜君
 
 using System.Globalization;
 using ClearVision.Product.Core.Entities;

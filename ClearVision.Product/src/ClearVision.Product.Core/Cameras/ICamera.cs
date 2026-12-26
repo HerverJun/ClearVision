@@ -1,7 +1,6 @@
 
 // ICamera.cs
 // 相机相关接口定义
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 

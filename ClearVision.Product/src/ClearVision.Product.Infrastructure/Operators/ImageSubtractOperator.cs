@@ -1,7 +1,6 @@
 // ImageSubtractOperator.cs
 // 图像相减算子
 // 计算两幅图像差分并输出差值结果
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

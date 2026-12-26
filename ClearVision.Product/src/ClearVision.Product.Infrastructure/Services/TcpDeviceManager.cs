@@ -1,6 +1,5 @@
 // TcpDeviceManager.cs
 // 全局 TCP 设备管理器 - 管理持久 Client 连接、Server 监听会话、帧收发与配置同步
-// 作者：蘅芜君
 
 using System.Collections.Concurrent;
 using System.Net;

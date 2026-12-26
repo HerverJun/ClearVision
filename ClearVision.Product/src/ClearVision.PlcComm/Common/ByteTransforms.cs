@@ -1,6 +1,5 @@
 // ByteTransforms.cs
 // 工业 PLC 字节序转换实现（ABCD / DCBA / CDAB / BADC）
-// 作者：蘅芜君
 
 using System.Buffers.Binary;
 using System.Text;

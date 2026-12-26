@@ -1,7 +1,6 @@
 // ScriptOperator.cs
 // 脚本算子
 // 执行内嵌受控表达式并输出脚本运行结果
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

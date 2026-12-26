@@ -1,7 +1,6 @@
 // ForEachOperator.cs
 // ForEach 子图执行机制 - Sprint 2 Task 2.1
 // 支持 IoMode 双模式：Parallel（并行纯计算）/ Sequential（串行含 I/O）
-// 作者：蘅芜君
 
 using System.Collections.Concurrent;
 using ClearVision.Product.Core.Attributes;

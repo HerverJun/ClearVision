@@ -1,6 +1,5 @@
 // ImageNormalizeCore.cs
 // 图像归一化算子纯托管参数校验、契约路由与数值核心（零 OpenCV P/Invoke 依赖）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text.Json;

@@ -1,6 +1,5 @@
 // StatisticsCore.cs
 // 统计算子纯托管参数严格解析、输入端口归一化、无漂移滑窗统计与线程安全状态存储核心
-// 作者：蘅芜君
 
 using System.Collections.Concurrent;
 using System.Globalization;

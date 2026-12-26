@@ -1,7 +1,6 @@
 // HttpRequestOperator.cs
 // HTTP 请求算子 - Sprint 3 Task 3.5a
 // 调用 REST API，触发 MES/AGV 等外部服务
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Net;

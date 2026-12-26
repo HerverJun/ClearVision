@@ -1,6 +1,5 @@
 // VisionValueObjects.cs
 // 图像数据值对象 - 封装图像数据及其元数据
-// 作者：蘅芜君
 
 using System.ComponentModel.DataAnnotations.Schema;
 using ClearVision.Product.Core.Enums;

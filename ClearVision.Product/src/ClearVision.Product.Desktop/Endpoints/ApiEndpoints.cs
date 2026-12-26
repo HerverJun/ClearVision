@@ -1,6 +1,5 @@
 // ApiEndpoints.cs
 // API 端点配置
-// 作者：蘅芜君
 
 using System.Linq;
 using System.Text.Json;

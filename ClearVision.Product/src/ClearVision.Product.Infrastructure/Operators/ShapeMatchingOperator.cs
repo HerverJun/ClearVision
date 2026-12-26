@@ -1,7 +1,6 @@
 // ShapeMatchingOperator.cs
 // 形状匹配算子
 // 对目标轮廓与模板轮廓进行匹配评分
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

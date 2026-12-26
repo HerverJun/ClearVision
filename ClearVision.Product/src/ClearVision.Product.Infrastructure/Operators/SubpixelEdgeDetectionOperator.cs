@@ -1,7 +1,6 @@
 // SubpixelEdgeDetectionOperator.cs
 // 亚像素边缘检测算子
 // 提供四引擎（Devernay / Steger / GradientInterp / GaussianFit）亚像素级边缘定位、条件参数隔离与高位深兼容
-// 作者：蘅芜君
 using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

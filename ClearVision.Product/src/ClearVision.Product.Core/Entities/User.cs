@@ -1,6 +1,5 @@
 // User.cs
 // 更新显示名称
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities.Base;
 using ClearVision.Product.Core.Enums;

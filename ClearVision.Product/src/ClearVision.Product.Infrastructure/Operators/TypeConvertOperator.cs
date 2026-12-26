@@ -1,7 +1,6 @@
 // TypeConvertOperator.cs
 // 类型转换算子
 // 在常见数据类型之间执行安全转换
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

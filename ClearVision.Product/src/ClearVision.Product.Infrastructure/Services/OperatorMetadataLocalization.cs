@@ -1,7 +1,6 @@
 // OperatorMetadataLocalization.cs
 // 算子元数据本地化
 // 提供算子元数据的本地化映射与文本转换
-// 作者：蘅芜君
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
 

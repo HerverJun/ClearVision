@@ -1,7 +1,6 @@
 // EdgePairDefectOperator.cs
 // 边缘间距缺陷检测算子
 // 基于边缘对间距偏差检测缺陷
-// 作者：蘅芜君
 
 using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;

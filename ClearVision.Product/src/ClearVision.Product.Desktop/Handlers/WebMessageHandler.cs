@@ -1,6 +1,5 @@
 // WebMessageHandler.cs
 // 发送事件到前端
-// 作者：蘅芜君
 
 using System.Collections.Concurrent;
 using System.Linq;

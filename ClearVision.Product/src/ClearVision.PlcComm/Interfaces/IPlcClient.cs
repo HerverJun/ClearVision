@@ -1,6 +1,5 @@
 // IPlcClient.cs
 // 统一 PLC 客户端接口
-// 作者：蘅芜君
 
 using ClearVision.PlcComm.Core;
 

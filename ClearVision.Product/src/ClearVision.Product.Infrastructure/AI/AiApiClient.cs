@@ -1,6 +1,5 @@
 // AiApiClient.cs
 // AI API 客户端核心入口与 HTTP/鉴权/URL 组装
-// 作者：蘅芜君
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;

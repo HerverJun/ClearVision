@@ -1,6 +1,5 @@
 // EdgeDetectionCore.cs
 // 边缘检测算子纯托管参数解析、条件参数物理隔离、连续浮点高位深 Canny/Sobel/Scharr/Laplacian 内核与精确图像位深契约（零 OpenCV 原生依赖）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text.Json;

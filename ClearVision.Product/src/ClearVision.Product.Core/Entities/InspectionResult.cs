@@ -1,6 +1,5 @@
 // InspectionResult.cs
 // 图像标注数据（JSON格式）
-// 作者：蘅芜君
 
 using System.Text.Json.Serialization;
 using ClearVision.Product.Core.Entities.Base;

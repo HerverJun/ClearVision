@@ -1,7 +1,6 @@
 // BoundingBoxFilterOperator.cs
 // 边界框过滤算子
 // 按面积、类别、置信度等条件过滤检测框
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

@@ -1,6 +1,5 @@
 // ImageCropOperatorTests.cs
 // ImageCropOperator测试
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

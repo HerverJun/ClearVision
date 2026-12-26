@@ -1,6 +1,5 @@
 // Project.cs
 // 更新算子流程
-// 作者：蘅芜君
 
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Text.Json.Serialization;

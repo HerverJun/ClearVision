@@ -1,6 +1,5 @@
 // DtoGenerationSpec.cs
 // DtoGenerationSpec实现
-// 作者：蘅芜君
 
 using ClearVision.Product.Application.DTOs;
 using TypeGen.Core.SpecGeneration;

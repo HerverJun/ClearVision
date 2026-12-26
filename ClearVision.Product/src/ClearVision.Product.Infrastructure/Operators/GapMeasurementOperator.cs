@@ -1,7 +1,6 @@
 // GapMeasurementOperator.cs
 // 间隙测量算子
 // 计算目标边缘或轮廓之间的间隙距离
-// 作者：蘅芜君
 using System.Collections;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

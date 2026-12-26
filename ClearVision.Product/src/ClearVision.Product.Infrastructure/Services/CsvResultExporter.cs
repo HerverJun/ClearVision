@@ -1,6 +1,5 @@
 // CsvResultExporter.cs
 // CsvResultExporter实现
-// 作者：蘅芜君
 
 using System.Globalization;
 using ClearVision.Product.Application.DTOs;

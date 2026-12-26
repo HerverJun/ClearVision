@@ -1,7 +1,6 @@
 // ImageAcquisitionService.cs
 // 图像采集服务实现
 // 负责图像加载、采集缓存与连续采集任务管理
-// 作者：蘅芜君
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using ClearVision.Product.Application.DTOs;

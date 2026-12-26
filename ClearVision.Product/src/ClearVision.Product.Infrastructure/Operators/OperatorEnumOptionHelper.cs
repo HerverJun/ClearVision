@@ -1,6 +1,5 @@
 // OperatorEnumOptionHelper.cs
 // 枚举参数选项标签剥离工具（兼容 [OperatorParam] Options 的 "Value|Label" 持久化值）
-// 作者：蘅芜君
 
 namespace ClearVision.Product.Infrastructure.Operators;
 

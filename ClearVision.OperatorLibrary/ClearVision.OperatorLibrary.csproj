@@ -12,7 +12,7 @@
     <PackageId>ClearVision.OperatorLibrary</PackageId>
     <VersionPrefix>1.0.3</VersionPrefix>
     <Version Condition="'$(PackageVersion)' == ''">$(VersionPrefix)</Version>
-    <Authors>蘅芜君</Authors>
+    <Authors>ClearVision Contributors</Authors>
     <Description>工业视觉算子库 - 包含 100+ 图像处理、测量、标定、通信算子 / Industrial Vision Operator Library</Description>
     <PackageTags>opencv;machine-vision;operator;image-processing;measurement;calibration</PackageTags>
     <PackageProjectUrl>https://github.com/HerverJun/ClearVision</PackageProjectUrl>

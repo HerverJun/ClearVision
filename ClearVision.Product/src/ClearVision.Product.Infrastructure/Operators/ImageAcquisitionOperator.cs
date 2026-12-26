@@ -1,6 +1,5 @@
 // ImageAcquisitionOperator.cs
 // 图像采集算子 - 支持相机和文件采集
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Cameras;

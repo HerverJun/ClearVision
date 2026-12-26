@@ -1,6 +1,5 @@
 // Operator.cs
 // 重置执行状态
-// 作者：蘅芜君
 
 using System.Text.Json.Serialization;
 using System.ComponentModel.DataAnnotations.Schema;

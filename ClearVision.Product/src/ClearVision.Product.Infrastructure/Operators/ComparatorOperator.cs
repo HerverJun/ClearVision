@@ -1,7 +1,6 @@
 // ComparatorOperator.cs
 // 比较算子
 // 对数值或文本输入执行条件比较与分支判断
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

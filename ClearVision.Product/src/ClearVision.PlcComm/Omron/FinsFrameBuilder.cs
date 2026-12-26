@@ -1,6 +1,5 @@
 // FinsFrameBuilder.cs
 // 欧姆龙 FINS/TCP（W421）协议帧构造与响应解析器
-// 作者：蘅芜君
 
 using System.Buffers.Binary;
 

@@ -1,7 +1,6 @@
 // PointAlignmentOperator.cs
 // 点位偏差与二维点集刚性/相似配准算子
 // 计算单点相对参考点的有向偏差与距离，或求解二维多点集 Kabsch-Umeyama SO(2) 刚性/相似配准变换
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

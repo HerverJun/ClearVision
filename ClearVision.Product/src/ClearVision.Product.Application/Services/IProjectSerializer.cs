@@ -1,6 +1,5 @@
 // IProjectSerializer.cs
 // ProjectSerializer接口定义
-// 作者：蘅芜君
 
 using ClearVision.Product.Application.DTOs;
 

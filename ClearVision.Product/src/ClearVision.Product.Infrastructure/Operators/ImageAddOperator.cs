@@ -1,6 +1,5 @@
 // ImageAddOperator.cs
 // 图像加法算子 - 双图像对齐与饱和/有限值门禁线性加权叠加（核心参数/规则/交集规划/契约委托给 ImageAddCore）
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

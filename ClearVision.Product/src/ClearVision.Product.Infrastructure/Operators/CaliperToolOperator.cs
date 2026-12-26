@@ -1,7 +1,6 @@
 // CaliperToolOperator.cs
 // 卡尺测量算子
 // 基于边缘搜索执行宽度与位置测量，支持 Steger 1D 高斯导数亚像素模型、截尾鲁棒投影、高位深保精度映射与宽度评分非相邻配对
-// 作者：蘅芜君
 
 using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;

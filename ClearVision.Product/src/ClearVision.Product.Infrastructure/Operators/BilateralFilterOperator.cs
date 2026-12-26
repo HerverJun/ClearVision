@@ -1,6 +1,5 @@
 // BilateralFilterOperator.cs
 // 双边滤波算子 - 边缘保留的平滑滤波
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

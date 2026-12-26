@@ -1,6 +1,5 @@
 // PlcCommunicationOperatorBase.cs
 // PLC 通信算子公共基类（统一 KeyedConnectionPool、读写执行骨架、锁外轮询休眠与严格参数契约）
-// 作者：蘅芜君
 
 using System.Collections.Concurrent;
 using System.Diagnostics;

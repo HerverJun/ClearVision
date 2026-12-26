@@ -1,6 +1,5 @@
 // IntelligentDetectionService.cs
 // 计算两个矩形的IoU
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Entities;

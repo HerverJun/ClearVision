@@ -1,7 +1,6 @@
 // DelayOperator.cs
 // 延时算子
 // 按配置阻塞或延迟流程执行指定时间
-// 作者：蘅芜君
 using System.Diagnostics;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

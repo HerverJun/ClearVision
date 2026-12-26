@@ -1,6 +1,5 @@
 // MainForm.cs
 // 主窗体生命周期、WebView2 集成与关闭协调。
-// 作者：蘅芜君
 
 using System.Diagnostics;
 using System.Text.Json;

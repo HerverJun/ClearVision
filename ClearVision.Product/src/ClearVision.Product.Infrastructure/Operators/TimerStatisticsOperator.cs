@@ -1,7 +1,6 @@
 // TimerStatisticsOperator.cs
 // 计时统计算子
 // 统计流程或算子的耗时并输出指标
-// 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;

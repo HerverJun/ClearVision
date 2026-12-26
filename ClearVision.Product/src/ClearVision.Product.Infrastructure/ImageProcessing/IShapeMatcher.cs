@@ -1,6 +1,5 @@
 // IShapeMatcher.cs
 // 形状匹配器接口 - 统一模板匹配和形状描述符匹配的契约
-// 作者：蘅芜君
 
 using OpenCvSharp;
 

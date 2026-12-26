@@ -1,6 +1,5 @@
 // PlcBaseClient.cs
 // PLC 客户端抽象基类（统一连接管理、半双工互斥、取消与故障断连重连、无锁事件回调）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.IO;

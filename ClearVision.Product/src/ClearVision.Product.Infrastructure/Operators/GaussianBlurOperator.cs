@@ -1,6 +1,5 @@
 // GaussianBlurOperator.cs
 // 验证参数
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

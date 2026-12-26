@@ -1,6 +1,5 @@
 // CodeRecognitionOperator.cs
 // 跨平台条码/二维码识别（基于纯托管 CodeRecognitionCore + ZXing.Net + ArrayPool 灰度缓冲）
-// 作者：蘅芜君
 
 using System.Buffers;
 using System.Globalization;

@@ -1,6 +1,5 @@
 // OcrRecognitionOperatorTests.cs
 // OCR算子的性能与集成准确率测试 (Sprint 6 S6-004)
-// 作者：蘅芜君
 
 using System;
 using System.Diagnostics;

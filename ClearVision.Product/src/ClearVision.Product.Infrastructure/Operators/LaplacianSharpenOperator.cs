@@ -1,6 +1,5 @@
 // LaplacianSharpenOperator.cs
 // 拉普拉斯锐化算子 - 边缘增强
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

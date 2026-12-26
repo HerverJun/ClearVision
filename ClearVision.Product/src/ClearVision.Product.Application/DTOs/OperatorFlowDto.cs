@@ -1,6 +1,5 @@
 // OperatorFlowDto.cs
 // 更新流程请求
-// 作者：蘅芜君
 
 namespace ClearVision.Product.Application.DTOs;
 

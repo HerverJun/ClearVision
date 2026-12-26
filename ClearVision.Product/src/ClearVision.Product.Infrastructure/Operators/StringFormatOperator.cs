@@ -1,7 +1,6 @@
 // StringFormatOperator.cs
 // 字符串格式化算子 - Sprint 3 Task 3.6a
 // 支持模板替换和字符串拼接
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;

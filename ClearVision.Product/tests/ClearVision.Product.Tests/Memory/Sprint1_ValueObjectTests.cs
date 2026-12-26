@@ -1,7 +1,6 @@
 // Sprint1_ValueObjectTests.cs
 // Sprint 1 Task 1.2 端口类型扩展单元测试
 // 测试新的值对象类型：DetectionResult, DetectionList, CircleData, LineData
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.ValueObjects;
 using Xunit;

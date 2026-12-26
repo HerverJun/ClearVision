@@ -1,6 +1,5 @@
 // OmronFinsCommunicationOperator.cs
 // 欧姆龙 FINS/TCP 协议 PLC 通信算子
-// 作者：蘅芜君
 
 using ClearVision.PlcComm;
 using ClearVision.PlcComm.Common;

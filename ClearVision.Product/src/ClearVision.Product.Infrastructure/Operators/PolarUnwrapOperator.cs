@@ -1,7 +1,6 @@
 // PolarUnwrapOperator.cs
 // 极坐标展开算子
 // 将圆环区域转换为极坐标展开图像
-// 作者：蘅芜君
 
 using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;

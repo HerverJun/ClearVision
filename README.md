@@ -13,17 +13,16 @@ ClearVision 是一个面向工业视觉检测的 .NET 平台工程，覆盖桌�
 
 > 本段只列仓库内已记录的最近事实；真实相机、真实 PLC、真实 Station 现场运行和产线签收仍以现场验收记录为准。
 
-- 2026-07-01：Vision Agent 恢复治理阶段已归档并冻结 G00 基线；AgentRun 事件流、ProjectSave 恢复和 GlobalVariables 状态治理作为 Studio 2.0 既有基线保留，人工重启验收仍未声明通过。见 [G00 基线冻结报告](./docs/进行中/Studio2/baseline/G00-基线冻结报告-2026-07-01.md)。
-- 2026-06-01：核心同步服务、部署服务、PLC 通信、UI 混合架构和检测工作流已形成系统化潜在风险排查报告，后续修复按审计清单滚动跟踪。见 [潜在风险点与 Bug 系统化排查报告](./docs/潜在风险点与Bug排查报告-2026-06-01.md)。
+- 2026-12-21：前端统一为 Vue 3 `StudioFrontend`，AI 架构重构为 Provider-First + `VisionAgentV2`，参考指南与操作手册已全量同步。
 - 2026-12-12：算子文档、名片与全量源码说明完成治理，正式算子口径对齐为 157 个（156 个公开算子 + 1 个包内算子，外加 3 个兼容别名），名片生成升级为按内容/指纹变化自动同步。
-- 2026-05-31：文档治理入口已收敛，活跃计划、归档和审计入口见 [文档审计报告](./docs/文档审计报告-2026-05-31.md)。
+- `ClearVision.OperatorLibrary` 独立 NuGet 算子包升级至 `1.0.3` 基线，与主工程共享源码并维持独立打包与 smoke 验证。
 
 ## 项目亮点
 
 - Windows 桌面 Studio：WinForms + WebView2 前端，提供项目管理、流程编辑、算子配置、图像预览、检测执行和结果看板。
 - 本地运行时服务：桌面端内嵌 ASP.NET Core endpoints，承载项目、模板、算子预览、实时检测、Station 管理和配置接口。
 - 工业视觉算子库：覆盖图像处理、测量、标定、通信、流程控制、AI 等 14 个标准分类模块，当前正式治理算子目录共 157 个算子类型（含 156 个公开算子与 1 个包内算子）。
-- 可打包 OperatorLibrary：`ClearVision.OperatorLibrary` 可独立构建为 NuGet 包，当前包版本基线为 `1.0.2`。
+- 可打包 OperatorLibrary：`ClearVision.OperatorLibrary` 可独立构建为 NuGet 包，当前包版本基线为 `1.0.3`。
 - Station 现场链路：支持运行包导出、Station 同步、健康状态、结果摘要、命令下发与审计记录。
 - 质量证据体系：使用 contract、golden、dataset、field replay、benchmark 和 CI gate 区分功能成熟度与证据成熟度。
 
@@ -157,21 +156,18 @@ CI 当前覆盖构建、编码扫描、密钥扫描、单元测试、桌面端�
 
 ## 文档导航
 
+- [文档总入口](./docs/README.md)
 - [项目总览](./docs/项目总览.md)
-- [文档索引](./docs/README.md)
-- [文档导航](./docs/导航.md)
-- [G00 基线冻结报告（2026-07-01）](./docs/进行中/Studio2/baseline/G00-基线冻结报告-2026-07-01.md)
-- [潜在风险点与 Bug 系统化排查报告（2026-06-01）](./docs/潜在风险点与Bug排查报告-2026-06-01.md)
-- [文档审计报告（2026-05-31）](./docs/文档审计报告-2026-05-31.md)
-- [文档治理标准](./docs/参考资料/规范/文档治理标准.md)
-- [文档治理台账（2026-05-31）](./docs/文档治理台账-2026-05-31.md)
+- [项目说明与快速开始](./docs/参考资料/指南/项目说明.md)
+- [用户指南](./docs/参考资料/指南/用户指南.md)
+- [发布与部署指南](./docs/参考资料/指南/部署指南.md)
 - [Runtime 设计](./docs/runtime/ClearVision-Runtime-Design.md)
 - [Station-Studio 同步](./docs/runtime/station-studio-sync.md)
 - [CI 与质量门禁](./docs/engineering/ci-quality-gates.md)
 - [证据与临时产物规范](./docs/engineering/evidence-artifacts.md)
 - [OperatorLibrary 发布工业化说明](./docs/operator-library/release-package-industrialization.md)
-- [算子质量矩阵](./quality/evals/reports/operator_quality_matrix.md)
-- [算子目录](./算子资料/算子目录.md)
+- [算子目录](./docs/算子资料/算子目录.md)
+- [算子四轴质量报告](./quality/evals/reports/operator_quality_four_axis.md)
 - [端子线序检测场景包](./线序检测/scenario-package-wire-sequence/README.md)
 
 ## 许可证

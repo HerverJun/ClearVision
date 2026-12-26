@@ -1,6 +1,5 @@
 // ImageAddCore.cs
 // 图像加法算子纯托管参数严格解析、条件参数物理隔离、矩形交集对齐规划、跨位深/跨通道参考计算与双端口图像契约（零 OpenCV 原生依赖）
-// 作者：蘅芜君
 
 using System.Globalization;
 using System.Text.Json;

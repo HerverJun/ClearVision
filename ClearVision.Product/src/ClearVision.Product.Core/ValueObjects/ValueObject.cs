@@ -1,6 +1,5 @@
 // ValueObject.cs
 // 获取用于相等性比较的属性
-// 作者：蘅芜君
 
 namespace ClearVision.Product.Core.ValueObjects;
 

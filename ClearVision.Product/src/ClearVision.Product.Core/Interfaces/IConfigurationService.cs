@@ -1,6 +1,5 @@
 // IConfigurationService.cs
 // 获取当前内存中的配置（同步方法，用于频繁访问）
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 

@@ -1,6 +1,5 @@
 // AuthMiddleware.cs
 // 用户会话信息（简化版）
-// 作者：蘅芜君
 
 using System.Security.Claims;
 using ClearVision.Product.Application.Services;

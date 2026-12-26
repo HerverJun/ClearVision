@@ -1,6 +1,5 @@
 // IOperatorRepository.cs
 // 根据类型获取算子
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Entities;
 

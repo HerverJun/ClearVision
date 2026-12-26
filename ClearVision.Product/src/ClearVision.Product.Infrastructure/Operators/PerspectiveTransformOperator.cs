@@ -1,6 +1,5 @@
 // PerspectiveTransformOperator.cs
 // 透视变换算子 - 四边形透视校正
-// 作者：蘅芜君
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
