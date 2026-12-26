@@ -196,8 +196,9 @@ public sealed class ColorAnomalyOperator : OperatorBase
 
         var totalPixels = Math.Max(1, lab.Width * lab.Height);
         var effectiveAreaRatio = filteredArea / totalPixels;
-        var effectiveScore = boxes.Count == 0 ? 0f : analysis.AnomalyScore;
-        var isAnomaly = boxes.Count > 0 && effectiveScore >= scoreThreshold && effectiveAreaRatio >= minAreaRatio;
+        // 保留与当前阈值无关的真实连续分数供阈值校准与监控观测，IsAnomaly 严格结合面积与阈值判定
+        var rawScore = analysis.AnomalyScore;
+        var isAnomaly = boxes.Count > 0 && rawScore >= scoreThreshold && effectiveAreaRatio >= minAreaRatio;
 
         using var scoreFloat = new Mat(lab.Height, lab.Height > 0 ? lab.Width : 1, MatType.CV_32FC1);
         Marshal.Copy(analysis.NormalizedScoreMap, 0, scoreFloat.Data, analysis.NormalizedScoreMap.Length);
@@ -217,7 +218,7 @@ public sealed class ColorAnomalyOperator : OperatorBase
         var statusColor = isAnomaly ? new Scalar(0, 0, 255) : new Scalar(0, 200, 0);
         Cv2.PutText(
             vis,
-            $"{(isAnomaly ? "NG" : "OK")} Score:{effectiveScore:F3} Area:{effectiveAreaRatio * 100.0:F2}%",
+            $"{(isAnomaly ? "NG" : "OK")} Score:{rawScore:F3} Area:{effectiveAreaRatio * 100.0:F2}%",
             new Point(10, 26),
             HersheyFonts.HersheySimplex,
             0.65,
@@ -234,6 +235,7 @@ public sealed class ColorAnomalyOperator : OperatorBase
             ["TrainingPatchCount"] = asset.TrainingPatchCount,
             ["ScoreThreshold"] = scoreThreshold,
             ["MinAbnormalAreaRatio"] = minAreaRatio,
+            ["RawAnomalyScore"] = rawScore,
             ["RawAbnormalAreaRatio"] = analysis.AbnormalAreaRatio,
             ["EffectiveAbnormalAreaRatio"] = effectiveAreaRatio
         };
@@ -243,7 +245,7 @@ public sealed class ColorAnomalyOperator : OperatorBase
             ["Image"] = new ImageWrapper(vis),
             ["AnomalyMap"] = new ImageWrapper(heatmap),
             ["AnomalyMask"] = new ImageWrapper(filteredMask),
-            ["AnomalyScore"] = effectiveScore,
+            ["AnomalyScore"] = rawScore,
             ["AbnormalAreaRatio"] = effectiveAreaRatio,
             ["IsAnomaly"] = isAnomaly,
             ["DefectCount"] = boxes.Count,

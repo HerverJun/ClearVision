@@ -236,4 +236,43 @@ describe('unsupervisedFlowBuilder & store', () => {
     await store.deleteModel(model.id);
     expect(store.models).toHaveLength(0);
   });
+
+  it('resumes in-flight job polling on return and unlocks training state once completed', async () => {
+    const model = makeModel({ id: 'unsup_resumed' });
+    vi.spyOn(apiClient, 'get').mockImplementation(async (path) => {
+      if (path === '/unsupervised/jobs/job_123') {
+        return {
+          jobId: 'job_123',
+          scenario: 'variation_model',
+          name: model.name,
+          status: 'completed',
+          progressPercent: 100,
+          stageMessage: 'done',
+          model,
+          createdAtUtc: '2026-12-26T00:00:00Z',
+          updatedAtUtc: '2026-12-26T00:00:05Z',
+        };
+      }
+      return { models: [model] };
+    });
+
+    const store = useUnsupervisedModelsStore();
+    store.activeJob = {
+      jobId: 'job_123',
+      scenario: 'variation_model',
+      name: model.name,
+      status: 'running',
+      progressPercent: 40,
+      stageMessage: 'running',
+      createdAtUtc: '2026-12-26T00:00:00Z',
+      updatedAtUtc: '2026-12-26T00:00:02Z',
+    };
+    expect(store.isTraining).toBe(true);
+
+    const onDone = vi.fn();
+    await store.resumeActiveJobPolling(onDone);
+    expect(store.isTraining).toBe(false);
+    expect(store.selectedModelId).toBe('unsup_resumed');
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
 });

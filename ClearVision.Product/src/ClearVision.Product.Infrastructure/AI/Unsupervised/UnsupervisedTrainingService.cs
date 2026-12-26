@@ -369,18 +369,7 @@ public sealed class UnsupervisedTrainingService
             var rec = UnsupervisedThresholdAdvisor.Recommend(okScores, ngScores, fallbackThreshold: thresholdUsed);
             if (request.PersistSummary)
             {
-                var summary = new UnsupervisedValidationSummary
-                {
-                    OkCount = okScores.Count,
-                    NgCount = ngScores.Count,
-                    OkPassRate = rec.OkPassRate,
-                    NgDetectionRate = rec.NgDetectionRate,
-                    OkMaxScore = rec.OkMaxScore,
-                    NgMinScore = rec.NgMinScore,
-                    RecommendedThreshold = rec.RecommendedThreshold,
-                    Strategy = rec.Strategy,
-                    EvaluatedAtUtc = DateTime.UtcNow
-                };
+                var summary = BuildValidationSummaryFromPredictions(items, rec);
                 _store.UpdateMetadata(record.Id, validationSummary: summary);
             }
 
@@ -417,19 +406,29 @@ public sealed class UnsupervisedTrainingService
             UnsupervisedEvaluateResponse? evalResult = null;
             if (valOkPaths.Count > 0 || valNgPaths.Count > 0)
             {
-                UpdateJob(status, "running", 88, "正在验证集上抽测并自动校准阈值...");
+                UpdateJob(status, "running", 86, "正在验证集上抽测并自动校准阈值...");
+                var initialEval = await EvaluateModelAsync(record.Id, new UnsupervisedEvaluateRequest
+                {
+                    OkImagePaths = valOkPaths,
+                    NgImagePaths = valNgPaths,
+                    IncludePreviews = false,
+                    PersistSummary = false
+                }, ct);
+
+                var calibratedThreshold = initialEval.Recommendation.RecommendedThreshold;
+                record = _store.UpdateMetadata(record.Id, activeThreshold: calibratedThreshold) ?? record;
+
+                UpdateJob(status, "running", 93, "正在以校准阈值复核验证指标与可视化结果...");
                 evalResult = await EvaluateModelAsync(record.Id, new UnsupervisedEvaluateRequest
                 {
                     OkImagePaths = valOkPaths,
                     NgImagePaths = valNgPaths,
+                    Threshold = calibratedThreshold,
                     IncludePreviews = true,
                     MaxPreviewCount = 16,
                     PersistSummary = true
                 }, ct);
-
-                record = _store.UpdateMetadata(
-                    record.Id,
-                    activeThreshold: evalResult.Recommendation.RecommendedThreshold) ?? record;
+                record = _store.GetById(record.Id) ?? record;
             }
 
             status.Model = record;
@@ -615,20 +614,7 @@ public sealed class UnsupervisedTrainingService
                     throw new InvalidOperationException($"无法解码图像：{okPaths[i]}");
                 }
 
-                if (request.Roi != null && request.Roi.Width > 0 && request.Roi.Height > 0)
-                {
-                    var x = Math.Clamp(request.Roi.X, 0, Math.Max(0, mat.Width - 1));
-                    var y = Math.Clamp(request.Roi.Y, 0, Math.Max(0, mat.Height - 1));
-                    var w = Math.Clamp(request.Roi.Width, 1, mat.Width - x);
-                    var h = Math.Clamp(request.Roi.Height, 1, mat.Height - y);
-                    var cropped = new Mat(mat, new Rect(x, y, w, h)).Clone();
-                    mat.Dispose();
-                    mats.Add(cropped);
-                }
-                else
-                {
-                    mats.Add(mat);
-                }
+                mats.Add(mat);
 
                 UpdateJob(status, "running", 10 + (int)(35.0 * (i + 1) / okPaths.Count), $"加载正常样本 ({i + 1}/{okPaths.Count})...");
             }
@@ -644,7 +630,8 @@ public sealed class UnsupervisedTrainingService
                 EmbeddingManifestPath = companionManifestPath ?? string.Empty,
                 EmbeddingModelSha256 = modelSha,
                 PreprocessFingerprint = preprocessFingerprint,
-                EmbeddingPreprocess = preprocessSpec
+                EmbeddingPreprocess = preprocessSpec,
+                Roi = request.Roi
             };
 
             UpdateJob(status, "running", 55, $"正在提取 PatchCore 特征并执行 Coreset 子采样（{extractorId}）...");
@@ -855,8 +842,9 @@ public sealed class UnsupervisedTrainingService
                 string? mapB64 = null;
                 if (previewCount < maxPreview)
                 {
+                    using var roiVis = ApplyRoiForPreview(mat, bank.Roi);
                     using var overlay = new Mat();
-                    Cv2.AddWeighted(mat, 0.55, res.Heatmap, 0.45, 0, overlay);
+                    Cv2.AddWeighted(roiVis, 0.55, res.Heatmap, 0.45, 0, overlay);
                     visB64 = Convert.ToBase64String(EncodeResizedJpeg(overlay, 480));
                     mapB64 = Convert.ToBase64String(EncodeResizedJpeg(res.Heatmap, 480));
                     previewCount++;
@@ -948,6 +936,52 @@ public sealed class UnsupervisedTrainingService
         {
             okScores.Add(score);
         }
+    }
+
+    internal static UnsupervisedValidationSummary BuildValidationSummaryFromPredictions(
+        IReadOnlyList<UnsupervisedSampleEvaluationItem> items,
+        ThresholdRecommendation recommendation)
+    {
+        var validOk = items
+            .Where(x => string.IsNullOrEmpty(x.Error) && !string.Equals(x.ExpectedLabel, "NG", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var validNg = items
+            .Where(x => string.IsNullOrEmpty(x.Error) && string.Equals(x.ExpectedLabel, "NG", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var actualOkPassRate = validOk.Count == 0
+            ? 1.0
+            : Math.Round(validOk.Count(x => !x.PredictedAnomaly) / (double)validOk.Count, 4);
+        double? actualNgDetectRate = validNg.Count == 0
+            ? null
+            : Math.Round(validNg.Count(x => x.PredictedAnomaly) / (double)validNg.Count, 4);
+
+        return new UnsupervisedValidationSummary
+        {
+            OkCount = validOk.Count,
+            NgCount = validNg.Count,
+            OkPassRate = actualOkPassRate,
+            NgDetectionRate = actualNgDetectRate,
+            OkMaxScore = recommendation.OkMaxScore,
+            NgMinScore = recommendation.NgMinScore,
+            RecommendedThreshold = recommendation.RecommendedThreshold,
+            Strategy = recommendation.Strategy,
+            EvaluatedAtUtc = DateTime.UtcNow
+        };
+    }
+
+    private static Mat ApplyRoiForPreview(Mat mat, UnsupervisedRoiRect? roi)
+    {
+        if (roi == null || roi.Width <= 0 || roi.Height <= 0)
+        {
+            return mat.Clone();
+        }
+
+        var x = Math.Clamp(roi.X, 0, Math.Max(0, mat.Width - 1));
+        var y = Math.Clamp(roi.Y, 0, Math.Max(0, mat.Height - 1));
+        var w = Math.Clamp(roi.Width, 1, mat.Width - x);
+        var h = Math.Clamp(roi.Height, 1, mat.Height - y);
+        return new Mat(mat, new Rect(x, y, w, h)).Clone();
     }
 
     private static UnsupervisedSampleEvaluationItem FailedEval(string filePath, string expected, string error) =>

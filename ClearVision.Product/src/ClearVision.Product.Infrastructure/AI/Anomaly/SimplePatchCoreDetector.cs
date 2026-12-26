@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ClearVision.Product.Infrastructure.AI.Unsupervised;
 using ClearVision.Product.Infrastructure.Operators;
 using OpenCvSharp;
 
@@ -30,6 +31,8 @@ public sealed class SimplePatchCoreOptions
     public string PreprocessFingerprint { get; init; } = string.Empty;
 
     public AnomalyEmbeddingPreprocessSpec? EmbeddingPreprocess { get; init; }
+
+    public UnsupervisedRoiRect? Roi { get; init; }
 }
 
 public sealed class SimplePatchCoreFeatureBank
@@ -82,6 +85,9 @@ public sealed class SimplePatchCoreFeatureBank
     [JsonPropertyName("std_nearest_distance")]
     public double StdNearestDistance { get; init; }
 
+    [JsonPropertyName("roi")]
+    public UnsupervisedRoiRect? Roi { get; init; }
+
     [JsonPropertyName("created_at_utc")]
     public DateTime CreatedAtUtc { get; init; } = DateTime.UtcNow;
 }
@@ -131,7 +137,8 @@ public static class SimplePatchCoreDetector
             }
 
             trainingImageCount++;
-            allFeatures.AddRange(ExtractFeatures(image, options).Select(x => x.Feature));
+            using var prepared = ApplyRoiIfConfigured(image, options.Roi);
+            allFeatures.AddRange(ExtractFeatures(prepared, options).Select(x => x.Feature));
         }
 
         if (allFeatures.Count == 0)
@@ -161,7 +168,8 @@ public static class SimplePatchCoreDetector
             FeatureBankIdentitySha256 = ComputeFeatureBankIdentity(options, featureSchemaVersion),
             TrainingImageCount = trainingImageCount,
             MeanNearestDistance = stats.Mean,
-            StdNearestDistance = stats.Std
+            StdNearestDistance = stats.Std,
+            Roi = options.Roi
         };
     }
 
@@ -192,7 +200,8 @@ public static class SimplePatchCoreDetector
         var options = CreateAnalysisOptions(bank, overrideOptions);
         ValidateFeatureBankIdentity(bank, options);
 
-        var patches = ExtractFeatures(image, options);
+        using var prepared = ApplyRoiIfConfigured(image, bank.Roi);
+        var patches = ExtractFeatures(prepared, options);
         if (patches.Count == 0)
         {
             throw new InvalidOperationException("Failed to extract image patches for anomaly analysis.");
@@ -214,7 +223,7 @@ public static class SimplePatchCoreDetector
             patchScores.Add(new PatchScoreRegion(patch.Region, normalized));
         }
 
-        using var patchScoreMap = ComposePatchScoreMap(image.Rows, image.Cols, patchScores);
+        using var patchScoreMap = ComposePatchScoreMap(prepared.Rows, prepared.Cols, patchScores);
 
         var clampedThreshold = AnomalyDetectionCore.ClampThreshold(threshold);
 
@@ -593,6 +602,20 @@ public static class SimplePatchCoreDetector
         var clone = new float[feature.Length];
         Array.Copy(feature, clone, feature.Length);
         return clone;
+    }
+
+    private static Mat ApplyRoiIfConfigured(Mat image, UnsupervisedRoiRect? roi)
+    {
+        if (roi == null || roi.Width <= 0 || roi.Height <= 0)
+        {
+            return image.Clone();
+        }
+
+        var x = Math.Clamp(roi.X, 0, Math.Max(0, image.Width - 1));
+        var y = Math.Clamp(roi.Y, 0, Math.Max(0, image.Height - 1));
+        var w = Math.Clamp(roi.Width, 1, image.Width - x);
+        var h = Math.Clamp(roi.Height, 1, image.Height - y);
+        return new Mat(image, new Rect(x, y, w, h)).Clone();
     }
 
     private sealed record PatchFeature(Rect Region, float[] Feature);

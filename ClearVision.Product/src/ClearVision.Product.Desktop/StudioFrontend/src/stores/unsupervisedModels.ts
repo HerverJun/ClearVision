@@ -126,27 +126,46 @@ export const useUnsupervisedModelsStore = defineStore('unsupervisedModels', () =
 
   function schedulePoll(jobId: string, onCompleted?: (job: UnsupervisedJobStatus) => void): void {
     stopPolling();
-    pollTimer = setTimeout(async () => {
-      try {
-        const status = await apiClient.get<UnsupervisedJobStatus>(
-          `/unsupervised/jobs/${encodeURIComponent(jobId)}`
-        );
-        activeJob.value = status;
-        if (status.status === 'queued' || status.status === 'running') {
-          schedulePoll(jobId, onCompleted);
-          return;
-        }
-        stopPolling();
-        if (status.status === 'completed' && status.model) {
-          await loadModels();
-          selectedModelId.value = status.model.id;
-          lastEvaluation.value = status.initialEvaluation ?? null;
-        }
-        onCompleted?.(status);
-      } catch {
-        stopPolling();
-      }
+    pollTimer = setTimeout(() => {
+      void refreshJobOnce(jobId, onCompleted);
     }, 600);
+  }
+
+  async function refreshJobOnce(
+    jobId: string,
+    onCompleted?: (job: UnsupervisedJobStatus) => void
+  ): Promise<UnsupervisedJobStatus | null> {
+    try {
+      const status = await apiClient.get<UnsupervisedJobStatus>(
+        `/unsupervised/jobs/${encodeURIComponent(jobId)}`
+      );
+      activeJob.value = status;
+      if (status.status === 'queued' || status.status === 'running') {
+        schedulePoll(jobId, onCompleted);
+        return status;
+      }
+      stopPolling();
+      if (status.status === 'completed' && status.model) {
+        await loadModels();
+        selectedModelId.value = status.model.id;
+        lastEvaluation.value = status.initialEvaluation ?? null;
+      }
+      onCompleted?.(status);
+      return status;
+    } catch {
+      stopPolling();
+      return null;
+    }
+  }
+
+  async function resumeActiveJobPolling(
+    onCompleted?: (job: UnsupervisedJobStatus) => void
+  ): Promise<UnsupervisedJobStatus | null> {
+    const job = activeJob.value;
+    if (!job || (job.status !== 'queued' && job.status !== 'running')) {
+      return null;
+    }
+    return refreshJobOnce(job.jobId, onCompleted);
   }
 
   async function cancelActiveJob(): Promise<void> {
@@ -286,6 +305,7 @@ export const useUnsupervisedModelsStore = defineStore('unsupervisedModels', () =
     scanFolder,
     uploadSamples,
     startTraining,
+    resumeActiveJobPolling,
     cancelActiveJob,
     evaluateModel,
     updateModel,

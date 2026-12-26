@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T10:31:00.6718454+08:00",
-  "generationFingerprint": "2E8D7C66EACCBC9B7DB522B5C86A72483487C1ED16040AC6E062AC100BAE704B",
+  "generatedAt": "2026-12-26T11:12:04.8943437+08:00",
+  "generationFingerprint": "2167E86417167A1675026E8354B733543E81CA36DC176D228D67C1DBBBCD0558",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -39725,7 +39725,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ColorAnomalyImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "B46D9C631E011F1A77585FD4DDF768B838E63823076A6EE6DBA008B1CB482093",
+      "generationFingerprint": "05DB8E4BAB1307DAFAC0235380FEBC3B2A74A3A90C88651C8F6EB49F7251AEEC",
       "docPath": "算子资料/算子名片/ColorAnomaly.md"
     },
     {
@@ -58559,7 +58559,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "9782ED506864C4FE830019E2E3E866D086359EA580F7FAE6743EB5AF007DA15C",
+      "generationFingerprint": "C247C4C7612783A43731A59C64219E613E911A0D28D271A2A074BBAEB1F0AB01",
       "docPath": "算子资料/算子名片/AnomalyDetection.md"
     },
     {

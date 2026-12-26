@@ -43,12 +43,17 @@ let offFilePicked: (() => void) | null = null;
 onMounted(async () => {
   try {
     const list = await store.loadModels();
-    if (list.length > 0 && !store.selectedModelId) {
+    if (list.length > 0 && !store.selectedModelId && !store.isTraining) {
       store.selectedModelId = list[0]!.id;
       mode.value = 'detail';
     }
   } catch (error) {
     pushToast(describeApiError(error, '加载全局无监督模型库失败'), 'error');
+  }
+
+  if (store.isTraining) {
+    mode.value = 'wizard';
+    void store.resumeActiveJobPolling(handleJobFinished);
   }
 
   offFilePicked = webMessageBridge.on(FILE_PICKED_EVENT, (event) => {
@@ -132,18 +137,24 @@ async function handleUploadFiles(payload: { target: FolderPickTarget; files: Fil
   }
 }
 
+function handleJobFinished(finished: {
+  status: string;
+  model?: UnsupervisedModelRecord | null;
+  errorMessage?: string | null;
+}): void {
+  if (finished.status === 'completed' && finished.model) {
+    mode.value = 'detail';
+    pushToast(`模型「${finished.model.name}」建库完成，已归档至全局模型库`, 'success');
+  } else if (finished.status === 'failed') {
+    pushToast(finished.errorMessage || '无监督模型建库失败', 'error');
+  } else if (finished.status === 'cancelled') {
+    pushToast('建库任务已取消', 'info');
+  }
+}
+
 async function handleStartTrain(request: UnsupervisedTrainRequest): Promise<void> {
   try {
-    await store.startTraining(request, (finished) => {
-      if (finished.status === 'completed' && finished.model) {
-        mode.value = 'detail';
-        pushToast(`模型「${finished.model.name}」建库完成，已归档至全局模型库`, 'success');
-      } else if (finished.status === 'failed') {
-        pushToast(finished.errorMessage || '无监督模型建库失败', 'error');
-      } else if (finished.status === 'cancelled') {
-        pushToast('建库任务已取消', 'info');
-      }
-    });
+    await store.startTraining(request, handleJobFinished);
   } catch (error) {
     pushToast(describeApiError(error, '启动建库任务失败'), 'error');
   }

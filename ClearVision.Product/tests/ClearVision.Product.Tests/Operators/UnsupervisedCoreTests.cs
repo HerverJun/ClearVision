@@ -173,6 +173,24 @@ public sealed class UnsupervisedCoreTests
     }
 
     [Fact]
+    public void BuildValidationSummaryFromPredictions_ShouldUseActualPredictionsAtTestedThreshold()
+    {
+        var items = new List<UnsupervisedSampleEvaluationItem>
+        {
+            new("/tmp/ok.png", "ok.png", "OK", 0.10, false, 0, null, null, null, null),
+            new("/tmp/ng.png", "ng.png", "NG", 0.60, false, 0, null, null, null, null) // thresholdUsed=0.90 -> missed NG
+        };
+        var rec = UnsupervisedThresholdAdvisor.Recommend([0.10], [0.60]);
+        rec.RecommendedThreshold.Should().BeApproximately(0.35, 0.001);
+        rec.NgDetectionRate.Should().Be(1.0);
+
+        var summary = UnsupervisedTrainingService.BuildValidationSummaryFromPredictions(items, rec);
+        summary.OkPassRate.Should().Be(1.0);
+        summary.NgDetectionRate.Should().Be(0.0);
+        summary.RecommendedThreshold.Should().Be(rec.RecommendedThreshold);
+    }
+
+    [Fact]
     public void AnomalyDetectionCore_MergeMultiScaleFeatureMaps_ShouldUpsampleConcatAndL2Normalize()
     {
         // Layer 1: [1, 2, 4, 4], Layer 2: [1, 1, 2, 2]
