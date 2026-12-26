@@ -406,4 +406,21 @@ public class EdgePairDefectCoreTests
         Assert.Equal(3.0, narrowResult.MaxDeviation, 3);
         Assert.Equal(3.0, narrowResult.DefectSegments[0].PeakSignedDeviation, 3);
     }
+
+    [Fact]
+    public void TryResolveExplicitLinesAndSearchRadius_ShouldRejectDuplicateCasingAndBoundRadiusToImageExtent()
+    {
+        var line = new LineData(0, 10, 100, 10);
+        var conflictInputs = new Dictionary<string, object>
+        {
+            ["Line1"] = line,
+            ["line1"] = line,
+            ["Line2"] = new LineData(0, 50, 100, 50)
+        };
+        Assert.False(EdgePairDefectCore.TryResolveExplicitLines(conflictInputs, out _, out _, out _, out var err));
+        Assert.Contains("ambiguous", err, StringComparison.OrdinalIgnoreCase);
+
+        var bounded = EdgePairDefectCore.ComputeLocalSearchRadius(expectedWidth: 50_000, tolerance: 50_000, imageWidth: 320, imageHeight: 240);
+        Assert.Equal(320, bounded);
+    }
 }

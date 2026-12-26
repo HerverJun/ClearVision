@@ -58,6 +58,15 @@ internal static class EdgePairDefectCore
         ArgumentNullException.ThrowIfNull(@operator);
         parameters = null!;
 
+        var seenParams = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in @operator.Parameters)
+        {
+            if (!seenParams.Add(p.Name))
+            {
+                return Fail($"Duplicate parameter '{p.Name}' with differing casing is not allowed.", out error);
+            }
+        }
+
         if (!TryReadStrictDoubleParam(@operator, "ExpectedWidth", DefaultExpectedWidth, out var expectedWidth) ||
             expectedWidth is < MinExpectedWidth or > MaxExpectedWidth)
             return Fail("ExpectedWidth must be a finite value within [0, 100000].", out error);
@@ -106,8 +115,13 @@ internal static class EdgePairDefectCore
         line2 = new LineData();
         error = string.Empty;
 
-        var hasLine1 = TryGetExplicitInput(inputs, "Line1", out var raw1);
-        var hasLine2 = TryGetExplicitInput(inputs, "Line2", out var raw2);
+        if (!TryGetExplicitInput(inputs, "Line1", out var hasLine1, out var raw1, out error) ||
+            !TryGetExplicitInput(inputs, "Line2", out var hasLine2, out var raw2, out error))
+        {
+            hasExplicitLines = true;
+            return false;
+        }
+
         hasExplicitLines = hasLine1 || hasLine2;
         if (!hasExplicitLines) return true;
         if (!hasLine1 || !hasLine2)
@@ -164,6 +178,13 @@ internal static class EdgePairDefectCore
     public static int ComputeLocalSearchRadius(double expectedWidth, double tolerance) =>
         Math.Max(4, (int)Math.Ceiling(Math.Max(tolerance * 2.0, expectedWidth * 0.25)));
 
+    public static int ComputeLocalSearchRadius(double expectedWidth, double tolerance, int imageWidth, int imageHeight)
+    {
+        var unbounded = ComputeLocalSearchRadius(expectedWidth, tolerance);
+        var maxExtent = Math.Max(4, Math.Max(imageWidth, imageHeight));
+        return Math.Min(unbounded, maxExtent);
+    }
+
     public static bool TryInspectEdgePair(
         ReadOnlySpan<byte> edgeMap, int width, int height,
         LineData rawLine1, LineData rawLine2,
@@ -179,7 +200,7 @@ internal static class EdgePairDefectCore
         if (!TryAlignLinePair(rawLine1, rawLine2, out var line1, out var line2, out var normal, out var dir2, out var det, out error))
             return false;
 
-        var searchRadius = ComputeLocalSearchRadius(expectedWidth, tolerance);
+        var searchRadius = ComputeLocalSearchRadius(expectedWidth, tolerance, width, height);
         var deviations = new List<double>(sampleCount);
         var defectSegments = new List<EdgePairDefectSegment>();
         var markerPoints = new List<(int X, int Y)>();
@@ -203,8 +224,8 @@ internal static class EdgePairDefectCore
                 predictedFirst.X + (normalStep * normal.X),
                 predictedFirst.Y + (normalStep * normal.Y));
 
-            var foundFirst = TryFindLocalEdgePoint(edgeMap, width, height, predictedFirst, normal, searchRadius, normalStep, out var localFirst);
-            var foundSecond = TryFindLocalEdgePoint(edgeMap, width, height, predictedSecond, normal, searchRadius, -normalStep, out var localSecond);
+            var foundFirst = TryFindLocalEdgePoint(edgeMap, width, height, predictedFirst, normal, searchRadius, normalStep, cancellationToken, out var localFirst);
+            var foundSecond = TryFindLocalEdgePoint(edgeMap, width, height, predictedSecond, normal, searchRadius, -normalStep, cancellationToken, out var localSecond);
             var firstPoint = foundFirst ? localFirst : predictedFirst;
             var secondPoint = foundSecond ? localSecond : predictedSecond;
             if (!foundFirst || !foundSecond) missingEdgeCount++;
@@ -428,6 +449,7 @@ internal static class EdgePairDefectCore
     private static bool TryFindLocalEdgePoint(
         ReadOnlySpan<byte> edgeMap, int width, int height,
         EdgePairPoint2D predictedPoint, EdgePairPoint2D normal, int searchRadius, double stepToOppositeEdge,
+        CancellationToken cancellationToken,
         out EdgePairPoint2D edgePoint)
     {
         edgePoint = default;
@@ -436,6 +458,7 @@ internal static class EdgePairDefectCore
 
         for (var delta = 0; delta <= searchRadius; delta++)
         {
+            if ((delta & 63) == 0) cancellationToken.ThrowIfCancellationRequested();
             var passes = delta == 0 ? 1 : 2;
             for (var pass = 0; pass < passes; pass++)
             {
@@ -511,18 +534,43 @@ internal static class EdgePairDefectCore
         return true;
     }
 
-    private static bool TryGetExplicitInput(IReadOnlyDictionary<string, object>? inputs, string key, out object? value)
+    private static bool TryGetExplicitInput(
+        IReadOnlyDictionary<string, object>? inputs,
+        string key,
+        out bool found,
+        out object? value,
+        out string error)
     {
+        found = false;
         value = null;
-        if (inputs == null) return false;
+        error = string.Empty;
+        if (inputs == null) return true;
         foreach (var kv in inputs)
         {
             if (!kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)) continue;
-            if (kv.Value is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined }) return false;
+            if (found)
+            {
+                error = $"Failed to resolve {key}: ambiguous duplicate input keys with differing casing.";
+                return false;
+            }
+
+            if (kv.Value is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
+            {
+                found = true;
+                value = null;
+                continue;
+            }
+
+            found = true;
             value = kv.Value;
-            return true;
         }
-        return false;
+
+        if (found && value is null)
+        {
+            found = false;
+        }
+
+        return true;
     }
 
     private static double DistancePointToLine(double px, double py, LineData line)

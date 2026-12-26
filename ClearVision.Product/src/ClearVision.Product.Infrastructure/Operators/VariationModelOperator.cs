@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -94,19 +96,20 @@ public sealed class VariationModelOperator : OperatorBase
             return OperatorExecutionOutput.Failure("Input image is required for VariationModel inference.");
         }
 
-        var modelPath = GetStringParam(@operator, "ModelPath", string.Empty);
-        if (string.IsNullOrWhiteSpace(modelPath))
+        if (!TryValidateAndReadParameters(
+                @operator,
+                out var modelPath,
+                out var absThreshold,
+                out var varThreshold,
+                out var scoreThreshold,
+                out var minDefectArea,
+                out var morphOpenSize,
+                out var enablePhaseAlignment,
+                out var maxAlignmentShift,
+                out var paramError))
         {
-            return OperatorExecutionOutput.Failure("ModelPath is required for VariationModel inference.");
+            return OperatorExecutionOutput.Failure(paramError);
         }
-
-        var absThreshold = Math.Clamp(GetDoubleParam(@operator, "AbsThreshold", 15.0), 1.0, 255.0);
-        var varThreshold = Math.Clamp(GetDoubleParam(@operator, "VarThreshold", 3.0), 0.5, 20.0);
-        var scoreThreshold = Math.Clamp(GetDoubleParam(@operator, "ScoreThreshold", 0.35), 0.01, 1.0);
-        var minDefectArea = Math.Max(1, GetIntParam(@operator, "MinDefectArea", 20));
-        var morphOpenSize = Math.Clamp(GetIntParam(@operator, "MorphOpenSize", 3), 0, 31);
-        var enablePhaseAlignment = GetBoolParam(@operator, "EnablePhaseAlignment", true);
-        var maxAlignmentShift = Math.Clamp(GetDoubleParam(@operator, "MaxAlignmentShift", 24.0), 1.0, 200.0);
 
         var resolvedPath = Path.GetFullPath(modelPath);
         if (!File.Exists(resolvedPath))
@@ -145,44 +148,147 @@ public sealed class VariationModelOperator : OperatorBase
                     minDefectArea,
                     morphOpenSize,
                     enablePhaseAlignment,
-                    maxAlignmentShift),
+                    maxAlignmentShift,
+                    cancellationToken),
                 cancellationToken);
         }
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        TryValidateAndReadParameters(@operator, out _, out _, out _, out _, out _, out _, out _, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
+
+    private bool TryValidateAndReadParameters(
+        Operator @operator,
+        out string modelPath,
+        out double absThreshold,
+        out double varThreshold,
+        out double scoreThreshold,
+        out int minDefectArea,
+        out int morphOpenSize,
+        out bool enablePhaseAlignment,
+        out double maxAlignmentShift,
+        out string error)
     {
-        var modelPath = GetStringParam(@operator, "ModelPath", string.Empty);
+        modelPath = string.Empty;
+        absThreshold = 15.0;
+        varThreshold = 3.0;
+        scoreThreshold = 0.35;
+        minDefectArea = 20;
+        morphOpenSize = 3;
+        enablePhaseAlignment = true;
+        maxAlignmentShift = 24.0;
+        error = string.Empty;
+
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!seenNames.Add(param.Name))
+            {
+                error = $"Duplicate parameter '{param.Name}' with differing casing is not allowed.";
+                return false;
+            }
+        }
+
+        modelPath = GetStringParam(@operator, "ModelPath", string.Empty);
         if (string.IsNullOrWhiteSpace(modelPath))
         {
-            return ValidationResult.Invalid("ModelPath is required for VariationModel.");
+            error = "ModelPath is required for VariationModel.";
+            return false;
         }
 
-        var absThreshold = GetDoubleParam(@operator, "AbsThreshold", 15.0);
-        if (!double.IsFinite(absThreshold) || absThreshold < 1.0 || absThreshold > 255.0)
+        if (!TryReadStrictDoubleParam(@operator, "AbsThreshold", 15.0, out absThreshold) ||
+            !double.IsFinite(absThreshold) || absThreshold < 1.0 || absThreshold > 255.0)
         {
-            return ValidationResult.Invalid("AbsThreshold must be between 1.0 and 255.0.");
+            error = "AbsThreshold must be a finite number between 1.0 and 255.0.";
+            return false;
         }
 
-        var varThreshold = GetDoubleParam(@operator, "VarThreshold", 3.0);
-        if (!double.IsFinite(varThreshold) || varThreshold < 0.5 || varThreshold > 20.0)
+        if (!TryReadStrictDoubleParam(@operator, "VarThreshold", 3.0, out varThreshold) ||
+            !double.IsFinite(varThreshold) || varThreshold < 0.5 || varThreshold > 20.0)
         {
-            return ValidationResult.Invalid("VarThreshold must be between 0.5 and 20.0.");
+            error = "VarThreshold must be a finite number between 0.5 and 20.0.";
+            return false;
         }
 
-        var scoreThreshold = GetDoubleParam(@operator, "ScoreThreshold", 0.35);
-        if (!double.IsFinite(scoreThreshold) || scoreThreshold < 0.01 || scoreThreshold > 1.0)
+        if (!TryReadStrictDoubleParam(@operator, "ScoreThreshold", 0.35, out scoreThreshold) ||
+            !double.IsFinite(scoreThreshold) || scoreThreshold < 0.01 || scoreThreshold > 1.0)
         {
-            return ValidationResult.Invalid("ScoreThreshold must be between 0.01 and 1.0.");
+            error = "ScoreThreshold must be a finite number between 0.01 and 1.0.";
+            return false;
         }
 
-        var minDefectArea = GetIntParam(@operator, "MinDefectArea", 20);
+        minDefectArea = GetIntParam(@operator, "MinDefectArea", 20);
         if (minDefectArea < 1)
         {
-            return ValidationResult.Invalid("MinDefectArea must be >= 1.");
+            error = "MinDefectArea must be >= 1.";
+            return false;
         }
 
-        return ValidationResult.Valid();
+        morphOpenSize = GetIntParam(@operator, "MorphOpenSize", 3);
+        if (morphOpenSize < 0 || morphOpenSize > 31)
+        {
+            error = "MorphOpenSize must be between 0 and 31.";
+            return false;
+        }
+
+        enablePhaseAlignment = GetBoolParam(@operator, "EnablePhaseAlignment", true);
+        if (!TryReadStrictDoubleParam(@operator, "MaxAlignmentShift", 24.0, out maxAlignmentShift) ||
+            !double.IsFinite(maxAlignmentShift) || maxAlignmentShift < 1.0 || maxAlignmentShift > 200.0)
+        {
+            error = "MaxAlignmentShift must be a finite number between 1.0 and 200.0.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryReadStrictDoubleParam(Operator @operator, string name, double defaultValue, out double value)
+    {
+        value = defaultValue;
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (param?.Value is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
+        {
+            return true;
+        }
+
+        switch (param.Value)
+        {
+            case bool:
+                return false;
+            case double d:
+                value = d;
+                return double.IsFinite(d);
+            case float f:
+                value = f;
+                return double.IsFinite(value);
+            case int i:
+                value = i;
+                return true;
+            case long l:
+                value = l;
+                return true;
+            case decimal m:
+                value = (double)m;
+                return double.IsFinite(value);
+            case JsonElement je:
+                if (je.ValueKind == JsonValueKind.Number && je.TryGetDouble(out var jd))
+                {
+                    value = jd;
+                    return double.IsFinite(jd);
+                }
+
+                return je.ValueKind == JsonValueKind.String &&
+                       double.TryParse(je.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
+                       double.IsFinite(value);
+            case string s:
+                return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
+                       double.IsFinite(value);
+            default:
+                return double.TryParse(Convert.ToString(param.Value, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
+                       double.IsFinite(value);
+        }
     }
 
     internal static OperatorExecutionOutput EvaluateMat(
@@ -195,8 +301,10 @@ public sealed class VariationModelOperator : OperatorBase
         int minDefectArea,
         int morphOpenSize,
         bool enablePhaseAlignment,
-        double maxAlignmentShift)
+        double maxAlignmentShift,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using var cropped = ApplyRoiIfConfigured(src, asset.Roi);
         using var channelMatched = ConvertToTemplateChannels(cropped, asset.Channels);
         using var resized = channelMatched.Width == asset.Width && channelMatched.Height == asset.Height
@@ -212,11 +320,22 @@ public sealed class VariationModelOperator : OperatorBase
             ? TryPhaseAlign(resized, asset, maxAlignmentShift, out shiftX, out shiftY, out alignmentResponse, out alignmentApplied)
             : resized.Clone();
 
+        cancellationToken.ThrowIfCancellationRequested();
         var rawBytes = ExtractContiguousBytes(aligned);
         var analysis = VariationModelCore.AnalyzeRawPixels(rawBytes, asset, absThreshold, varThreshold);
 
         using var rawMask = new Mat(asset.Height, asset.Width, MatType.CV_8UC1);
         Marshal.Copy(analysis.BinaryMask, 0, rawMask.Data, analysis.BinaryMask.Length);
+
+        using var diffFloat = new Mat(asset.Height, asset.Width, MatType.CV_32FC1);
+        Marshal.Copy(analysis.NormalizedDiffMap, 0, diffFloat.Data, analysis.NormalizedDiffMap.Length);
+
+        // Mask out unreliable replicated border strips introduced by phase-correlation translation warp.
+        if (alignmentApplied)
+        {
+            ClearReplicatedShiftBorders(rawMask, shiftX, shiftY);
+            ClearReplicatedShiftBorders(diffFloat, shiftX, shiftY);
+        }
 
         using var cleanedMask = new Mat();
         if (morphOpenSize >= 2)
@@ -230,84 +349,164 @@ public sealed class VariationModelOperator : OperatorBase
             rawMask.CopyTo(cleanedMask);
         }
 
-        // 连通域过滤（剔除小于 MinDefectArea 的孤立噪点）
-        var filteredMask = new Mat(asset.Height, asset.Width, MatType.CV_8UC1, Scalar.All(0));
-        var defectBoxes = new List<Rect>();
-        double totalDefectArea = 0.0;
-
-        Cv2.FindContours(cleanedMask, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
-        for (var i = 0; i < contours.Length; i++)
+        Mat? filteredMask = null;
+        Mat? diffMap = null;
+        Mat? vis = null;
+        ImageWrapper? visWrapper = null;
+        ImageWrapper? diffWrapper = null;
+        ImageWrapper? maskWrapper = null;
+        try
         {
-            var area = Cv2.ContourArea(contours[i]);
-            if (area >= minDefectArea)
+            // 连通域过滤（剔除小于 MinDefectArea 的孤立噪点）
+            filteredMask = new Mat(asset.Height, asset.Width, MatType.CV_8UC1, Scalar.All(0));
+            var defectBoxes = new List<Rect>();
+            double totalDefectArea = 0.0;
+
+            Cv2.FindContours(cleanedMask, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+            for (var i = 0; i < contours.Length; i++)
             {
-                totalDefectArea += area;
-                defectBoxes.Add(Cv2.BoundingRect(contours[i]));
-                Cv2.DrawContours(filteredMask, contours, i, Scalar.All(255), thickness: -1);
+                if ((i & 63) == 0) cancellationToken.ThrowIfCancellationRequested();
+                var area = Cv2.ContourArea(contours[i]);
+                if (area >= minDefectArea)
+                {
+                    totalDefectArea += area;
+                    defectBoxes.Add(Cv2.BoundingRect(contours[i]));
+                    Cv2.DrawContours(filteredMask, contours, i, Scalar.All(255), thickness: -1);
+                }
             }
+
+            // Recompute anomaly score exclusively over surviving filtered defect pixels so filtered-out isolated noise cannot inflate score.
+            var effectiveScore = ComputeFilteredAnomalyScore(diffFloat, filteredMask, defectBoxes.Count);
+            var isAnomaly = defectBoxes.Count > 0 && effectiveScore >= scoreThreshold;
+
+            // 渲染热力图 DiffMap
+            using var diff8U = new Mat();
+            diffFloat.ConvertTo(diff8U, MatType.CV_8UC1, 255.0);
+            diffMap = new Mat();
+            Cv2.ApplyColorMap(diff8U, diffMap, ColormapTypes.Turbo);
+
+            // 渲染可视化叠加图
+            vis = new Mat();
+            if (aligned.Channels() == 1)
+            {
+                Cv2.CvtColor(aligned, vis, ColorConversionCodes.GRAY2BGR);
+            }
+            else
+            {
+                aligned.CopyTo(vis);
+            }
+
+            foreach (var box in defectBoxes)
+            {
+                Cv2.Rectangle(vis, box, new Scalar(0, 0, 255), 2);
+            }
+
+            var statusColor = isAnomaly ? new Scalar(0, 0, 255) : new Scalar(0, 200, 0);
+            var labelText = $"{(isAnomaly ? "NG" : "OK")} Score:{effectiveScore:F3} Defects:{defectBoxes.Count}";
+            Cv2.PutText(vis, labelText, new Point(10, 26), HersheyFonts.HersheySimplex, 0.65, statusColor, 2);
+
+            var diagnostics = new Dictionary<string, object>
+            {
+                ["ModelPath"] = resolvedModelPath,
+                ["TemplateWidth"] = asset.Width,
+                ["TemplateHeight"] = asset.Height,
+                ["Channels"] = asset.Channels,
+                ["EstimationMode"] = asset.EstimationMode,
+                ["TrainingImageCount"] = asset.TrainingImageCount,
+                ["AbsThreshold"] = absThreshold,
+                ["VarThreshold"] = varThreshold,
+                ["ScoreThreshold"] = scoreThreshold,
+                ["MinDefectArea"] = minDefectArea,
+                ["MaxDeviationRatio"] = analysis.MaxDeviationRatio,
+                ["AlignmentApplied"] = alignmentApplied,
+                ["AlignmentShiftX"] = shiftX,
+                ["AlignmentShiftY"] = shiftY,
+                ["AlignmentResponse"] = alignmentResponse
+            };
+
+            visWrapper = new ImageWrapper(vis);
+            vis = null;
+            diffWrapper = new ImageWrapper(diffMap);
+            diffMap = null;
+            maskWrapper = new ImageWrapper(filteredMask);
+            filteredMask = null;
+
+            var output = new Dictionary<string, object>
+            {
+                ["Image"] = visWrapper,
+                ["DiffMap"] = diffWrapper,
+                ["DefectMask"] = maskWrapper,
+                ["AnomalyScore"] = effectiveScore,
+                ["IsAnomaly"] = isAnomaly,
+                ["DefectCount"] = defectBoxes.Count,
+                ["DefectArea"] = totalDefectArea,
+                ["Diagnostics"] = diagnostics
+            };
+            visWrapper = null;
+            diffWrapper = null;
+            maskWrapper = null;
+            return OperatorExecutionOutput.Success(output);
+        }
+        finally
+        {
+            maskWrapper?.Dispose();
+            diffWrapper?.Dispose();
+            visWrapper?.Dispose();
+            vis?.Dispose();
+            diffMap?.Dispose();
+            filteredMask?.Dispose();
+        }
+    }
+
+    private static float ComputeFilteredAnomalyScore(Mat diffFloat, Mat filteredMask, int defectCount)
+    {
+        if (defectCount <= 0)
+        {
+            return 0f;
         }
 
-        var effectiveScore = defectBoxes.Count == 0 ? 0f : analysis.AnomalyScore;
-        var isAnomaly = defectBoxes.Count > 0 && effectiveScore >= scoreThreshold;
-
-        // 渲染热力图 DiffMap
-        using var diffFloat = new Mat(asset.Height, asset.Width, MatType.CV_32FC1);
-        Marshal.Copy(analysis.NormalizedDiffMap, 0, diffFloat.Data, analysis.NormalizedDiffMap.Length);
-        using var diff8U = new Mat();
-        diffFloat.ConvertTo(diff8U, MatType.CV_8UC1, 255.0);
-        var diffMap = new Mat();
-        Cv2.ApplyColorMap(diff8U, diffMap, ColormapTypes.Turbo);
-
-        // 渲染可视化叠加图
-        var vis = new Mat();
-        if (aligned.Channels() == 1)
+        Cv2.MinMaxLoc(diffFloat, out _, out double peakScore, out _, out _, filteredMask);
+        var meanScore = Cv2.Mean(diffFloat, filteredMask).Val0;
+        if (!double.IsFinite(peakScore) || !double.IsFinite(meanScore) || peakScore <= 0.0)
         {
-            Cv2.CvtColor(aligned, vis, ColorConversionCodes.GRAY2BGR);
-        }
-        else
-        {
-            aligned.CopyTo(vis);
+            return 0f;
         }
 
-        foreach (var box in defectBoxes)
+        return (float)Math.Clamp(peakScore * 0.75 + meanScore * 0.25, 0.0, 1.0);
+    }
+
+    private static void ClearReplicatedShiftBorders(Mat target, double shiftX, double shiftY)
+    {
+        var width = target.Width;
+        var height = target.Height;
+        var left = Math.Clamp((int)Math.Ceiling(Math.Max(0.0, shiftX)), 0, width);
+        var right = Math.Clamp((int)Math.Ceiling(Math.Max(0.0, -shiftX)), 0, width);
+        var top = Math.Clamp((int)Math.Ceiling(Math.Max(0.0, shiftY)), 0, height);
+        var bottom = Math.Clamp((int)Math.Ceiling(Math.Max(0.0, -shiftY)), 0, height);
+
+        if (left > 0)
         {
-            Cv2.Rectangle(vis, box, new Scalar(0, 0, 255), 2);
+            using var strip = new Mat(target, new Rect(0, 0, left, height));
+            strip.SetTo(Scalar.All(0));
         }
 
-        var statusColor = isAnomaly ? new Scalar(0, 0, 255) : new Scalar(0, 200, 0);
-        var labelText = $"{(isAnomaly ? "NG" : "OK")} Score:{effectiveScore:F3} Defects:{defectBoxes.Count}";
-        Cv2.PutText(vis, labelText, new Point(10, 26), HersheyFonts.HersheySimplex, 0.65, statusColor, 2);
-
-        var diagnostics = new Dictionary<string, object>
+        if (right > 0)
         {
-            ["ModelPath"] = resolvedModelPath,
-            ["TemplateWidth"] = asset.Width,
-            ["TemplateHeight"] = asset.Height,
-            ["Channels"] = asset.Channels,
-            ["EstimationMode"] = asset.EstimationMode,
-            ["TrainingImageCount"] = asset.TrainingImageCount,
-            ["AbsThreshold"] = absThreshold,
-            ["VarThreshold"] = varThreshold,
-            ["ScoreThreshold"] = scoreThreshold,
-            ["MinDefectArea"] = minDefectArea,
-            ["MaxDeviationRatio"] = analysis.MaxDeviationRatio,
-            ["AlignmentApplied"] = alignmentApplied,
-            ["AlignmentShiftX"] = shiftX,
-            ["AlignmentShiftY"] = shiftY,
-            ["AlignmentResponse"] = alignmentResponse
-        };
+            using var strip = new Mat(target, new Rect(width - right, 0, right, height));
+            strip.SetTo(Scalar.All(0));
+        }
 
-        return OperatorExecutionOutput.Success(new Dictionary<string, object>
+        if (top > 0)
         {
-            ["Image"] = new ImageWrapper(vis),
-            ["DiffMap"] = new ImageWrapper(diffMap),
-            ["DefectMask"] = new ImageWrapper(filteredMask),
-            ["AnomalyScore"] = effectiveScore,
-            ["IsAnomaly"] = isAnomaly,
-            ["DefectCount"] = defectBoxes.Count,
-            ["DefectArea"] = totalDefectArea,
-            ["Diagnostics"] = diagnostics
-        });
+            using var strip = new Mat(target, new Rect(0, 0, width, top));
+            strip.SetTo(Scalar.All(0));
+        }
+
+        if (bottom > 0)
+        {
+            using var strip = new Mat(target, new Rect(0, height - bottom, width, bottom));
+            strip.SetTo(Scalar.All(0));
+        }
     }
 
     public static byte[] PrepareSampleBytes(Mat src, int targetWidth, int targetHeight, int targetChannels, UnsupervisedRoiRect? roi, Mat? referenceGrayForAlignment)
@@ -320,9 +519,13 @@ public sealed class VariationModelOperator : OperatorBase
 
         if (referenceGrayForAlignment != null && !referenceGrayForAlignment.Empty())
         {
+            using var refZeroMean = new Mat();
+            Cv2.Subtract(referenceGrayForAlignment, Cv2.Mean(referenceGrayForAlignment), refZeroMean);
             using var gray = ToGray32F(resized);
-            using var noWindow = new Mat();
-            var shift = Cv2.PhaseCorrelate(referenceGrayForAlignment, gray, noWindow, out var response);
+            Cv2.Subtract(gray, Cv2.Mean(gray), gray);
+            using var hannWindow = new Mat();
+            Cv2.CreateHanningWindow(hannWindow, refZeroMean.Size(), MatType.CV_32FC1);
+            var shift = Cv2.PhaseCorrelate(refZeroMean, gray, hannWindow, out var response);
             var dist = Math.Sqrt(shift.X * shift.X + shift.Y * shift.Y);
             if (response > 0.15 && dist > 0.25 && dist <= 32.0)
             {
@@ -372,8 +575,11 @@ public sealed class VariationModelOperator : OperatorBase
         {
             using var refGray = BuildMeanGray32F(asset);
             using var curGray = ToGray32F(input);
-            using var noWindow = new Mat();
-            var shift = Cv2.PhaseCorrelate(refGray, curGray, noWindow, out response);
+            Cv2.Subtract(refGray, Cv2.Mean(refGray), refGray);
+            Cv2.Subtract(curGray, Cv2.Mean(curGray), curGray);
+            using var hannWindow = new Mat();
+            Cv2.CreateHanningWindow(hannWindow, refGray.Size(), MatType.CV_32FC1);
+            var shift = Cv2.PhaseCorrelate(refGray, curGray, hannWindow, out response);
             var dist = Math.Sqrt(shift.X * shift.X + shift.Y * shift.Y);
             if (response >= 0.15 && dist > 0.25 && dist <= maxShift)
             {
@@ -440,7 +646,8 @@ public sealed class VariationModelOperator : OperatorBase
         var y = Math.Clamp(roi.Y, 0, Math.Max(0, src.Height - 1));
         var w = Math.Clamp(roi.Width, 1, src.Width - x);
         var h = Math.Clamp(roi.Height, 1, src.Height - y);
-        return new Mat(src, new Rect(x, y, w, h)).Clone();
+        using var roiView = new Mat(src, new Rect(x, y, w, h));
+        return roiView.Clone();
     }
 
     private static Mat ConvertToTemplateChannels(Mat input, int targetChannels)

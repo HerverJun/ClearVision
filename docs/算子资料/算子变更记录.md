@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 04:07:11 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -662,6 +662,7 @@
 ### OperatorType.ColorAnomaly / 颜色分布异常检测
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:44:04.8776644+08:00` | `01F024FFB3CD` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T11:12:04.8943437+08:00` | `05DB8E4BAB13` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T10:31:00.6718454+08:00` | `B46D9C631E01` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 
@@ -1010,6 +1011,8 @@
 ### OperatorType.DetectionSequenceJudge / 检测顺序判定
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.2` | `2026-12-27T04:07:11.8316748+08:00` | `AB35BB892018` | `operator-runtime-metadata-v2` |
+| `1.0.2` | `2026-12-27T03:44:04.8776644+08:00` | `E8A951F1F1B0` | `operator-runtime-metadata-v2` |
 | `1.0.2` | `2026-12-19T10:54:56.9851707+00:00` | `BD6BCA42BD07` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-16T07:50:08.3274492+00:00` | `0C9F98BC26A5` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `2CDDA1F49508` | `operator-runtime-metadata-v2` |
@@ -1053,6 +1056,7 @@
 ### OperatorType.DualModalVoting / 双模态投票
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:44:04.8776644+08:00` | `C8A6C92451C1` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-21T03:50:43.8946699+00:00` | `D573873AD41C` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `5194148EA31A` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-08-31T21:08:42.6383451+08:00` | `9B2DDB4B2387` | `operator-runtime-metadata-v2` |
@@ -1122,6 +1126,7 @@
 ### OperatorType.EdgePairDefect / 边缘间距缺陷检测
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:44:04.8776644+08:00` | `8DCD109C9CAE` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `C7C36402B0BF` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-16T07:50:08.3274492+00:00` | `D2EAF823B494` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-16T01:15:36.1809979+00:00` | `443169F14959` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3415,6 +3420,7 @@
 ### OperatorType.SurfaceDefectDetection / 表面缺陷检测
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.1` | `2026-12-27T03:44:04.8776644+08:00` | `CEF1462EC1BB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `2.0.1` | `2026-12-26T17:24:34.4431692+08:00` | `71BCCD25EF50` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `2.0.1` | `2026-12-24T15:50:35.0553834+08:00` | `EB7FD2F7F1D1` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `2.0.1` | `2026-12-24T14:37:37.3729521+08:00` | `428CFA7F1D34` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3775,6 +3781,12 @@
 | `1.0.0` | `2026-04-12T20:43:23.0238145+08:00` | `34636F7341BC` | `legacy-source-only` |
 | `1.0.0` | `2026-03-26T18:46:50.6676488+08:00` | `42DA20C2270A` | `legacy-source-only` |
 | `1.0.0` | `2026-02-26T21:18:02.8071504+08:00` | `34636F7341BC` | `legacy-source-only` |
+
+### OperatorType.VariationModel / 统计黄金模板比对
+| 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
+|------|------|------|------|
+| `1.0.0` | `2026-12-27T03:44:04.8776644+08:00` | `5FB4FD7D2E15` | `operator-runtime-metadata-v2:image-contract-v2.1` |
+| `1.0.0` | `2026-12-26T10:31:00.6718454+08:00` | `2FA7CE194B4C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 
 ### OperatorType.VoxelDownsample / 体素下采样
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |

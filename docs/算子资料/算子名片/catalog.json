@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T04:07:11.8316748+08:00",
+  "generationFingerprint": "A5435C62289D89A217C6BF2869FDD760D69DFD220F3E50CCE9AE4D852B318006",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -39725,7 +39725,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ColorAnomalyImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "05DB8E4BAB1307DAFAC0235380FEBC3B2A74A3A90C88651C8F6EB49F7251AEEC",
+      "generationFingerprint": "01F024FFB3CDFE8FE9059FCC213D244E1771E00D979F934F2D752B97B82F35EB",
       "docPath": "docs/算子资料/算子名片/ColorAnomaly.md"
     },
     {
@@ -40371,7 +40371,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.DetectionSequenceJudgeCore",
         "type:ClearVision.Product.Infrastructure.Services.DetectionOutputInspector"
       ],
-      "generationFingerprint": "BD6BCA42BD0791351F2564B62FF469D533F1E933BF59C42F2C09F3C83729A5E8",
+      "generationFingerprint": "AB35BB8920184E596F2D729B341FDF8B256FAE8E2468E53E4F9D852C99709BAB",
       "docPath": "docs/算子资料/算子名片/DetectionSequenceJudge.md"
     },
     {
@@ -40681,7 +40681,7 @@
         "source:ClearVision.Product/src/ClearVision.Product.Core/Services/DetectionResultAdapter.cs",
         "type:ClearVision.Product.Infrastructure.Operators.DualModalVotingCore"
       ],
-      "generationFingerprint": "D573873AD41CD4224C2AC3E8ADD6286DC40A39C6F76112D4849EDCECE404B64A",
+      "generationFingerprint": "C8A6C92451C1EFD1433EEC78F1220E69CC16CCD57C1708F33D39152C10B02D77",
       "docPath": "docs/算子资料/算子名片/DualModalVoting.md"
     },
     {
@@ -41125,7 +41125,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.EdgePairDefectImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "C7C36402B0BFB4BB8FB22CFBE9FC24F6614306AC211EFC4094889179396497D8",
+      "generationFingerprint": "8DCD109C9CAE91FFD0D3A186F7B120EAFDDFD66ED794A68EEF4642439C80EBDB",
       "docPath": "docs/算子资料/算子名片/EdgePairDefect.md"
     },
     {
@@ -42601,7 +42601,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionCore",
         "type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionImageContractProvider"
       ],
-      "generationFingerprint": "71BCCD25EF5048881D63AF7B0B782BF46CE46A1FE987904802FC51FFCF74FD3E",
+      "generationFingerprint": "CEF1462EC1BBEB35F9FCD981C1FFEEB7213775979DFC08F4B92DAE9BF531E69F",
       "docPath": "docs/算子资料/算子名片/SurfaceDefectDetection.md"
     },
     {
@@ -42894,7 +42894,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.VariationModelImageContractProvider"
       ],
-      "generationFingerprint": "2FA7CE194B4C9012557C3E8900D9682E52453F42F9A3CF1040111BACEED09A2C",
+      "generationFingerprint": "5FB4FD7D2E155A66F50B20BB837F2796532866A3D4447E96035193B9B3DE37F5",
       "docPath": "docs/算子资料/算子名片/VariationModel.md"
     },
     {

@@ -81,4 +81,38 @@ public sealed class VariationModelOperatorTests
             if (v is IDisposable d) d.Dispose();
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNaNThresholdOrCorruptAssetOrLowAbsThreshold_ShouldGuardAndHonorHalconTolerance()
+    {
+        // 1. HALCON max(AbsThreshold, VarThreshold * std): zero-std pixel with AbsThreshold=2.0, VarThreshold=5.0 must trigger on diff=4.0
+        var mean = new float[] { 100f, 100f, 100f, 100f };
+        var std = new float[] { 0f, 0f, 0f, 0f };
+        var pixels = new byte[] { 104, 100, 100, 100 };
+        var analysis = VariationModelCore.AnalyzeRawPixels(pixels, mean, std, 2, 2, 1, absThreshold: 2.0, varThreshold: 5.0);
+        Assert.Equal(1, analysis.ExceededPixelCount);
+
+        // 2. NaN ScoreThreshold must fail closed in ExecuteAsync (not silently clamp to NaN -> IsAnomaly=false)
+        var op = CreateOperator("dummy.cvvar");
+        var scoreParam = op.Parameters.Single(p => p.Name == "ScoreThreshold");
+        op.Parameters.Remove(scoreParam);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "ScoreThreshold", "ScoreThreshold", "", "double", "NaN"));
+        using var img = new ImageWrapper(new Mat(16, 16, MatType.CV_8UC1, Scalar.All(100)));
+        var sut = new VariationModelOperator(Substitute.For<ILogger<VariationModelOperator>>());
+        var res = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = img });
+        Assert.False(res.IsSuccess);
+        Assert.Contains("ScoreThreshold", res.ErrorMessage);
+
+        // 3. Corrupt asset with NaN / negative std must throw InvalidDataException
+        var corrupt = new VariationModelAsset
+        {
+            Width = 2,
+            Height = 2,
+            Channels = 1,
+            MeanPixels = new float[] { 10f, 10f, 10f, 10f },
+            StdPixels = new float[] { 1f, -0.5f, 1f, 1f }
+        };
+        Assert.Throws<InvalidDataException>(() =>
+            VariationModelCore.AnalyzeRawPixels(new byte[4], corrupt, 15.0, 3.0));
+    }
 }
