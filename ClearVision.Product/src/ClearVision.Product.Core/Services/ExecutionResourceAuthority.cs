@@ -354,8 +354,7 @@ public static class CanonicalPathSafety
             return false;
         }
 
-        if (expanded.StartsWith(@"\\", StringComparison.Ordinal) ||
-            expanded.StartsWith("//", StringComparison.Ordinal))
+        if (IsUncLikePath(expanded))
         {
             code = "RESOURCE_PATH_UNC_FORBIDDEN";
             message = "Resource paths cannot target UNC network shares.";
@@ -365,7 +364,6 @@ public static class CanonicalPathSafety
         try
         {
             canonicalPath = Path.GetFullPath(expanded);
-            return true;
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
@@ -373,7 +371,22 @@ public static class CanonicalPathSafety
             message = "Resource path canonicalization failed.";
             return false;
         }
+
+        if (IsUncLikePath(canonicalPath))
+        {
+            canonicalPath = string.Empty;
+            code = "RESOURCE_PATH_UNC_FORBIDDEN";
+            message = "Resource paths cannot target UNC network shares.";
+            return false;
+        }
+
+        return true;
     }
+
+    private static bool IsUncLikePath(string value) =>
+        value.Length >= 2 &&
+        (value[0] == '\\' || value[0] == '/') &&
+        (value[1] == '\\' || value[1] == '/');
 
     public static bool TryValidateWithinRoots(
         string path,

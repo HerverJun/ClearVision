@@ -4,6 +4,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Services;
+using ClearVision.Product.Infrastructure.AI.Runtime;
 
 namespace ClearVision.Product.Infrastructure.Services;
 
@@ -22,6 +23,13 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         OperatorType.NPointCalibration,
         OperatorType.TranslationRotationCalibration,
         OperatorType.HandEyeCalibration
+    ];
+
+    private static readonly string[] AnomalyTrainingCatalogTypes =
+    [
+        "anomaly_detection",
+        "anomaly_feature_bank",
+        "feature_bank"
     ];
 
     private const ExecutionSideEffect NetworkOrHardwareCapabilities =
@@ -272,6 +280,7 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         return @operator.Type switch
         {
             OperatorType.ImageAcquisition => ValidateImageAcquisition(@operator, config),
+            OperatorType.AnomalyDetection => ValidateAnomalyDetection(@operator, approvedRoots, skipLocalPathValidation),
             OperatorType.HttpRequest => ValidateHttp(@operator),
             OperatorType.DatabaseWrite => ValidateDatabase(@operator, resourceProfileResolver),
             OperatorType.SerialCommunication => ValidateSerial(@operator, resourceProfileResolver),
@@ -282,6 +291,64 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
             OperatorType.OmronFinsCommunication => ValidatePlc(@operator, resourceProfileResolver),
             _ => ExecutionResourceAuthorityResult.Allow()
         };
+    }
+
+    private static ExecutionResourceAuthorityResult ValidateAnomalyDetection(
+        Operator @operator,
+        IReadOnlyList<string> approvedRoots,
+        bool skipLocalPathValidation)
+    {
+        if (skipLocalPathValidation)
+        {
+            return ExecutionResourceAuthorityResult.Allow();
+        }
+
+        var rawMode = Read(@operator, "Mode");
+        var separator = rawMode.IndexOf('|', StringComparison.Ordinal);
+        var normalizedMode = separator > 0 ? rawMode[..separator].Trim() : rawMode;
+        if (!string.Equals(normalizedMode, "train", StringComparison.OrdinalIgnoreCase))
+        {
+            return ExecutionResourceAuthorityResult.Allow();
+        }
+
+        // Explicit SaveFeatureBankPath / FeatureBankPath are already validated as write paths in the loop above.
+        if (!string.IsNullOrWhiteSpace(Read(@operator, "SaveFeatureBankPath")) ||
+            !string.IsNullOrWhiteSpace(Read(@operator, "FeatureBankPath")))
+        {
+            return ExecutionResourceAuthorityResult.Allow();
+        }
+
+        var modelId = Read(@operator, "ModelId");
+        if (string.IsNullOrWhiteSpace(modelId))
+        {
+            return ExecutionResourceAuthorityResult.Allow();
+        }
+
+        var catalogPath = Read(@operator, "ModelCatalogPath");
+        if (!ModelCatalog.TryResolve(
+                modelId,
+                catalogPath,
+                AnomalyTrainingCatalogTypes,
+                out var resolved,
+                out var resolveError) ||
+            resolved == null)
+        {
+            return ExecutionResourceAuthorityResult.Reject(
+                "RESOURCE_PATH_INVALID",
+                $"{@operator.Type}.ModelId: {resolveError ?? "Unable to resolve training destination from model catalog."}");
+        }
+
+        if (!CanonicalPathSafety.TryValidateWithinRoots(
+                resolved.ArtifactPath,
+                approvedRoots,
+                out _,
+                out var code,
+                out var message))
+        {
+            return ExecutionResourceAuthorityResult.Reject(code, $"{@operator.Type}.ModelId: {message}");
+        }
+
+        return ExecutionResourceAuthorityResult.Allow();
     }
 
     private static ExecutionResourceAuthorityResult ValidateImageAcquisition(Operator @operator, AppConfig config)

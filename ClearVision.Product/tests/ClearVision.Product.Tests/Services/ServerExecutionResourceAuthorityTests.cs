@@ -275,11 +275,58 @@ public sealed class ServerExecutionResourceAuthorityTests
             var trainResult = CreateAuthority(config).Validate(CreateStoredSnapshot(SingleOperatorFlow(anomalyTrain)));
             trainResult.Allowed.Should().BeFalse();
             trainResult.Code.Should().Be("RESOURCE_PATH_OUTSIDE_APPROVED_ROOT");
+
+            // Catalog-resolved training destination must also stay within approved roots
+            var catalogPath = Path.Combine(outsideRoot, "models-catalog.json");
+            var outsideModelPath = Path.Combine(outsideRoot, "catalog-outside.json");
+            var approvedModelPath = Path.Combine(approvedRoot, "catalog-approved.json");
+            var catalogJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                models = new object[]
+                {
+                    new { id = "bank-outside", type = "anomaly_detection", path = outsideModelPath },
+                    new { id = "bank-approved", type = "anomaly_detection", path = approvedModelPath }
+                }
+            });
+            File.WriteAllText(catalogPath, catalogJson);
+
+            var catalogOutsideTrain = new Operator(Guid.NewGuid(), "AnomalyTrainCatalogOutside", OperatorType.AnomalyDetection, 0, 0);
+            AddParameter(catalogOutsideTrain, "Mode", "train");
+            AddParameter(catalogOutsideTrain, "ModelId", "bank-outside");
+            AddParameter(catalogOutsideTrain, "ModelCatalogPath", catalogPath);
+            var catalogOutsideResult = CreateAuthority(config).Validate(CreateStoredSnapshot(SingleOperatorFlow(catalogOutsideTrain)));
+            catalogOutsideResult.Allowed.Should().BeFalse();
+            catalogOutsideResult.Code.Should().Be("RESOURCE_PATH_OUTSIDE_APPROVED_ROOT");
+
+            var catalogApprovedTrain = new Operator(Guid.NewGuid(), "AnomalyTrainCatalogApproved", OperatorType.AnomalyDetection, 0, 0);
+            AddParameter(catalogApprovedTrain, "Mode", "train");
+            AddParameter(catalogApprovedTrain, "ModelId", "bank-approved");
+            AddParameter(catalogApprovedTrain, "ModelCatalogPath", catalogPath);
+            var catalogApprovedResult = CreateAuthority(config).Validate(CreateStoredSnapshot(SingleOperatorFlow(catalogApprovedTrain)));
+            catalogApprovedResult.Allowed.Should().BeTrue(catalogApprovedResult.Message);
         }
         finally
         {
             Directory.Delete(baseDirectory, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData(@"\\fileserver\share\sample.png")]
+    [InlineData("//fileserver/share/sample.png")]
+    [InlineData(@"/\fileserver\share\sample.png")]
+    [InlineData(@"\/fileserver/share/sample.png")]
+    public void Validate_PersistedProject_ShouldRejectMixedSeparatorUncReadPaths(string uncLikePath)
+    {
+        var acquisition = new Operator(Guid.NewGuid(), "Acquire", OperatorType.ImageAcquisition, 0, 0);
+        AddParameter(acquisition, "SourceType", "File");
+        AddParameter(acquisition, "FilePath", uncLikePath);
+
+        var result = CreateAuthority(CreateConfiguredAppConfig())
+            .Validate(CreateStoredSnapshot(SingleOperatorFlow(acquisition)));
+
+        result.Allowed.Should().BeFalse();
+        result.Code.Should().Be("RESOURCE_PATH_UNC_FORBIDDEN");
     }
 
     [Fact]
