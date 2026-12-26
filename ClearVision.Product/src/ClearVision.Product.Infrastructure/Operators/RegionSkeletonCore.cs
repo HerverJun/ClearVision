@@ -176,7 +176,8 @@ public static class RegionSkeletonCore
         Region region,
         RegionSkeletonParameters parameters,
         out RegionSkeletonResult result,
-        out string error)
+        out string error,
+        CancellationToken cancellationToken = default)
     {
         result = null!;
         if (region is null)
@@ -248,22 +249,32 @@ public static class RegionSkeletonCore
         var grid = new byte[totalCells];
         var markers = new byte[totalCells];
 
-        // 光栅化游程编码到带 1px 零边框的一维平坦数组（1 = 前景, 0 = 背景）
+        // 光栅化游程编码到带 1px 零边框的一维平坦数组（1 = 前景, 0 = 背景），同步去重统计真实原始面积
+        originalAreaLong = 0;
         for (var i = 0; i < runs.Count; i++)
         {
             var run = runs[i];
             var rowOffset = (run.Y - originY) * w;
             var start = run.StartX - originX;
             var end = run.EndX - originX;
-            grid.AsSpan(rowOffset + start, end - start + 1).Fill(1);
+            for (var x = start; x <= end; x++)
+            {
+                var pos = rowOffset + x;
+                if (grid[pos] == 0)
+                {
+                    grid[pos] = 1;
+                    originalAreaLong++;
+                }
+            }
         }
 
-        // Zhang-Suen 双子步 8 邻域跃迁并行细化（零迭代内堆分配）
+        // Zhang-Suen 双子步 8 邻域跃迁并行细化（零迭代内堆分配，含 2x2 最后存活像素守卫防连通分量蒸发）
         var iterations = 0;
         var converged = false;
 
         while (iterations < parameters.MaxIterations)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             iterations++;
             var step1Changed = false;
 
@@ -306,8 +317,10 @@ public static class RegionSkeletonCore
 
             if (step1Changed)
             {
-                ApplyDeletionsAndClearMarkers(grid, markers);
+                step1Changed = ApplyDeletionsAndClearMarkers(grid, markers, w, h);
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             // 子步 2
             var step2Changed = false;
@@ -349,7 +362,7 @@ public static class RegionSkeletonCore
 
             if (step2Changed)
             {
-                ApplyDeletionsAndClearMarkers(grid, markers);
+                step2Changed = ApplyDeletionsAndClearMarkers(grid, markers, w, h);
             }
 
             if (!step1Changed && !step2Changed)
@@ -590,16 +603,37 @@ public static class RegionSkeletonCore
         return (long)Math.Round(scaled, MidpointRounding.AwayFromZero);
     }
 
-    private static void ApplyDeletionsAndClearMarkers(byte[] grid, byte[] markers)
+    private static bool ApplyDeletionsAndClearMarkers(byte[] grid, byte[] markers, int width, int height)
     {
-        for (var i = 0; i < markers.Length; i++)
+        var anyDeleted = false;
+        for (var y = 1; y < height - 1; y++)
         {
-            if (markers[i] != 0)
+            var rowOffset = y * width;
+            for (var x = 1; x < width - 1; x++)
             {
-                grid[i] = 0;
-                markers[i] = 0;
+                var idx = rowOffset + x;
+                if (markers[idx] == 0)
+                {
+                    continue;
+                }
+
+                markers[idx] = 0;
+
+                // 防止 Zhang-Suen 对孤立 2x2 实心块四点同步擦除导致连通分量完全蒸发
+                var liveNeighbors =
+                    grid[idx - width] + grid[idx - width + 1] + grid[idx + 1] + grid[idx + width + 1] +
+                    grid[idx + width] + grid[idx + width - 1] + grid[idx - 1] + grid[idx - width - 1];
+                if (liveNeighbors == 0)
+                {
+                    continue;
+                }
+
+                grid[idx] = 0;
+                anyDeleted = true;
             }
         }
+
+        return anyDeleted;
     }
 
     private static int CountTransitions(

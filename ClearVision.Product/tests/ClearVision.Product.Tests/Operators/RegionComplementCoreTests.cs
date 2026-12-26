@@ -435,4 +435,43 @@ public class RegionComplementCoreTests
         plan.Height.Should().Be(2048);
         plan.IsScaled.Should().BeTrue();
     }
+
+    [Fact]
+    public void TryResolveParameters_AndDomainPlan_ShouldSupportOptionalImageDimensionParamsAndDeduplicateInputArea()
+    {
+        var op = new Operator("RegionComplement", OperatorType.RegionComplement, 0, 0);
+        op.Parameters.Add(TestHelpers.CreateParameter("ImageWidth", 320, "int"));
+        op.Parameters.Add(TestHelpers.CreateParameter("ImageHeight", 240, "int"));
+
+        RegionComplementCore.TryResolveParameters(op, out var pW, out var pH, out var err).Should().BeTrue(err);
+        pW.Should().Be(320);
+        pH.Should().Be(240);
+
+        var region = new Region([new RunLength(5, 10, 20), new RunLength(5, 15, 25)]);
+
+        // Parameter overrides reference image, while explicit input port overrides parameter
+        RegionComplementCore.TryResolveDomainPlan(region, null, pW, pH, referenceWidth: 640, referenceHeight: 480, out var paramPlan, out err)
+            .Should().BeTrue(err);
+        paramPlan.Width.Should().Be(320);
+        paramPlan.Height.Should().Be(240);
+
+        var portInputs = new Dictionary<string, object> { ["ImageWidth"] = 500 };
+        RegionComplementCore.TryResolveDomainPlan(region, portInputs, pW, pH, referenceWidth: 640, referenceHeight: 480, out var portPlan, out err)
+            .Should().BeTrue(err);
+        portPlan.Width.Should().Be(500);
+        portPlan.Height.Should().Be(240);
+
+        // Overlapping runs must yield deduplicated InputArea == ClippedInputArea (16 px)
+        RegionComplementCore.TryComputeComplement(region, 100, 100, out var comp, out err).Should().BeTrue(err);
+        comp.InputArea.Should().Be(16);
+        comp.ClippedInputArea.Should().Be(16);
+        comp.ComplementArea.Should().Be(10000 - 16);
+
+        // Degenerate runs with extreme coordinates must not overflow fallback bounds
+        var regionWithDegenerate = new Region([new RunLength(2, 5, 9), new RunLength(int.MaxValue, 10, 5)]);
+        RegionComplementCore.TryResolveDomainPlan(regionWithDegenerate, null, null, null, null, null, out var safeFallback, out err)
+            .Should().BeTrue(err);
+        safeFallback.Width.Should().Be(20);
+        safeFallback.Height.Should().Be(13);
+    }
 }

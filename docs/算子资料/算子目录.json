@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T04:41:56.7577789+08:00",
+  "generationFingerprint": "6C741CCDC691262855D4BA9D10088A37615B96598E092C8DC4D028E40F158F00",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -19378,7 +19378,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionClosingCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionClosingImageContractProvider"
       ],
-      "generationFingerprint": "BEBCCA87F707099679EB0693BE017EF89850A8CD664814458F8B83290A66456F",
+      "generationFingerprint": "753F4BC73A6C538FF371EE676EF67900B9595CB0E85AC4D37B5438ACB91DBB52",
       "docPath": "docs/算子资料/算子名片/RegionClosing.md"
     },
     {
@@ -19477,7 +19477,30 @@
           "description": "补集 Region 包含的像素总面积（像素²，等于有界总面积减去边界内原区域面积）。"
         }
       ],
-      "parameters": [],
+      "parameters": [
+        {
+          "name": "ImageWidth",
+          "displayName": "图像宽度",
+          "dataType": "int",
+          "description": "可选的全集域水平像素宽度（px，0 表示自动：优先采用输入端口或参考图宽度，否则按区域外接框加边距回退）。",
+          "defaultValue": "0",
+          "min": "0",
+          "max": "32768",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "ImageHeight",
+          "displayName": "图像高度",
+          "dataType": "int",
+          "description": "可选的全集域垂直像素高度（px，0 表示自动：优先采用输入端口或参考图高度，否则按区域外接框加边距回退）。",
+          "defaultValue": "0",
+          "min": "0",
+          "max": "32768",
+          "isRequired": true,
+          "options": null
+        }
+      ],
       "parameterConditions": [],
       "outputConditions": [],
       "imageInputContracts": [
@@ -19590,7 +19613,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionComplementCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionComplementImageContractProvider"
       ],
-      "generationFingerprint": "3B803BF6B0C9C75EC3C65FC44AEBFDFDCAF19AF3723D57E0626406788B1A539B",
+      "generationFingerprint": "B3BA3CE69C247C525DC78D96CE6E34A1976AFDA49542F890FE1311BF9E0CF667",
       "docPath": "docs/算子资料/算子名片/RegionComplement.md"
     },
     {
@@ -19942,7 +19965,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionDilationCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionDilationImageContractProvider"
       ],
-      "generationFingerprint": "CD4996A32784401AB94AC993BC5D5603CB992ED2BB862954A79264898FF26219",
+      "generationFingerprint": "07C29DF562662E80C29510D4AB824441A79EEA6A0E9D280B1B440422D2CF5118",
       "docPath": "docs/算子资料/算子名片/RegionDilation.md"
     },
     {
@@ -20199,7 +20222,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionErosionCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionErosionImageContractProvider"
       ],
-      "generationFingerprint": "6BC3EE5B24D4251D324C7902D6600F091F59E1D8BE97D8DADE72CC963821DBC9",
+      "generationFingerprint": "99B2807C974CE20A30B61C9A9D58B77CF1AC929A6FFB644F643BC693E63EF97F",
       "docPath": "docs/算子资料/算子名片/RegionErosion.md"
     },
     {
@@ -20539,7 +20562,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionOpeningCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionOpeningImageContractProvider"
       ],
-      "generationFingerprint": "55CDE482531766ABEF0BE16B665B2CE95F8C6EA3F4CB7B234FFE1A501560E9C8",
+      "generationFingerprint": "5DAE829AD45EDB6720C201BBFAC3B8ACAC29D736C90F60CCCCFB71A70CAFC08F",
       "docPath": "docs/算子资料/算子名片/RegionOpening.md"
     },
     {
@@ -20789,7 +20812,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionSkeletonCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionSkeletonImageContractProvider"
       ],
-      "generationFingerprint": "8B88F9048104056A017D7C51D2215D1B1C0A743AFA522900F23BD0D117CC255B",
+      "generationFingerprint": "0F1927A19FBCA0E961641CA6DC2C0B7924FB76545E6825067F74888EED3458EA",
       "docPath": "docs/算子资料/算子名片/RegionSkeleton.md"
     },
     {

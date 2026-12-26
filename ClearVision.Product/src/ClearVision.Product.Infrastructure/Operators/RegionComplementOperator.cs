@@ -46,6 +46,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("Region", "补集区域", PortDataType.Region, Description = "有界图像矩形域内不属于输入区域的所有背景像素构成的补集 Region。")]
 [OutputPort("Image", "可视化图像", PortDataType.Image, Description = "黑底或参考图可视化预览图（蓝色半透明填充表示原输入区域，绿色着色与文字表示补集区域及面积）。")]
 [OutputPort("Area", "补集面积", PortDataType.Integer, Description = "补集 Region 包含的像素总面积（像素²，等于有界总面积减去边界内原区域面积）。")]
+[OperatorParam("ImageWidth", "图像宽度", "int", DefaultValue = 0, Min = 0, Max = 32768, Description = "可选的全集域水平像素宽度（px，0 表示自动：优先采用输入端口或参考图宽度，否则按区域外接框加边距回退）。")]
+[OperatorParam("ImageHeight", "图像高度", "int", DefaultValue = 0, Min = 0, Max = 32768, Description = "可选的全集域垂直像素高度（px，0 表示自动：优先采用输入端口或参考图高度，否则按区域外接框加边距回退）。")]
 public class RegionComplementOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.RegionComplement;
@@ -64,7 +66,7 @@ public class RegionComplementOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure(portError));
         }
 
-        if (!RegionComplementCore.TryValidateParameters(@operator, out var paramError))
+        if (!RegionComplementCore.TryResolveParameters(@operator, out var paramWidth, out var paramHeight, out var paramError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
         }
@@ -94,6 +96,8 @@ public class RegionComplementOperator : OperatorBase
         if (!RegionComplementCore.TryResolveDomainPlan(
                 region,
                 inputs,
+                paramWidth,
+                paramHeight,
                 referenceWidth,
                 referenceHeight,
                 out var domainPlan,
@@ -234,27 +238,27 @@ public class RegionComplementOperator : OperatorBase
         long complementArea)
     {
         var canvasPlan = RegionComplementCore.CreatePreviewCanvasPlan(domainWidth, domainHeight);
-        Mat mat;
-        if (backgroundMat is not null && !backgroundMat.Empty() && backgroundMat.Cols > 0 && backgroundMat.Rows > 0)
+        Mat mat = new Mat();
+        try
         {
-            using var fullCanvas = EnsureDepthSafeBgr8Canvas(backgroundMat);
-            if (fullCanvas.Cols == canvasPlan.Width && fullCanvas.Rows == canvasPlan.Height)
+            if (backgroundMat is not null && !backgroundMat.Empty() && backgroundMat.Cols > 0 && backgroundMat.Rows > 0)
             {
-                mat = fullCanvas.Clone();
+                using var fullCanvas = EnsureDepthSafeBgr8Canvas(backgroundMat);
+                if (fullCanvas.Cols == canvasPlan.Width && fullCanvas.Rows == canvasPlan.Height)
+                {
+                    fullCanvas.CopyTo(mat);
+                }
+                else
+                {
+                    Cv2.Resize(fullCanvas, mat, new Size(canvasPlan.Width, canvasPlan.Height), 0, 0, InterpolationFlags.Nearest);
+                }
             }
             else
             {
-                mat = new Mat();
-                Cv2.Resize(fullCanvas, mat, new Size(canvasPlan.Width, canvasPlan.Height), 0, 0, InterpolationFlags.Nearest);
+                mat.Create(canvasPlan.Height, canvasPlan.Width, MatType.CV_8UC3);
+                mat.SetTo(Scalar.Black);
             }
-        }
-        else
-        {
-            mat = new Mat(canvasPlan.Height, canvasPlan.Width, MatType.CV_8UC3, Scalar.Black);
-        }
 
-        try
-        {
             var indexer = mat.GetGenericIndexer<Vec3b>();
             if (!canvasPlan.IsScaled)
             {
@@ -326,13 +330,16 @@ public class RegionComplementOperator : OperatorBase
                             continue;
                         }
 
-                        int destY = Math.Clamp((int)(run.Y * scaleY), 0, canvasPlan.Height - 1);
-                        int startX = Math.Clamp((int)(Math.Max(0, run.StartX) * scaleX), 0, canvasPlan.Width - 1);
-                        int endX = Math.Clamp((int)(Math.Min(domainWidth - 1, run.EndX) * scaleX), 0, canvasPlan.Width - 1);
-                        if (startX > endX)
+                        long clippedStart = Math.Max(0L, run.StartX);
+                        long clippedEnd = Math.Min((long)domainWidth - 1L, run.EndX);
+                        if (clippedStart > clippedEnd)
                         {
                             continue;
                         }
+
+                        int destY = Math.Clamp((int)(run.Y * scaleY), 0, canvasPlan.Height - 1);
+                        int startX = Math.Clamp((int)(clippedStart * scaleX), 0, canvasPlan.Width - 1);
+                        int endX = Math.Clamp((int)(clippedEnd * scaleX), 0, canvasPlan.Width - 1);
 
                         for (int x = startX; x <= endX; x++)
                         {
@@ -341,6 +348,37 @@ public class RegionComplementOperator : OperatorBase
                                 ClampToByte(px.Item0 * 0.5 + 127.5),
                                 ClampToByte(px.Item1 * 0.5),
                                 ClampToByte(px.Item2 * 0.5));
+                        }
+                    }
+                }
+
+                if (!complement.IsEmpty)
+                {
+                    foreach (var run in complement.RunLengths)
+                    {
+                        if (run.EndX < run.StartX || run.Y < 0 || run.Y >= domainHeight)
+                        {
+                            continue;
+                        }
+
+                        long clippedStart = Math.Max(0L, run.StartX);
+                        long clippedEnd = Math.Min((long)domainWidth - 1L, run.EndX);
+                        if (clippedStart > clippedEnd)
+                        {
+                            continue;
+                        }
+
+                        int destY = Math.Clamp((int)(run.Y * scaleY), 0, canvasPlan.Height - 1);
+                        int startX = Math.Clamp((int)(clippedStart * scaleX), 0, canvasPlan.Width - 1);
+                        int endX = Math.Clamp((int)(clippedEnd * scaleX), 0, canvasPlan.Width - 1);
+
+                        for (int x = startX; x <= endX; x++)
+                        {
+                            var px = indexer[destY, x];
+                            indexer[destY, x] = new Vec3b(
+                                ClampToByte(px.Item0 * 0.7),
+                                ClampToByte(px.Item1 * 0.7 + 76.5),
+                                ClampToByte(px.Item2 * 0.7));
                         }
                     }
                 }

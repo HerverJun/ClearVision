@@ -400,4 +400,40 @@ public class RegionErosionCoreTests
         xStart.Should().BeGreaterThan(2000).And.BeLessThan(4096);
         xEnd.Should().BeGreaterThanOrEqualTo(xStart).And.BeLessThan(4096);
     }
+
+    [Fact]
+    public void BuildKernelRowSpans_Even2x2CrossAndEllipse_AndPipeLabelShape_ShouldMatchOpenCvCenter()
+    {
+        // 2x2 Cross and Ellipse must include origin (0,0) across all four region morphology cores
+        RegionErosionCore.BuildKernelRowSpans(RegionErosionKernelShape.Cross, 2, 2)
+            .Should().Contain(s => s.Dy == 0 && s.DxMin <= 0 && s.DxMax >= 0);
+        RegionErosionCore.BuildKernelRowSpans(RegionErosionKernelShape.Ellipse, 2, 2)
+            .Should().Contain(s => s.Dy == 0 && s.DxMin <= 0 && s.DxMax >= 0);
+
+        RegionDilationCore.BuildKernelRowSpans(RegionDilationKernelShape.Cross, 2, 2)
+            .Should().Contain(s => s.Dy == 0 && s.DxMin <= 0 && s.DxMax >= 0);
+        RegionDilationCore.BuildKernelRowSpans(RegionDilationKernelShape.Ellipse, 2, 2)
+            .Should().Contain(s => s.Dy == 0 && s.DxMin <= 0 && s.DxMax >= 0);
+
+        RegionOpeningCore.BuildKernelRowSpans(RegionOpeningKernelShape.Cross, 2, 2)
+            .Should().Contain(s => s.Dy == 0 && s.DxMin <= 0 && s.DxMax >= 0);
+        RegionClosingCore.BuildKernelRowSpans(RegionClosingKernelShape.Ellipse, 2, 2)
+            .Should().Contain(s => s.Dy == 0 && s.DxMin <= 0 && s.DxMax >= 0);
+
+        // Pipe-delimited enum labels "Value|Label" must parse cleanly across all four operators
+        var erosionOp = new Operator("RegionErosion", OperatorType.RegionErosion, 0, 0);
+        erosionOp.Parameters.Add(TestHelpers.CreateParameter("KernelShape", "Ellipse|椭圆形", "enum"));
+        RegionErosionCore.TryResolveParameters(erosionOp, out var erP, out var erErr).Should().BeTrue(erErr);
+        erP.KernelShape.Should().Be(RegionErosionKernelShape.Ellipse);
+
+        var dilationOp = new Operator("RegionDilation", OperatorType.RegionDilation, 0, 0);
+        dilationOp.Parameters.Add(TestHelpers.CreateParameter("KernelShape", "Cross|十字形", "enum"));
+        RegionDilationCore.TryResolveParameters(dilationOp, out var diP, out var diErr).Should().BeTrue(diErr);
+        diP.KernelShape.Should().Be(RegionDilationKernelShape.Cross);
+
+        RegionOpeningCore.TryParseKernelShape("Rectangle|矩形", out var opShape).Should().BeTrue();
+        opShape.Should().Be(RegionOpeningKernelShape.Rectangle);
+        RegionClosingCore.TryParseKernelShape("Ellipse|椭圆形", out var clShape).Should().BeTrue();
+        clShape.Should().Be(RegionClosingKernelShape.Ellipse);
+    }
 }

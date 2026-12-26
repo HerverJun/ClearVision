@@ -190,8 +190,8 @@ public static class RegionErosionCore
             return Array.Empty<RegionErosionRowSpan>();
         }
 
-        int anchorX = (width - 1) / 2;
-        int anchorY = (height - 1) / 2;
+        int anchorX = width / 2;
+        int anchorY = height / 2;
         int r = height / 2;
         int c = width / 2;
         double invR2 = r > 0 ? 1.0 / ((double)r * r) : 0.0;
@@ -777,7 +777,14 @@ public static class RegionErosionCore
             return true;
         }
 
-        switch (text.Trim().ToLowerInvariant())
+        var token = text.Trim();
+        var pipeIdx = token.IndexOf('|');
+        if (pipeIdx >= 0)
+        {
+            token = token[..pipeIdx].Trim();
+        }
+
+        switch (token.ToLowerInvariant())
         {
             case "rectangle":
                 shape = RegionErosionKernelShape.Rectangle;

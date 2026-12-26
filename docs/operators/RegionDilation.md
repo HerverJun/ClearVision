@@ -41,7 +41,6 @@
 - `RegionDilationCore.BuildKernelRowSpans -> long 区间映射与线性归并 -> 安全视口裁剪 RLE 叠加渲染`
 - `Cv2.CheckRange`
 - `Cv2.PutText`
-- `Cv2.AddWeighted`
 - `Cv2.Split`
 - `Cv2.Add`
 - `Cv2.MinMaxLoc`
@@ -99,7 +98,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`CD4996A32784401AB94AC993BC5D5603CB992ED2BB862954A79264898FF26219`
+- 组合指纹 (Generation Fingerprint)：`07C29DF562662E80C29510D4AB824441A79EEA6A0E9D280B1B440422D2CF5118`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
@@ -147,4 +146,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

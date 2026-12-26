@@ -212,74 +212,89 @@ public class RegionErosionOperator : OperatorBase
     private static Mat CreateVisualization(Mat background, Region original, Region eroded)
     {
         var result = EnsureDepthSafeBgr8Canvas(background);
-        var indexer = result.GetGenericIndexer<Vec3b>();
-        int width = result.Width;
-        int height = result.Height;
-
-        // 绘制原始区域（半透明蓝色：0.7 * bg + 0.3 * (255, 0, 0)）
-        foreach (var run in original.RunLengths)
+        try
         {
-            if (!RegionErosionCore.TryClipRunToViewport(run, width, height, out int y, out int startX, out int endX))
+            var indexer = result.GetGenericIndexer<Vec3b>();
+            int width = result.Width;
+            int height = result.Height;
+
+            // 绘制原始区域（半透明蓝色：0.7 * bg + 0.3 * (255, 0, 0)）
+            foreach (var run in original.RunLengths)
             {
-                continue;
+                if (!RegionErosionCore.TryClipRunToViewport(run, width, height, out int y, out int startX, out int endX))
+                {
+                    continue;
+                }
+
+                for (int x = startX; x <= endX; x++)
+                {
+                    var px = indexer[y, x];
+                    byte b = (byte)Math.Clamp((int)Math.Round(px.Item0 * 0.7 + 255.0 * 0.3), 0, 255);
+                    byte g = (byte)Math.Clamp((int)Math.Round(px.Item1 * 0.7), 0, 255);
+                    byte r = (byte)Math.Clamp((int)Math.Round(px.Item2 * 0.7), 0, 255);
+                    indexer[y, x] = new Vec3b(b, g, r);
+                }
             }
 
-            for (int x = startX; x <= endX; x++)
+            // 绘制腐蚀后区域（半透明绿色：0.7 * bg + 0.5 * (0, 255, 0)）
+            foreach (var run in eroded.RunLengths)
             {
-                var px = indexer[y, x];
-                byte b = (byte)Math.Clamp((int)Math.Round(px.Item0 * 0.7 + 255.0 * 0.3), 0, 255);
-                byte g = (byte)Math.Clamp((int)Math.Round(px.Item1 * 0.7), 0, 255);
-                byte r = (byte)Math.Clamp((int)Math.Round(px.Item2 * 0.7), 0, 255);
-                indexer[y, x] = new Vec3b(b, g, r);
+                if (!RegionErosionCore.TryClipRunToViewport(run, width, height, out int y, out int startX, out int endX))
+                {
+                    continue;
+                }
+
+                for (int x = startX; x <= endX; x++)
+                {
+                    var px = indexer[y, x];
+                    byte b = (byte)Math.Clamp((int)Math.Round(px.Item0 * 0.7), 0, 255);
+                    byte g = (byte)Math.Clamp((int)Math.Round(px.Item1 * 0.7 + 255.0 * 0.5), 0, 255);
+                    byte r = (byte)Math.Clamp((int)Math.Round(px.Item2 * 0.7), 0, 255);
+                    indexer[y, x] = new Vec3b(b, g, r);
+                }
             }
+
+            Cv2.PutText(result, $"Erosion: {original.Area} -> {eroded.Area}", new Point(10, 30),
+                HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
+
+            return result;
         }
-
-        // 绘制腐蚀后区域（半透明绿色：0.7 * bg + 0.5 * (0, 255, 0)）
-        foreach (var run in eroded.RunLengths)
+        catch
         {
-            if (!RegionErosionCore.TryClipRunToViewport(run, width, height, out int y, out int startX, out int endX))
-            {
-                continue;
-            }
-
-            for (int x = startX; x <= endX; x++)
-            {
-                var px = indexer[y, x];
-                byte b = (byte)Math.Clamp((int)Math.Round(px.Item0 * 0.7), 0, 255);
-                byte g = (byte)Math.Clamp((int)Math.Round(px.Item1 * 0.7 + 255.0 * 0.5), 0, 255);
-                byte r = (byte)Math.Clamp((int)Math.Round(px.Item2 * 0.7), 0, 255);
-                indexer[y, x] = new Vec3b(b, g, r);
-            }
+            result.Dispose();
+            throw;
         }
-
-        Cv2.PutText(result, $"Erosion: {original.Area} -> {eroded.Area}", new Point(10, 30),
-            HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
-
-        return result;
     }
 
     private static Mat CreateRegionVisualization(Region original, Region eroded)
     {
         var plan = RegionErosionCore.BuildCanvasPlan(original.BoundingBox);
         var mat = new Mat(plan.Height, plan.Width, MatType.CV_8UC3, Scalar.Black);
-
-        // 安全裁剪绘制原始区域（蓝色）
-        DrawMappedRuns(mat, original.RunLengths, plan, new Scalar(255, 0, 0));
-
-        // 安全裁剪绘制腐蚀后区域（绿色填充）
-        DrawMappedRuns(mat, eroded.RunLengths, plan, new Scalar(0, 255, 0));
-
-        Cv2.PutText(mat, $"Original Area: {original.Area}", new Point(10, 30),
-            HersheyFonts.HersheySimplex, 0.6, new Scalar(255, 0, 0), 2);
-        Cv2.PutText(mat, $"Eroded Area: {eroded.Area}", new Point(10, 60),
-            HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
-        if (plan.IsScaled)
+        try
         {
-            Cv2.PutText(mat, $"Scaled: {plan.Scale:F4}", new Point(10, 90),
-                HersheyFonts.HersheySimplex, 0.5, new Scalar(200, 200, 200), 1);
-        }
+            // 安全裁剪绘制原始区域（蓝色）
+            DrawMappedRuns(mat, original.RunLengths, plan, new Scalar(255, 0, 0));
 
-        return mat;
+            // 安全裁剪绘制腐蚀后区域（绿色填充）
+            DrawMappedRuns(mat, eroded.RunLengths, plan, new Scalar(0, 255, 0));
+
+            Cv2.PutText(mat, $"Original Area: {original.Area}", new Point(10, 30),
+                HersheyFonts.HersheySimplex, 0.6, new Scalar(255, 0, 0), 2);
+            Cv2.PutText(mat, $"Eroded Area: {eroded.Area}", new Point(10, 60),
+                HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
+            if (plan.IsScaled)
+            {
+                Cv2.PutText(mat, $"Scaled: {plan.Scale:F4}", new Point(10, 90),
+                    HersheyFonts.HersheySimplex, 0.5, new Scalar(200, 200, 200), 1);
+            }
+
+            return mat;
+        }
+        catch
+        {
+            mat.Dispose();
+            throw;
+        }
     }
 
     private static void DrawMappedRuns(Mat canvas, IReadOnlyList<RunLength> runs, RegionErosionCanvasPlan plan, Scalar color)
