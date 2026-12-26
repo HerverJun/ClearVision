@@ -4,9 +4,11 @@
 
 using System.Net;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using ClearVision.Product.Desktop.Configuration;
 using ClearVision.Product.Desktop.Handlers;
+using ClearVision.Product.Desktop.WindowChrome;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -49,7 +51,9 @@ public sealed class WebView2Host : IAsyncDisposable
         bool projectPageCapabilityEnabled = false,
         bool resultsReviewCapabilityEnabled = false,
         bool circleSearchV2ToolEnabled = true,
-        bool nPointCalibrationWorkbenchEnabled = true)
+        bool nPointCalibrationWorkbenchEnabled = true,
+        bool supportsNativeDragRegion = false,
+        bool isDebugBuild = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(apiBaseUrl);
         ArgumentException.ThrowIfNullOrWhiteSpace(cssVersion);
@@ -59,6 +63,12 @@ public sealed class WebView2Host : IAsyncDisposable
             nodePreviewInspectorEnabled,
             apiBaseUrl,
             hostKind = "desktop-webview2",
+            desktopChrome = new
+            {
+                enabled = true,
+                supportsNativeDragRegion,
+                isDebug = isDebugBuild
+            },
             featureFlags = new Dictionary<string, bool>
             {
                 ["Studio:NodePreviewInspectorEnabled"] = nodePreviewInspectorEnabled,
@@ -84,8 +94,19 @@ public sealed class WebView2Host : IAsyncDisposable
                         ? startup.featureFlags
                         : {})
                 });
+                const desktopChrome = Object.freeze({
+                    ...(startup.desktopChrome && typeof startup.desktopChrome === 'object'
+                        ? startup.desktopChrome
+                        : {})
+                });
                 Object.defineProperty(startup, 'featureFlags', {
                     value: featureFlags,
+                    writable: false,
+                    configurable: false,
+                    enumerable: true
+                });
+                Object.defineProperty(startup, 'desktopChrome', {
+                    value: desktopChrome,
                     writable: false,
                     configurable: false,
                     enumerable: true
@@ -120,6 +141,58 @@ public sealed class WebView2Host : IAsyncDisposable
     /// 获取 CoreWebView2 实例（初始化后可用）。
     /// </summary>
     public CoreWebView2? CoreWebView2 => _webView.CoreWebView2;
+
+    /// <summary>
+    /// 当前 WebView2 Runtime 是否成功启用了原生 CSS app-region: drag 非客户区支持。
+    /// </summary>
+    public bool SupportsNativeDragRegion { get; private set; }
+
+    /// <summary>
+    /// 同步 WebView2 控件的默认背景色，避免冷启动及主题切换瞬间闪白。
+    /// </summary>
+    internal void ApplyThemePalette(DesktopWindowPalette palette)
+    {
+        ArgumentNullException.ThrowIfNull(palette);
+        if (_isDisposed || _webView.IsDisposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _webView.DefaultBackgroundColor = palette.WindowBackColor;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[WebView2Host] 设置默认背景色失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 向前端推送原始窗口状态 JSON 消息（需在 UI 线程安全投递）。
+    /// </summary>
+    internal void PostRawWebMessageJson(string json)
+    {
+        if (_isDisposed || !_isInitialized || _webView.IsDisposed || _webView.CoreWebView2 is null)
+        {
+            return;
+        }
+
+        if (_webView.InvokeRequired)
+        {
+            _webView.BeginInvoke(() =>
+            {
+                if (!_isDisposed && !_webView.IsDisposed && _webView.CoreWebView2 is not null)
+                {
+                    _webView.CoreWebView2.PostWebMessageAsJson(json);
+                }
+            });
+        }
+        else
+        {
+            _webView.CoreWebView2.PostWebMessageAsJson(json);
+        }
+    }
 
     /// <summary>
     /// 创建 WebView2 宿主实例。
@@ -213,6 +286,18 @@ public sealed class WebView2Host : IAsyncDisposable
         settings.IsStatusBarEnabled = false;
         settings.IsZoomControlEnabled = false;
 
+        // 启用 WebView2 原生非客户区支持（CSS app-region: drag/no-drag），旧版 Runtime 优雅降级
+        try
+        {
+            settings.IsNonClientRegionSupportEnabled = true;
+            SupportsNativeDragRegion = true;
+        }
+        catch (Exception ex) when (ex is NotImplementedException or COMException or MissingMethodException)
+        {
+            SupportsNativeDragRegion = false;
+            System.Diagnostics.Debug.WriteLine($"[WebView2Host] 当前 Runtime 不支持 IsNonClientRegionSupportEnabled，将自动回退原生拖拽桥: {ex.Message}");
+        }
+
         // 启用本地文件访问（允许ES6模块加载）
         core.SetVirtualHostNameToFolderMapping(
             "app.local",
@@ -228,6 +313,11 @@ public sealed class WebView2Host : IAsyncDisposable
         var apiPort = Program.GetWebPort();
         var apiBaseUrl = $"http://localhost:{apiPort}/api";
         var cssVersion = GenerateCssVersion();
+#if DEBUG
+        const bool isDebugBuild = true;
+#else
+        const bool isDebugBuild = false;
+#endif
         var initScript = BuildStartupInjectionScript(
             apiBaseUrl,
             cssVersion,
@@ -238,7 +328,9 @@ public sealed class WebView2Host : IAsyncDisposable
             _studioOptions.ProjectPageCapabilityEnabled,
             _studioOptions.ResultsReviewCapabilityEnabled,
             _studioOptions.CircleSearchV2ToolEnabled,
-            _studioOptions.NPointCalibrationWorkbenchEnabled);
+            _studioOptions.NPointCalibrationWorkbenchEnabled,
+            SupportsNativeDragRegion,
+            isDebugBuild);
         await core.AddScriptToExecuteOnDocumentCreatedAsync(initScript);
         System.Diagnostics.Debug.WriteLine($"[WebView2Host] 已注入 API 配置脚本: {apiBaseUrl}");
         System.Diagnostics.Debug.WriteLine($"[WebView2Host] CSS版本号: {cssVersion}");

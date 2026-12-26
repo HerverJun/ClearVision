@@ -338,7 +338,12 @@ public enum OperatorType
 
     InverseFFT1D = 253,
 
-    PhaseClosure = 254
+    PhaseClosure = 254,
+
+    // Unsupervised Learning & Statistical Template Inspection
+    VariationModel = 255,
+
+    ColorAnomaly = 256
 }
 
 public enum OperatorExecutionStatus

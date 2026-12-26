@@ -1,32 +1,32 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-26 00:07:07 +08:00`
-> 算子总数 / Total Operators: **157**
+> 生成时间 / Generated At: `2026-12-26 12:56:35 +08:00`
+> 算子总数 / Total Operators: **159**
 
 ## 分类统计 / Category Summary
 | 分类 ID | 分类 (Category) | 数量 (Count) | 占比 (Ratio) |
 |------|------|------:|------:|
 | `Acquisition` | 采集 | 1 | 0.6% |
-| `ImagePreprocessing` | 图像预处理 | 28 | 17.8% |
-| `SegmentationAndRegion` | 分割与区域 | 17 | 10.8% |
-| `FeatureExtraction` | 特征提取 | 13 | 8.3% |
-| `MatchingAndLocalization` | 匹配与定位 | 17 | 10.8% |
-| `DefectDetection` | 缺陷检测 | 4 | 2.5% |
-| `Measurement` | 测量 | 17 | 10.8% |
-| `CalibrationAndCoordinates` | 标定与坐标 | 12 | 7.6% |
+| `ImagePreprocessing` | 图像预处理 | 28 | 17.6% |
+| `SegmentationAndRegion` | 分割与区域 | 17 | 10.7% |
+| `FeatureExtraction` | 特征提取 | 13 | 8.2% |
+| `MatchingAndLocalization` | 匹配与定位 | 17 | 10.7% |
+| `DefectDetection` | 缺陷检测 | 6 | 3.8% |
+| `Measurement` | 测量 | 17 | 10.7% |
+| `CalibrationAndCoordinates` | 标定与坐标 | 12 | 7.5% |
 | `AiInference` | AI推理 | 4 | 2.5% |
 | `PointCloud3D` | 3D点云 | 6 | 3.8% |
-| `DataProcessing` | 数据处理 | 18 | 11.5% |
-| `FlowControl` | 流程控制 | 8 | 5.1% |
-| `Communication` | 通信 | 7 | 4.5% |
-| `OutputAndAuxiliary` | 输出与辅助 | 5 | 3.2% |
+| `DataProcessing` | 数据处理 | 18 | 11.3% |
+| `FlowControl` | 流程控制 | 8 | 5.0% |
+| `Communication` | 通信 | 7 | 4.4% |
+| `OutputAndAuxiliary` | 输出与辅助 | 5 | 3.1% |
 
 ## 四轴质量状态 / Four-Axis Quality State
 > 四个轴必须独立解释；生命周期、测试数量或历史 A/B 分数均不能代表整体成熟度。合成或公开数据证据不会自动提升 ProductionReadiness 或 FieldValidation。
-- Execution: Implemented=157
-- AlgorithmQuality: PublicDatasetEvidence=1, SyntheticBenchmarkEvidence=3, Unknown=153
-- ProductionReadiness: CompatibilityOnly=1, Experimental=5, Reference=1, Unknown=150
-- FieldValidation: NotValidated=157
+- Execution: Implemented=159
+- AlgorithmQuality: PublicDatasetEvidence=1, SyntheticBenchmarkEvidence=3, Unknown=155
+- ProductionReadiness: CompatibilityOnly=1, Experimental=5, Reference=1, Unknown=152
+- FieldValidation: NotValidated=159
 
 ## 分类索引 / Grouped Index
 
@@ -126,13 +126,15 @@
 | `OperatorType.ShapeMatching` | 旋转尺度模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 16 | `1.4.0` | 金字塔旋转尺度灰度与稀疏梯度形状匹配 | [ShapeMatching](./ShapeMatching.md) |
 | `OperatorType.TemplateMatching` | 模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 13 | 20 | `1.4.0` | 多域模板匹配与归一化梯度向量匹配（NGVC） | [TemplateMatching](./TemplateMatching.md) |
 
-### 缺陷检测 / `DefectDetection` (4)
+### 缺陷检测 / `DefectDetection` (6)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
+| `OperatorType.ColorAnomaly` | 颜色分布异常检测 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 8 | 4 | `1.0.0` | CIE Lab 6 维色彩与局部纹理多元高斯马氏距离无监督异常检测 | [ColorAnomaly](./ColorAnomaly.md) |
 | `OperatorType.DetectionSequenceJudge` | 检测顺序判定 | `Implemented` | `Unknown` | `Experimental` | `NotValidated` | 4 | 13 | 13 | `1.0.2` | 多目标空间排序、槽位分配与标签序列判定 | [DetectionSequenceJudge](./DetectionSequenceJudge.md) |
 | `OperatorType.DualModalVoting` | 双模态投票 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 6 | `1.1.0` | 深度学习与传统视觉双模态决策融合 | [DualModalVoting](./DualModalVoting.md) |
 | `OperatorType.EdgePairDefect` | 边缘间距缺陷检测 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 4 | 7 | `1.1.0` | 双边法向剖面边缘间距凹凸缺陷检测 | [EdgePairDefect](./EdgePairDefect.md) |
 | `OperatorType.SurfaceDefectDetection` | 表面缺陷检测 | `Implemented` | `Unknown` | `Experimental` | `NotValidated` | 2 | 8 | 24 | `2.0.1` | 多模式传统表面缺陷响应增强与连通域精筛 | [SurfaceDefectDetection](./SurfaceDefectDetection.md) |
+| `OperatorType.VariationModel` | 统计黄金模板比对 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 8 | 8 | `1.0.0` | 统计黄金模板（Variation Model）逐像素自适应容差比对 | [VariationModel](./VariationModel.md) |
 
 ### 测量 / `Measurement` (17)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
@@ -174,7 +176,7 @@
 ### AI推理 / `AiInference` (4)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
-| `OperatorType.AnomalyDetection` | 异常检测 | `Implemented` | `PublicDatasetEvidence` | `Experimental` | `NotValidated` | 2 | 8 | 17 | `1.3.0` | 简化版 PatchCore 局部特征记忆库无监督异常检测 | [AnomalyDetection](./AnomalyDetection.md) |
+| `OperatorType.AnomalyDetection` | 异常检测 | `Implemented` | `PublicDatasetEvidence` | `Experimental` | `NotValidated` | 2 | 8 | 17 | `1.4.0` | 简化版 PatchCore 局部特征记忆库无监督异常检测 | [AnomalyDetection](./AnomalyDetection.md) |
 | `OperatorType.DeepLearning` | 深度学习 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 31 | 27 | `1.2.0` | 统一多任务 ONNX 深度学习推理引擎（YOLO 目标检测 / 图像分类 / 语义分割） | [DeepLearning](./DeepLearning.md) |
 | `OperatorType.OcrRecognition` | OCR 识别 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 0 | `1.1.0` | 基于 PaddleOCR 引擎的光学字符检测与文本识别 | [OcrRecognition](./OcrRecognition.md) |
 | `OperatorType.SemanticSegmentation` | 语义分割 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 12 | 12 | `1.1.0` | ONNX 像素级多类别语义分割推理 | [SemanticSegmentation](./SemanticSegmentation.md) |

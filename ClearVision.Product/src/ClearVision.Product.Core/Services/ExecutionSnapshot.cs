@@ -73,6 +73,8 @@ public static class ExecutionSideEffectCatalog
         OperatorType.DeepLearning,
         OperatorType.SemanticSegmentation,
         OperatorType.AnomalyDetection,
+        OperatorType.VariationModel,
+        OperatorType.ColorAnomaly,
         OperatorType.CalibrationLoader,
         OperatorType.CameraCalibration,
         OperatorType.FisheyeCalibration,

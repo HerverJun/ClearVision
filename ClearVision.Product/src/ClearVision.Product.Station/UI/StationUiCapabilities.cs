@@ -107,6 +107,8 @@ public static class StationUiCapabilityResolver
     [
         OperatorType.DeepLearning,
         OperatorType.AnomalyDetection,
+        OperatorType.VariationModel,
+        OperatorType.ColorAnomaly,
         OperatorType.OcrRecognition
     ];
 
@@ -116,6 +118,8 @@ public static class StationUiCapabilityResolver
         OperatorType.CodeRecognition,
         OperatorType.DeepLearning,
         OperatorType.AnomalyDetection,
+        OperatorType.VariationModel,
+        OperatorType.ColorAnomaly,
         OperatorType.Measurement,
         OperatorType.CircleMeasurement,
         OperatorType.LineMeasurement,

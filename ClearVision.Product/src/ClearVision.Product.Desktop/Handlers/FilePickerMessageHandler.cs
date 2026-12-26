@@ -91,6 +91,28 @@ internal sealed class FilePickerMessageHandler
         {
             try
             {
+                if (command.PickFolder)
+                {
+                    using var folderDialog = new System.Windows.Forms.FolderBrowserDialog
+                    {
+                        Description = "选择样本图像文件夹",
+                        UseDescriptionForTitle = true,
+                        ShowNewFolderButton = false
+                    };
+
+                    if (folderDialog.ShowDialog() == System.Windows.Forms.DialogResult.OK &&
+                        !string.IsNullOrWhiteSpace(folderDialog.SelectedPath))
+                    {
+                        tcs.SetResult((folderDialog.SelectedPath, [folderDialog.SelectedPath], false));
+                    }
+                    else
+                    {
+                        tcs.SetResult((null, null, true));
+                    }
+
+                    return;
+                }
+
                 using var dialog = new System.Windows.Forms.OpenFileDialog
                 {
                     Filter = command.Filter,

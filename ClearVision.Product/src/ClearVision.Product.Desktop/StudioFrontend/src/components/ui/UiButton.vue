@@ -28,9 +28,9 @@ const classes = computed(() =>
     props.size === 'sm' && 'h-8.5 px-3 text-[13px]',
     props.size === 'md' && 'h-9.5 px-4 text-sm',
     props.variant === 'primary' &&
-      'bg-action text-action-fg hover:bg-action-hover border border-action/90 shadow-xs disabled:bg-surface-2 disabled:border-border disabled:text-fg-subtle disabled:shadow-none',
+      'cv-btn-primary-craft bg-action text-action-fg hover:bg-action-hover border border-action/90 disabled:bg-surface-2 disabled:border-border disabled:text-fg-subtle',
     props.variant === 'secondary' &&
-      'bg-surface text-fg hover:bg-surface-2 hover:border-border-strong border border-border disabled:opacity-45',
+      'cv-btn-secondary-craft bg-surface text-fg hover:bg-surface-2 hover:border-border-strong border border-border disabled:opacity-45',
     props.variant === 'ghost' &&
       'bg-transparent text-fg-muted hover:text-fg hover:bg-surface-2 border border-transparent disabled:opacity-45',
     props.variant === 'danger' &&

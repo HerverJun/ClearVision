@@ -28,4 +28,9 @@ public class PickFileCommand : CommandBase
     /// 是否允许一次选择多个文件（默认 false，兼容单文件参数选择器）
     /// </summary>
     public bool Multiselect { get; set; } = false;
+
+    /// <summary>
+    /// 是否弹出文件夹选择对话框（默认 false；为 true 时返回所选目录路径）
+    /// </summary>
+    public bool PickFolder { get; set; } = false;
 }

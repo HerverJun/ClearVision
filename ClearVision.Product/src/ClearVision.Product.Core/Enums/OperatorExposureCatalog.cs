@@ -186,7 +186,9 @@ public static class OperatorExposureCatalog
         Public(OperatorType.FFT1D),
         Public(OperatorType.FrequencyFilter),
         Public(OperatorType.InverseFFT1D),
-        Public(OperatorType.PhaseClosure)
+        Public(OperatorType.PhaseClosure),
+        Public(OperatorType.VariationModel),
+        Public(OperatorType.ColorAnomaly)
     ];
 
     private static readonly IReadOnlyDictionary<OperatorType, OperatorExposureEntry> ByType;

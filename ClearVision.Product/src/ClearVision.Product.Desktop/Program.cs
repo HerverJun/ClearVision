@@ -15,6 +15,7 @@ using ClearVision.Product.Desktop.Station;
 using ClearVision.Product.Desktop.Triggers;
 using ClearVision.Product.Infrastructure.AI;
 using ClearVision.Product.Infrastructure.AI.AgentV2;
+using ClearVision.Product.Infrastructure.AI.Unsupervised;
 using ClearVision.Product.Infrastructure.Logging;
 using ClearVision.Product.Infrastructure.Metrics;
 using ClearVision.Product.Infrastructure.Services;
@@ -111,7 +112,7 @@ static class Program
 
             System.Windows.Forms.Application.EnableVisualStyles();
             System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
-            System.Windows.Forms.Application.SetHighDpiMode(HighDpiMode.SystemAware);
+            System.Windows.Forms.Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 
             if (_host == null)
             {
@@ -297,6 +298,8 @@ static class Program
 
         builder.Services.AddAiFlowGeneration(builder.Configuration);
         builder.Services.AddSingleton<AgentV2SessionManager>();
+        builder.Services.AddSingleton<UnsupervisedModelStore>();
+        builder.Services.AddSingleton<UnsupervisedTrainingService>();
         builder.Services.AddVisionServices(builder.Configuration);
         builder.Services.AddSingleton<AutoTuneExecutionGate>();
         builder.Services.AddOpenTelemetry()
@@ -388,6 +391,7 @@ static class Program
         app.MapSettingsEndpoints();
         app.MapTemplateMaintenanceEndpoints();
         app.MapVisionAgentV2Endpoints();
+        app.MapUnsupervisedModelEndpoints();
         app.MapCommunicationProfileEndpoints();
         app.MapStationCommunicationEndpoints();
         app.MapStationEndpoints();

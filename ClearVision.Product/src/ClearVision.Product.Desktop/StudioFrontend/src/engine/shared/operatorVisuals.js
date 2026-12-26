@@ -57,6 +57,8 @@ ai|DeepLearning
 align-point|PointAlignment
 angle-measure|AngleMeasurement
 anomaly-detection|AnomalyDetection
+variation-model|VariationModel
+color-anomaly|ColorAnomaly
 arc-caliper|ArcCaliper
 barcode|CodeRecognition
 blend|ImageBlend
@@ -202,6 +204,8 @@ Aggregator|M4 6h4v4H4V6zm0 8h4v4H4v-4zm12-4h4v4h-4v-4z M8 8h4v2H8V8zm0 8h4v-2H8v
 AkazeFeatureMatch|M4 8c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm16 4c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6-8c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM8 16c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z M5.5 9.5l7-4M6 11l8 3 M15.5 7l3.5 5.5 M9 16.5l8-4
 AngleMeasurement|M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8 0-4.41 3.59-8 8-8s8 3.59 8 8-3.59 8-8 8zm-4.7-5.3l5.7-2.4 2.4-5.7-5.7 2.4-2.4 5.7zM14 11c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zM2 22h20v-2H2v2z
 AnomalyDetection|M12 2L1 21h22L12 2zm0 4.5L18.53 19H5.47L12 6.5zm-1 4v4h2v-4h-2zm0 6h2v2h-2v-2z
+VariationModel|M4 4h7v7H4V4zm9 0h7v7h-7V4zM4 13h7v7H4v-7zm9 4h7v3h-7v-3zm0-4h7v2h-7v-2z
+ColorAnomaly|M12 3a9 9 0 1 0 0 18 2.5 2.5 0 0 0 2.5-2.5c0-.6-.2-1.2-.6-1.6-.4-.4-.6-1-.6-1.6a2 2 0 0 1 2-2h2.2A5.5 5.5 0 0 0 12 3zm-4 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm2.5-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z
 ArcCaliper|M4 18h2v-4h4v-2H6V8H4v10zm14-10h-2v4h-4v2h4v4h2V8z M6 18a6 6 0 0 1 12 0h-2a4 4 0 0 0-8 0H6z
 ArrayIndexer|M4 4h4v2H6v12h2v2H4V4zm16 0h-4v2h2v12h-2v2h4V4z M10 10h4v4h-4v-4z
 BilateralFilter|M3 7v10h18V7H3zm2 2h5v6H5V9zm7 0h5v6h-5V9z M19 9h-5v6h5v-6z

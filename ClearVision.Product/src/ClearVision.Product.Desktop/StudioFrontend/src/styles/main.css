@@ -6,12 +6,16 @@
 
 @theme inline {
   --color-bg: var(--cv-bg);
+  --color-chrome: var(--cv-chrome);
+  --color-chrome-border: var(--cv-chrome-border);
   --color-surface: var(--cv-surface);
   --color-toolbar: var(--cv-toolbar);
   --color-surface-2: var(--cv-surface-2);
   --color-surface-hover: var(--cv-surface-hover);
   --color-border: var(--cv-border);
   --color-border-strong: var(--cv-border-strong);
+  --color-window-close-hover: var(--cv-window-close-hover);
+  --color-window-close-active: var(--cv-window-close-active);
 
   --color-fg: var(--cv-fg);
   --color-fg-muted: var(--cv-fg-muted);
@@ -113,9 +117,127 @@
   box-shadow: var(--cv-shadow-float);
 }
 
+/* GPU-accelerated precision optical surfaces (zero idle overhead, zero bitmap memory) */
+.cv-panel-surface {
+  box-shadow: var(--cv-shadow-card);
+}
+
+.cv-glass-popover {
+  background-color: color-mix(in srgb, var(--cv-surface) 94%, transparent);
+  backdrop-filter: blur(20px) saturate(1.2);
+  -webkit-backdrop-filter: blur(20px) saturate(1.2);
+  box-shadow: var(--cv-shadow-float);
+}
+
+:root[data-theme="dark"] .cv-glass-popover,
+.dark .cv-glass-popover {
+  background-color: color-mix(in srgb, var(--cv-surface) 93%, transparent);
+  backdrop-filter: blur(20px) saturate(1.22);
+  -webkit-backdrop-filter: blur(20px) saturate(1.22);
+}
+
+.cv-btn-primary-craft {
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--cv-action) 94%, white 6%),
+    color-mix(in srgb, var(--cv-action) 94%, black 6%)
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(15, 23, 42, 0.16);
+}
+
+.cv-btn-primary-craft:hover:not(:disabled) {
+  background-image: linear-gradient(
+    to bottom,
+    var(--cv-action-hover),
+    color-mix(in srgb, var(--cv-action-hover) 92%, black 8%)
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 3px 10px -2px color-mix(in srgb, var(--cv-action) 42%, transparent);
+}
+
+.cv-btn-primary-craft:disabled {
+  background-image: none;
+  box-shadow: none;
+}
+
+.cv-btn-secondary-craft {
+  box-shadow: var(--cv-specular-top), 0 1px 1.5px rgba(15, 23, 42, 0.04);
+}
+
+:root[data-theme="dark"] .cv-btn-secondary-craft,
+.dark .cv-btn-secondary-craft {
+  box-shadow: var(--cv-specular-top), 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
 .cv-flow-canvas-surface {
   background-color: var(--flow-canvas-background);
+  background-image:
+    radial-gradient(ellipse 85% 58% at 50% 0%, rgba(71, 115, 143, 0.055), transparent 68%),
+    radial-gradient(ellipse 100% 100% at 50% 50%, transparent 56%, rgba(15, 23, 42, 0.038) 100%);
   border-color: var(--flow-canvas-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+:root[data-theme="dark"] .cv-flow-canvas-surface,
+.dark .cv-flow-canvas-surface {
+  background-image:
+    radial-gradient(ellipse 80% 56% at 50% 0%, rgba(117, 164, 191, 0.07), transparent 66%),
+    radial-gradient(ellipse 100% 100% at 50% 50%, transparent 52%, rgba(0, 0, 0, 0.30) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+/* Desktop WebView2 native titlebar non-client region helpers (Chromium app-region inheritance safe) */
+.cv-window-drag {
+  app-region: drag;
+  -webkit-app-region: drag;
+}
+
+.cv-window-no-drag,
+.cv-window-drag button,
+.cv-window-drag a,
+.cv-window-drag input,
+.cv-window-drag select,
+.cv-window-drag textarea,
+.cv-window-drag [role="button"],
+.cv-window-drag [role="menuitem"] {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+
+/* Auto-collapse secondary workspace toolbar when no route actions are teleported */
+.cv-context-toolbar:not(:has(#studio-topbar-actions > *)) {
+  display: none;
+}
+
+/* Precision desktop splitter track (quiet at rest, crisp accent feedback on hover/drag) */
+.cv-splitter-handle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: col-resize;
+}
+
+.cv-splitter-handle::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background-color var(--cv-dur-fast) ease, width var(--cv-dur-fast) ease;
+}
+
+.cv-splitter-handle:hover::before,
+.cv-splitter-handle[data-resize-handle-state="drag"]::before {
+  width: 2px;
+  background: color-mix(in srgb, var(--cv-action) 60%, transparent);
+}
+
+.cv-splitter-handle[data-resize-handle-state="drag"]::before {
+  background: var(--cv-action);
 }
 
 /* Hide native Edge / WebView2 reveal & clear buttons when custom password toggle is rendered */
@@ -664,11 +786,12 @@
   opacity: 0.25;
 }
 .cv-vf-minimap.vue-flow__minimap {
-  background-color: color-mix(in srgb, var(--cv-surface) 94%, transparent) !important;
+  background-color: color-mix(in srgb, var(--cv-surface) 90%, transparent) !important;
   border: 1px solid var(--cv-border);
   border-radius: 10px;
   box-shadow: var(--cv-shadow-float);
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(14px) saturate(1.18);
+  -webkit-backdrop-filter: blur(14px) saturate(1.18);
   overflow: hidden;
   width: 180px;
   height: 118px;

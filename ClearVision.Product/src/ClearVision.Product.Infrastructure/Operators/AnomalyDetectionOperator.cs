@@ -17,7 +17,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     LifecycleNote = "简化 PatchCore 风格实现，部署前必须使用现场数据验证特征库、阈值和稳定性。",
     IconName = "anomaly-detection",
     Keywords = new[] { "anomaly", "patchcore", "feature bank", "异常检测" },
-    Version = "1.3.0",
+    Version = "1.4.0",
     Tags = new[] { "experimental", "industrial-remediation", "anomaly-detection" }
 )]
 [OperatorImageContractProvider(typeof(AnomalyDetectionImageContractProvider))]
@@ -39,21 +39,29 @@ namespace ClearVision.Product.Infrastructure.Operators;
     DisabledWhenAll = new[] { "ModelId:empty", "EmbeddingModelId:empty" },
     ResourceKind = OperatorResourceKind.ModelCatalog, ReasonCode = "ANOMALY_CATALOG_REQUIRES_RESOURCE_ID")]
 [OperatorParameterRule("EmbeddingModelPath", RequiredPolicy = OperatorParameterRequiredPolicy.Required,
-    RequiredWhenAll = new[] { "Mode==train", "FeatureExtractorId==onnx_embedding" },
+    RequiredWhenAll = new[] { "Mode==train" },
+    RequiredWhenAny = new[] { "FeatureExtractorId==onnx_embedding", "FeatureExtractorId==onnx_feature_map" },
     AtLeastOneGroup = "anomaly-training-embedding-model-source", MutuallyExclusiveGroup = "anomaly-training-embedding-model-source",
-    DisabledWhenAll = new[] { "FeatureExtractorId!=onnx_embedding" }, HiddenWhenAll = new[] { "FeatureExtractorId!=onnx_embedding" },
-    IgnoredWhenAll = new[] { "FeatureExtractorId!=onnx_embedding" }, ResourceKind = OperatorResourceKind.ModelResource,
+    DisabledWhenAll = new[] { "FeatureExtractorId!=onnx_embedding", "FeatureExtractorId!=onnx_feature_map" },
+    HiddenWhenAll = new[] { "FeatureExtractorId!=onnx_embedding", "FeatureExtractorId!=onnx_feature_map" },
+    IgnoredWhenAll = new[] { "FeatureExtractorId!=onnx_embedding", "FeatureExtractorId!=onnx_feature_map" },
+    ResourceKind = OperatorResourceKind.ModelResource,
     ReasonCode = "ANOMALY_TRAINING_EMBEDDING_MODEL_REQUIRED")]
 [OperatorParameterRule("EmbeddingModelId", RequiredPolicy = OperatorParameterRequiredPolicy.Required,
-    RequiredWhenAll = new[] { "Mode==train", "FeatureExtractorId==onnx_embedding" },
+    RequiredWhenAll = new[] { "Mode==train" },
+    RequiredWhenAny = new[] { "FeatureExtractorId==onnx_embedding", "FeatureExtractorId==onnx_feature_map" },
     AtLeastOneGroup = "anomaly-training-embedding-model-source", MutuallyExclusiveGroup = "anomaly-training-embedding-model-source",
-    DisabledWhenAll = new[] { "FeatureExtractorId!=onnx_embedding" }, HiddenWhenAll = new[] { "FeatureExtractorId!=onnx_embedding" },
-    IgnoredWhenAll = new[] { "FeatureExtractorId!=onnx_embedding" }, ResourceKind = OperatorResourceKind.ModelResource,
+    DisabledWhenAll = new[] { "FeatureExtractorId!=onnx_embedding", "FeatureExtractorId!=onnx_feature_map" },
+    HiddenWhenAll = new[] { "FeatureExtractorId!=onnx_embedding", "FeatureExtractorId!=onnx_feature_map" },
+    IgnoredWhenAll = new[] { "FeatureExtractorId!=onnx_embedding", "FeatureExtractorId!=onnx_feature_map" },
+    ResourceKind = OperatorResourceKind.ModelResource,
     ReasonCode = "ANOMALY_TRAINING_EMBEDDING_MODEL_REQUIRED")]
 [OperatorParameterRule("EmbeddingManifestPath", RequiredPolicy = OperatorParameterRequiredPolicy.Required,
-    RequiredWhenAll = new[] { "FeatureExtractorId==onnx_embedding" },
-    DisabledWhenAll = new[] { "FeatureExtractorId!=onnx_embedding" }, HiddenWhenAll = new[] { "FeatureExtractorId!=onnx_embedding" },
-    IgnoredWhenAll = new[] { "FeatureExtractorId!=onnx_embedding" }, ResourceKind = OperatorResourceKind.ModelResource,
+    RequiredWhenAny = new[] { "FeatureExtractorId==onnx_embedding", "FeatureExtractorId==onnx_feature_map" },
+    DisabledWhenAll = new[] { "FeatureExtractorId!=onnx_embedding", "FeatureExtractorId!=onnx_feature_map" },
+    HiddenWhenAll = new[] { "FeatureExtractorId!=onnx_embedding", "FeatureExtractorId!=onnx_feature_map" },
+    IgnoredWhenAll = new[] { "FeatureExtractorId!=onnx_embedding", "FeatureExtractorId!=onnx_feature_map" },
+    ResourceKind = OperatorResourceKind.ModelResource,
     ReasonCode = "ANOMALY_EMBEDDING_MANIFEST_REQUIRED")]
 [AlgorithmInfo(
     Name = "简化版 PatchCore 局部特征记忆库无监督异常检测",
@@ -83,7 +91,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("ModelId", "Model Id", "string", DefaultValue = "", IsRequired = false, Description = "通过模型目录（ModelCatalog）检索特征库资源的标识 ID（推理模式下与 FeatureBankPath 二选一）。")]
 [OperatorParam("ModelCatalogPath", "Model Catalog Path", "file", DefaultValue = "", IsRequired = false, Description = "模型资源目录 JSON 清单文件路径；当通过 ModelId 或 EmbeddingModelId 解析资源时用于定位自定义目录。")]
 [OperatorParam("Backbone", "Backbone", "string", DefaultValue = "simple_patchcore", IsRequired = false, Description = "异常检测算法骨干标识，当前仅支持 simple_patchcore（兼容别名 patchcore）。")]
-[OperatorParam("FeatureExtractorId", "Feature Extractor Id", "string", DefaultValue = "lab_gradient_stats", IsRequired = false, Description = "图块特征提取器类型：lab_gradient_stats 使用免模型 Lab 色彩与梯度统计；onnx_embedding 使用外部 ONNX 深度特征模型。")]
+[OperatorParam("FeatureExtractorId", "Feature Extractor Id", "string", DefaultValue = "lab_gradient_stats", IsRequired = false, Description = "图块特征提取器类型：lab_gradient_stats 使用免模型 Lab 色彩与梯度统计；onnx_embedding 逐块提取 ONNX 深度向量；onnx_feature_map 整图一次前向输出多尺度空间特征图。")]
 [OperatorParam("EmbeddingModelId", "Embedding Model Id", "string", DefaultValue = "", IsRequired = false, Description = "当 FeatureExtractorId 为 onnx_embedding 时，从模型目录检索深度特征提取 ONNX 模型的标识 ID。")]
 [OperatorParam("EmbeddingModelPath", "Embedding Model Path", "file", DefaultValue = "", IsRequired = false, Description = "当 FeatureExtractorId 为 onnx_embedding 时，直接指定的深度特征提取 ONNX 模型本地文件路径。")]
 [OperatorParam("EmbeddingManifestPath", "Embedding Manifest Path", "file", DefaultValue = "", IsRequired = false, Description = "ONNX 嵌入模型的伴随清单文件路径，用于严格校验模型 SHA-256 哈希与图像归一化预处理指纹一致性。")]
@@ -202,9 +210,12 @@ public sealed class AnomalyDetectionOperator : OperatorBase
                     {
                         return OperatorExecutionOutput.Failure($"Embedding manifest validation failed: {ex.Message}");
                     }
+                    var normalizedExtractor = string.Equals(options.FeatureExtractorId?.Trim(), AnomalyDetectionCore.FeatureExtractorOnnxFeatureMap, StringComparison.OrdinalIgnoreCase)
+                        ? AnomalyDetectionCore.FeatureExtractorOnnxFeatureMap
+                        : AnomalyDetectionCore.FeatureExtractorOnnxEmbedding;
                     options = CloneOptions(
                         options,
-                        featureExtractorId: AnomalyDetectionCore.FeatureExtractorOnnxEmbedding,
+                        featureExtractorId: normalizedExtractor,
                         embeddingModelId: embeddingTarget.ModelId,
                         embeddingModelPath: embeddingTarget.Path,
                         embeddingManifestPath: embeddingIdentity.ManifestPath,
