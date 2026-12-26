@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-27T02:06:35.4851522+08:00",
-  "generationFingerprint": "463B3F0D28704A971653FFB1DFF756CA08186D43A2D1F9B7DB8DC611AC22D942",
+  "generatedAt": "2026-12-27T02:31:40.7452456+08:00",
+  "generationFingerprint": "651B0493657B1008D1DAC231C1D38F65EF972BFC509054CEA71890C11DDC8100",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -36664,7 +36664,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchCore",
         "type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchImageContractProvider"
       ],
-      "generationFingerprint": "72D78E4FF6FAE634BB02C3DD580BC46A0B29F72C93401250BE495C632FFB63FF",
+      "generationFingerprint": "3E6F8D95622EF7BE03CB8FC7CA5FE846BB8D78C216ED99457277EFFE519B4991",
       "docPath": "docs/算子资料/算子名片/PyramidShapeMatch.md"
     },
     {

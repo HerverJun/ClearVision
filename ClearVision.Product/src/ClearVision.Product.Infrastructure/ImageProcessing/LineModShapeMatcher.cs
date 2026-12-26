@@ -1180,11 +1180,14 @@ public sealed class LineModShapeMatcher : IDisposable
 
     #region 模板序列化
 
+    private const int CurrentTemplateFormatVersion = 2;
+
     /// <summary>
     /// 模板数据契约 (用于JSON序列化)
     /// </summary>
     private class TemplateData
     {
+        public int FormatVersion { get; set; } = 1;
         public int Width { get; set; }
         public int Height { get; set; }
         public int TlX { get; set; }
@@ -1216,6 +1219,7 @@ public sealed class LineModShapeMatcher : IDisposable
 
         var templateDataList = _templates.Select(t => new TemplateData
         {
+            FormatVersion = CurrentTemplateFormatVersion,
             Width = t.Width,
             Height = t.Height,
             TlX = t.TlX,
@@ -1259,6 +1263,10 @@ public sealed class LineModShapeMatcher : IDisposable
 
         if (templateDataList == null)
             throw new InvalidOperationException("无法解析模板文件");
+
+        if (templateDataList.Any(td => td.FormatVersion < CurrentTemplateFormatVersion))
+            throw new InvalidOperationException(
+                $"不支持的旧版模板格式 (v1，缺少几何中心坐标约定；需要 FormatVersion >= {CurrentTemplateFormatVersion})，请重新训练并保存模板。");
 
         lock (_lock)
         {

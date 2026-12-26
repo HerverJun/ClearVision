@@ -254,5 +254,38 @@ public class LineModShapeMatcherTests : IDisposable
         Assert.InRange(Math.Abs(best.Position.Y - expectedCenterY), 0, 10);
     }
 
+    [Fact]
+    public void LoadTemplates_LegacyV1TemplateWithoutFormatVersion_ShouldRejectExplicitlyInsteadOfSilentOffset()
+    {
+        var tempPath = Path.Combine(Path.GetTempPath(), $"linemod_legacy_v1_{Guid.NewGuid():N}.json");
+        try
+        {
+            // Legacy v1 template payload (no formatVersion field, TlX=0/TlY=0 centroid-relative offset)
+            File.WriteAllText(tempPath, """
+                [
+                  {
+                    "width": 81,
+                    "height": 81,
+                    "tlX": 0,
+                    "tlY": 0,
+                    "pyramidLevel": 0,
+                    "angle": 0,
+                    "features": [
+                      { "x": 10, "y": 10, "label": 0, "theta": 0 }
+                    ]
+                  }
+                ]
+                """);
+
+            using var matcher = new LineModShapeMatcher();
+            var ex = Assert.Throws<InvalidOperationException>(() => matcher.LoadTemplates(tempPath));
+            Assert.Contains("FormatVersion", ex.Message);
+        }
+        finally
+        {
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
+    }
+
     #endregion
 }
