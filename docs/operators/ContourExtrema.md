@@ -86,7 +86,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`CEDA48827AC847C7AF4C8D3795118813E28B6EDBF2159B1D999805D53C5C5865`
+- 组合指纹 (Generation Fingerprint)：`034AC5662F685F534B8F766E0A4911083EE7E34C8015C84497FFF3DF0B4FA3E1`
 - `type:ClearVision.Product.Infrastructure.Operators.ContourExtremaCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -124,4 +124,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-18 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

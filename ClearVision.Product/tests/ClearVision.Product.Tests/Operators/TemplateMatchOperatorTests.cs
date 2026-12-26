@@ -483,7 +483,8 @@ public class TemplateMatchOperatorTests
         }
         else
         {
-            rawResponse.Should().BeLessThan(10.0);
+            // OpenCV FFT-based CV_32F SqDiff can produce ~10.0 float32 rounding residual on ARM64 vs x86 (~1e-7 relative to full-scale 1e8).
+            rawResponse.Should().BeLessThan(20.0);
         }
 
         var match = result.OutputData["Matches"]
@@ -1117,5 +1118,78 @@ public class TemplateMatchOperatorTests
         };
         channelConverted.ConvertTo(result, MatType.MakeType(depth, channels), scale);
         return result;
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithZeroThresholdAndFullyMaskedRegion_ShouldNotMatchMaskedArea()
+    {
+        var op = new Operator("template_zero_threshold_masked", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "CCoeffNormed", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.0, "double"));
+
+        using var src = new Mat(120, 120, MatType.CV_8UC3, Scalar.Black);
+        using var template = CreatePatternTemplate();
+        CopyTemplate(src, template, 40, 40);
+        using var emptyMask = new Mat(120, 120, MatType.CV_8UC1, Scalar.Black);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = src.ToBytes(".png"),
+            ["Template"] = template.ToBytes(".png"),
+            ["Mask"] = emptyMask.ToBytes(".png")
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["IsMatch"].Should().Be(false);
+        Convert.ToInt32(result.OutputData["MatchCount"]).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithBinary01SearchMask_ShouldKeepValidRegion()
+    {
+        var op = new Operator("template_binary01_mask", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "CCoeffNormed", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.8, "double"));
+
+        using var src = new Mat(120, 120, MatType.CV_8UC3, Scalar.Black);
+        using var template = CreatePatternTemplate();
+        CopyTemplate(src, template, 40, 40);
+        using var mask01 = new Mat(120, 120, MatType.CV_8UC1, Scalar.All(1));
+
+        using var srcWrapper = new ImageWrapper(src.Clone());
+        using var tplWrapper = new ImageWrapper(template.Clone());
+        using var maskWrapper = new ImageWrapper(mask01.Clone());
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = srcWrapper,
+            ["Template"] = tplWrapper,
+            ["Mask"] = maskWrapper
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["IsMatch"].Should().Be(true);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCCorrMethod_ShouldReturnScoreInUnitRange()
+    {
+        var op = new Operator("template_ccorr_unit", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "CCorr", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.9, "double"));
+
+        using var src = new Mat(120, 120, MatType.CV_8UC3, Scalar.Black);
+        using var template = CreatePatternTemplate();
+        CopyTemplate(src, template, 45, 38);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = src.ToBytes(".png"),
+            ["Template"] = template.ToBytes(".png")
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["IsMatch"].Should().Be(true);
+        Convert.ToDouble(result.OutputData["Score"]).Should().BeInRange(0.9, 1.0 + 1e-6);
     }
 }

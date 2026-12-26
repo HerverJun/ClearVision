@@ -581,7 +581,9 @@ internal static class ParallelLineFindCore
 
         var angleDupLimit = deduplicateDoubleEdges ? Math.Max(1.0, parameters.AngleTolerance * 0.35) : 0.5;
         var normalDupLimit = deduplicateDoubleEdges
-            ? (parameters.MaxDistance <= 8.0 ? Math.Min(1.5, Math.Max(0.5, parameters.MinDistance * 0.45)) : 4.0)
+            ? (parameters.MaxDistance <= 8.0
+                ? Math.Min(1.5, Math.Max(0.5, parameters.MinDistance * 0.45))
+                : Math.Min(4.0, Math.Max(0.5, parameters.MinDistance * 0.45)))
             : Math.Min(0.5, parameters.MinDistance > 0.0 ? parameters.MinDistance * 0.25 : 0.5);
         var overlapDupLimit = deduplicateDoubleEdges ? 0.50 : 0.90;
 
