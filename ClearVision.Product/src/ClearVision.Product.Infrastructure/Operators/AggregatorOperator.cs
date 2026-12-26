@@ -61,17 +61,17 @@ public class AggregatorOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure(modeError));
         }
 
-        var mergedList = new List<object>();
+        var rawValues = new List<object>();
         foreach (var key in AggregatorCore.InputPortNames)
         {
             if (inputs != null && inputs.TryGetValue(key, out var value) && value != null)
             {
-                mergedList.Add(PreserveFlowValue(value));
+                rawValues.Add(value);
             }
         }
 
         var numericValues = new List<double>();
-        foreach (var item in mergedList)
+        foreach (var item in rawValues)
         {
             if (AggregatorCore.TryConvertToFiniteDouble(item, out var parsed, out var isExplicitNonFiniteFloat))
             {
@@ -101,6 +101,13 @@ public class AggregatorOperator : OperatorBase
                 out var statsError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(statsError));
+        }
+
+        // 所有校验与统计均确认成功后才对流转值执行 PreserveFlowValue，避免失败路径泄漏 ImageWrapper 引用计数
+        var mergedList = new List<object>(rawValues.Count);
+        foreach (var item in rawValues)
+        {
+            mergedList.Add(PreserveFlowValue(item));
         }
 
         var output = new Dictionary<string, object>

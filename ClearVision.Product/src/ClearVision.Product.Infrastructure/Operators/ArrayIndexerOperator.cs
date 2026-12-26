@@ -193,6 +193,30 @@ public class ArrayIndexerOperator : OperatorBase
                 .ToList();
         }
 
+        if (itemsObj is System.Text.Json.JsonElement jsonElement &&
+            jsonElement.ValueKind == System.Text.Json.JsonValueKind.Array)
+        {
+            var result = new List<IndexedItem>();
+            var idx = 0;
+            foreach (var elem in jsonElement.EnumerateArray())
+            {
+                object? unwrapped = elem.ValueKind switch
+                {
+                    System.Text.Json.JsonValueKind.String => elem.GetString(),
+                    System.Text.Json.JsonValueKind.True => true,
+                    System.Text.Json.JsonValueKind.False => false,
+                    System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined => null,
+                    System.Text.Json.JsonValueKind.Number when elem.TryGetInt64(out var l) => l,
+                    System.Text.Json.JsonValueKind.Number when elem.TryGetDouble(out var d) => d,
+                    _ => elem.Clone()
+                };
+                result.Add(new IndexedItem(unwrapped!, idx));
+                idx++;
+            }
+
+            return result;
+        }
+
         if (itemsObj is System.Collections.IEnumerable enumerable && itemsObj is not string)
         {
             var result = new List<IndexedItem>();
@@ -253,7 +277,7 @@ public class ArrayIndexerOperator : OperatorBase
     {
         if (item is DetectionResult detection)
         {
-            return detection.Label.Equals(label, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(detection.Label, label, StringComparison.OrdinalIgnoreCase);
         }
 
         return false;

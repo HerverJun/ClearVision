@@ -111,4 +111,21 @@ public class JsonExtractorCoreTests
             CultureInfo.CurrentCulture = previous;
         }
     }
+
+    [Fact]
+    public void TryConvertToOutputType_AnyMode_ShouldUnwrapJsonValuePrimitives()
+    {
+        var root = JsonNode.Parse("""{"s":"ok","i":42,"d":3.5,"b":true}""")!;
+        Assert.True(JsonExtractorCore.TryConvertToOutputType(root["s"], "Any", out var sVal));
+        Assert.Equal("ok", sVal);
+
+        Assert.True(JsonExtractorCore.TryConvertToOutputType(root["i"], "Any", out var iVal));
+        Assert.Equal(42L, iVal);
+
+        Assert.True(JsonExtractorCore.TryConvertToOutputType(root["d"], "Any", out var dVal));
+        Assert.Equal(3.5d, dVal);
+
+        Assert.True(JsonExtractorCore.TryConvertToOutputType(root["b"], "Any", out var bVal));
+        Assert.Equal(true, bVal);
+    }
 }

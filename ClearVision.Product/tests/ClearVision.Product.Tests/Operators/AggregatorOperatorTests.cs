@@ -261,6 +261,22 @@ public class AggregatorOperatorTests
         Assert.NotSame(resultList, mergedList);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_FailurePathWithImageWrapperInput_ShouldNotLeakImageRefCount()
+    {
+        using var wrapper = new ImageWrapper(new OpenCvSharp.Mat(8, 8, OpenCvSharp.MatType.CV_8UC1, OpenCvSharp.Scalar.All(10)));
+        wrapper.AddRef(); // ExecuteWithLifecycleAsync will release one reference on completion
+
+        var result = await _operator.ExecuteAsync(CreateOperator("Merge"), new Dictionary<string, object>
+        {
+            ["Value1"] = wrapper,
+            ["Value2"] = double.NaN
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(1, wrapper.RefCount);
+    }
+
     private static Operator CreateOperator(string mode)
     {
         var op = new Operator("agg", OperatorType.Aggregator, 0, 0);
