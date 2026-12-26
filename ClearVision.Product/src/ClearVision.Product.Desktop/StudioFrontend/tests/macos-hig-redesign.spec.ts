@@ -89,6 +89,12 @@ describe('Direction B macOS Redesign & Classic UI Rollback', () => {
     expect(card.style.getPropertyValue('--cv-py')).toBe('30.0px');
     handleCardPointerLeave({ currentTarget: card } as unknown as PointerEvent);
     expect(card.style.getPropertyValue('--cv-px')).toBe('');
+
+    // Classic mode skips pointer glow completely to avoid needless style recalculations
+    applyUiStyle('classic', { persist: false });
+    handleCardPointerMove({ currentTarget: card, clientX: 80, clientY: 60 } as unknown as PointerEvent);
+    expect(card.style.getPropertyValue('--cv-px')).toBe('');
+    applyUiStyle('macos', { persist: false });
   });
 
   it('renders macOS chrome by default, auto-slims sidebar on workspace, and preserves active route instance on style toggle', async () => {

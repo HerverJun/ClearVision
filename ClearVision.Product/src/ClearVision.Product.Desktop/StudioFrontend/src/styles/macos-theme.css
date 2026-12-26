@@ -129,15 +129,17 @@
   --flow-canvas-grid: rgba(255, 255, 255, 0.12);
 }
 
-/* ---------- macOS Shell: Floating Translucent Sidebar & Unified Toolbar ---------- */
+/* ---------- macOS Shell: Floating Tonal Sidebar & Unified Toolbar ----------
+ * Sidebar and topbar sit in dedicated flex tracks over solid --cv-bg (no scrolling
+ * content passes behind them), so backdrop-filter would add ~260k px of compositor
+ * blur cost with zero visible blur benefit. True backdrop-filter is reserved for
+ * genuine overlays (popovers, modals, command palette, floating composer & pills). */
 :root[data-ui-style="macos"] .cv-mac-sidebar {
   background: linear-gradient(
     180deg,
-    rgba(248, 248, 252, 0.84) 0%,
-    rgba(241, 242, 247, 0.8) 100%
+    rgba(248, 248, 252, 0.94) 0%,
+    rgba(241, 242, 247, 0.92) 100%
   );
-  backdrop-filter: blur(28px) saturate(1.7);
-  -webkit-backdrop-filter: blur(28px) saturate(1.7);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.9),
     inset -0.5px 0 0 rgba(0, 0, 0, 0.055),
@@ -178,18 +180,14 @@
 :root[data-ui-style="macos"] .cv-mac-topbar {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--cv-bg) 92%, transparent) 0%,
-    color-mix(in srgb, var(--cv-bg) 72%, transparent) 100%
+    var(--cv-bg) 0%,
+    color-mix(in srgb, var(--cv-bg) 88%, transparent) 100%
   );
-  backdrop-filter: blur(22px) saturate(1.65);
-  -webkit-backdrop-filter: blur(22px) saturate(1.65);
 }
 
-/* Liquid Glass Floating Pill — Strictly for floating navigation/toolbar chrome */
+/* Liquid Glass Floating Pill — Crisp specular pill over dedicated toolbar track */
 :root[data-ui-style="macos"] .cv-mac-glass-pill {
-  background-color: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(24px) saturate(1.85);
-  -webkit-backdrop-filter: blur(24px) saturate(1.85);
+  background-color: rgba(255, 255, 255, 0.88);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
     0 2px 10px -2px rgba(0, 0, 0, 0.065),
@@ -198,7 +196,7 @@
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-mac-glass-pill,
 :root[data-ui-style="macos"].dark .cv-mac-glass-pill {
-  background-color: rgba(34, 37, 46, 0.72);
+  background-color: rgba(34, 37, 46, 0.9);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.13),
     0 4px 16px -2px rgba(0, 0, 0, 0.42),
@@ -208,8 +206,8 @@
 /* ---------- Surface & Control Upgrades (macOS style only) ---------- */
 :root[data-ui-style="macos"] .cv-glass-popover {
   background-color: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(28px) saturate(1.85);
-  -webkit-backdrop-filter: blur(28px) saturate(1.85);
+  -webkit-backdrop-filter: blur(16px) saturate(1.75);
+  backdrop-filter: blur(16px) saturate(1.75);
   border-color: rgba(0, 0, 0, 0.08);
   box-shadow: var(--cv-shadow-float);
 }
@@ -217,15 +215,15 @@
 :root[data-ui-style="macos"][data-theme="dark"] .cv-glass-popover,
 :root[data-ui-style="macos"].dark .cv-glass-popover {
   background-color: rgba(28, 30, 38, 0.82);
-  backdrop-filter: blur(28px) saturate(1.85);
-  -webkit-backdrop-filter: blur(28px) saturate(1.85);
+  -webkit-backdrop-filter: blur(16px) saturate(1.75);
+  backdrop-filter: blur(16px) saturate(1.75);
   border-color: rgba(255, 255, 255, 0.12);
 }
 
 :root[data-ui-style="macos"] .cv-modal-surface {
   background-color: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(28px) saturate(1.7);
-  -webkit-backdrop-filter: blur(28px) saturate(1.7);
+  -webkit-backdrop-filter: blur(20px) saturate(1.7);
+  backdrop-filter: blur(20px) saturate(1.7);
   border-color: rgba(0, 0, 0, 0.08);
   border-radius: 20px;
   box-shadow: var(--cv-shadow-float);
@@ -393,8 +391,8 @@
 /* AI Liquid Glass Spotlight Composer */
 :root[data-ui-style="macos"] .cv-ai-pill-composer {
   background: rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(28px) saturate(1.9);
-  -webkit-backdrop-filter: blur(28px) saturate(1.9);
+  -webkit-backdrop-filter: blur(16px) saturate(1.75);
+  backdrop-filter: blur(16px) saturate(1.75);
   border: 0.5px solid rgba(0, 0, 0, 0.08);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.96),
@@ -571,7 +569,7 @@
   :root[data-ui-style="macos"] .cv-mac-glass-pill,
   :root[data-ui-style="macos"] .cv-ai-pill-composer {
     background: var(--cv-surface);
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

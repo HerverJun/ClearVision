@@ -4,9 +4,15 @@
  * Scoped cleanly to macOS style while honoring prefers-reduced-motion.
  * ============================================================================ */
 
-@property --cv-ai-glow-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
+@property --cv-px {
+  syntax: "<length-percentage>";
+  initial-value: 50%;
+  inherits: false;
+}
+
+@property --cv-py {
+  syntax: "<length-percentage>";
+  initial-value: 50%;
   inherits: false;
 }
 
@@ -104,7 +110,8 @@ html[data-vt-mode="circle"]::view-transition-new(root) {
 }
 
 @keyframes cv-ai-glow-spin {
-  to { --cv-ai-glow-angle: 360deg; }
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
 }
 
 @keyframes cv-mac-aura-float {
@@ -174,7 +181,7 @@ html[data-vt-mode="circle"]::view-transition-new(root) {
 
 :root[data-ui-style="macos"] .cv-optical-aura,
 :root[data-ui-style="macos"] .cv-ai-hero-aura {
-  animation: cv-mac-aura-float 22s ease-in-out infinite;
+  animation: none;
 }
 
 /* 3. Staggered Entrance Choreography (capped at 240ms so UI always feels instant) */
@@ -230,22 +237,42 @@ html[data-vt-mode="circle"]::view-transition-new(root) {
   );
 }
 
-/* 5. Apple Intelligence Flowing Aura Ring on Active Streaming Composer */
+/* 5. Apple Intelligence Flowing Aura Ring (100% GPU Compositor Transform, Zero Paint/Blur) */
 .cv-ai-composer-shell {
   position: relative;
   border-radius: 26px;
+  transition: box-shadow 320ms var(--cv-mac-ease-fluid, ease-out);
 }
 
-:root[data-ui-style="macos"] .cv-ai-composer-shell::before,
-:root[data-ui-style="macos"] .cv-ai-composer-shell::after {
-  content: "";
+.cv-ai-glow-track {
+  display: none;
+}
+
+:root[data-ui-style="macos"] .cv-ai-glow-track {
+  display: block;
   position: absolute;
   inset: -2px;
   border-radius: 28px;
+  padding: 2px;
+  overflow: hidden;
   pointer-events: none;
   opacity: 0;
+  z-index: 20;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  transition: opacity 280ms var(--cv-mac-ease-fluid);
+}
+
+:root[data-ui-style="macos"] .cv-ai-glow-rotor {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 960px;
+  height: 960px;
+  transform: translate(-50%, -50%) rotate(0deg);
   background: conic-gradient(
-    from var(--cv-ai-glow-angle),
     #007aff,
     #5856d6,
     #af52de,
@@ -253,43 +280,28 @@ html[data-vt-mode="circle"]::view-transition-new(root) {
     #5ac8fa,
     #007aff
   );
-  transition: opacity 320ms var(--cv-mac-ease-fluid);
+  will-change: transform;
 }
 
-:root[data-ui-style="macos"] .cv-ai-composer-shell::before {
-  padding: 2px;
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  z-index: 20;
+:root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"] {
+  box-shadow:
+    0 0 22px -2px rgba(0, 122, 255, 0.28),
+    0 0 38px -6px rgba(175, 82, 222, 0.22);
 }
 
-:root[data-ui-style="macos"] .cv-ai-composer-shell::after {
-  inset: -5px;
-  border-radius: 31px;
-  padding: 6px;
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  filter: blur(14px);
-  z-index: 0;
+:root[data-ui-style="macos"][data-theme="dark"] .cv-ai-composer-shell[data-streaming="true"],
+:root[data-ui-style="macos"].dark .cv-ai-composer-shell[data-streaming="true"] {
+  box-shadow:
+    0 0 26px -2px rgba(10, 132, 255, 0.36),
+    0 0 44px -6px rgba(175, 82, 222, 0.3);
 }
 
-:root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"]::before {
-  opacity: 0.92;
+:root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"] .cv-ai-glow-track {
+  opacity: 0.94;
+}
+
+:root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"] .cv-ai-glow-rotor {
   animation: cv-ai-glow-spin 3.2s linear infinite;
-}
-
-:root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"]::after {
-  opacity: 0.45;
-  animation: cv-ai-glow-spin 3.2s linear infinite;
-}
-
-:root[data-ui-style="macos"][data-theme="dark"] .cv-ai-composer-shell[data-streaming="true"]::after,
-:root[data-ui-style="macos"].dark .cv-ai-composer-shell[data-streaming="true"]::after {
-  opacity: 0.62;
 }
 
 /* 6. Apple Messages Spring Bubbles & AI Stage Transition */
@@ -342,8 +354,7 @@ html[data-vt-mode="circle"]::view-transition-new(root) {
   :root[data-ui-style="macos"] [data-testid="settings-content-guide"] section,
   :root[data-ui-style="macos"] .cv-mac-msg-user,
   :root[data-ui-style="macos"] .cv-mac-msg-assistant,
-  :root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"]::before,
-  :root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"]::after {
+  :root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"] .cv-ai-glow-rotor {
     animation: none !important;
   }
   .cv-ai-stage-enter-active,
