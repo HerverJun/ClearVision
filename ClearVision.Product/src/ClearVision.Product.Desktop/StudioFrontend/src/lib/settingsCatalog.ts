@@ -173,6 +173,7 @@ const TAB_BY_ID = new Map<SettingsTabId, SettingsNavItem>(
 const VALID_COMM_SECTIONS = new Set<CommSectionId>(['plc', 'tcp', 'serial']);
 
 const LEGACY_TAB_ALIASES: Readonly<Record<string, { tab: SettingsTabId; section?: CommSectionId }>> = {
+  cameras: { tab: 'camera' },
   plc: { tab: 'communication', section: 'plc' },
   tcp: { tab: 'communication', section: 'tcp' },
   resources: { tab: 'communication', section: 'serial' },

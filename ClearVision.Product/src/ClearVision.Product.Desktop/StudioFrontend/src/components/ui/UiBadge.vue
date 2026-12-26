@@ -60,7 +60,7 @@ const dotClass = computed(() => {
   <span
     :class="
       cn(
-        'inline-flex items-center gap-1.5 border px-2 py-0.5 text-xs font-medium leading-tight',
+        'cv-badge-chip inline-flex items-center gap-1.5 border px-2 py-0.5 text-xs font-medium leading-tight',
         pill ? 'rounded-full' : 'rounded',
         mono && 'font-mono tabular-nums',
         toneClass,

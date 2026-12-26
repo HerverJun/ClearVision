@@ -110,27 +110,33 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
     class="flex flex-col rounded-lg border border-border bg-surface cv-shadow-card"
     data-testid="camera-parameters-panel"
   >
-    <div class="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-      <div class="flex items-center gap-2 min-w-0">
-        <SlidersHorizontal class="size-3.5 shrink-0 text-action" />
-        <h3 class="truncate text-sm font-semibold text-fg">
+    <div class="flex min-h-[52px] items-center justify-between gap-2 border-b border-[var(--cv-hairline)] px-5 py-3.5">
+      <div class="flex min-w-0 items-center gap-2">
+        <SlidersHorizontal class="size-4 shrink-0 text-action" />
+        <h3 class="truncate text-[14px] font-semibold text-fg">
           参数配置：{{ draft ? draft.displayName : '未选择相机' }}
         </h3>
         <span
           v-if="isDirty"
-          class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg"
+          class="rounded-full border border-transparent bg-warn-soft px-2.5 py-0.5 text-[11.5px] font-medium text-warn-soft-fg"
         >
           有未保存修改
         </span>
       </div>
-      <span v-if="draft" class="font-mono text-xs text-fg-subtle">{{ draft.serialNumber || draft.id }}</span>
+      <span v-if="draft" class="shrink-0 font-mono text-xs text-fg-subtle">{{ draft.serialNumber || draft.id }}</span>
     </div>
 
-    <div v-if="!draft" class="flex flex-1 items-center justify-center px-4 py-12 text-xs text-fg-subtle">
-      请先在上方已绑定相机列表中选择一台相机，再配置曝光、增益与触发输入参数。
+    <div v-if="!draft" class="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+      <span class="mb-2.5 grid size-11 place-items-center rounded-full bg-toolbar text-fg-subtle">
+        <SlidersHorizontal class="size-5" />
+      </span>
+      <p class="text-[13px] font-medium text-fg">尚未选择相机</p>
+      <p class="mt-1 max-w-sm text-xs leading-relaxed text-fg-subtle">
+        请先在上方已绑定相机列表中选择一台相机，再配置曝光、增益与触发输入参数。
+      </p>
     </div>
 
-    <div v-else class="flex flex-col gap-4 p-4">
+    <div v-else class="flex flex-col gap-4 p-5">
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label class="flex flex-col gap-1">
           <span class="text-xs font-medium text-fg-muted">逻辑名称</span>
@@ -141,9 +147,9 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
             class="h-9 rounded-md border border-border bg-toolbar px-2.5 text-[13px] text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
           />
         </label>
-        <div class="flex items-end pb-1">
-          <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-fg">
-            <input v-model="draft.isEnabled" type="checkbox" :disabled="!canEdit" class="accent-action" />
+        <div class="flex items-end pb-1.5">
+          <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-fg select-none">
+            <input v-model="draft.isEnabled" type="checkbox" :disabled="!canEdit" class="cv-mac-switch cv-mac-switch-sm accent-action cursor-pointer" />
             <span>启用该相机绑定</span>
           </label>
         </div>
@@ -244,8 +250,8 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
       </div>
 
       <!-- 回车光电触发子区 -->
-      <div v-if="isEnterTrigger" class="flex flex-col gap-3 rounded-md border border-border bg-toolbar/60 p-3">
-        <div class="flex items-center gap-1.5 text-xs font-medium text-fg">
+      <div v-if="isEnterTrigger" class="flex flex-col gap-3 rounded-xl bg-toolbar/45 p-4">
+        <div class="flex items-center gap-1.5 text-xs font-semibold text-fg">
           <Usb class="size-3.5 text-info" />
           <span>USB 回车光电触发配置</span>
         </div>
@@ -263,6 +269,7 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
               <UiButton
                 variant="secondary"
                 size="sm"
+                class="h-9 shrink-0"
                 :disabled="!canOperateTrigger || learningEnter"
                 :title="canOperateTrigger ? '等待传感器发送一次回车以学习设备标识' : '当前账号没有触发输入操作权限'"
                 data-testid="btn-learn-enter-device"
@@ -296,15 +303,15 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
             />
           </label>
         </div>
-        <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-fg">
-          <input v-model="draft.ignoreEnterTriggerWhileBusy" type="checkbox" :disabled="!canEdit" class="accent-action" />
+        <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-fg select-none">
+          <input v-model="draft.ignoreEnterTriggerWhileBusy" type="checkbox" :disabled="!canEdit" class="cv-mac-switch cv-mac-switch-sm accent-action cursor-pointer" />
           <span>忙碌时忽略新触发（防重复拍照）</span>
         </label>
       </div>
 
       <!-- 串口光电触发子区 -->
-      <div v-if="isSerialTrigger" class="flex flex-col gap-3 rounded-md border border-border bg-toolbar/60 p-3">
-        <div class="flex items-center gap-1.5 text-xs font-medium text-fg">
+      <div v-if="isSerialTrigger" class="flex flex-col gap-3 rounded-xl bg-toolbar/45 p-4">
+        <div class="flex items-center gap-1.5 text-xs font-semibold text-fg">
           <Radio class="size-3.5 text-info" />
           <span>串口光电触发配置（遮挡帧 01 11）</span>
         </div>
@@ -326,12 +333,13 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
                 :disabled="!canEdit"
                 size="sm"
                 aria-label="选择已识别串口"
-                trigger-class="flex-1 min-w-[140px] bg-surface"
+                trigger-class="flex-1 min-w-[140px] h-9"
                 @update:model-value="(val) => { if (draft) draft.serialPhotoelectricPortName = val; }"
               />
               <UiButton
                 variant="secondary"
                 size="sm"
+                class="h-9"
                 :disabled="!canOperateTrigger || loadingSerialPorts"
                 data-testid="btn-refresh-serial-ports"
                 @click="emit('refreshSerialPorts')"
@@ -342,6 +350,7 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
               <UiButton
                 variant="secondary"
                 size="sm"
+                class="h-9"
                 :disabled="!canOperateTrigger || testingSerial || isDirty"
                 :title="isDirty ? '请先保存相机配置后再测试串口光电' : '等待传感器发送遮挡帧 01 11'"
                 data-testid="btn-test-serial-photoelectric"
@@ -385,13 +394,13 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
               class="h-9 rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none disabled:opacity-50"
             />
           </label>
-          <div class="flex items-end pb-1">
-            <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-fg">
+          <div class="flex items-end pb-1.5">
+            <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-fg select-none">
               <input
                 v-model="draft.ignoreSerialPhotoelectricTriggerWhileBusy"
                 type="checkbox"
                 :disabled="!canEdit"
-                class="accent-action"
+                class="cv-mac-switch cv-mac-switch-sm accent-action cursor-pointer"
               />
               <span>串口忙碌时忽略新触发</span>
             </label>
@@ -399,7 +408,7 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
         </div>
       </div>
 
-      <div class="flex items-center justify-end gap-2 border-t border-border pt-3">
+      <div class="flex items-center justify-end gap-2 border-t border-[var(--cv-hairline)] pt-3.5">
         <UiButton variant="secondary" size="sm" :disabled="!isDirty || saving" @click="syncFromProps">
           <RotateCcw class="size-3.5" />
           <span>重置当前值</span>

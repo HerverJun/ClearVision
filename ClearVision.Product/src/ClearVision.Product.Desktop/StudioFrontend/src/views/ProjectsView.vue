@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { m } from 'motion-v';
-import { SPRING_SNAPPY } from '@/lib/motion';
+import { SPRING_MAC_FLUID } from '@/lib/motion';
 import {
   Search, RefreshCw, FolderOpen, Clock, LayoutGrid, List,
   FolderPlus, LayoutTemplate, Upload, BookOpen, ArrowUpDown,
@@ -23,6 +23,7 @@ import ImportProjectDialog from '@/components/projects/ImportProjectDialog.vue';
 import DemoGuideDialog from '@/components/projects/DemoGuideDialog.vue';
 import ExportRuntimePackageDialog from '@/components/projects/ExportRuntimePackageDialog.vue';
 import ProjectsEmptyStage from '@/components/projects/ProjectsEmptyStage.vue';
+import ProjectGalleryCard from '@/components/projects/ProjectGalleryCard.vue';
 import ProjectRowActions from '@/components/projects/ProjectRowActions.vue';
 import TemplateLibraryDialog from '@/components/workspace/TemplateLibraryDialog.vue';
 import type { ProjectDetail, ProjectSummary } from '@/types/studio';
@@ -199,6 +200,17 @@ function formatDate(raw?: string): string {
   return d.toLocaleString('zh-CN', { hour12: false });
 }
 
+function formatCompactDate(raw?: string): string {
+  if (!raw) return '--';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const md = `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+  return d.getFullYear() === new Date().getFullYear()
+    ? `${md} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    : `${d.getFullYear()}/${md}`;
+}
+
 function revisionLabel(project: { persistenceRevision?: number; version?: string }): string {
   return project.persistenceRevision !== undefined
     ? `v${project.persistenceRevision}`
@@ -232,63 +244,29 @@ onMounted(() => {
       @open-guide="demoGuideOpen = true"
       @refresh="refresh"
     />
-    <!-- Unified Canvas Surface (matches Results / Stations layout) -->
-    <div v-else class="flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-      <div class="mx-auto flex max-w-[1600px] flex-col gap-3.5">
-        <!-- Single-row streamlined toolbar -->
-        <header class="cv-panel-surface flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-2">
-          <div class="flex flex-wrap items-center gap-2 min-w-0">
-            <div class="relative w-60 sm:w-68">
-              <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
-              <input
-                v-model="keyword"
-                type="text"
-                placeholder="搜索工程名称、描述或 ID..."
-                data-testid="projects-search-input"
-                class="h-8.5 w-full rounded-md border border-border bg-toolbar pl-8 pr-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
-              />
-            </div>
-
-            <div class="w-36">
-              <UiSelect
-                :model-value="sortBy"
-                :options="SORT_OPTIONS"
-                size="sm"
-                aria-label="工程排序方式"
-                test-id="projects-sort-select"
-                trigger-class="bg-toolbar"
-                @update:model-value="(v) => (sortBy = v as SortKey)"
+    <!-- Apple Gallery Canvas Surface -->
+    <div v-else class="flex-1 overflow-y-auto px-5 pt-2.5 pb-6 sm:px-7">
+      <div class="mx-auto flex max-w-[1600px] flex-col gap-4">
+        <!-- Apple Large Title Header + Primary Action Capsules -->
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div class="min-w-0">
+            <div class="flex items-baseline gap-3">
+              <h1 class="text-[28px] font-semibold tracking-[-0.03em] text-fg leading-tight">工程管理</h1>
+              <span
+                class="font-mono text-xs tabular-nums text-fg-subtle"
+                data-testid="projects-count-badge"
               >
-                <template #prefix>
-                  <ArrowUpDown class="size-3.5 shrink-0 text-fg-subtle" />
-                </template>
-              </UiSelect>
+                {{ filteredProjects.length }} / {{ projectsStore.projects.length }} 个工程
+              </span>
             </div>
-
-            <span
-              class="font-mono text-xs tabular-nums text-fg-subtle px-1"
-              data-testid="projects-count-badge"
-            >
-              {{ filteredProjects.length }} / {{ projectsStore.projects.length }} 个工程
-            </span>
+            <p class="mt-1 text-[13px] text-fg-muted">管理视觉检测流程工程、模板与工站运行包</p>
           </div>
 
-          <div class="flex flex-wrap items-center gap-1.5">
-            <UiButton
-              variant="primary"
-              size="sm"
-              :disabled="!canEdit"
-              :title="canEdit ? '新建标准工程或示例工程' : '只读模式：新建工程需要工程师或管理员权限'"
-              data-testid="btn-create-project"
-              @click="createDialogOpen = true"
-            >
-              <FolderPlus class="size-3.5" />
-              <span>新建工程</span>
-            </UiButton>
-
+          <div class="flex flex-wrap items-center gap-2">
             <UiButton
               variant="secondary"
               size="sm"
+              class="rounded-full px-3.5"
               :disabled="!canEdit"
               :title="canEdit ? '从内置或自定义流程模板创建工程' : '只读模式：从模板新建需要工程师或管理员权限'"
               data-testid="btn-create-from-template"
@@ -301,6 +279,7 @@ onMounted(() => {
             <UiButton
               variant="secondary"
               size="sm"
+              class="rounded-full px-3.5"
               :disabled="!canEdit"
               :title="canEdit ? '从 .cvproj.json / .json 导入为新工程' : '只读模式：导入工程需要工程师或管理员权限'"
               data-testid="btn-import-project"
@@ -310,10 +289,58 @@ onMounted(() => {
               <span>导入</span>
             </UiButton>
 
+            <UiButton
+              variant="primary"
+              size="sm"
+              class="rounded-full px-4"
+              :disabled="!canEdit"
+              :title="canEdit ? '新建标准工程或示例工程' : '只读模式：新建工程需要工程师或管理员权限'"
+              data-testid="btn-create-project"
+              @click="createDialogOpen = true"
+            >
+              <FolderPlus class="size-3.5" />
+              <span>新建工程</span>
+            </UiButton>
+          </div>
+        </div>
+
+        <!-- Frameless Filter & View Segmented Bar -->
+        <header class="flex shrink-0 flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+            <div class="relative w-64 sm:w-80">
+              <Search class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-fg-subtle" />
+              <input
+                v-model="keyword"
+                type="text"
+                placeholder="搜索工程名称、描述或 ID..."
+                data-testid="projects-search-input"
+                class="h-9.5 w-full rounded-full border border-transparent bg-surface pl-10 pr-4 text-[13.5px] text-fg cv-shadow-card placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-[3px] focus:ring-action/18 transition-all"
+              />
+            </div>
+
+            <div class="w-38">
+              <UiSelect
+                :model-value="sortBy"
+                :options="SORT_OPTIONS"
+                size="sm"
+                aria-label="工程排序方式"
+                test-id="projects-sort-select"
+                trigger-class="h-9.5 rounded-full border-transparent bg-surface px-3.5 cv-shadow-card"
+                @update:model-value="(v) => (sortBy = v as SortKey)"
+              >
+                <template #prefix>
+                  <ArrowUpDown class="size-3.5 shrink-0 text-fg-subtle" />
+                </template>
+              </UiSelect>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
             <UiTooltip content="示例工程演示引导（只读）">
               <UiButton
                 variant="ghost"
                 size="xs"
+                class="size-9 rounded-full bg-surface p-0 cv-shadow-card"
                 aria-label="演示引导"
                 data-testid="btn-demo-guide"
                 @click="demoGuideOpen = true"
@@ -322,24 +349,22 @@ onMounted(() => {
               </UiButton>
             </UiTooltip>
 
-            <span class="h-4 w-px bg-border mx-0.5" aria-hidden="true" />
-
-            <div class="inline-flex h-8.5 items-center rounded-md border border-border bg-toolbar p-0.5">
+            <div class="cv-mac-segment-track inline-flex h-9 items-center rounded-full bg-toolbar p-1">
               <UiTooltip content="卡片视图">
                 <button
                   type="button"
                   aria-label="卡片视图"
                   data-testid="btn-view-grid"
-                  class="relative inline-flex h-7 w-7.5 items-center justify-center rounded transition-colors cursor-pointer"
+                  class="relative inline-flex h-7 w-8.5 items-center justify-center rounded-full transition-colors cursor-pointer"
                   :class="viewMode === 'grid' ? 'text-fg' : 'text-fg-subtle hover:text-fg'"
                   @click="viewMode = 'grid'"
                 >
                   <m.span
                     v-if="viewMode === 'grid'"
                     layout-id="projects-view-pill"
-                    :transition="SPRING_SNAPPY"
+                    :transition="SPRING_MAC_FLUID"
                     aria-hidden="true"
-                    class="pointer-events-none absolute inset-0 rounded bg-surface cv-shadow-card"
+                    class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
                   />
                   <LayoutGrid class="relative z-10 size-3.5" />
                 </button>
@@ -349,16 +374,16 @@ onMounted(() => {
                   type="button"
                   aria-label="列表视图"
                   data-testid="btn-view-list"
-                  class="relative inline-flex h-7 w-7.5 items-center justify-center rounded transition-colors cursor-pointer"
+                  class="relative inline-flex h-7 w-8.5 items-center justify-center rounded-full transition-colors cursor-pointer"
                   :class="viewMode === 'list' ? 'text-fg' : 'text-fg-subtle hover:text-fg'"
                   @click="viewMode = 'list'"
                 >
                   <m.span
                     v-if="viewMode === 'list'"
                     layout-id="projects-view-pill"
-                    :transition="SPRING_SNAPPY"
+                    :transition="SPRING_MAC_FLUID"
                     aria-hidden="true"
-                    class="pointer-events-none absolute inset-0 rounded bg-surface cv-shadow-card"
+                    class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
                   />
                   <List class="relative z-10 size-3.5" />
                 </button>
@@ -369,6 +394,7 @@ onMounted(() => {
               <UiButton
                 variant="ghost"
                 size="xs"
+                class="size-9 rounded-full bg-surface p-0 cv-shadow-card"
                 aria-label="刷新"
                 :disabled="projectsStore.loadingProjects"
                 data-testid="btn-refresh-projects"
@@ -410,158 +436,113 @@ onMounted(() => {
 
           <div
             v-else-if="filteredProjects.length === 0"
-            class="cv-panel-surface relative flex min-h-[320px] flex-col items-center justify-center overflow-hidden rounded-xl border border-border bg-surface py-16 text-center"
+            class="cv-panel-surface relative flex min-h-[300px] flex-col items-center justify-center overflow-hidden rounded-[18px] border border-border bg-surface py-14 text-center"
             data-testid="projects-empty-state"
           >
-            <div class="cv-optical-grid pointer-events-none absolute inset-0 opacity-50" aria-hidden="true" />
+            <div class="cv-optical-grid pointer-events-none absolute inset-0 opacity-45" aria-hidden="true" />
             <div class="relative z-10 flex flex-col items-center">
-              <div class="mb-3 grid size-11 place-items-center rounded-xl border border-border bg-toolbar text-fg-subtle">
+              <div class="mb-3 grid size-12 place-items-center rounded-[14px] bg-toolbar text-fg-subtle">
                 <FolderOpen class="size-5" />
               </div>
-              <p class="text-sm font-semibold text-fg">未找到匹配工程</p>
+              <p class="text-[15px] font-semibold tracking-[-0.01em] text-fg">未找到匹配工程</p>
               <p class="mt-1.5 max-w-md text-xs text-fg-subtle">尝试修改关键词或清空搜索框。</p>
+              <UiButton
+                v-if="keyword.trim()"
+                variant="secondary"
+                size="sm"
+                class="mt-4 rounded-full px-4"
+                data-testid="btn-clear-project-search"
+                @click="keyword = ''"
+              >
+                清空搜索
+              </UiButton>
             </div>
           </div>
 
-          <!-- Card Grid View -->
-          <div
-            v-else-if="viewMode === 'grid'"
-            class="cv-view-enter grid gap-3.5"
-            :class="gridColumnsClass"
-          >
-            <m.article
+          <!-- Apple Gallery Card Grid View -->
+          <div v-else-if="viewMode === 'grid'" class="grid gap-4" :class="gridColumnsClass">
+            <ProjectGalleryCard
               v-for="project in filteredProjects"
               :key="project.id"
-              :layout="filteredProjects.length <= 60 ? 'position' : false"
-              :transition="SPRING_SNAPPY"
-              :data-project-id="project.id"
-              class="cv-panel-surface group relative flex min-h-[160px] flex-col justify-between overflow-hidden rounded-xl border bg-surface p-4 transition-[transform,border-color,box-shadow] duration-150 hover:-translate-y-[1.5px] hover:border-border-strong cursor-pointer"
-              :class="workspace.currentProject?.id === project.id ? 'border-action/55 ring-2 ring-action/12' : 'border-border'"
-              @click="handleOpen(project.id)"
-            >
-              <span
-                aria-hidden="true"
-                class="pointer-events-none absolute inset-x-0 top-0 h-[2px] transition-opacity duration-150"
-                :class="workspace.currentProject?.id === project.id ? 'bg-action opacity-100' : 'bg-gradient-to-r from-action/75 via-info/55 to-transparent opacity-0 group-hover:opacity-100'"
-              />
-              <div>
-                <div class="flex items-start justify-between gap-2.5">
-                  <div class="flex min-w-0 items-center gap-2.5">
-                    <span
-                      class="grid size-8.5 shrink-0 place-items-center rounded-lg border transition-colors"
-                      :class="workspace.currentProject?.id === project.id ? 'border-action/30 bg-action-soft text-action-soft-fg' : 'border-border/80 bg-toolbar text-fg-muted group-hover:border-action/30 group-hover:text-brand'"
-                    >
-                      <FolderOpen class="size-4" />
-                    </span>
-                    <div class="min-w-0">
-                      <div class="flex items-center gap-1.5">
-                        <h2
-                          class="truncate text-[14.5px] font-semibold text-fg transition-colors group-hover:text-action-soft-fg"
-                          :title="project.name"
-                          :data-testid="`project-name-${project.id}`"
-                        >
-                          {{ project.name }}
-                        </h2>
-                        <span
-                          v-if="workspace.currentProject?.id === project.id"
-                          class="shrink-0 rounded border border-action/30 bg-action-soft px-1.5 py-0.5 text-[11px] font-medium text-action-soft-fg"
-                          :data-testid="`project-current-badge-${project.id}`"
-                        >
-                          当前
-                        </span>
-                      </div>
-                      <div class="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-fg-subtle tabular-nums">
-                        <span class="rounded bg-toolbar px-1.25 py-0.25 text-fg-muted" :data-testid="`project-rev-${project.id}`">{{ revisionLabel(project) }}</span>
-                        <span aria-hidden="true">·</span>
-                        <span class="truncate">{{ formatDate(project.modifiedAt || project.createdAt) }}</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <p class="mt-3 line-clamp-2 min-h-[38px] text-[13px] leading-relaxed text-fg-muted">
-                  {{ project.description || '暂无工程描述' }}
-                </p>
-              </div>
-
-              <div class="mt-3.5 flex items-center justify-end border-t border-border/60 pt-2.5">
-                <ProjectRowActions
-                  :project="project"
-                  :can-edit="canEdit"
-                  :can-export-runtime="canExportRuntime"
-                  :exporting-json="exportingProjectId === project.id"
-                  variant="card"
-                  @export-json="handleExportSaved"
-                  @export-runtime="openRuntimeExportDialog"
-                  @rename="openRenameDialog"
-                  @delete="openDeleteDialog"
-                  @open="handleOpen"
-                />
-              </div>
-            </m.article>
+              :project="project"
+              :is-current="workspace.currentProject?.id === project.id"
+              :revision-label="revisionLabel(project)"
+              :compact-date="formatCompactDate(project.modifiedAt || project.createdAt)"
+              :full-date="formatDate(project.modifiedAt || project.createdAt)"
+              :enable-layout="filteredProjects.length <= 60"
+              :can-edit="canEdit"
+              :can-export-runtime="canExportRuntime"
+              :exporting-json="exportingProjectId === project.id"
+              @open="handleOpen"
+              @export-json="handleExportSaved"
+              @export-runtime="openRuntimeExportDialog"
+              @rename="openRenameDialog"
+              @delete="openDeleteDialog"
+            />
           </div>
 
           <!-- Compact Table View (TanStack Table v9) -->
-          <div v-else class="cv-panel-surface overflow-hidden rounded-xl border border-border bg-surface">
-            <UiDataTable
-              :key="sortBy"
-              :rows="filteredProjects"
-              :columns="projectTableColumns"
-              :row-key="(project) => project.id"
-              :row-attrs="(project) => ({ 'data-project-id': project.id })"
-              :active-row-key="workspace.currentProject?.id ?? null"
-              table-class="min-w-[760px]"
-              test-id="projects-table"
-            >
-              <template #cell-name="{ row: project }">
-                <div class="flex items-center gap-2">
-                  <span :data-testid="`project-name-${project.id}`">{{ project.name }}</span>
-                  <span
-                    v-if="workspace.currentProject?.id === project.id"
-                    class="rounded border border-action/30 bg-action-soft px-1.5 py-0.5 text-xs font-medium text-action-soft-fg"
-                    :data-testid="`project-current-badge-${project.id}`"
-                  >
-                    当前
-                  </span>
-                </div>
-              </template>
-
-              <template #cell-description="{ row: project }">
-                {{ project.description || '—' }}
-              </template>
-
-              <template #cell-revision="{ row: project }">
+          <UiDataTable
+            v-else
+            :key="sortBy"
+            :rows="filteredProjects"
+            :columns="projectTableColumns"
+            :row-key="(project) => project.id"
+            :row-attrs="(project) => ({ 'data-project-id': project.id })"
+            :active-row-key="workspace.currentProject?.id ?? null"
+            row-clickable
+            table-class="min-w-[760px]"
+            test-id="projects-table"
+            @row-click="(project) => handleOpen(project.id)"
+          >
+            <template #cell-name="{ row: project }">
+              <div class="flex items-center gap-2">
+                <span :data-testid="`project-name-${project.id}`">{{ project.name }}</span>
                 <span
-                  class="rounded border border-border bg-toolbar px-2 py-0.5 text-xs"
-                  :data-testid="`project-rev-${project.id}`"
+                  v-if="workspace.currentProject?.id === project.id"
+                  class="rounded-full bg-action-soft px-2 py-0.5 text-[11px] font-semibold text-action-soft-fg"
+                  :data-testid="`project-current-badge-${project.id}`"
                 >
-                  {{ revisionLabel(project) }}
+                  当前
                 </span>
-              </template>
+              </div>
+            </template>
 
-              <template #cell-modifiedAt="{ row: project }">
-                <span class="inline-flex items-center gap-1.5">
-                  <Clock class="size-3.5" />
-                  {{ formatDate(project.modifiedAt || project.createdAt) }}
-                </span>
-              </template>
+            <template #cell-description="{ row: project }">
+              {{ project.description || '—' }}
+            </template>
 
-              <template #cell-actions="{ row: project }">
-                <ProjectRowActions
-                  :project="project"
-                  :can-edit="canEdit"
-                  :can-export-runtime="canExportRuntime"
-                  :exporting-json="exportingProjectId === project.id"
-                  variant="table"
-                  @export-json="handleExportSaved"
-                  @export-runtime="openRuntimeExportDialog"
-                  @rename="openRenameDialog"
-                  @delete="openDeleteDialog"
-                  @open="handleOpen"
-                />
-              </template>
-            </UiDataTable>
-          </div>
+            <template #cell-revision="{ row: project }">
+              <span
+                class="rounded-full bg-toolbar px-2.5 py-0.5 text-xs text-fg-muted"
+                :data-testid="`project-rev-${project.id}`"
+              >
+                {{ revisionLabel(project) }}
+              </span>
+            </template>
+
+            <template #cell-modifiedAt="{ row: project }">
+              <span class="inline-flex items-center gap-1.5">
+                <Clock class="size-3.5" />
+                {{ formatDate(project.modifiedAt || project.createdAt) }}
+              </span>
+            </template>
+
+            <template #cell-actions="{ row: project }">
+              <ProjectRowActions
+                :project="project"
+                :can-edit="canEdit"
+                :can-export-runtime="canExportRuntime"
+                :exporting-json="exportingProjectId === project.id"
+                variant="table"
+                @export-json="handleExportSaved"
+                @export-runtime="openRuntimeExportDialog"
+                @rename="openRenameDialog"
+                @delete="openDeleteDialog"
+                @open="handleOpen"
+              />
+            </template>
+          </UiDataTable>
         </div>
       </div>
     </div>

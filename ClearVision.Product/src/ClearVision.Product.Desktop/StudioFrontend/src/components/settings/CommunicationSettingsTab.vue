@@ -215,36 +215,36 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex flex-1 flex-col gap-3" data-testid="communication-settings-tab">
+  <div class="flex flex-1 flex-col gap-4" data-testid="communication-settings-tab">
     <!-- Unified Header Toolbar -->
-    <header class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
-      <div class="min-w-0">
+    <header class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-5 py-4 cv-shadow-card">
+      <div class="min-w-0 space-y-1">
         <div class="flex flex-wrap items-center gap-2">
-          <Network class="size-4 text-action" />
-          <h2 class="text-base font-semibold text-fg">设备通讯</h2>
+          <Network class="size-4 shrink-0 text-action" />
+          <h2 class="text-[16px] font-semibold tracking-[-0.015em] text-fg">设备通讯</h2>
           <span
             v-if="store.revision !== null"
-            class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted"
+            class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted"
             data-testid="comm-config-revision"
           >
             rev #{{ store.revision }}
           </span>
           <span
             v-if="store.dirty"
-            class="rounded border border-warn/30 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg"
+            class="rounded-full border border-transparent bg-warn-soft px-2.5 py-0.5 text-[11.5px] font-medium text-warn-soft-fg"
             data-testid="comm-dirty-badge"
           >
             有未保存修改
           </span>
         </div>
-        <p class="mt-0.5 text-xs text-fg-muted">
+        <p class="text-xs text-fg-muted">
           统一管理 PLC / Modbus、TCP 与串口通讯 Profile，支持乐观锁保存、PLC 连通性测试与 TCP 在线调试。
         </p>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
         <UiButton
-          variant="ghost"
+          variant="secondary"
           size="sm"
           :disabled="store.loading"
           data-testid="btn-comm-reload"
@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
           <span>刷新</span>
         </UiButton>
         <UiButton
-          variant="ghost"
+          variant="secondary"
           size="sm"
           :disabled="!store.dirty || store.saving"
           data-testid="btn-comm-discard"
@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
     <!-- Error / Conflict / Validation Banners -->
     <div
       v-if="loadError"
-      class="flex items-center gap-2 rounded-md border border-ng/30 bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
+      class="flex items-center gap-2 rounded-xl border border-transparent bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg"
       data-testid="comm-load-error"
     >
       <AlertCircle class="size-4 shrink-0" />
@@ -289,7 +289,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="conflictMessage"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warn/40 bg-warn-soft px-3.5 py-2.5 text-xs text-warn-soft-fg"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-transparent bg-warn-soft px-4 py-3 text-xs text-warn-soft-fg"
       data-testid="comm-conflict-banner"
     >
       <div class="flex items-center gap-2">
@@ -301,7 +301,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="validationErrors.length > 0"
-      class="rounded-md border border-ng/30 bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
+      class="rounded-xl border border-transparent bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg"
       data-testid="comm-validation-errors"
     >
       <p class="font-medium">配置校验未通过：</p>
@@ -310,20 +310,23 @@ onBeforeUnmount(() => {
       </ul>
     </div>
 
-    <!-- Sub-view Switcher -->
-    <div class="inline-flex w-fit items-center gap-1 rounded-lg border border-border bg-surface p-1" role="tablist">
+    <!-- Sub-view Switcher (macOS Segmented Control) -->
+    <div class="cv-mac-segment-track inline-flex w-fit items-center gap-1 rounded-xl border border-border bg-toolbar p-1" role="tablist">
       <button
         type="button"
         role="tab"
         :aria-selected="activeSection === 'plc'"
         data-testid="comm-subtab-plc"
-        class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer"
-        :class="activeSection === 'plc' ? 'bg-action text-action-fg shadow-xs' : 'text-fg-muted hover:bg-toolbar hover:text-fg'"
+        class="inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-1.5 text-xs transition-all cursor-pointer"
+        :class="activeSection === 'plc' ? 'cv-mac-segment-thumb bg-surface font-semibold text-fg shadow-xs' : 'font-medium text-fg-muted hover:text-fg'"
         @click="selectSection('plc')"
       >
         <Cpu class="size-3.5" />
         <span>PLC / Modbus</span>
-        <span class="rounded-full bg-black/15 px-1.5 py-0.25 font-mono text-[11px] tabular-nums">
+        <span
+          class="rounded-full px-1.5 py-0.25 font-mono text-[11px] tabular-nums"
+          :class="activeSection === 'plc' ? 'bg-action-soft text-action-soft-fg' : 'bg-surface-2 text-fg-muted'"
+        >
           {{ store.draft.plcProfiles.length }}
         </span>
       </button>
@@ -332,13 +335,16 @@ onBeforeUnmount(() => {
         role="tab"
         :aria-selected="activeSection === 'tcp'"
         data-testid="comm-subtab-tcp"
-        class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer"
-        :class="activeSection === 'tcp' ? 'bg-action text-action-fg shadow-xs' : 'text-fg-muted hover:bg-toolbar hover:text-fg'"
+        class="inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-1.5 text-xs transition-all cursor-pointer"
+        :class="activeSection === 'tcp' ? 'cv-mac-segment-thumb bg-surface font-semibold text-fg shadow-xs' : 'font-medium text-fg-muted hover:text-fg'"
         @click="selectSection('tcp')"
       >
         <Network class="size-3.5" />
         <span>TCP 通讯</span>
-        <span class="rounded-full bg-black/15 px-1.5 py-0.25 font-mono text-[11px] tabular-nums">
+        <span
+          class="rounded-full px-1.5 py-0.25 font-mono text-[11px] tabular-nums"
+          :class="activeSection === 'tcp' ? 'bg-action-soft text-action-soft-fg' : 'bg-surface-2 text-fg-muted'"
+        >
           {{ store.draft.tcpProfiles.length }}
         </span>
       </button>
@@ -347,13 +353,16 @@ onBeforeUnmount(() => {
         role="tab"
         :aria-selected="activeSection === 'serial'"
         data-testid="comm-subtab-serial"
-        class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer"
-        :class="activeSection === 'serial' ? 'bg-action text-action-fg shadow-xs' : 'text-fg-muted hover:bg-toolbar hover:text-fg'"
+        class="inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-1.5 text-xs transition-all cursor-pointer"
+        :class="activeSection === 'serial' ? 'cv-mac-segment-thumb bg-surface font-semibold text-fg shadow-xs' : 'font-medium text-fg-muted hover:text-fg'"
         @click="selectSection('serial')"
       >
         <Cable class="size-3.5" />
         <span>串口通讯</span>
-        <span class="rounded-full bg-black/15 px-1.5 py-0.25 font-mono text-[11px] tabular-nums">
+        <span
+          class="rounded-full px-1.5 py-0.25 font-mono text-[11px] tabular-nums"
+          :class="activeSection === 'serial' ? 'bg-action-soft text-action-soft-fg' : 'bg-surface-2 text-fg-muted'"
+        >
           {{ store.draft.serialProfiles.length }}
         </span>
       </button>
@@ -365,12 +374,12 @@ onBeforeUnmount(() => {
     <!-- Section 2: TCP Communication -->
     <div
       v-else-if="activeSection === 'tcp'"
-      class="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[270px_minmax(0,1fr)]"
+      class="grid flex-1 grid-cols-1 gap-5 lg:grid-cols-[276px_minmax(0,1fr)]"
       data-testid="tcp-profiles-section"
     >
       <aside class="flex flex-col overflow-hidden rounded-lg border border-border bg-surface cv-shadow-card">
-        <div class="flex flex-wrap items-center justify-between gap-1.5 border-b border-border bg-toolbar px-3 py-2.5">
-          <span class="text-xs font-semibold text-fg">TCP Profile ({{ store.draft.tcpProfiles.length }})</span>
+        <div class="flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--cv-hairline)] px-4 py-3">
+          <span class="text-[13px] font-semibold text-fg">TCP Profile ({{ store.draft.tcpProfiles.length }})</span>
           <div class="flex items-center gap-1">
             <UiButton
               variant="ghost"
@@ -398,24 +407,26 @@ onBeforeUnmount(() => {
 
         <div
           v-if="store.draft.tcpProfiles.length === 0"
-          class="flex flex-1 flex-col items-center justify-center p-6 text-center"
+          class="flex flex-1 flex-col items-center justify-center px-5 py-10 text-center"
           data-testid="tcp-empty-list"
         >
-          <Server class="mb-2 size-7 text-fg-subtle/60" />
-          <p class="text-xs font-medium text-fg">暂无 TCP Profile</p>
+          <span class="mb-2.5 grid size-10 place-items-center rounded-full bg-toolbar text-fg-subtle">
+            <Server class="size-5" />
+          </span>
+          <p class="text-[13px] font-medium text-fg">暂无 TCP Profile</p>
           <p class="mt-1 text-xs text-fg-subtle">点击右上角「新增」创建客户端或服务端通讯配置。</p>
         </div>
 
-        <div v-else class="flex-1 divide-y divide-border/70 overflow-y-auto" data-testid="tcp-profile-list">
+        <div v-else class="flex-1 overflow-y-auto py-1.5" data-testid="tcp-profile-list">
           <button
             v-for="item in store.draft.tcpProfiles"
             :key="item.id"
             type="button"
-            class="flex w-full flex-col gap-1 border-l-2 px-3.5 py-2.5 text-left transition-colors cursor-pointer"
+            class="mx-2 my-0.5 flex w-[calc(100%-1rem)] flex-col gap-1 rounded-[10px] px-3 py-2.5 text-left transition-colors cursor-pointer"
             :class="
               selectedTcp?.id === item.id
-                ? 'border-l-action bg-action-soft/70'
-                : 'border-l-transparent hover:bg-toolbar/70'
+                ? 'bg-action-soft text-fg'
+                : 'hover:bg-toolbar/70'
             "
             :data-testid="`tcp-profile-item-${item.id}`"
             @click="handleSelectTcpProfile(item.id)"
@@ -432,11 +443,11 @@ onBeforeUnmount(() => {
             <div class="flex items-center justify-between gap-2 text-xs text-fg-muted">
               <span class="inline-flex items-center gap-1.5 truncate font-mono">
                 <span
-                  class="rounded border px-1 py-0.25 font-sans text-xs font-medium"
+                  class="rounded-full border border-transparent px-2 py-0.25 font-sans text-[11px] font-medium"
                   :class="
                     item.mode === 'Server'
-                      ? 'border-action/30 bg-action-soft text-action-soft-fg'
-                      : 'border-info/30 bg-info-soft text-info-soft-fg'
+                      ? 'bg-action-soft text-action-soft-fg'
+                      : 'bg-info-soft text-info-soft-fg'
                   "
                 >
                   {{ item.mode === 'Server' ? '服务端' : '客户端' }}
@@ -464,14 +475,16 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <div
+      <section
         v-else
-        class="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-surface p-10 text-center"
+        class="flex flex-col items-center justify-center rounded-xl border border-border bg-surface px-6 py-10 text-center cv-shadow-card"
       >
-        <Network class="mb-2.5 size-8 text-fg-subtle/60" />
-        <p class="text-sm font-medium text-fg">尚未选择 TCP Profile</p>
+        <div class="mb-3 grid size-10 place-items-center rounded-full bg-toolbar text-fg-subtle">
+          <Network class="size-5" />
+        </div>
+        <p class="text-[14px] font-semibold text-fg">尚未选择 TCP Profile</p>
         <p class="mt-1 text-xs text-fg-subtle">请从左侧选择一个 Profile，或新增配置后开始调试。</p>
-      </div>
+      </section>
     </div>
 
     <!-- Section 3: Serial Communication -->

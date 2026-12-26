@@ -65,15 +65,15 @@ const displayError = computed(() => props.error || canvasLoadError.value);
 const outcomeBadgeClass = computed(() => {
   switch (props.outcomeTone) {
     case 'ok':
-      return 'bg-ok/25 text-stage-ok border-ok/40';
+      return 'bg-ok/25 text-stage-ok border-transparent';
     case 'ng':
     case 'error':
     case 'invalid':
-      return 'bg-ng/25 text-stage-ng border-ng/40';
+      return 'bg-ng/25 text-stage-ng border-transparent';
     case 'warning':
-      return 'bg-warn/25 text-stage-warn border-warn/40';
+      return 'bg-warn/25 text-stage-warn border-transparent';
     default:
-      return 'bg-white/10 text-slate-300 border-white/15';
+      return 'bg-white/10 text-slate-300 border-transparent';
   }
 });
 
@@ -302,66 +302,68 @@ onBeforeUnmount(() => {
     data-testid="inspection-canvas-panel"
   >
     <!-- Top Canvas Toolbar -->
-    <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-stage-chrome px-3 text-xs text-slate-200">
+    <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] bg-stage-chrome px-4 text-xs text-slate-200">
       <div class="flex items-center gap-2 min-w-0">
         <span class="font-medium tracking-tight text-slate-100">检测图像</span>
         <span
           v-if="outcomeLabel"
-          class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold"
+          class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
           :class="[outcomeBadgeClass, verdictPulseActive && 'cv-verdict-pop']"
           data-testid="canvas-outcome-badge"
         >
           {{ outcomeLabel }}
         </span>
-        <span v-if="imageSize" class="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-slate-300">
+        <span v-if="imageSize" class="rounded-full bg-white/[0.07] px-2 py-0.5 font-mono text-[11px] tabular-nums text-slate-300">
           {{ imageSize.width }} × {{ imageSize.height }}
         </span>
       </div>
 
-      <div class="flex items-center gap-1 shrink-0">
-        <span class="mr-1 rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-slate-300" data-testid="canvas-zoom-label">
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="rounded-full bg-white/[0.07] px-2 py-0.5 font-mono text-[11px] tabular-nums text-slate-300" data-testid="canvas-zoom-label">
           {{ zoomPercent }}%
         </span>
-        <button
-          type="button"
-          :disabled="!imageSize"
-          title="缩小"
-          data-testid="btn-canvas-zoom-out"
-          class="inline-flex size-6.5 items-center justify-center rounded-md border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
-          @click="handleZoomBy(0.8)"
-        >
-          <ZoomOut class="size-3.5" />
-        </button>
-        <button
-          type="button"
-          :disabled="!imageSize"
-          title="放大"
-          data-testid="btn-canvas-zoom-in"
-          class="inline-flex size-6.5 items-center justify-center rounded-md border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
-          @click="handleZoomBy(1.25)"
-        >
-          <ZoomIn class="size-3.5" />
-        </button>
-        <button
-          type="button"
-          :disabled="!imageSize"
-          title="适应窗口"
-          data-testid="btn-canvas-fit"
-          class="inline-flex h-6.5 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
-          @click="handleFitToScreen"
-        >
-          <Maximize2 class="size-3" /><span>适应</span>
-        </button>
-        <button
-          type="button"
-          :disabled="!imageSize"
-          title="1:1 原始大小"
-          data-testid="btn-canvas-actual"
-          class="inline-flex h-6.5 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
-          @click="handleActualSize"
-        >
-          <RotateCcw class="size-3" /><span>1:1</span>
-        </button>
+        <div class="inline-flex items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.07] p-0.5">
+          <button
+            type="button"
+            :disabled="!imageSize"
+            title="缩小"
+            data-testid="btn-canvas-zoom-out"
+            class="inline-flex size-6.5 items-center justify-center rounded-full text-slate-300 hover:bg-white/12 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
+            @click="handleZoomBy(0.8)"
+          >
+            <ZoomOut class="size-3.5" />
+          </button>
+          <button
+            type="button"
+            :disabled="!imageSize"
+            title="放大"
+            data-testid="btn-canvas-zoom-in"
+            class="inline-flex size-6.5 items-center justify-center rounded-full text-slate-300 hover:bg-white/12 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
+            @click="handleZoomBy(1.25)"
+          >
+            <ZoomIn class="size-3.5" />
+          </button>
+          <button
+            type="button"
+            :disabled="!imageSize"
+            title="适应窗口"
+            data-testid="btn-canvas-fit"
+            class="inline-flex h-6.5 items-center gap-1 rounded-full px-2.5 text-xs text-slate-300 hover:bg-white/12 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
+            @click="handleFitToScreen"
+          >
+            <Maximize2 class="size-3" /><span>适应</span>
+          </button>
+          <button
+            type="button"
+            :disabled="!imageSize"
+            title="1:1 原始大小"
+            data-testid="btn-canvas-actual"
+            class="inline-flex h-6.5 items-center gap-1 rounded-full px-2.5 text-xs text-slate-300 hover:bg-white/12 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
+            @click="handleActualSize"
+          >
+            <RotateCcw class="size-3" /><span>1:1</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -417,7 +419,7 @@ onBeforeUnmount(() => {
 
     <!-- Bottom Pixel Probe Bar -->
     <div
-      class="flex min-h-[30px] shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-stage-chrome px-3 py-1 font-mono text-[11px] tabular-nums text-slate-300"
+      class="flex min-h-[30px] shrink-0 items-center justify-between gap-2 border-t border-white/[0.07] bg-stage-chrome px-4 py-1 font-mono text-[11px] tabular-nums text-slate-300"
       data-testid="inspection-pixel-probe"
     >
       <span class="truncate" :title="probeText">{{ probeText }}</span>

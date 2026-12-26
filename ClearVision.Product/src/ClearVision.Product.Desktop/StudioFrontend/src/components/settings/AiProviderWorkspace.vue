@@ -80,7 +80,7 @@ const isConnectionDirty = computed(() => {
   if (!isLocalNoKey.value && apiKeyDraft.value.trim().length > 0) return true;
   if (nameDraft.value.trim() !== props.provider.name) return true;
   if (baseUrlDraft.value.trim() !== (props.provider.baseUrl ?? '')) return true;
-  if (!props.preset && !isLegacyAzure.value && apiFormatDraft.value !== props.provider.apiFormat) return true;
+  if (!props.preset && !isLegacyAzure.value && apiFormatDraft.value !== (props.provider.apiFormat || 'openai_chat')) return true;
   return false;
 });
 
@@ -189,40 +189,47 @@ function handleDiscover(): void {
 </script>
 
 <template>
-  <section class="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4 cv-shadow-card" data-testid="ai-provider-workspace">
-    <header class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+  <section class="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5 cv-shadow-card" data-testid="ai-provider-workspace">
+    <header class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cv-hairline)] pb-3.5">
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2">
-          <h3 class="text-sm font-semibold text-fg" data-testid="ai-workspace-provider-name">{{ provider.name }}</h3>
+          <h3 class="text-[14px] font-semibold text-fg" data-testid="ai-workspace-provider-name">{{ provider.name }}</h3>
           <span
-            class="rounded-full border px-2 py-0.5 text-[11px]"
-            :class="provider.supportsAgentV2 ? 'border-ok/30 bg-ok-soft text-ok-soft-fg' : 'border-border bg-toolbar text-fg-muted'"
+            class="rounded-full border border-transparent px-2.5 py-0.5 text-[11.5px] font-medium"
+            :class="provider.supportsAgentV2 ? 'bg-ok-soft text-ok-soft-fg' : 'bg-toolbar text-fg-muted'"
             :title="provider.supportsAgentV2 ? '可用于 AI 视觉助手' : '当前协议仅支持连通测试，AI 助手需要 OpenAI 兼容协议'"
           >
             {{ provider.supportsAgentV2 ? '支持 AI 助手' : '暂不支持 AI 助手' }}
           </span>
-          <span v-if="isLegacyAzure" class="rounded border border-warn/30 bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn-soft-fg">
+          <span v-if="isLegacyAzure" class="rounded-full border border-transparent bg-warn-soft px-2.5 py-0.5 text-[11.5px] font-medium text-warn-soft-fg">
             Azure OpenAI（兼容模式）
           </span>
         </div>
         <p class="mt-0.5 truncate font-mono text-xs text-fg-subtle">{{ provider.baseUrl || '默认地址' }}</p>
       </div>
-      <UiButton variant="ghost" size="xs" :disabled="!canDelete || mutating" data-testid="btn-delete-provider" @click="deleteDialogOpen = true">
-        <Trash2 class="size-3.5 text-ng" /><span class="text-ng">删除服务商</span>
+      <UiButton
+        variant="ghost"
+        size="xs"
+        class="text-fg-muted hover:bg-ng-soft hover:text-ng"
+        :disabled="!canDelete || mutating"
+        data-testid="btn-delete-provider"
+        @click="deleteDialogOpen = true"
+      >
+        <Trash2 class="size-3.5" /><span>删除服务商</span>
       </UiButton>
     </header>
 
-    <div v-if="validationError" class="flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg" role="alert" data-testid="ai-provider-validation-error">
+    <div v-if="validationError" class="flex items-start gap-2 rounded-xl border border-transparent bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg" role="alert" data-testid="ai-provider-validation-error">
       <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-ng" /><span>{{ validationError }}</span>
     </div>
 
-    <form class="flex flex-col gap-3 rounded-md border border-border bg-toolbar/35 p-3.5" @submit.prevent="handleSaveProvider">
+    <form class="flex flex-col gap-3 rounded-xl bg-toolbar/45 p-4" @submit.prevent="handleSaveProvider">
       <div v-if="!isLocalNoKey" class="grid gap-1.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <label for="ai-ws-apikey" class="flex items-center gap-1.5 text-xs font-medium text-fg">
             <KeyRound class="size-3.5 text-action" /><span>API Key</span>
             <span
-              class="rounded-full px-2 py-0.5 text-[11px]"
+              class="rounded-full border border-transparent px-2.5 py-0.5 text-[11.5px] font-medium"
               :class="provider.hasApiKey ? 'bg-ok-soft text-ok-soft-fg' : 'bg-warn-soft text-warn-soft-fg'"
               data-testid="ai-provider-key-status"
             >
@@ -240,7 +247,7 @@ function handleDiscover(): void {
             清空密钥
           </button>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="relative">
           <input
             id="ai-ws-apikey"
             v-model="apiKeyDraft"
@@ -249,11 +256,17 @@ function handleDiscover(): void {
             :placeholder="provider.hasApiKey ? '已配置密钥，输入新值以替换，留空保持不变' : '粘贴 API Key'"
             :disabled="!canUpdate || mutating"
             data-testid="ai-workspace-apikey"
-            :class="[INPUT_CLS, 'font-mono']"
+            :class="[INPUT_CLS, 'pr-10 font-mono']"
           />
-          <UiButton variant="secondary" size="sm" :aria-label="showKey ? '隐藏密钥' : '显示密钥'" @click="showKey = !showKey">
+          <button
+            type="button"
+            tabindex="-1"
+            :aria-label="showKey ? '隐藏密钥' : '显示密钥'"
+            class="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg cursor-pointer"
+            @click="showKey = !showKey"
+          >
             <EyeOff v-if="showKey" class="size-3.5" /><Eye v-else class="size-3.5" />
-          </UiButton>
+          </button>
         </div>
       </div>
 
@@ -268,7 +281,7 @@ function handleDiscover(): void {
           <span>连接设置</span>
         </button>
 
-        <div v-if="connectionExpanded" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div v-if="connectionExpanded" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label class="grid gap-1">
             <span class="text-xs text-fg-muted">服务商名称</span>
             <input v-model="nameDraft" type="text" :disabled="!canUpdate || mutating" data-testid="ai-workspace-name" :class="INPUT_CLS" />

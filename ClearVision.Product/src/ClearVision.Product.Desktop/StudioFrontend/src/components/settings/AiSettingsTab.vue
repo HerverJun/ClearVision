@@ -25,7 +25,7 @@ import type {
 } from '@/types/aiModels';
 
 const SELECT_CLS =
-  'cv-native-select appearance-none h-8.5 rounded-md border border-border bg-surface pl-2.5 pr-8 text-[13px] text-fg focus:border-action focus:outline-none disabled:opacity-60';
+  'cv-native-select appearance-none h-9 rounded-[10px] border border-border bg-surface pl-3 pr-8 text-[13px] text-fg focus:border-action focus:outline-none disabled:opacity-60';
 
 const auth = useAuthStore();
 const store = useAiModelsStore();
@@ -155,14 +155,14 @@ onMounted(() => {
 <template>
   <div class="flex flex-1 flex-col gap-4" data-testid="ai-settings-tab">
     <!-- 顶部栏：默认模型 -->
-    <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">
+    <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="min-w-0">
+        <div class="min-w-0 space-y-1">
           <div class="flex items-center gap-2">
             <Bot class="size-4 shrink-0 text-action" />
-            <h2 class="text-base font-semibold text-fg">AI 模型服务</h2>
+            <h2 class="text-[16px] font-semibold tracking-[-0.015em] text-fg">AI 模型服务</h2>
           </div>
-          <p class="mt-0.5 text-xs text-fg-muted">管理服务商连接、模型发现、连通性测试与默认路由</p>
+          <p class="text-xs text-fg-muted">管理服务商连接、模型发现、连通性测试与默认路由。</p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -175,40 +175,42 @@ onMounted(() => {
               :class="[SELECT_CLS, 'max-w-[260px]']"
               @change="handleSetDefault(($event.target as HTMLSelectElement).value)"
             >
-              <option v-if="store.enabledModels.length === 0" value="">暂无可用模型</option>
+              <option v-if="!store.routing.activeModelId || store.enabledModels.length === 0" value="" disabled>
+                {{ store.enabledModels.length === 0 ? '暂无可用模型' : '未指定默认模型（请选择）' }}
+              </option>
               <option v-for="m in store.enabledModels" :key="m.id" :value="m.id">
                 {{ getAiModelDisplayLabel(m) }} ({{ m.model }})
               </option>
             </select>
           </label>
-          <UiButton variant="secondary" size="xs" :disabled="store.loading" data-testid="btn-ai-reload" @click="handleReload">
+          <UiButton variant="secondary" size="sm" class="h-9" :disabled="store.loading" data-testid="btn-ai-reload" @click="handleReload">
             <RefreshCw class="size-3.5" :class="{ 'animate-spin': store.loading }" /><span>刷新</span>
           </UiButton>
         </div>
       </div>
     </section>
 
-    <div v-if="errorBanner" class="flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg" role="alert" data-testid="ai-error-banner">
+    <div v-if="errorBanner" class="flex items-start gap-2 rounded-xl border border-transparent bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg" role="alert" data-testid="ai-error-banner">
       <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-ng" /><span>{{ errorBanner }}</span>
     </div>
 
     <!-- 非管理员只读视图 -->
     <template v-if="!isAdmin">
-      <div class="flex items-center gap-2 rounded-md border border-border bg-toolbar/60 px-3 py-2 text-xs text-fg-muted" data-testid="ai-readonly-banner">
+      <div class="flex items-center gap-2 rounded-xl border border-transparent bg-toolbar/70 px-4 py-2.5 text-xs text-fg-muted" data-testid="ai-readonly-banner">
         <Lock class="size-3.5 shrink-0 text-fg-subtle" />
         <span>当前为只读安全视图，服务商连接、密钥与路由编辑仅管理员可用。</span>
       </div>
-      <section class="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="ai-readonly-model-list">
+      <section class="grid grid-cols-1 gap-3.5 p-5 sm:grid-cols-2" data-testid="ai-readonly-model-list">
         <article
           v-for="m in store.models"
           :key="m.id"
-          class="rounded-lg border border-border bg-surface p-3.5 cv-shadow-card space-y-1.5"
+          class="space-y-1.5 rounded-xl bg-toolbar/50 p-4"
         >
           <div class="flex min-w-0 items-center justify-between gap-2">
             <span class="min-w-0 truncate text-sm font-medium text-fg">{{ getAiModelDisplayLabel(m) }}</span>
             <span
-              class="shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px]"
-              :class="m.isEnabled ? 'border-ok/30 bg-ok-soft text-ok-soft-fg' : 'border-border bg-toolbar text-fg-muted'"
+              class="shrink-0 whitespace-nowrap rounded-full border border-transparent px-2.5 py-0.5 text-[11.5px] font-medium"
+              :class="m.isEnabled ? 'bg-ok-soft text-ok-soft-fg' : 'bg-surface-2 text-fg-muted'"
             >
               {{ m.isActive ? '默认 · 已启用' : m.isEnabled ? '已启用' : '已停用' }}
             </span>
@@ -223,9 +225,9 @@ onMounted(() => {
     </template>
 
     <!-- 管理员 Provider-First 两栏工作区 -->
-    <div v-else class="grid grid-cols-1 gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
-      <aside class="flex flex-col gap-2 rounded-lg border border-border bg-surface p-3 cv-shadow-card">
-        <div class="flex items-center justify-between px-1">
+    <div v-else class="grid grid-cols-1 gap-5 lg:grid-cols-[248px_minmax(0,1fr)]">
+      <aside class="flex flex-col gap-2.5 rounded-lg border border-border bg-surface p-3.5 cv-shadow-card">
+        <div class="flex items-center justify-between px-1.5">
           <span class="text-xs font-semibold text-fg-muted">已配置服务商</span>
           <UiButton
             variant="secondary"
@@ -243,22 +245,32 @@ onMounted(() => {
             v-for="p in store.providers"
             :key="p.id"
             type="button"
-            class="flex flex-col items-start gap-0.5 rounded-md border px-2.5 py-2 text-left transition-colors cursor-pointer"
+            class="flex flex-col items-start gap-0.5 rounded-[10px] border border-transparent px-3 py-2 text-left transition-colors cursor-pointer"
             :class="!showCatalogPicker && store.selectedProviderId === p.id
-              ? 'border-action bg-action-soft/60 text-fg'
-              : 'border-transparent hover:bg-toolbar/60 text-fg'"
+              ? 'bg-action-soft text-action-soft-fg'
+              : 'hover:bg-toolbar/70 text-fg'"
             :data-testid="`ai-provider-item-${p.id}`"
             @click="selectProvider(p.id)"
           >
             <div class="flex w-full items-center justify-between gap-1.5">
-              <span class="truncate text-[13px] font-medium">{{ p.name }}</span>
+              <span
+                class="truncate text-[13px] text-fg"
+                :class="!showCatalogPicker && store.selectedProviderId === p.id ? 'font-semibold' : 'font-medium'"
+              >
+                {{ p.name }}
+              </span>
               <span
                 class="size-2 shrink-0 rounded-full"
                 :class="p.authMode === 'none' || p.hasApiKey ? 'bg-ok' : 'bg-warn'"
                 :title="p.authMode === 'none' ? '无需密钥' : p.hasApiKey ? '已配置密钥' : '未配置密钥'"
               />
             </div>
-            <span class="text-[11px] text-fg-subtle">{{ p.modelCount }} 个模型</span>
+            <span
+              class="text-[11px]"
+              :class="!showCatalogPicker && store.selectedProviderId === p.id ? 'text-action-soft-fg/85' : 'text-fg-subtle'"
+            >
+              {{ p.modelCount ?? store.models.filter((m) => m.providerId === p.id).length ?? 0 }} 个模型
+            </span>
           </button>
 
           <p v-if="!store.loading && store.providers.length === 0" class="px-2 py-4 text-center text-xs text-fg-subtle">

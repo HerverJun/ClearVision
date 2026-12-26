@@ -113,7 +113,8 @@ const statusLabel = computed(() => {
 const statusDotClass = computed(() => {
   if (props.turn.status === 'error') return 'bg-ng';
   if (props.turn.status === 'cancelled' || isActiveIncompleteDone.value) return 'bg-warn';
-  if (props.turn.status === 'streaming' || isSupersededIncomplete.value) return 'bg-fg-subtle';
+  if (props.turn.status === 'streaming') return 'bg-action animate-pulse';
+  if (isSupersededIncomplete.value) return 'bg-fg-subtle';
   return 'bg-ok';
 });
 
@@ -208,40 +209,40 @@ function openUserAttachment(att: AgentV2Attachment): void {
 </script>
 
 <template>
-  <!-- User Message -->
+  <!-- User Message (Apple Messages Bubble) -->
   <article
     v-if="turn.role === 'user'"
-    class="cv-ai-step-enter flex justify-end"
+    class="cv-ai-step-enter cv-mac-msg-user flex justify-end"
     :data-testid="`turn-user-${turn.id}`"
   >
-    <div class="max-w-[78%] space-y-2 rounded-xl rounded-tr-sm border border-action/25 bg-action-soft/65 px-3.5 py-2.5 text-fg">
+    <div class="max-w-[76%] space-y-2 rounded-[18px] rounded-br-[5px] bg-action [background-image:linear-gradient(180deg,rgba(255,255,255,0.14)_0%,transparent_100%)] px-4 py-2.5 text-action-fg shadow-[inset_0_0.5px_0_rgba(255,255,255,0.32),0_4px_14px_-4px_rgba(0,0,0,0.18)]">
       <div v-if="userAttachments.length > 0" class="flex flex-wrap gap-1.5" data-testid="user-turn-attachments">
         <button
           v-for="(att, idx) in userAttachments"
           :key="`${att.imageId}-${idx}`"
           type="button"
-          class="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-md border border-border bg-surface/90 px-2 py-1 text-left text-xs text-fg-muted transition-colors hover:border-border-strong hover:text-fg"
+          class="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-xl bg-white/18 px-2.5 py-1.5 text-left text-xs text-white transition-colors hover:bg-white/25"
           @click="openUserAttachment(att)"
         >
-          <span v-if="userAttachments.length > 1" class="font-mono text-[10px] text-fg-subtle">#{{ idx + 1 }}</span>
+          <span v-if="userAttachments.length > 1" class="font-mono text-[10px] opacity-80">#{{ idx + 1 }}</span>
           <img
             v-if="att.previewUrl"
             :src="att.previewUrl"
             :alt="att.fileName"
-            class="size-7 shrink-0 rounded object-cover"
+            class="size-7 shrink-0 rounded-lg object-cover"
           />
-          <ImageIcon v-else class="size-4 shrink-0 text-fg-subtle" />
+          <ImageIcon v-else class="size-4 shrink-0 opacity-80" />
           <span class="truncate">{{ att.fileName }} ({{ att.width }}×{{ att.height }})</span>
         </button>
       </div>
-      <p class="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-fg">{{ turn.text }}</p>
+      <p class="whitespace-pre-wrap break-words text-[14px] leading-relaxed text-action-fg">{{ turn.text }}</p>
     </div>
   </article>
 
-  <!-- Assistant Message -->
+  <!-- Assistant Message (Apple Editorial Card) -->
   <article
     v-else
-    class="cv-ai-step-enter min-w-0 overflow-hidden rounded-xl border border-border bg-surface p-4 cv-shadow-card space-y-3"
+    class="cv-mac-card cv-ai-step-enter cv-mac-msg-assistant min-w-0 overflow-hidden rounded-[20px] border border-border bg-surface p-5 cv-shadow-card space-y-3.5"
     :data-testid="`turn-assistant-${turn.id}`"
   >
     <!-- 1. 极简元信息栏 -->
@@ -276,7 +277,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
     <!-- 副作用节点跳过安全提示 -->
     <div
       v-if="skippedSideEffectSummary.length > 0"
-      class="flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg"
+      class="flex items-start gap-2 rounded-xl border border-transparent bg-warn-soft px-3.5 py-2.5 text-xs text-warn-soft-fg"
       data-testid="skipped-side-effect-notice"
     >
       <ShieldAlert class="mt-0.5 size-3.5 shrink-0" />
@@ -289,7 +290,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
     <!-- 3. 最终正式回复 -->
     <div v-if="presentation.finalAnswerText" class="min-w-0">
       <div
-        class="cv-aiv2-markdown min-w-0 max-w-full break-words text-[13px] leading-relaxed text-fg"
+        class="cv-aiv2-markdown min-w-0 max-w-full break-words text-[14px] leading-[1.68] text-fg"
         data-testid="agent-markdown-body"
         @click="handleMarkdownCopyClick"
         v-html="renderedFinalMarkdown"
@@ -321,16 +322,16 @@ function openUserAttachment(att: AgentV2Attachment): void {
           展开过程查看全部 {{ turn.images.length }} 张
         </button>
       </div>
-      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <button
           v-for="img in presentation.latestKeyImages"
           :key="img.imageId"
           type="button"
-          class="group flex items-center gap-3 overflow-hidden rounded-lg border border-border/85 bg-toolbar/35 p-1.5 text-left transition-colors hover:border-border-strong cursor-pointer"
+          class="group flex items-center gap-3.5 overflow-hidden rounded-2xl bg-toolbar/75 p-2 text-left transition-colors hover:bg-surface-2 cursor-pointer"
           :data-testid="`agent-latest-image-${img.imageId}`"
           @click="openTurnImage(img)"
         >
-          <div class="relative flex h-20 w-28 shrink-0 items-center justify-center overflow-hidden rounded bg-stage-bg">
+          <div class="relative flex h-22 w-32 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-stage-bg">
             <img
               v-if="img.objectUrl"
               :src="img.objectUrl"
@@ -368,20 +369,20 @@ function openUserAttachment(att: AgentV2Attachment): void {
       <div class="text-xs font-medium text-fg-muted">
         {{ supersededParamChanges.length > 0 ? `当前版本参数调整汇总（v${turn.draftRevision}）` : '参数调整汇总明细' }}
       </div>
-      <div v-if="activeParamChanges.length > 0" class="overflow-x-auto rounded-md border border-border/85">
+      <div v-if="activeParamChanges.length > 0" class="overflow-x-auto rounded-xl border border-[var(--cv-hairline)]">
         <table class="w-full border-collapse text-left text-xs">
-          <thead class="border-b border-border bg-toolbar/55 text-fg-subtle">
+          <thead class="border-b border-[var(--cv-hairline)] bg-toolbar/55 text-fg-subtle">
             <tr>
-              <th class="px-2.5 py-1.5 font-medium">节点</th>
-              <th class="px-2.5 py-1.5 font-medium">参数</th>
-              <th class="px-2.5 py-1.5 font-medium">变更前后</th>
+              <th class="px-3 py-2 font-medium">节点</th>
+              <th class="px-3 py-2 font-medium">参数</th>
+              <th class="px-3 py-2 font-medium">变更前后</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-border/60">
+          <tbody class="divide-y divide-[var(--cv-hairline)]">
             <tr v-for="(ch, idx) in activeParamChanges" :key="`${ch.nodeAlias}-${ch.parameterName}-${idx}`">
-              <td class="px-2.5 py-1.5 font-medium text-fg break-all">{{ ch.nodeName || ch.nodeAlias }}</td>
-              <td class="px-2.5 py-1.5 font-mono text-fg-muted break-all">{{ ch.parameterName }}</td>
-              <td class="px-2.5 py-1.5 font-mono break-all">
+              <td class="px-3 py-2 font-medium text-fg break-all">{{ ch.nodeName || ch.nodeAlias }}</td>
+              <td class="px-3 py-2 font-mono text-fg-muted break-all">{{ ch.parameterName }}</td>
+              <td class="px-3 py-2 font-mono break-all">
                 <span class="text-fg-subtle line-through">{{ ch.oldValue ?? '--' }}</span>
                 <ArrowRight class="mx-1 inline size-3 text-fg-subtle" />
                 <span class="font-semibold text-fg">{{ ch.newValue ?? '--' }}</span>
@@ -390,24 +391,24 @@ function openUserAttachment(att: AgentV2Attachment): void {
           </tbody>
         </table>
       </div>
-      <div v-else class="rounded-md border border-warn/30 bg-warn-soft/50 px-2.5 py-1.5 text-xs text-warn-soft-fg">
+      <div v-else class="rounded-xl border border-transparent bg-warn-soft/55 px-3 py-2 text-xs text-warn-soft-fg">
         以下早期调参发生在流程重建之前，已由最新版本草稿（v{{ turn.draftRevision }}）覆盖，实际生效参数以下方草稿摘要为准。
       </div>
       <details
         v-if="supersededParamChanges.length > 0"
-        class="rounded-md border border-border bg-toolbar/40 text-xs"
+        class="rounded-xl border border-[var(--cv-hairline)] bg-toolbar/45 text-xs"
         data-testid="agent-superseded-param-changes"
       >
-        <summary class="cursor-pointer px-2.5 py-1.5 text-fg-muted select-none hover:text-fg">
+        <summary class="cursor-pointer px-3 py-2 text-fg-muted select-none hover:text-fg">
           已被流程重建覆盖的历史调参（{{ supersededParamChanges.length }} 项）
         </summary>
-        <div class="overflow-x-auto border-t border-border">
+        <div class="overflow-x-auto border-t border-[var(--cv-hairline)]">
           <table class="w-full border-collapse text-left text-xs opacity-75">
-            <tbody class="divide-y divide-border/60">
+            <tbody class="divide-y divide-[var(--cv-hairline)]">
               <tr v-for="(ch, idx) in supersededParamChanges" :key="`old-${ch.nodeAlias}-${ch.parameterName}-${idx}`">
-                <td class="px-2.5 py-1 text-fg-muted break-all">v{{ ch.draftRevision }} · {{ ch.nodeName || ch.nodeAlias }}</td>
-                <td class="px-2.5 py-1 font-mono text-fg-subtle break-all">{{ ch.parameterName }}</td>
-                <td class="px-2.5 py-1 font-mono text-fg-subtle break-all">{{ ch.oldValue ?? '--' }} → {{ ch.newValue ?? '--' }}</td>
+                <td class="px-3 py-1.5 text-fg-muted break-all">v{{ ch.draftRevision }} · {{ ch.nodeName || ch.nodeAlias }}</td>
+                <td class="px-3 py-1.5 font-mono text-fg-subtle break-all">{{ ch.parameterName }}</td>
+                <td class="px-3 py-1.5 font-mono text-fg-subtle break-all">{{ ch.oldValue ?? '--' }} → {{ ch.newValue ?? '--' }}</td>
               </tr>
             </tbody>
           </table>
@@ -418,7 +419,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
     <!-- Incomplete / Max-Iterations Notice + Continue -->
     <div
       v-if="isActiveIncompleteDone"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-transparent bg-warn-soft px-3.5 py-2.5 text-xs text-warn-soft-fg"
       data-testid="agent-completion-notice"
     >
       <div class="flex min-w-0 items-start gap-2">
@@ -428,6 +429,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
       <UiButton
         variant="secondary"
         size="xs"
+        class="rounded-full px-3"
         :disabled="streaming || Boolean(attachmentBusy)"
         data-testid="btn-continue-turn"
         @click="emit('continue', turn.id)"
@@ -440,8 +442,8 @@ function openUserAttachment(att: AgentV2Attachment): void {
     <!-- Error / Interrupted Banner + Explicit Retry -->
     <div
       v-if="turn.errorMessage || turn.retryable"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
-      :class="turn.status === 'error' ? 'border-ng/35 bg-ng-soft text-ng-soft-fg' : 'border-warn/35 bg-warn-soft text-warn-soft-fg'"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-transparent px-3.5 py-2.5 text-xs"
+      :class="turn.status === 'error' ? 'bg-ng-soft text-ng-soft-fg' : 'bg-warn-soft text-warn-soft-fg'"
       data-testid="agent-turn-error-banner"
     >
       <div class="flex min-w-0 items-start gap-2">
@@ -452,6 +454,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
         v-if="turn.retryable"
         variant="secondary"
         size="xs"
+        class="rounded-full px-3"
         :disabled="streaming || Boolean(attachmentBusy)"
         data-testid="btn-retry-turn"
         @click="emit('retry', turn.id)"
@@ -461,17 +464,19 @@ function openUserAttachment(att: AgentV2Attachment): void {
       </UiButton>
     </div>
 
-    <!-- Apply / Undo / Go To Canvas Action Bar（仅主按钮保留 ClearVision 朱砂品牌色） -->
+    <!-- Apply / Undo / Go To Canvas Action Bar -->
     <div
       v-if="hasApplicableFlow"
-      class="space-y-2 rounded-lg border border-border bg-toolbar/50 px-3 py-2.5"
+      class="space-y-3 rounded-2xl bg-toolbar/75 p-4 ring-1 ring-action/18 [box-shadow:var(--cv-specular-top)]"
       data-testid="agent-flow-action-bar"
     >
-      <div class="flex flex-wrap items-center justify-between gap-2.5">
-        <div class="flex min-w-0 items-center gap-2">
-          <Layers class="size-4 shrink-0 text-fg-muted" />
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-3">
+          <div class="grid size-9 shrink-0 place-items-center rounded-xl bg-action-soft text-action" aria-hidden="true">
+            <Layers class="size-4.5" />
+          </div>
           <div class="min-w-0">
-            <div class="text-xs font-semibold text-fg">可应用视觉流程草稿</div>
+            <div class="text-[13px] font-semibold tracking-[-0.01em] text-fg">可应用视觉流程草稿</div>
             <div class="text-xs text-fg-muted tabular-nums">
               {{ flowOperatorCount }} 个算子 · {{ flowConnectionCount }} 条连线
               <span v-if="isCrossProjectFlow" class="ml-1.5 text-warn-soft-fg">（生成于另一工程，应用将覆盖当前打开的工程）</span>
@@ -484,6 +489,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
           <UiButton
             variant="primary"
             size="xs"
+            class="rounded-full px-3.5"
             :disabled="!canEditProject || applying || undoing || streaming || canUndo"
             data-testid="btn-apply-flow"
             @click="emit('apply', turn.id)"
@@ -497,6 +503,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
             v-if="canUndo || turn.appliedProjectId"
             variant="secondary"
             size="xs"
+            class="rounded-full px-3"
             :disabled="!canEditProject || !canUndo || undoing || applying || streaming"
             :title="canUndo ? '还原到应用前的流程快照' : '工程已有后续保存或切换，无法一键撤销'"
             data-testid="btn-undo-flow"
@@ -511,6 +518,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
             v-if="turn.appliedProjectId || hasActiveProject"
             variant="ghost"
             size="xs"
+            class="rounded-full px-3"
             data-testid="btn-goto-canvas"
             @click="emit('goto-canvas', turn.appliedProjectId)"
           >
@@ -520,19 +528,19 @@ function openUserAttachment(att: AgentV2Attachment): void {
         </div>
       </div>
 
-      <div v-if="effectiveParameters.length > 0" class="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2 text-[11px]" data-testid="agent-effective-params">
+      <div v-if="effectiveParameters.length > 0" class="flex flex-wrap items-center gap-1.5 border-t border-[var(--cv-hairline)] pt-2.5 text-[11px]" data-testid="agent-effective-params">
         <span class="font-medium text-fg-muted">最终生效参数：</span>
         <span
           v-for="(item, idx) in effectiveParameters.slice(0, 8)"
           :key="`eff-${item.nodeAlias}-${item.parameterName}-${idx}`"
-          class="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-fg"
+          class="rounded-full border border-[var(--cv-hairline)] bg-surface px-2 py-0.5 font-mono text-fg"
         >
           {{ item.nodeAlias }}.{{ item.parameterName }}={{ item.value ?? '--' }}
         </span>
         <span v-if="effectiveParameters.length > 8" class="text-fg-subtle">等共 {{ effectiveParameters.length }} 项</span>
       </div>
 
-      <div v-if="lintWarnings.length > 0" class="space-y-0.5 border-t border-border/70 pt-1.5 text-[11px] text-warn-soft-fg" data-testid="agent-lint-warnings">
+      <div v-if="lintWarnings.length > 0" class="space-y-0.5 border-t border-[var(--cv-hairline)] pt-2 text-[11px] text-warn-soft-fg" data-testid="agent-lint-warnings">
         <div v-for="(w, idx) in lintWarnings.slice(0, 3)" :key="`lint-${idx}`" class="break-words">⚠ {{ w }}</div>
       </div>
     </div>

@@ -73,27 +73,27 @@ const statusBadge = computed(() => {
   if (s?.isListening) {
     return {
       label: `监听中 · ${s.connectedClients ?? 0} 个客户端`,
-      badgeClass: 'border-ok/30 bg-ok-soft text-ok-soft-fg',
+      badgeClass: 'bg-ok-soft text-ok-soft-fg',
       dotClass: 'bg-ok',
     };
   }
   if (s?.isConnected) {
     return {
       label: '已连接',
-      badgeClass: 'border-ok/30 bg-ok-soft text-ok-soft-fg',
+      badgeClass: 'bg-ok-soft text-ok-soft-fg',
       dotClass: 'bg-ok',
     };
   }
   if (s?.lastError) {
     return {
       label: '运行异常',
-      badgeClass: 'border-ng/30 bg-ng-soft text-ng-soft-fg',
+      badgeClass: 'bg-ng-soft text-ng-soft-fg',
       dotClass: 'bg-ng',
     };
   }
   return {
     label: isServer.value ? '未监听' : '未连接',
-    badgeClass: 'border-border bg-toolbar text-fg-muted',
+    badgeClass: 'bg-toolbar text-fg-muted',
     dotClass: 'bg-fg-subtle',
   };
 });
@@ -122,12 +122,12 @@ function formatTimestamp(raw?: string | null): string {
 function directionBadgeClass(direction: string): string {
   const upper = String(direction ?? '').toUpperCase();
   if (upper === 'TX' || upper === 'OUT' || upper === 'SEND') {
-    return 'border-info/30 bg-info-soft text-info-soft-fg';
+    return 'bg-info-soft text-info-soft-fg';
   }
   if (upper === 'RX' || upper === 'IN' || upper === 'RECEIVE') {
-    return 'border-ok/30 bg-ok-soft text-ok-soft-fg';
+    return 'bg-ok-soft text-ok-soft-fg';
   }
-  return 'border-border bg-toolbar text-fg-muted';
+  return 'bg-toolbar text-fg-muted';
 }
 
 async function handleRefresh(): Promise<void> {
@@ -213,14 +213,14 @@ onBeforeUnmount(() => {
     data-testid="tcp-runtime-section"
   >
     <!-- Runtime Header -->
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cv-hairline)] px-5 py-3.5">
       <div class="flex min-w-0 items-center gap-2">
         <Activity class="size-4 shrink-0 text-info" />
-        <h3 class="text-[13px] font-semibold text-fg">
+        <h3 class="text-[14px] font-semibold text-fg">
           {{ isServer ? '服务端监听与报文调试' : '即时连接与收发调试' }}
         </h3>
         <span
-          class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
+          class="inline-flex items-center gap-1.5 rounded-full border border-transparent px-2.5 py-0.5 text-[11.5px] font-medium"
           :class="statusBadge.badgeClass"
           :title="status?.lastError || ''"
           data-testid="tcp-runtime-status-badge"
@@ -302,10 +302,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="space-y-4 p-4">
+    <div class="space-y-4 p-5">
       <div
         v-if="hasUnsavedChanges"
-        class="flex items-center gap-2 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg"
+        class="flex items-center gap-2 rounded-xl border border-transparent bg-warn-soft px-3.5 py-2.5 text-xs text-warn-soft-fg"
         data-testid="tcp-runtime-unsaved-notice"
       >
         <AlertTriangle class="size-3.5 shrink-0" />
@@ -313,7 +313,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Endpoint & Last Error Strip -->
-      <div class="grid grid-cols-1 gap-2 rounded-md border border-border bg-toolbar px-3 py-2 text-xs sm:grid-cols-3">
+      <div class="grid grid-cols-1 gap-2 rounded-xl bg-toolbar/55 px-3.5 py-2.5 text-xs sm:grid-cols-3">
         <div class="truncate">
           <span class="text-fg-subtle">本地端点：</span>
           <span class="font-mono text-fg">{{ status?.localEndpoint || '--' }}</span>
@@ -333,15 +333,15 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Send & Response Panel -->
-      <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <div class="space-y-2 rounded-md border border-border bg-toolbar/50 p-3">
+      <div class="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+        <div class="space-y-2.5 rounded-xl bg-toolbar/45 p-3.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="inline-flex items-center rounded-md border border-border bg-toolbar p-0.5 text-xs">
+            <div class="cv-mac-segment-track inline-flex items-center rounded-lg border border-border bg-toolbar p-0.5 text-xs">
               <button
                 type="button"
                 :disabled="isHexEncoding"
-                class="rounded px-2 py-0.5 font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                :class="!isHexEncoding && sendFormat === 'text' ? 'bg-surface text-fg cv-shadow-card' : 'text-fg-muted hover:text-fg'"
+                class="rounded-[6px] px-2.5 py-0.5 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                :class="!isHexEncoding && sendFormat === 'text' ? 'cv-mac-segment-thumb bg-surface font-semibold text-fg shadow-xs' : 'font-medium text-fg-muted hover:text-fg'"
                 data-testid="btn-tcp-format-text"
                 @click="sendFormat = 'text'"
               >
@@ -349,8 +349,8 @@ onBeforeUnmount(() => {
               </button>
               <button
                 type="button"
-                class="rounded px-2 py-0.5 font-medium transition-colors cursor-pointer"
-                :class="isHexEncoding || sendFormat === 'hex' ? 'bg-surface text-fg cv-shadow-card' : 'text-fg-muted hover:text-fg'"
+                class="rounded-[6px] px-2.5 py-0.5 transition-all cursor-pointer"
+                :class="isHexEncoding || sendFormat === 'hex' ? 'cv-mac-segment-thumb bg-surface font-semibold text-fg shadow-xs' : 'font-medium text-fg-muted hover:text-fg'"
                 data-testid="btn-tcp-format-hex"
                 @click="sendFormat = 'hex'"
               >
@@ -378,7 +378,7 @@ onBeforeUnmount(() => {
             rows="3"
             :placeholder="isHexEncoding || sendFormat === 'hex' ? '输入十六进制报文，例如 50 49 4E 47' : '输入待发送文本，例如 PING'"
             data-testid="input-tcp-send-payload"
-            class="w-full rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+            class="w-full rounded-[10px] border border-border bg-surface px-3 py-2 font-mono text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
           />
 
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -399,7 +399,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="flex flex-col space-y-2 rounded-md border border-border bg-toolbar/50 p-3">
+        <div class="flex flex-col space-y-2.5 rounded-xl bg-toolbar/45 p-3.5">
           <div class="flex items-center justify-between">
             <span class="text-xs font-medium text-fg">最近响应</span>
             <span class="font-mono text-xs text-fg-subtle">
@@ -407,18 +407,18 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <pre
-            class="min-h-[84px] flex-1 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-surface p-2.5 font-mono text-xs text-fg"
+            class="min-h-[84px] flex-1 overflow-auto whitespace-pre-wrap break-all rounded-[10px] bg-surface/90 p-3 font-mono text-xs text-fg"
             data-testid="tcp-last-response"
           >{{ lastResponse || '—' }}</pre>
         </div>
       </div>
 
       <!-- Frame Log Table -->
-      <div class="overflow-hidden rounded-md border border-border">
-        <div class="flex items-center justify-between border-b border-border bg-toolbar px-3 py-2">
+      <div class="overflow-hidden rounded-xl bg-toolbar/35">
+        <div class="flex items-center justify-between border-b border-[var(--cv-hairline)] px-3.5 py-2.5">
           <div class="flex items-center gap-2">
-            <span class="text-xs font-medium text-fg">收发报文帧日志</span>
-            <span class="rounded border border-border bg-surface px-1.5 py-0.25 font-mono text-xs tabular-nums text-fg-muted">
+            <span class="text-xs font-semibold text-fg">收发报文帧日志</span>
+            <span class="rounded-full border border-transparent bg-surface px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted">
               {{ frames.length }} 条
             </span>
           </div>
@@ -436,40 +436,40 @@ onBeforeUnmount(() => {
 
         <div class="max-h-60 overflow-auto">
           <table class="w-full min-w-[600px] border-collapse text-left text-[13px]">
-            <thead class="sticky top-0 bg-toolbar text-xs text-fg-muted">
-              <tr class="border-b border-border">
-                <th class="w-20 px-3 py-1.5 font-medium">时间</th>
-                <th class="w-16 px-3 py-1.5 font-medium">方向</th>
-                <th class="w-14 px-3 py-1.5 font-medium">字节</th>
-                <th class="w-32 px-3 py-1.5 font-medium">对端</th>
-                <th class="px-3 py-1.5 font-medium">文本</th>
-                <th class="px-3 py-1.5 font-medium">HEX</th>
+            <thead class="sticky top-0 bg-surface/95 text-[11.5px] text-fg-subtle backdrop-blur-xs">
+              <tr class="border-b border-[var(--cv-hairline)]">
+                <th class="w-20 px-3.5 py-2 font-medium">时间</th>
+                <th class="w-16 px-3.5 py-2 font-medium">方向</th>
+                <th class="w-14 px-3.5 py-2 font-medium">字节</th>
+                <th class="w-32 px-3.5 py-2 font-medium">对端</th>
+                <th class="px-3.5 py-2 font-medium">文本</th>
+                <th class="px-3.5 py-2 font-medium">HEX</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-border/70">
+            <tbody class="divide-y divide-[var(--cv-hairline)]">
               <tr v-if="frames.length === 0">
-                <td colspan="6" class="px-3 py-6 text-center text-xs text-fg-subtle">暂无收发帧记录</td>
+                <td colspan="6" class="px-3.5 py-7 text-center text-xs text-fg-subtle">暂无收发帧记录</td>
               </tr>
               <tr v-for="frame in frames" :key="frame.id" class="hover:bg-toolbar/60">
-                <td class="px-3 py-1.5 font-mono text-xs tabular-nums text-fg-subtle">
+                <td class="px-3.5 py-2 font-mono text-xs tabular-nums text-fg-subtle">
                   {{ formatTimestamp(frame.timestampUtc) }}
                 </td>
-                <td class="px-3 py-1.5">
+                <td class="px-3.5 py-2">
                   <span
-                    class="inline-block rounded border px-1.5 py-0.25 font-mono text-xs font-medium"
+                    class="inline-block rounded-full border border-transparent px-2 py-0.25 font-mono text-[11px] font-medium"
                     :class="directionBadgeClass(frame.direction)"
                   >
                     {{ frame.direction }}
                   </span>
                 </td>
-                <td class="px-3 py-1.5 font-mono text-xs tabular-nums text-fg-muted">{{ frame.byteCount }}</td>
-                <td class="max-w-[140px] truncate px-3 py-1.5 font-mono text-xs text-fg-subtle" :title="frame.remoteEndpoint || ''">
+                <td class="px-3.5 py-2 font-mono text-xs tabular-nums text-fg-muted">{{ frame.byteCount }}</td>
+                <td class="max-w-[140px] truncate px-3.5 py-2 font-mono text-xs text-fg-subtle" :title="frame.remoteEndpoint || ''">
                   {{ frame.remoteEndpoint || '—' }}
                 </td>
-                <td class="max-w-[200px] truncate px-3 py-1.5 font-mono text-xs text-fg" :title="frame.text">
+                <td class="max-w-[200px] truncate px-3.5 py-2 font-mono text-xs text-fg" :title="frame.text">
                   {{ frame.text || '—' }}
                 </td>
-                <td class="max-w-[200px] truncate px-3 py-1.5 font-mono text-xs text-fg-muted" :title="frame.hex">
+                <td class="max-w-[200px] truncate px-3.5 py-2 font-mono text-xs text-fg-muted" :title="frame.hex">
                   {{ frame.hex || '—' }}
                 </td>
               </tr>

@@ -62,23 +62,23 @@ const yieldPercentText = computed(() =>
 function toneBadgeClass(tone: string): string {
   switch (tone) {
     case 'ok':
-      return 'border-ok/35 bg-ok-soft text-ok-soft-fg';
+      return 'border-transparent bg-ok-soft text-ok-soft-fg';
     case 'ng':
     case 'error':
     case 'invalid':
-      return 'border-ng/35 bg-ng-soft text-ng-soft-fg';
+      return 'border-transparent bg-ng-soft text-ng-soft-fg';
     case 'warning':
-      return 'border-warn/35 bg-warn-soft text-warn-soft-fg';
+      return 'border-transparent bg-warn-soft text-warn-soft-fg';
     default:
-      return 'border-border bg-surface-2 text-fg-muted';
+      return 'border-transparent bg-toolbar text-fg-muted';
   }
 }
 
 function cardStatusClass(status?: string): string {
   const s = String(status ?? '').trim().toLowerCase();
-  if (s === 'ok' || s === 'pass' || s === 'passed') return 'border-ok/30 bg-ok-soft text-ok-soft-fg';
-  if (s === 'ng' || s === 'error' || s === 'failed') return 'border-ng/30 bg-ng-soft text-ng-soft-fg';
-  return 'border-info/30 bg-info-soft text-info-soft-fg';
+  if (s === 'ok' || s === 'pass' || s === 'passed') return 'border-transparent bg-ok-soft text-ok-soft-fg';
+  if (s === 'ng' || s === 'error' || s === 'failed') return 'border-transparent bg-ng-soft text-ng-soft-fg';
+  return 'border-transparent bg-action-soft text-action-soft-fg';
 }
 
 function formatTime(iso?: string | null): string {
@@ -99,38 +99,38 @@ function formatConfidence(score: number | null | undefined): string {
     class="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface"
     data-testid="analysis-cards-list"
   >
-    <!-- Session Statistics Strip (unified divide-x) -->
-    <div class="grid shrink-0 grid-cols-4 divide-x divide-border/70 border-b border-border text-center tabular-nums">
-      <div class="min-w-0 px-1.5 py-2.5" :title="`总数: ${stats.total}`">
+    <!-- Session Statistics Strip (unified hairline divide-x) -->
+    <div class="grid shrink-0 grid-cols-[repeat(3,minmax(0,0.85fr))_minmax(0,1.45fr)] divide-x divide-[var(--cv-hairline)] border-b border-[var(--cv-hairline)] text-center tabular-nums">
+      <div class="min-w-0 px-1 py-2.5" :title="`总数: ${stats.total}`">
         <div class="truncate text-[11px] text-fg-subtle">总数</div>
-        <div class="mt-0.5 truncate font-mono text-sm font-semibold leading-tight text-fg">{{ stats.total }}</div>
+        <div class="mt-0.5 truncate font-sans text-[15px] font-semibold tracking-[-0.02em] leading-tight text-fg tabular-nums">{{ stats.total }}</div>
       </div>
-      <div class="min-w-0 px-1.5 py-2.5" :title="`OK: ${stats.ok}`">
+      <div class="min-w-0 px-1 py-2.5" :title="`OK: ${stats.ok}`">
         <div class="truncate text-[11px] text-fg-subtle">OK</div>
-        <div class="mt-0.5 truncate font-mono text-sm font-semibold leading-tight text-ok-soft-fg">{{ stats.ok }}</div>
+        <div class="mt-0.5 truncate font-sans text-[15px] font-semibold tracking-[-0.02em] leading-tight text-ok-soft-fg tabular-nums">{{ stats.ok }}</div>
       </div>
-      <div class="min-w-0 px-1.5 py-2.5" :title="`NG: ${stats.ng}`">
+      <div class="min-w-0 px-1 py-2.5" :title="`NG: ${stats.ng}`">
         <div class="truncate text-[11px] text-fg-subtle">NG</div>
-        <div class="mt-0.5 truncate font-mono text-sm font-semibold leading-tight text-ng-soft-fg">{{ stats.ng }}</div>
+        <div class="mt-0.5 truncate font-sans text-[15px] font-semibold tracking-[-0.02em] leading-tight text-ng-soft-fg tabular-nums">{{ stats.ng }}</div>
       </div>
-      <div class="min-w-0 px-1.5 py-2.5" :title="`良率: ${yieldPercentText}`">
+      <div class="min-w-0 px-1 py-2.5" :title="`良率: ${yieldPercentText}`">
         <div class="truncate text-[11px] text-fg-subtle">良率</div>
-        <div class="mt-0.5 truncate font-mono text-sm font-semibold leading-tight text-fg">{{ yieldPercentText }}</div>
+        <div class="mt-0.5 truncate font-sans text-[15px] font-semibold tracking-[-0.02em] leading-tight text-fg tabular-nums">{{ yieldPercentText }}</div>
       </div>
     </div>
 
     <!-- Current Result Outcome Summary -->
-    <div class="shrink-0 border-b border-border px-3.5 py-3">
+    <div class="shrink-0 border-b border-[var(--cv-hairline)] px-3.5 py-3">
       <div v-if="result && currentOutcome" class="space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <span
-            class="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-lg font-bold tracking-tight"
+            class="inline-flex items-center gap-1.5 rounded-full border border-transparent px-3.5 py-1.5 text-base font-semibold tracking-tight"
             :class="toneBadgeClass(currentOutcome.tone)"
             data-testid="result-outcome-badge"
           >
-            <CheckCircle2 v-if="currentOutcome.category === 'ok'" class="size-5" />
-            <XCircle v-else-if="currentOutcome.category === 'ng' || currentOutcome.category === 'failed'" class="size-5" />
-            <AlertCircle v-else class="size-5" />
+            <CheckCircle2 v-if="currentOutcome.category === 'ok'" class="size-4.5" />
+            <XCircle v-else-if="currentOutcome.category === 'ng' || currentOutcome.category === 'failed'" class="size-4.5" />
+            <AlertCircle v-else class="size-4.5" />
             {{ currentOutcome.label }}
           </span>
           <div class="flex items-center gap-2 font-mono text-xs tabular-nums text-fg-muted">
@@ -143,20 +143,20 @@ function formatConfidence(score: number | null | undefined): string {
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
-          <span class="rounded border border-border bg-toolbar px-2 py-0.5 tabular-nums">
+          <span class="inline-flex items-center gap-1 rounded-full bg-toolbar px-2.5 py-0.5 tabular-nums">
             缺陷 <strong class="font-mono text-fg">{{ result.defectCount }}</strong>
           </span>
-          <span v-if="result.decisionSource" class="rounded border border-border bg-toolbar px-2 py-0.5">
+          <span v-if="result.decisionSource" class="rounded-full bg-toolbar px-2.5 py-0.5">
             判定源: {{ result.decisionSource }}
           </span>
-          <span v-if="result.reasonCode" class="rounded border border-border bg-toolbar px-2 py-0.5 font-mono">
+          <span v-if="result.reasonCode" class="rounded-full bg-toolbar px-2.5 py-0.5 font-mono">
             {{ result.reasonCode }}
           </span>
         </div>
 
         <div
           v-if="result.errorMessage"
-          class="rounded border border-ng/30 bg-ng-soft px-2.5 py-2 text-xs text-ng-soft-fg break-all"
+          class="rounded-xl bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg break-all"
         >
           {{ result.errorMessage }}
         </div>
@@ -167,26 +167,28 @@ function formatConfidence(score: number | null | undefined): string {
       </div>
     </div>
 
-    <!-- Section Tabs (Reka UI Tabs with keyboard navigation) -->
-    <UiTabs
-      :model-value="activeTab"
-      :items="sectionTabs"
-      variant="underline"
-      aria-label="结果分析视图"
-      full-width
-      class="shrink-0"
-      @update:model-value="(v) => (activeTab = v as 'analysis' | 'recent' | 'events')"
-    />
+    <!-- Section Tabs (Apple Capsule Segmented Control) -->
+    <div class="shrink-0 border-b border-[var(--cv-hairline)] px-2.5 py-2">
+      <UiTabs
+        :model-value="activeTab"
+        :items="sectionTabs"
+        variant="segmented"
+        aria-label="结果分析视图"
+        full-width
+        list-class="text-xs"
+        @update:model-value="(v) => (activeTab = v as 'analysis' | 'recent' | 'events')"
+      />
+    </div>
 
     <!-- Scrollable Tab Content -->
     <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
       <!-- Tab 1: Defects + Analysis Cards -->
       <template v-if="activeTab === 'analysis'">
-        <div v-if="result && result.defects.length > 0" class="rounded-md border border-ng/30 bg-surface p-2.5 space-y-1.5">
+        <div v-if="result && result.defects.length > 0" class="rounded-xl bg-ng-soft/55 p-3 space-y-1.5">
           <div class="flex items-center justify-between text-xs font-semibold text-ng-soft-fg">
             <span>检出缺陷 ({{ result.defects.length }})</span>
           </div>
-          <div class="divide-y divide-border/70">
+          <div class="divide-y divide-[var(--cv-hairline)]">
             <div v-for="defect in result.defects.slice(0, 12)" :key="defect.id" class="py-1.5 text-xs space-y-0.5">
               <div class="flex items-center justify-between gap-2">
                 <span class="font-semibold text-fg">{{ defect.type }}</span>
@@ -204,19 +206,19 @@ function formatConfidence(score: number | null | undefined): string {
           <article
             v-for="card in analysisCards"
             :key="card.id"
-            class="rounded-md border border-border bg-surface overflow-hidden"
+            class="rounded-xl bg-toolbar/55 overflow-hidden"
             data-testid="analysis-card-item"
           >
-            <div class="flex items-center justify-between gap-2 border-b border-border bg-toolbar/50 px-3 py-2">
+            <div class="flex items-center justify-between gap-2 border-b border-[var(--cv-hairline)] px-3.5 py-2.5">
               <span class="truncate text-[13px] font-semibold text-fg">{{ card.title }}</span>
               <span
-                class="shrink-0 rounded border px-1.5 py-0.5 text-xs font-medium"
+                class="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium"
                 :class="cardStatusClass(card.status)"
               >
                 {{ card.status || 'INFO' }}
               </span>
             </div>
-            <div class="divide-y divide-border/60 px-3 py-1">
+            <div class="divide-y divide-[var(--cv-hairline)] px-3.5 py-1">
               <div
                 v-for="field in card.fields.slice(0, 16)"
                 :key="field.key"
@@ -253,13 +255,13 @@ function formatConfidence(score: number | null | undefined): string {
             :key="item.id || item.timestamp"
             type="button"
             data-testid="recent-result-item"
-            class="flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left transition-colors cursor-pointer"
-            :class="result?.id && item.id === result.id ? 'border-action/60 bg-action-soft/40' : 'border-border bg-surface hover:bg-toolbar'"
+            class="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left transition-colors cursor-pointer"
+            :class="result?.id && item.id === result.id ? 'bg-action-soft/65 ring-1 ring-action/35' : 'bg-toolbar/55 hover:bg-toolbar'"
             @click="item.id && emit('select-result', item.id)"
           >
             <div class="flex items-center gap-2 min-w-0">
               <span
-                class="shrink-0 rounded border px-1.5 py-0.5 text-xs font-semibold"
+                class="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold"
                 :class="toneBadgeClass(item.outcomeTone)"
               >
                 {{ item.outcomeLabel }}
@@ -285,8 +287,8 @@ function formatConfidence(score: number | null | undefined): string {
           <div
             v-for="evt in eventLogs"
             :key="evt.id"
-            class="rounded-md border px-2.5 py-2 text-xs space-y-1"
-            :class="evt.eventType === 'faulted' || evt.newState === 'Faulted' ? 'border-ng/35 bg-ng-soft/60' : 'border-border bg-toolbar/50'"
+            class="rounded-xl px-3 py-2.5 text-xs space-y-1"
+            :class="evt.eventType === 'faulted' || evt.newState === 'Faulted' ? 'bg-ng-soft/65' : 'bg-toolbar/55'"
             data-testid="sse-event-log-item"
           >
             <div class="flex items-center justify-between gap-2">

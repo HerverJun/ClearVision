@@ -33,12 +33,12 @@ const canSave = computed(
 );
 
 const protectionStatusBadge = computed(() => {
-  if (runtimeStore.degraded) return { text: '配置降级', classes: 'border-ng/30 bg-ng-soft text-ng-soft-fg', dot: 'bg-ng' };
-  if (runtimeStore.safeSubset) return { text: '受限只读', classes: 'border-border bg-toolbar text-fg-muted', dot: 'bg-fg-subtle' };
-  if (!runtimeStore.savedConfig) return { text: '未加载', classes: 'border-border bg-toolbar text-fg-muted', dot: 'bg-fg-subtle' };
+  if (runtimeStore.degraded) return { text: '配置降级', classes: 'bg-ng-soft text-ng-soft-fg', dot: 'bg-ng' };
+  if (runtimeStore.safeSubset) return { text: '受限只读', classes: 'bg-toolbar text-fg-muted', dot: 'bg-fg-subtle' };
+  if (!runtimeStore.savedConfig) return { text: '未加载', classes: 'bg-toolbar text-fg-muted', dot: 'bg-fg-subtle' };
   return runtimeStore.savedConfig.applyProtectionRules
-    ? { text: '保护规则已启用', classes: 'border-ok/30 bg-ok-soft text-ok-soft-fg', dot: 'bg-ok' }
-    : { text: '保护规则已停用', classes: 'border-warn/30 bg-warn-soft text-warn-soft-fg', dot: 'bg-warn' };
+    ? { text: '保护规则已启用', classes: 'bg-ok-soft text-ok-soft-fg', dot: 'bg-ok' }
+    : { text: '保护规则已停用', classes: 'bg-warn-soft text-warn-soft-fg', dot: 'bg-warn' };
 });
 
 const summaryCards = computed(() => {
@@ -108,32 +108,38 @@ onMounted(() => {
 <template>
   <div class="flex flex-1 flex-col gap-4" data-testid="runtime-settings-tab">
     <!-- 顶部当前运行保护生效摘要 -->
-    <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">
+    <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0 space-y-1">
           <div class="flex flex-wrap items-center gap-2">
             <ShieldCheck class="size-4 shrink-0 text-action" />
-            <h2 class="text-base font-semibold text-fg">生产运行保护</h2>
-            <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted" data-testid="runtime-revision-badge">
+            <h2 class="text-[16px] font-semibold tracking-[-0.015em] text-fg">生产运行保护</h2>
+            <span class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted" data-testid="runtime-revision-badge">
               rev #{{ runtimeStore.revision ?? '--' }}
             </span>
-            <span v-if="runtimeStore.dirty" class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg" data-testid="runtime-dirty-badge">
+            <span v-if="runtimeStore.dirty" class="rounded-full border border-transparent bg-warn-soft px-2.5 py-0.5 text-[11.5px] font-medium text-warn-soft-fg" data-testid="runtime-dirty-badge">
               未保存修改
             </span>
           </div>
           <p class="text-xs text-fg-muted">配置连续检测自动运行逻辑、连续 NG 停机阈值与缺料等待超时保护规则。</p>
         </div>
 
-        <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium" :class="protectionStatusBadge.classes" data-testid="runtime-protection-status-badge">
-          <span class="size-1.5 rounded-full" :class="protectionStatusBadge.dot" />
-          <span>{{ protectionStatusBadge.text }}</span>
-        </span>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-transparent px-2.5 py-1 text-[11.5px] font-medium" :class="protectionStatusBadge.classes" data-testid="runtime-protection-status-badge">
+            <span class="size-1.5 rounded-full" :class="protectionStatusBadge.dot" />
+            <span>{{ protectionStatusBadge.text }}</span>
+          </span>
+          <UiButton variant="secondary" size="sm" :disabled="runtimeStore.loading || runtimeStore.saving" data-testid="btn-runtime-reload" @click="handleLoadSettings">
+            <RefreshCw class="size-3.5" :class="runtimeStore.loading && 'animate-spin'" />
+            <span>刷新</span>
+          </UiButton>
+        </div>
       </div>
 
-      <div v-if="summaryCards.length > 0" class="mt-3 grid grid-cols-2 gap-2.5 lg:grid-cols-4" data-testid="runtime-effective-summary">
-        <div v-for="item in summaryCards" :key="item.key" class="rounded-md border border-border bg-toolbar px-3 py-2">
+      <div v-if="summaryCards.length > 0" class="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="runtime-effective-summary">
+        <div v-for="item in summaryCards" :key="item.key" class="rounded-xl bg-toolbar/55 px-3.5 py-2.5">
           <div class="text-xs text-fg-subtle">{{ item.label }}</div>
-          <div class="mt-0.5 font-mono text-xs font-semibold tabular-nums" :class="item.tone">{{ item.value }}</div>
+          <div class="mt-1 font-mono text-[13px] font-semibold tabular-nums" :class="item.tone">{{ item.value }}</div>
         </div>
       </div>
       <p v-else-if="runtimeStore.loading" class="mt-3 text-xs text-fg-subtle" data-testid="runtime-summary-loading">
@@ -148,7 +154,7 @@ onMounted(() => {
     </section>
 
     <!-- 非 Admin / 只读权限提示 -->
-    <div v-if="isReadOnly" class="flex items-start gap-2 rounded-lg border border-info/30 bg-info-soft px-3.5 py-2.5 text-xs text-info-soft-fg" role="status" data-testid="runtime-readonly-banner">
+    <div v-if="isReadOnly" class="flex items-start gap-2 rounded-xl border border-transparent bg-info-soft px-4 py-3 text-xs text-info-soft-fg" role="status" data-testid="runtime-readonly-banner">
       <Lock class="mt-0.5 size-3.5 shrink-0 text-info" />
       <div>
         <p class="font-semibold">{{ runtimeStore.safeSubset ? '非管理员安全子集（只读模式）' : '只读模式（需要管理员权限）' }}</p>
@@ -163,7 +169,7 @@ onMounted(() => {
     </div>
 
     <!-- 503 配置损坏降级横幅 -->
-    <div v-if="runtimeStore.degraded" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ng/35 bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg" role="alert" data-testid="runtime-degraded-banner">
+    <div v-if="runtimeStore.degraded" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-transparent bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg" role="alert" data-testid="runtime-degraded-banner">
       <div class="flex items-start gap-2 min-w-0">
         <ShieldAlert class="mt-0.5 size-4 shrink-0 text-ng" />
         <div>
@@ -183,7 +189,7 @@ onMounted(() => {
     </div>
 
     <!-- 409 版本冲突横幅（保留草稿并提供刷新最新配置） -->
-    <div v-if="runtimeStore.conflictRevision !== null" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ng/35 bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg" role="alert" data-testid="runtime-conflict-banner">
+    <div v-if="runtimeStore.conflictRevision !== null" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-transparent bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg" role="alert" data-testid="runtime-conflict-banner">
       <div class="flex items-start gap-2 min-w-0">
         <AlertTriangle class="mt-0.5 size-4 shrink-0 text-ng" />
         <div>
@@ -198,17 +204,17 @@ onMounted(() => {
     </div>
 
     <!-- 普通错误提示 -->
-    <div v-if="errorBanner && !runtimeStore.degraded" class="flex items-start gap-2 rounded-lg border border-ng/30 bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg" role="alert" data-testid="runtime-error-banner">
+    <div v-if="errorBanner && !runtimeStore.degraded" class="flex items-start gap-2 rounded-xl border border-transparent bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg" role="alert" data-testid="runtime-error-banner">
       <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-ng" />
       <span>{{ errorBanner }}</span>
     </div>
 
     <!-- 运行保护配置表单 -->
-    <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">
-      <h3 class="mb-3 text-[13px] font-semibold text-fg">生产保护机制</h3>
+    <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card">
+      <h3 class="mb-4 text-[14px] font-semibold text-fg">生产保护机制</h3>
 
       <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div class="grid gap-1">
+        <div class="grid gap-1.5">
           <label for="runtime-stop-ng-input" class="text-xs font-medium text-fg-muted">连续 NG 停机报警阈值（件/次）</label>
           <input
             id="runtime-stop-ng-input"
@@ -218,7 +224,7 @@ onMounted(() => {
             :value="runtimeStore.config.stopOnConsecutiveNg"
             :disabled="formDisabled"
             data-testid="runtime-stop-ng-input"
-            class="h-9 rounded-md border bg-surface px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+            class="h-9 rounded-md border bg-surface px-3 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
             :class="getFieldErrors('runtime.stopOnConsecutiveNg').length ? 'border-ng' : 'border-border'"
             @input="runtimeStore.updateConfig({ stopOnConsecutiveNg: parseIntField($event, runtimeStore.config.stopOnConsecutiveNg) })"
           />
@@ -228,7 +234,7 @@ onMounted(() => {
           <p v-for="(msg, idx) in getFieldErrors('runtime.stopOnConsecutiveNg')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
         </div>
 
-        <div class="grid gap-1">
+        <div class="grid gap-1.5">
           <label for="runtime-missing-timeout-input" class="text-xs font-medium text-fg-muted">缺料等待超时（秒）</label>
           <input
             id="runtime-missing-timeout-input"
@@ -238,7 +244,7 @@ onMounted(() => {
             :value="runtimeStore.config.missingMaterialTimeoutSeconds"
             :disabled="formDisabled"
             data-testid="runtime-missing-timeout-input"
-            class="h-9 rounded-md border bg-surface px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+            class="h-9 rounded-md border bg-surface px-3 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
             :class="getFieldErrors('runtime.missingMaterialTimeoutSeconds').length ? 'border-ng' : 'border-border'"
             @input="runtimeStore.updateConfig({ missingMaterialTimeoutSeconds: parseIntField($event, runtimeStore.config.missingMaterialTimeoutSeconds) })"
           />
@@ -255,47 +261,50 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="mt-4 space-y-3 border-t border-border/70 pt-3">
-        <label class="flex items-start gap-2.5 text-xs text-fg">
+      <!-- macOS Inset Grouped 布尔开关设置行 -->
+      <div class="mt-5 divide-y divide-[var(--cv-hairline)] overflow-hidden rounded-xl bg-toolbar/45">
+        <label
+          class="flex items-center justify-between gap-4 px-4 py-3.5 text-xs text-fg"
+          :class="formDisabled ? 'cursor-not-allowed opacity-65' : 'cursor-pointer'"
+        >
+          <span class="min-w-0 space-y-0.5">
+            <span class="block text-[13px] font-medium text-fg">软件就绪后自动进入「连续运行」状态</span>
+            <span class="block text-xs text-fg-subtle">启用后程序启动即自动开始连续检测，请确保外部硬件与产线触发环境安全。</span>
+          </span>
           <input
             type="checkbox"
-            class="mt-0.5 size-3.5 accent-action disabled:opacity-60"
+            class="cv-mac-switch shrink-0 accent-action cursor-pointer disabled:opacity-60"
             :checked="runtimeStore.config.autoRun"
             :disabled="formDisabled"
             data-testid="runtime-auto-run-checkbox"
             @change="runtimeStore.updateConfig({ autoRun: ($event.target as HTMLInputElement).checked })"
           />
-          <span class="space-y-0.5">
-            <span class="block font-medium">软件就绪后自动进入「连续运行」状态</span>
-            <span class="block text-xs text-fg-subtle">启用后程序启动即自动开始连续检测，请确保外部硬件与产线触发环境安全。</span>
-          </span>
         </label>
 
-        <label class="flex items-start gap-2.5 text-xs text-fg">
+        <label
+          class="flex items-center justify-between gap-4 px-4 py-3.5 text-xs text-fg"
+          :class="formDisabled ? 'cursor-not-allowed opacity-65' : 'cursor-pointer'"
+        >
+          <span class="min-w-0 space-y-0.5">
+            <span class="block text-[13px] font-medium text-fg">保存后立即启用运行保护规则</span>
+            <span class="block text-xs text-fg-subtle">控制连续 NG 停机与缺料等待超时等保护规则是否生效，随运行保护配置持久化。</span>
+          </span>
           <input
             type="checkbox"
-            class="mt-0.5 size-3.5 accent-action disabled:opacity-60"
+            class="cv-mac-switch shrink-0 accent-action cursor-pointer disabled:opacity-60"
             :checked="runtimeStore.config.applyProtectionRules"
             :disabled="formDisabled"
             data-testid="runtime-apply-protection-checkbox"
             @change="runtimeStore.updateConfig({ applyProtectionRules: ($event.target as HTMLInputElement).checked })"
           />
-          <span class="space-y-0.5">
-            <span class="block font-medium">保存后立即启用运行保护规则</span>
-            <span class="block text-xs text-fg-subtle">控制连续 NG 停机与缺料等待超时等保护规则是否生效，随运行保护配置持久化。</span>
-          </span>
         </label>
       </div>
     </section>
 
     <!-- 底部单一主保存操作栏 -->
-    <footer class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card" data-testid="runtime-settings-footer">
+    <footer class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-5 py-3.5 cv-shadow-card" data-testid="runtime-settings-footer">
       <p class="text-xs text-fg-subtle">仅保存运行保护设置，不会覆盖其他系统配置。</p>
       <div class="flex flex-wrap items-center gap-2">
-        <UiButton variant="ghost" size="sm" :disabled="runtimeStore.loading || runtimeStore.saving" data-testid="btn-runtime-reload" @click="handleLoadSettings">
-          <RefreshCw class="size-3.5" :class="runtimeStore.loading && 'animate-spin'" />
-          <span>刷新</span>
-        </UiButton>
         <UiButton variant="secondary" size="sm" :disabled="formDisabled || !runtimeStore.dirty || runtimeStore.saving" data-testid="btn-runtime-discard" @click="runtimeStore.discardChanges()">
           <RotateCcw class="size-3.5" />
           <span>还原修改</span>

@@ -74,9 +74,9 @@ const effectivePasswordMinLength = computed(() => {
 });
 
 function roleBadgeClass(role: UserRoleName): string {
-  if (role === 'Admin') return 'border-action/35 bg-action-soft text-action-soft-fg';
-  if (role === 'Engineer') return 'border-info/35 bg-info-soft text-info-soft-fg';
-  return 'border-border bg-toolbar text-fg-muted';
+  if (role === 'Admin') return 'bg-action-soft text-action-soft-fg';
+  if (role === 'Engineer') return 'bg-info-soft text-info-soft-fg';
+  return 'bg-toolbar text-fg-muted';
 }
 
 function formatLastLogin(value: string | null): string {
@@ -243,21 +243,21 @@ onMounted(() => {
   <div class="flex flex-1 flex-col gap-4" data-testid="user-management-tab">
     <div
       v-if="errorBanner"
-      class="flex items-start gap-2 rounded-lg border border-ng/30 bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
+      class="flex items-start gap-2 rounded-xl border border-transparent bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg"
       role="alert" data-testid="users-error-banner"
     >
       <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-ng" />
       <span>{{ errorBanner }}</span>
     </div>
 
-    <!-- 上半区：账号与角色管理 -->
-    <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">
-      <div class="flex flex-wrap items-start justify-between gap-3">
+    <!-- 上半区：账号与角色管理（通栏 macOS List） -->
+    <section class="overflow-hidden rounded-lg border border-border bg-surface cv-shadow-card">
+      <div class="flex flex-wrap items-start justify-between gap-3 px-5 pt-5 pb-4">
         <div class="min-w-0 space-y-1">
           <div class="flex flex-wrap items-center gap-2">
             <Users class="size-4 shrink-0 text-action" />
-            <h2 class="text-base font-semibold text-fg">账号与角色管理</h2>
-            <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted" data-testid="users-count-badge">
+            <h2 class="text-[16px] font-semibold tracking-[-0.015em] text-fg">账号与角色管理</h2>
+            <span class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted" data-testid="users-count-badge">
               共 {{ usersStore.users.length }} 个账号
             </span>
           </div>
@@ -282,62 +282,62 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="!canReadUsers" class="mt-3 flex items-start gap-2 rounded-md border border-info/30 bg-info-soft px-3 py-2 text-xs text-info-soft-fg" role="status" data-testid="users-permission-banner">
+      <div v-if="!canReadUsers" class="mx-5 mb-5 flex items-start gap-2 rounded-xl border border-transparent bg-info-soft px-3.5 py-2.5 text-xs text-info-soft-fg" role="status" data-testid="users-permission-banner">
         <Lock class="mt-0.5 size-3.5 shrink-0 text-info" />
         <span>当前账号缺少用户管理查看权限（users.read），仅管理员可查看和维护系统账号。</span>
       </div>
 
-      <div v-else class="mt-4 overflow-x-auto rounded-md border border-border">
+      <div v-else class="overflow-x-auto border-t border-[var(--cv-hairline)]">
         <table class="w-full border-collapse text-left text-[13px]" data-testid="users-table">
           <thead>
-            <tr class="border-b border-border bg-toolbar text-xs font-medium text-fg-muted">
-              <th class="px-3 py-2">用户名</th>
-              <th class="px-3 py-2">显示名称</th>
-              <th class="px-3 py-2">角色</th>
-              <th class="px-3 py-2">状态</th>
-              <th class="px-3 py-2">最近登录</th>
-              <th class="px-3 py-2 text-right">操作</th>
+            <tr class="border-b border-[var(--cv-hairline)] text-[11.5px] font-medium text-fg-subtle">
+              <th class="py-2.5 pl-5 pr-3">用户名</th>
+              <th class="px-3 py-2.5">显示名称</th>
+              <th class="px-3 py-2.5">角色</th>
+              <th class="px-3 py-2.5">状态</th>
+              <th class="px-3 py-2.5">最近登录</th>
+              <th class="py-2.5 pl-3 pr-5 text-right">操作</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-border/70">
+          <tbody class="divide-y divide-[var(--cv-hairline)]">
             <tr v-if="usersStore.loading && usersStore.users.length === 0">
-              <td colspan="6" class="px-3 py-8 text-center text-fg-subtle">
+              <td colspan="6" class="px-5 py-8 text-center text-fg-subtle">
                 <span class="inline-flex items-center gap-2"><Loader2 class="size-3.5 animate-spin" />正在加载用户列表...</span>
               </td>
             </tr>
             <tr v-else-if="usersStore.users.length === 0">
-              <td colspan="6" class="px-3 py-8 text-center text-fg-subtle">暂无用户记录</td>
+              <td colspan="6" class="px-5 py-8 text-center text-fg-subtle">暂无用户记录</td>
             </tr>
             <tr v-for="user in usersStore.users" :key="user.id" class="hover:bg-toolbar/50 transition-colors" :data-testid="`user-row-${user.username}`">
-              <td class="px-3 py-2.5">
-                <div class="flex items-center gap-2">
-                  <span class="grid size-6 shrink-0 place-items-center rounded-full border text-xs font-semibold uppercase" :class="roleBadgeClass(user.role)">
+              <td class="py-3 pl-5 pr-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="grid size-6 shrink-0 place-items-center rounded-full border border-transparent text-xs font-semibold uppercase" :class="roleBadgeClass(user.role)">
                     {{ user.username.charAt(0) || '?' }}
                   </span>
                   <span class="font-medium text-fg">{{ user.username }}</span>
-                  <span v-if="isCurrentAuthUser(user, auth.user)" class="rounded border border-info/30 bg-info-soft px-1.5 py-0.5 text-xs font-medium text-info-soft-fg" data-testid="user-current-badge">
+                  <span v-if="isCurrentAuthUser(user, auth.user)" class="rounded-full border border-transparent bg-info-soft px-2.5 py-0.5 text-[11.5px] font-medium text-info-soft-fg" data-testid="user-current-badge">
                     当前账号
                   </span>
                 </div>
               </td>
-              <td class="px-3 py-2.5 text-fg-muted">{{ user.displayName }}</td>
-              <td class="px-3 py-2.5">
-                <span class="inline-flex rounded border px-1.5 py-0.5 text-xs font-medium" :class="roleBadgeClass(user.role)" :data-testid="`user-role-${user.username}`">
+              <td class="px-3 py-3 text-fg-muted">{{ user.displayName }}</td>
+              <td class="px-3 py-3">
+                <span class="inline-flex rounded-full border border-transparent px-2.5 py-0.5 text-[11.5px] font-medium" :class="roleBadgeClass(user.role)" :data-testid="`user-role-${user.username}`">
                   {{ getUserRoleLabel(user.role) }}
                 </span>
               </td>
-              <td class="px-3 py-2.5">
+              <td class="px-3 py-3">
                 <span
-                  class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
-                  :class="user.isActive ? 'border-ok/30 bg-ok-soft text-ok-soft-fg' : 'border-ng/30 bg-ng-soft text-ng-soft-fg'"
+                  class="inline-flex items-center gap-1.5 rounded-full border border-transparent px-2.5 py-0.5 text-[11.5px] font-medium"
+                  :class="user.isActive ? 'bg-ok-soft text-ok-soft-fg' : 'bg-ng-soft text-ng-soft-fg'"
                   :data-testid="`user-status-${user.username}`"
                 >
                   <span class="size-1.5 rounded-full" :class="user.isActive ? 'bg-ok' : 'bg-ng'" />
                   <span>{{ user.isActive ? '已启用' : '已停用' }}</span>
                 </span>
               </td>
-              <td class="px-3 py-2.5 font-mono text-xs tabular-nums text-fg-subtle">{{ formatLastLogin(user.lastLoginAt) }}</td>
-              <td class="px-3 py-2.5">
+              <td class="px-3 py-3 font-mono text-xs tabular-nums text-fg-subtle">{{ formatLastLogin(user.lastLoginAt) }}</td>
+              <td class="py-3 pl-3 pr-5">
                 <div class="flex items-center justify-end gap-1">
                   <UiButton variant="ghost" size="xs" :disabled="!canUpdateUsers || usersStore.mutating" :title="canUpdateUsers ? '编辑用户' : '缺少编辑用户权限（users.update）'" :data-testid="`btn-edit-user-${user.username}`" @click="openDialog('edit', user)">
                     <Pencil class="size-3" /><span>编辑</span>
@@ -345,7 +345,15 @@ onMounted(() => {
                   <UiButton variant="ghost" size="xs" :disabled="!canResetPassword || usersStore.mutating" :title="canResetPassword ? '重置密码' : '缺少重置密码权限（users.reset-password）'" :data-testid="`btn-reset-pwd-${user.username}`" @click="openDialog('reset-password', user)">
                     <KeyRound class="size-3" /><span>重置密码</span>
                   </UiButton>
-                  <UiButton variant="danger" size="xs" :disabled="!canDeleteUsers || usersStore.mutating" :title="canDeleteUsers ? '删除用户' : '缺少删除用户权限（users.delete）'" :data-testid="`btn-delete-user-${user.username}`" @click="openDialog('delete', user)">
+                  <UiButton
+                    variant="ghost"
+                    size="xs"
+                    class="text-fg-muted hover:bg-ng-soft hover:text-ng"
+                    :disabled="!canDeleteUsers || usersStore.mutating"
+                    :title="canDeleteUsers ? '删除用户' : '缺少删除用户权限（users.delete）'"
+                    :data-testid="`btn-delete-user-${user.username}`"
+                    @click="openDialog('delete', user)"
+                  >
                     <Trash2 class="size-3" /><span>删除</span>
                   </UiButton>
                 </div>
@@ -357,15 +365,15 @@ onMounted(() => {
     </section>
 
     <!-- 下半区：全局安全策略 -->
-    <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card" data-testid="security-policy-section">
+    <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card" data-testid="security-policy-section">
       <div class="space-y-1">
         <div class="flex flex-wrap items-center gap-2">
           <Shield class="size-4 shrink-0 text-action" />
-          <h3 class="text-sm font-semibold text-fg">全局安全策略</h3>
-          <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted" data-testid="security-revision-badge">
+          <h3 class="text-[14px] font-semibold text-fg">全局安全策略</h3>
+          <span class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted" data-testid="security-revision-badge">
             rev #{{ usersStore.revision ?? '--' }}
           </span>
-          <span v-if="hasSecurityChanges" class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg" data-testid="security-dirty-badge">
+          <span v-if="hasSecurityChanges" class="rounded-full border border-transparent bg-warn-soft px-2.5 py-0.5 text-[11.5px] font-medium text-warn-soft-fg" data-testid="security-dirty-badge">
             未保存修改
           </span>
         </div>
@@ -374,12 +382,12 @@ onMounted(() => {
         </p>
       </div>
 
-      <div v-if="isSecurityReadOnly" class="mt-3 flex items-start gap-2 rounded-md border border-info/30 bg-info-soft px-3 py-2 text-xs text-info-soft-fg" role="status" data-testid="security-readonly-banner">
+      <div v-if="isSecurityReadOnly" class="mt-3.5 flex items-start gap-2 rounded-xl border border-transparent bg-info-soft px-3.5 py-2.5 text-xs text-info-soft-fg" role="status" data-testid="security-readonly-banner">
         <Lock class="mt-0.5 size-3.5 shrink-0 text-info" />
         <span>当前账号缺少系统设置修改权限（settings.update），安全策略为只读状态。</span>
       </div>
 
-      <div v-if="usersStore.conflictRevision !== null" class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-ng/35 bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg" role="alert" data-testid="security-conflict-banner">
+      <div v-if="usersStore.conflictRevision !== null" class="mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-transparent bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg" role="alert" data-testid="security-conflict-banner">
         <div class="flex items-start gap-2 min-w-0">
           <AlertTriangle class="mt-0.5 size-4 shrink-0 text-ng" />
           <div>
@@ -394,7 +402,7 @@ onMounted(() => {
       </div>
 
       <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div class="grid gap-1">
+        <div class="grid gap-1.5">
           <label for="security-password-min-length" class="text-xs font-medium text-fg-muted">
             密码最小长度（{{ MIN_PASSWORD_LENGTH }} - {{ MAX_PASSWORD_LENGTH }} 位）
           </label>
@@ -411,7 +419,7 @@ onMounted(() => {
           <p v-for="(msg, idx) in getFieldErrors('passwordMinLength')" :key="idx" class="text-xs text-ng-soft-fg" data-testid="security-password-min-length-error">{{ msg }}</p>
         </div>
 
-        <div class="grid gap-1">
+        <div class="grid gap-1.5">
           <label for="security-lockout-count" class="text-xs font-medium text-fg-muted">
             登录失败锁定次数（{{ MIN_LOGIN_FAILURE_LOCKOUT_COUNT }} - {{ MAX_LOGIN_FAILURE_LOCKOUT_COUNT }} 次）
           </label>
@@ -429,7 +437,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <footer class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-3">
+      <footer class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--cv-hairline)] pt-3.5">
         <p class="text-xs text-fg-subtle">仅保存安全策略设置，不会覆盖其他系统配置。</p>
         <div class="flex items-center gap-2">
           <UiButton variant="secondary" size="sm" :disabled="isSecurityReadOnly || !hasSecurityChanges || usersStore.savingSecurity" data-testid="btn-discard-security-policy" @click="handleDiscardSecurityChanges">

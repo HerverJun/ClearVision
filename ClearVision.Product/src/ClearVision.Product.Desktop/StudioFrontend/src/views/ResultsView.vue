@@ -223,8 +223,8 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
 </script>
 
 <template>
-  <div class="h-full overflow-y-auto bg-bg px-4 py-4 sm:px-5" data-testid="results-view">
-    <div class="mx-auto flex w-full max-w-[1600px] flex-col gap-3.5">
+  <div class="h-full overflow-y-auto bg-bg px-5 py-5 sm:px-7" data-testid="results-view">
+    <div class="mx-auto flex w-full max-w-[1600px] flex-col gap-5">
       <!-- 权限不足提示 -->
       <section
         v-if="!canReadResults"
@@ -241,6 +241,12 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
       </section>
 
       <template v-else>
+        <!-- Apple Large Title Header -->
+        <div class="min-w-0">
+          <h1 class="text-[28px] font-semibold tracking-[-0.03em] text-fg leading-tight">历史追溯</h1>
+          <p class="mt-1 text-[13px] text-fg-muted">分析检测良率趋势、缺陷分布与单次视觉证据包</p>
+        </div>
+
         <!-- 顶部筛选条 -->
         <ResultsFilterBar
           :filters="resultsStore.filters"

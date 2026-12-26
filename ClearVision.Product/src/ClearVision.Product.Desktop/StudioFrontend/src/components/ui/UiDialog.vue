@@ -61,7 +61,7 @@ function handleOpenChange(next: boolean): void {
         :data-testid="testId"
         :class="
           cn(
-            'cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] flex max-h-[88vh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border focus:outline-none',
+            'cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] flex max-h-[88vh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--cv-radius-sheet)] border focus:outline-none',
             widthClass,
             contentClass
           )
@@ -69,9 +69,9 @@ function handleOpenChange(next: boolean): void {
         @pointer-down-outside="(e) => { if (!dismissible) e.preventDefault(); }"
         @escape-key-down="(e) => { if (!dismissible) e.preventDefault(); }"
       >
-        <header class="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-4">
+        <header class="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--cv-hairline)] px-5 py-4">
           <div class="min-w-0">
-            <DialogTitle class="text-base font-semibold text-fg">{{ title }}</DialogTitle>
+            <DialogTitle class="text-[16px] font-semibold tracking-[-0.015em] text-fg">{{ title }}</DialogTitle>
             <DialogDescription v-if="description" class="mt-1 text-[13px] leading-relaxed text-fg-muted">
               {{ description }}
             </DialogDescription>
@@ -81,7 +81,7 @@ function handleOpenChange(next: boolean): void {
             v-if="dismissible"
             type="button"
             aria-label="关闭弹窗"
-            class="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-transparent text-fg-subtle hover:border-border hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+            class="cv-modal-close-btn inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-transparent text-fg-subtle hover:border-border hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
             @click="emit('update:open', false)"
           >
             <X class="size-4" />
@@ -94,7 +94,7 @@ function handleOpenChange(next: boolean): void {
 
         <footer
           v-if="$slots.footer"
-          class="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-toolbar/40 px-5 py-3.5"
+          class="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--cv-hairline)] bg-toolbar/35 px-5 py-3.5"
         >
           <slot name="footer" />
         </footer>

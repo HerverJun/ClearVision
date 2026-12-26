@@ -132,17 +132,10 @@ function openSnapshotDialog(kind: 'globalVariables' | 'finalDecision', initialVa
 }
 
 const {
-  handleApplyGlobalVariables,
-  cleanBindingsForTemplateFlow,
-  handleBindGlobalVariable,
-  handleUnbindGlobalVariable,
-  handleCreateAndBindGlobalVariable,
-  handleOpenGlobalVariables,
+  handleApplyGlobalVariables, cleanBindingsForTemplateFlow, handleBindGlobalVariable,
+  handleUnbindGlobalVariable, handleCreateAndBindGlobalVariable, handleOpenGlobalVariables,
 } = useWorkspaceGlobalVariableBindings({
-  canvasHostRef,
-  workspace,
-  isReadOnly,
-  resolveParameterDefinitions,
+  canvasHostRef, workspace, isReadOnly, resolveParameterDefinitions,
   onOpenGlobalVariablesDialog: (variableId) => openSnapshotDialog('globalVariables', variableId),
 });
 
@@ -219,16 +212,10 @@ async function loadProject(id: string): Promise<void> {
 }
 
 const {
-  unsavedGuardOpen,
-  unsavedGuardAction,
-  unsavedGuardSaving,
-  resolveUnsavedGuard,
-  handleUnsavedGuardOpenChange,
-  handleUnsavedSaveAndContinue,
-  handleUnsavedDiscardAndContinue,
+  unsavedGuardOpen, unsavedGuardAction, unsavedGuardSaving, resolveUnsavedGuard,
+  handleUnsavedGuardOpenChange, handleUnsavedSaveAndContinue, handleUnsavedDiscardAndContinue,
 } = useWorkspaceUnsavedGuard({
-  dirty: () => workspace.dirty,
-  isReadOnly,
+  dirty: () => workspace.dirty, isReadOnly,
   saveProject: () => workspace.saveProject(),
   discardUnsavedChanges: () => workspace.discardUnsavedChanges(),
   onSaveError: notifySaveError,
@@ -241,24 +228,11 @@ const handleOperatorDropped = (operator: OperatorMetadata): void => {
 };
 
 const {
-  inspectorCollapsed,
-  previewCollapsed,
-  isFocusMode,
-  canToggleFocusMode,
-  panelStorage: workspacePanelStorage,
-  handleInspectorCollapse,
-  handleInspectorExpand,
-  handlePreviewCollapse,
-  handlePreviewExpand,
-  toggleInspectorPanel,
-  togglePreviewPanel,
-  toggleFocusMode,
-  syncContainerWidth,
-} = useWorkspacePanelFocus({
-  inspectorPanelRef,
-  previewPanelRef,
-  baseStorage: safePanelStorage,
-});
+  inspectorCollapsed, previewCollapsed, isFocusMode, canToggleFocusMode,
+  panelStorage: workspacePanelStorage, handleInspectorCollapse, handleInspectorExpand,
+  handlePreviewCollapse, handlePreviewExpand, toggleInspectorPanel, togglePreviewPanel,
+  toggleFocusMode, syncContainerWidth,
+} = useWorkspacePanelFocus({ inspectorPanelRef, previewPanelRef, baseStorage: safePanelStorage });
 
 function handleAddOperator(operator: OperatorMetadata): void {
   if (isReadOnly.value) {
@@ -456,8 +430,8 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Four-Island Floating Workbench (8px breathing gap, zero edge-to-edge iron bars) -->
-    <div ref="workbenchContainerRef" class="flex flex-1 min-h-0 gap-2 p-2 overflow-hidden">
+    <!-- Four-Island Floating Pro App Workbench -->
+    <div ref="workbenchContainerRef" class="flex flex-1 min-h-0 gap-2 px-2 pt-0.5 pb-2 overflow-hidden">
       <!-- Island 1: Fixed 78px Operator Icon Rail + Floating Flyout -->
       <OperatorSidebar :operators="workspace.operators" :loading="workspace.loadingOperators" :read-only="isReadOnly" @add-operator="handleAddOperator" />
 
@@ -515,7 +489,7 @@ onUnmounted(() => {
           </SplitterPanel>
 
           <SplitterResizeHandle class="cv-splitter-handle group w-2 focus:outline-none">
-            <span class="h-10 w-0.5 rounded-full bg-border-strong/50 group-hover:bg-action/80 group-active:bg-action transition-colors" />
+            <span class="h-10 w-0.5 rounded-full bg-transparent group-hover:bg-action/70 group-active:bg-action transition-colors" />
           </SplitterResizeHandle>
 
           <!-- Island 3: Dominant Cool-Gray Engineering Canvas (min 360px) -->
@@ -530,7 +504,7 @@ onUnmounted(() => {
           </SplitterPanel>
 
           <SplitterResizeHandle class="cv-splitter-handle group w-2 focus:outline-none">
-            <span class="h-10 w-0.5 rounded-full bg-border-strong/50 group-hover:bg-action/80 group-active:bg-action transition-colors" />
+            <span class="h-10 w-0.5 rounded-full bg-transparent group-hover:bg-action/70 group-active:bg-action transition-colors" />
           </SplitterResizeHandle>
 
           <!-- Island 4: Collapsible Full-Height Preview Workbench -->

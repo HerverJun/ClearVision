@@ -113,13 +113,13 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="rounded-lg border border-ng/30 bg-surface p-4 cv-shadow-card" data-testid="system-reset-card">
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <div class="min-w-0 space-y-1">
+  <section class="rounded-lg border border-ng/25 bg-surface p-5 ring-1 ring-ng/15 cv-shadow-card" data-testid="system-reset-card">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="min-w-0 flex-1 space-y-1">
         <div class="flex flex-wrap items-center gap-2">
           <RotateCcw class="size-4 shrink-0 text-ng" />
-          <h3 class="text-[13px] font-semibold text-ng-soft-fg">危险操作 · 恢复默认设置</h3>
-          <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted">
+          <h3 class="text-[14px] font-semibold text-ng-soft-fg">危险操作 · 恢复默认设置</h3>
+          <span class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted">
             rev #{{ generalStore.revision ?? '--' }}
           </span>
         </div>
@@ -131,6 +131,7 @@ onMounted(() => {
       <UiButton
         variant="danger"
         size="sm"
+        class="shrink-0"
         :disabled="!canTriggerReset"
         :title="canResetSettings ? '将系统设置与 AI 模型配置恢复默认值' : '当前账号缺少恢复默认设置权限（settings.reset）'"
         data-testid="btn-general-reset-all"
@@ -144,7 +145,7 @@ onMounted(() => {
 
     <div
       v-if="generalStore.conflictRevision !== null"
-      class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-ng/35 bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
+      class="mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-transparent bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
       role="alert"
       data-testid="general-conflict-banner"
     >
@@ -160,7 +161,7 @@ onMounted(() => {
 
     <div
       v-if="partialResetBanner"
-      class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warn/35 bg-warn-soft px-3.5 py-2.5 text-xs text-warn-soft-fg"
+      class="mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-transparent bg-warn-soft px-3.5 py-2.5 text-xs text-warn-soft-fg"
       role="alert"
       data-testid="general-partial-reset-banner"
     >
@@ -176,7 +177,7 @@ onMounted(() => {
 
     <div
       v-if="errorBanner"
-      class="mt-3 flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
+      class="mt-3.5 flex items-start gap-2 rounded-xl border border-transparent bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
       role="alert"
       data-testid="general-error-banner"
     >
@@ -193,7 +194,7 @@ onMounted(() => {
         >
           <div class="flex items-start justify-between gap-3">
             <div class="flex items-center gap-2.5">
-              <span class="grid size-8 shrink-0 place-items-center rounded-lg border border-ng/30 bg-ng-soft text-ng">
+              <span class="grid size-8 shrink-0 place-items-center rounded-full bg-ng-soft text-ng">
                 <AlertTriangle class="size-4" />
               </span>
               <DialogTitle class="text-sm font-semibold text-fg">确认恢复默认设置</DialogTitle>
@@ -203,7 +204,7 @@ onMounted(() => {
                 type="button"
                 :disabled="generalStore.resetting"
                 aria-label="关闭"
-                class="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-fg-subtle hover:bg-surface-2 hover:text-fg disabled:opacity-40"
+                class="cv-modal-close-btn inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-fg-subtle hover:bg-surface-2 hover:text-fg disabled:opacity-40"
               >
                 <X class="size-4" />
               </button>
@@ -217,7 +218,7 @@ onMounted(() => {
               <li>生产运行保护、文件存储策略与 AI 模型配置</li>
               <li><strong>安全策略（密码最小长度恢复为 6 位、登录失败锁定阈值恢复为 5 次）</strong></li>
             </ul>
-            <p class="rounded-md border border-border bg-toolbar px-3 py-2 text-xs text-fg-subtle">
+            <p class="rounded-xl bg-toolbar/60 px-3.5 py-2.5 text-xs text-fg-subtle">
               说明：不会重置本机界面主题偏好、用户账号与密码，也不会重置工站通讯及共享 Token。
             </p>
           </DialogDescription>

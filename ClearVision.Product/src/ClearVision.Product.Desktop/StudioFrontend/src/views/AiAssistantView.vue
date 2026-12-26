@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { AlertTriangle, Plus, RefreshCw, Settings } from 'lucide-vue-next';
+import { AlertTriangle, RefreshCw, Settings } from 'lucide-vue-next';
 import webMessageBridge from '@/engine/core/messaging/webMessageBridge.js';
 import AgentAttachmentBar from '@/components/ai/AgentAttachmentBar.vue';
 import AgentComposer from '@/components/ai/AgentComposer.vue';
 import AgentLightbox from '@/components/ai/AgentLightbox.vue';
 import AgentMessageCard from '@/components/ai/AgentMessageCard.vue';
+import AgentTopbarActions from '@/components/ai/AgentTopbarActions.vue';
 import AgentWelcomeHero from '@/components/ai/AgentWelcomeHero.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiConfirmDialog from '@/components/ui/UiConfirmDialog.vue';
@@ -52,7 +53,7 @@ const isWelcomeStage = computed(() => aiStore.turns.length === 0);
 const projectBadgeText = computed(() => {
   const project = workspaceStore.currentProject;
   if (!project) return '未打开工程（应用时自动创建）';
-  return workspaceStore.persistenceRevision !== null ? `${project.name} · Rev ${workspaceStore.persistenceRevision}` : project.name;
+  return workspaceStore.persistenceRevision !== null ? `${project.name} · rev #${workspaceStore.persistenceRevision}` : project.name;
 });
 const isForbidden = computed(() => aiStore.availabilityState === 'forbidden');
 const unavailabilityBanner = computed(() => resolveUnavailabilityBanner(aiStore.availabilityState, aiStore.modelsError));
@@ -321,7 +322,7 @@ async function handleApplyFlow(turnId: string): Promise<void> {
       turnId,
       preserveCamera && currentProject ? { preserveCameraFromFlow: currentProject.flow } : {}
     );
-    const revText = rec.appliedRevision !== null ? `（Rev ${rec.appliedRevision}）` : '';
+    const revText = rec.appliedRevision !== null ? `（rev #${rec.appliedRevision}）` : '';
     const cameraHint = preserveCamera ? '，已保留原相机绑定' : '';
     const sampleHint = rec.boundSamplePath ? '，已自动绑定参考样本图' : '';
     pushToast(`流程已应用到工程${revText}${cameraHint}${sampleHint}，支持一次撤销`, 'success');
@@ -362,57 +363,21 @@ async function handleUndoFlow(turnId: string): Promise<void> {
       <div class="cv-ai-hero-grid absolute inset-0" />
     </div>
 
-    <!-- Lightweight Top Bar -->
-    <header
-      class="relative z-10 flex h-12 shrink-0 items-center justify-between gap-3 px-4 transition-colors duration-200"
-      :class="isWelcomeStage ? 'bg-transparent' : 'border-b border-border/75 bg-surface/90 backdrop-blur-sm'"
-    >
-      <div class="flex min-w-0 items-center gap-2">
-        <span
-          class="inline-flex max-w-[360px] items-center gap-2 truncate rounded-full border px-2.5 py-1 text-xs text-fg-muted"
-          :class="isWelcomeStage ? 'border-border/55 bg-surface/65 backdrop-blur-sm' : 'border-border bg-toolbar'"
-          data-testid="ai-project-status-badge"
-        >
-          <span
-            class="size-1.5 shrink-0 rounded-full"
-            :class="workspaceStore.currentProject ? 'bg-ok' : 'bg-fg-subtle/60'"
-            aria-hidden="true"
-          />
-          <span class="truncate">{{ projectBadgeText }}</span>
-        </span>
-      </div>
-
-      <div class="flex shrink-0 items-center gap-1.5">
-        <UiButton
-          variant="ghost"
-          size="xs"
-          :disabled="aiStore.modelsLoading"
-          title="刷新模型列表"
-          aria-label="刷新模型列表"
-          data-testid="btn-refresh-models"
-          class="rounded-full"
-          @click="handleRefreshModels"
-        >
-          <RefreshCw class="size-3.5" :class="{ 'animate-spin': aiStore.modelsLoading }" />
-        </UiButton>
-        <UiButton
-          variant="ghost"
-          size="xs"
-          :disabled="isForbidden || attachmentBusy"
-          data-testid="btn-new-session"
-          class="rounded-full px-2.5"
-          @click="handleNewSession"
-        >
-          <Plus class="size-3.5" />
-          <span>新建会话</span>
-        </UiButton>
-      </div>
-    </header>
+    <!-- Unified macOS Topbar Actions Teleport / Classic Header Fallback -->
+    <AgentTopbarActions
+      :has-project="Boolean(workspaceStore.currentProject)"
+      :project-badge-text="projectBadgeText"
+      :is-welcome-stage="isWelcomeStage"
+      :models-loading="aiStore.modelsLoading"
+      :new-session-disabled="isForbidden || attachmentBusy"
+      @refresh-models="handleRefreshModels"
+      @new-session="handleNewSession"
+    />
 
     <!-- Model Unavailable / Offline Banner -->
     <div
       v-if="unavailabilityBanner"
-      class="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-warn/25 bg-warn-soft/75 px-4 py-1.5 text-xs text-warn-soft-fg backdrop-blur-sm"
+      class="relative z-10 mx-5 mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-warn/25 bg-warn-soft/80 px-4 py-2 text-xs text-warn-soft-fg backdrop-blur-sm"
       role="alert"
       data-testid="ai-models-unavailable-banner"
     >
@@ -422,11 +387,11 @@ async function handleUndoFlow(turnId: string): Promise<void> {
         <span class="hidden sm:inline opacity-85">· {{ unavailabilityBanner.detail }}</span>
       </div>
       <div v-if="unavailabilityBanner.showRetryAction || unavailabilityBanner.showSettingsAction" class="flex shrink-0 items-center gap-1.5">
-        <UiButton v-if="unavailabilityBanner.showRetryAction" variant="ghost" size="xs" :disabled="aiStore.modelsLoading" @click="handleRefreshModels">
+        <UiButton v-if="unavailabilityBanner.showRetryAction" variant="ghost" size="xs" class="rounded-full" :disabled="aiStore.modelsLoading" @click="handleRefreshModels">
           <RefreshCw class="size-3" />
           <span>重试</span>
         </UiButton>
-        <UiButton v-if="unavailabilityBanner.showSettingsAction" variant="secondary" size="xs" data-testid="btn-goto-ai-settings" @click="gotoAiSettings">
+        <UiButton v-if="unavailabilityBanner.showSettingsAction" variant="secondary" size="xs" class="rounded-full" data-testid="btn-goto-ai-settings" @click="gotoAiSettings">
           <Settings class="size-3" />
           <span>前往 AI 模型设置</span>
         </UiButton>
@@ -436,7 +401,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
     <!-- Selected Model Invalidated Banner -->
     <div
       v-else-if="aiStore.modelInvalidatedNotice"
-      class="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-warn/35 bg-warn-soft/95 px-4 py-2 text-xs text-warn-soft-fg backdrop-blur-sm"
+      class="relative z-10 mx-5 mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-warn/30 bg-warn-soft/90 px-4 py-2 text-xs text-warn-soft-fg backdrop-blur-sm"
       role="alert"
       data-testid="ai-model-invalidated-banner"
     >
@@ -444,7 +409,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
         <AlertTriangle class="size-4 shrink-0" />
         <span>{{ aiStore.modelInvalidatedNotice }}</span>
       </div>
-      <UiButton variant="secondary" size="xs" data-testid="btn-goto-ai-settings-invalidated" @click="gotoAiSettings">
+      <UiButton variant="secondary" size="xs" class="rounded-full" data-testid="btn-goto-ai-settings-invalidated" @click="gotoAiSettings">
         <Settings class="size-3" />
         <span>管理 AI 模型</span>
       </UiButton>
@@ -457,64 +422,66 @@ async function handleUndoFlow(turnId: string): Promise<void> {
       class="relative z-10 flex-1 overflow-y-auto px-5"
       :class="isWelcomeStage ? 'flex flex-col py-6' : 'py-5'"
     >
-      <div v-if="isWelcomeStage" class="my-auto w-full">
-        <AgentWelcomeHero
-          :prompts="QUICK_PROMPTS"
-          :disabled="isForbidden"
-          :has-active-project="Boolean(workspaceStore.currentProject)"
-          @select-prompt="handleSelectPrompt"
-        >
-          <template #composer>
-            <div class="mx-auto w-full max-w-[760px] space-y-2">
-              <AgentAttachmentBar
-                v-if="!aiStore.activeAttachment && showCameraCapture"
-                :attachments="aiStore.attachments"
-                :active-attachment="null"
-                :disabled="attachmentControlDisabled"
-              />
-              <AgentComposer
-                ref="composerRef"
-                v-model="inputText"
-                v-model:selected-model-id="aiStore.selectedModelId"
-                mode="hero"
-                v-bind="composerBindings"
-              />
-            </div>
-          </template>
-        </AgentWelcomeHero>
-      </div>
+      <Transition name="cv-ai-stage" mode="out-in">
+        <div v-if="isWelcomeStage" key="welcome" class="my-auto w-full">
+          <AgentWelcomeHero
+            :prompts="QUICK_PROMPTS"
+            :disabled="isForbidden"
+            :has-active-project="Boolean(workspaceStore.currentProject)"
+            @select-prompt="handleSelectPrompt"
+          >
+            <template #composer>
+              <div class="mx-auto w-full max-w-[760px] space-y-2">
+                <AgentAttachmentBar
+                  v-if="!aiStore.activeAttachment && showCameraCapture"
+                  :attachments="aiStore.attachments"
+                  :active-attachment="null"
+                  :disabled="attachmentControlDisabled"
+                />
+                <AgentComposer
+                  ref="composerRef"
+                  v-model="inputText"
+                  v-model:selected-model-id="aiStore.selectedModelId"
+                  mode="hero"
+                  v-bind="composerBindings"
+                />
+              </div>
+            </template>
+          </AgentWelcomeHero>
+        </div>
 
-      <div v-else class="mx-auto max-w-[960px] space-y-4">
-        <AgentMessageCard
-          v-for="turn in aiStore.turns"
-          :key="turn.id"
-          :turn="turn"
-          :is-latest-assistant="turn.id === latestAssistantTurnId"
-          :can-edit-project="authStore.canEditProject"
-          :can-undo="aiStore.canUndoTurn(turn.id)"
-          :applying="aiStore.applyingTurnId === turn.id"
-          :undoing="aiStore.undoingTurnId === turn.id"
-          :streaming="aiStore.streaming"
-          :attachment-busy="attachmentBusy"
-          :selected-model-id="aiStore.selectedModelId"
-          :has-active-project="Boolean(workspaceStore.currentProject)"
-          :current-project-id="workspaceStore.currentProject?.id ?? null"
-          @retry="handleRetryTurn"
-          @continue="handleContinueTurn"
-          @apply="handleApplyFlow"
-          @undo="handleUndoFlow"
-          @goto-canvas="gotoCanvas"
-          @open-lightbox="openLightbox"
-        />
-      </div>
+        <div v-else key="timeline" class="mx-auto max-w-[840px] space-y-6 pb-4">
+          <AgentMessageCard
+            v-for="turn in aiStore.turns"
+            :key="turn.id"
+            :turn="turn"
+            :is-latest-assistant="turn.id === latestAssistantTurnId"
+            :can-edit-project="authStore.canEditProject"
+            :can-undo="aiStore.canUndoTurn(turn.id)"
+            :applying="aiStore.applyingTurnId === turn.id"
+            :undoing="aiStore.undoingTurnId === turn.id"
+            :streaming="aiStore.streaming"
+            :attachment-busy="attachmentBusy"
+            :selected-model-id="aiStore.selectedModelId"
+            :has-active-project="Boolean(workspaceStore.currentProject)"
+            :current-project-id="workspaceStore.currentProject?.id ?? null"
+            @retry="handleRetryTurn"
+            @continue="handleContinueTurn"
+            @apply="handleApplyFlow"
+            @undo="handleUndoFlow"
+            @goto-canvas="gotoCanvas"
+            @open-lightbox="openLightbox"
+          />
+        </div>
+      </Transition>
     </section>
 
-    <!-- Docked Composer Footer (shown after first message) -->
+    <!-- Floating Liquid Glass Composer Footer (shown after first message) -->
     <footer
       v-if="!isWelcomeStage"
-      class="relative z-10 shrink-0 bg-gradient-to-t from-bg via-bg/95 to-transparent px-5 pt-2 pb-3"
+      class="relative z-10 shrink-0 bg-gradient-to-t from-bg via-bg/92 to-transparent px-5 pt-2 pb-4"
     >
-      <div class="mx-auto w-full max-w-[960px] space-y-2">
+      <div class="mx-auto w-full max-w-[840px] space-y-2">
         <AgentAttachmentBar
           v-if="!aiStore.activeAttachment && showCameraCapture"
           :attachments="aiStore.attachments"
@@ -559,20 +526,20 @@ async function handleUndoFlow(turnId: string): Promise<void> {
       @update:open="(open) => { if (!open) resolveApplyGuard('cancel'); }"
     >
       <div class="flex items-start gap-3">
-        <div class="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg border border-warn/30 bg-warn-soft text-warn" aria-hidden="true">
-          <AlertTriangle class="size-4.5" />
+        <div class="mt-0.5 grid size-10 shrink-0 place-items-center rounded-[12px] bg-warn-soft text-warn" aria-hidden="true">
+          <AlertTriangle class="size-5" />
         </div>
-        <div class="min-w-0 flex-1 space-y-1.5">
+        <div class="min-w-0 flex-1 space-y-2">
           <p class="whitespace-pre-line text-[13px] leading-relaxed text-fg">{{ applyGuard.message }}</p>
-          <p v-if="applyGuard.detail" class="whitespace-pre-line rounded-md border border-border bg-toolbar/70 px-2.5 py-1.5 text-xs leading-relaxed text-fg-muted">
+          <p v-if="applyGuard.detail" class="whitespace-pre-line rounded-xl border border-[var(--cv-hairline)] bg-toolbar/70 px-3 py-2 text-xs leading-relaxed text-fg-muted">
             {{ applyGuard.detail }}
           </p>
         </div>
       </div>
       <template #footer>
-        <UiButton variant="ghost" size="sm" data-testid="btn-apply-guard-cancel" @click="resolveApplyGuard('cancel')">取消</UiButton>
-        <UiButton variant="secondary" size="sm" data-testid="btn-apply-guard-overwrite" @click="resolveApplyGuard('overwrite')">按草稿覆盖应用</UiButton>
-        <UiButton variant="primary" size="sm" data-testid="btn-apply-guard-preserve-camera" @click="resolveApplyGuard('preserve-camera')">保留原相机绑定并应用</UiButton>
+        <UiButton variant="ghost" size="sm" class="rounded-full px-3.5" data-testid="btn-apply-guard-cancel" @click="resolveApplyGuard('cancel')">取消</UiButton>
+        <UiButton variant="secondary" size="sm" class="rounded-full px-3.5" data-testid="btn-apply-guard-overwrite" @click="resolveApplyGuard('overwrite')">按草稿覆盖应用</UiButton>
+        <UiButton variant="primary" size="sm" class="rounded-full px-4" data-testid="btn-apply-guard-preserve-camera" @click="resolveApplyGuard('preserve-camera')">保留原相机绑定并应用</UiButton>
       </template>
     </UiDialog>
   </div>

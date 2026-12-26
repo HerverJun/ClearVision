@@ -1,0 +1,377 @@
+/* ============================================================================
+ * Apple Fluid Motion Engine (GPU-composited springs, specular sheen,
+ * Apple Intelligence streaming aura, circular View Transition reveal)
+ * Scoped cleanly to macOS style while honoring prefers-reduced-motion.
+ * ============================================================================ */
+
+@property --cv-px {
+  syntax: "<length-percentage>";
+  initial-value: 50%;
+  inherits: false;
+}
+
+@property --cv-py {
+  syntax: "<length-percentage>";
+  initial-value: 50%;
+  inherits: false;
+}
+
+:root[data-ui-style="macos"] {
+  --cv-mac-ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
+  --cv-mac-ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --cv-mac-ease-tactile: cubic-bezier(0.34, 1.52, 0.64, 1);
+}
+
+/* 1. Circular Reveal View Transition for Theme & Style Switching */
+html[data-vt-mode="circle"]::view-transition-old(root),
+html[data-vt-mode="circle"]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html[data-vt-mode="circle"]::view-transition-old(root) {
+  z-index: 1;
+}
+
+html[data-vt-mode="circle"]::view-transition-new(root) {
+  z-index: 9999;
+  animation: cv-vt-circle-reveal 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes cv-vt-circle-reveal {
+  from {
+    clip-path: circle(0px at var(--cv-vt-x, 50%) var(--cv-vt-y, 50%));
+  }
+  to {
+    clip-path: circle(var(--cv-vt-r, 150vmax) at var(--cv-vt-x, 50%) var(--cv-vt-y, 50%));
+  }
+}
+
+/* 2. SwiftUI-Grade Spring Dialogs, Popovers, Sheets, Views & Toasts */
+@keyframes cv-mac-dialog-in {
+  0% { opacity: 0; transform: translateY(14px) scale(0.92); }
+  65% { opacity: 1; transform: translateY(-1px) scale(1.008); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes cv-mac-dialog-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(8px) scale(0.95); }
+}
+
+@keyframes cv-mac-popover-in-bottom {
+  0% { opacity: 0; transform: translateY(-8px) scale(0.92); }
+  70% { opacity: 1; transform: translateY(1px) scale(1.01); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes cv-mac-popover-in-top {
+  0% { opacity: 0; transform: translateY(8px) scale(0.92); }
+  70% { opacity: 1; transform: translateY(-1px) scale(1.01); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes cv-mac-popover-in-right {
+  0% { opacity: 0; transform: translateX(-8px) scale(0.92); }
+  70% { opacity: 1; transform: translateX(1px) scale(1.01); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes cv-mac-popover-in-left {
+  0% { opacity: 0; transform: translateX(8px) scale(0.92); }
+  70% { opacity: 1; transform: translateX(-1px) scale(1.01); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes cv-mac-drawer-in {
+  from { opacity: 0; transform: translateX(52px) scale(0.99); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes cv-mac-drawer-out {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(40px); }
+}
+
+@keyframes cv-mac-view-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.992); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes cv-mac-stagger-in {
+  0% { opacity: 0; transform: translateY(14px) scale(0.975); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes cv-mac-msg-user-in {
+  0% { opacity: 0; transform: translateY(14px) scale(0.88); }
+  68% { opacity: 1; transform: translateY(-1px) scale(1.015); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes cv-mac-msg-assistant-in {
+  0% { opacity: 0; transform: translateY(12px) scale(0.975); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes cv-ai-glow-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+@keyframes cv-mac-aura-float {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
+  33% { transform: translate3d(1.6%, -1.4%, 0) scale(1.035) rotate(0.6deg); }
+  66% { transform: translate3d(-1.2%, 1.1%, 0) scale(1.02) rotate(-0.5deg); }
+}
+
+:root[data-ui-style="macos"] .cv-dialog-anim[data-state="open"] {
+  animation: cv-mac-dialog-in 330ms var(--cv-mac-ease-fluid) both;
+}
+:root[data-ui-style="macos"] .cv-dialog-anim[data-state="closed"] {
+  animation: cv-mac-dialog-out 150ms ease-in both;
+}
+
+:root[data-ui-style="macos"] .cv-popover-anim[data-state="open"],
+:root[data-ui-style="macos"] .cv-popover-anim[data-state="delayed-open"],
+:root[data-ui-style="macos"] .cv-popover-anim[data-state="instant-open"] {
+  animation: cv-mac-popover-in-bottom 250ms var(--cv-mac-ease-fluid) both;
+}
+:root[data-ui-style="macos"] .cv-popover-anim[data-side="top"][data-state="open"],
+:root[data-ui-style="macos"] .cv-popover-anim[data-side="top"][data-state="delayed-open"],
+:root[data-ui-style="macos"] .cv-popover-anim[data-side="top"][data-state="instant-open"] {
+  animation: cv-mac-popover-in-top 250ms var(--cv-mac-ease-fluid) both;
+}
+:root[data-ui-style="macos"] .cv-popover-anim[data-side="right"][data-state="open"],
+:root[data-ui-style="macos"] .cv-popover-anim[data-side="right"][data-state="delayed-open"],
+:root[data-ui-style="macos"] .cv-popover-anim[data-side="right"][data-state="instant-open"] {
+  animation: cv-mac-popover-in-right 250ms var(--cv-mac-ease-fluid) both;
+}
+:root[data-ui-style="macos"] .cv-popover-anim[data-side="left"][data-state="open"],
+:root[data-ui-style="macos"] .cv-popover-anim[data-side="left"][data-state="delayed-open"],
+:root[data-ui-style="macos"] .cv-popover-anim[data-side="left"][data-state="instant-open"] {
+  animation: cv-mac-popover-in-left 250ms var(--cv-mac-ease-fluid) both;
+}
+
+:root[data-ui-style="macos"] .cv-drawer-right-anim[data-state="open"] {
+  animation: cv-mac-drawer-in 340ms var(--cv-mac-ease-fluid) both;
+}
+:root[data-ui-style="macos"] .cv-drawer-right-anim[data-state="closed"] {
+  animation: cv-mac-drawer-out 180ms ease-in both;
+}
+
+:root[data-ui-style="macos"] .cv-flyout-enter-active {
+  transition: opacity 240ms var(--cv-mac-ease-fluid), transform 280ms var(--cv-mac-ease-spring);
+}
+:root[data-ui-style="macos"] .cv-flyout-leave-active {
+  transition: opacity 140ms ease-in, transform 150ms ease-in;
+}
+:root[data-ui-style="macos"] .cv-flyout-enter-from,
+:root[data-ui-style="macos"] .cv-flyout-leave-to {
+  opacity: 0;
+  transform: translateX(-14px) scale(0.97);
+}
+
+:root[data-ui-style="macos"] .cv-view-enter {
+  animation: cv-mac-view-in 280ms var(--cv-mac-ease-fluid) both;
+}
+
+:root[data-ui-style="macos"] .cv-toast-enter-active {
+  transition: opacity 260ms var(--cv-mac-ease-fluid), transform 320ms var(--cv-mac-ease-spring);
+}
+:root[data-ui-style="macos"] .cv-toast-enter-from {
+  opacity: 0;
+  transform: translateY(16px) scale(0.92);
+}
+
+:root[data-ui-style="macos"] .cv-optical-aura,
+:root[data-ui-style="macos"] .cv-ai-hero-aura {
+  animation: none;
+}
+
+/* 3. Staggered Entrance Choreography (capped at 240ms so UI always feels instant) */
+:root[data-ui-style="macos"] .cv-mac-stagger {
+  animation: cv-mac-stagger-in 360ms var(--cv-mac-ease-fluid) both;
+  animation-delay: min(calc(var(--cv-stagger-i, 0) * 38ms), 240ms);
+}
+
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] section {
+  animation: cv-mac-stagger-in 340ms var(--cv-mac-ease-fluid) both;
+}
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] section:nth-of-type(2) {
+  animation-delay: 45ms;
+}
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] section:nth-of-type(3) {
+  animation-delay: 90ms;
+}
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] section:nth-of-type(4) {
+  animation-delay: 135ms;
+}
+
+/* 4. Pointer-Tracking Specular Glass Sheen (zero idle cost, GPU radial glow) */
+:root[data-ui-style="macos"] .cv-mac-specular {
+  position: relative;
+}
+
+:root[data-ui-style="macos"] .cv-mac-specular::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    260px circle at var(--cv-px, 50%) var(--cv-py, 50%),
+    rgba(0, 122, 255, 0.085),
+    transparent 65%
+  );
+  transition: opacity 220ms ease;
+}
+
+:root[data-ui-style="macos"] .cv-mac-specular:hover::after {
+  opacity: 1;
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-mac-specular::after,
+:root[data-ui-style="macos"].dark .cv-mac-specular::after {
+  background: radial-gradient(
+    280px circle at var(--cv-px, 50%) var(--cv-py, 50%),
+    rgba(100, 175, 255, 0.14),
+    rgba(165, 110, 255, 0.05) 38%,
+    transparent 68%
+  );
+}
+
+/* 5. Apple Intelligence Flowing Aura Ring (100% GPU Compositor Transform, Zero Paint/Blur) */
+.cv-ai-composer-shell {
+  position: relative;
+  border-radius: 26px;
+  transition: box-shadow 320ms var(--cv-mac-ease-fluid, ease-out);
+}
+
+.cv-ai-glow-track {
+  display: none;
+}
+
+:root[data-ui-style="macos"] .cv-ai-glow-track {
+  display: block;
+  position: absolute;
+  inset: -1.5px;
+  border-radius: 27.5px;
+  padding: 1.5px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 20;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  transition: opacity 280ms var(--cv-mac-ease-fluid);
+}
+
+:root[data-ui-style="macos"] .cv-ai-glow-rotor {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(960px, 140%);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) rotate(0deg);
+  background: conic-gradient(
+    rgba(0, 122, 255, 0.78),
+    rgba(88, 86, 214, 0.68),
+    rgba(175, 82, 222, 0.64),
+    rgba(255, 55, 95, 0.56),
+    rgba(90, 200, 250, 0.72),
+    rgba(0, 122, 255, 0.78)
+  );
+  will-change: transform;
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-ai-glow-rotor,
+:root[data-ui-style="macos"].dark .cv-ai-glow-rotor {
+  background: conic-gradient(
+    rgba(10, 132, 255, 0.92),
+    rgba(125, 122, 255, 0.85),
+    rgba(191, 90, 242, 0.82),
+    rgba(255, 55, 95, 0.72),
+    rgba(100, 210, 255, 0.88),
+    rgba(10, 132, 255, 0.92)
+  );
+}
+
+:root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"] {
+  box-shadow:
+    0 0 18px -4px rgba(0, 122, 255, 0.2),
+    0 0 32px -8px rgba(175, 82, 222, 0.16);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-ai-composer-shell[data-streaming="true"],
+:root[data-ui-style="macos"].dark .cv-ai-composer-shell[data-streaming="true"] {
+  box-shadow:
+    0 0 24px -2px rgba(10, 132, 255, 0.34),
+    0 0 42px -6px rgba(175, 82, 222, 0.28);
+}
+
+:root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"] .cv-ai-glow-track {
+  opacity: 0.9;
+}
+
+:root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"] .cv-ai-glow-rotor {
+  animation: cv-ai-glow-spin 4.8s linear infinite;
+}
+
+/* 6. Apple Messages Spring Bubbles & AI Stage Transition */
+:root[data-ui-style="macos"] .cv-mac-msg-user {
+  transform-origin: bottom right;
+  animation: cv-mac-msg-user-in 360ms var(--cv-mac-ease-fluid) both;
+}
+
+:root[data-ui-style="macos"] .cv-mac-msg-assistant {
+  transform-origin: top left;
+  animation: cv-mac-msg-assistant-in 320ms var(--cv-mac-ease-fluid) both;
+}
+
+.cv-ai-stage-enter-active {
+  transition: opacity 280ms var(--cv-mac-ease-fluid, ease-out), transform 320ms var(--cv-mac-ease-fluid, ease-out);
+}
+.cv-ai-stage-leave-active {
+  transition: opacity 160ms ease-in, transform 180ms ease-in;
+}
+.cv-ai-stage-enter-from {
+  opacity: 0;
+  transform: translateY(12px) scale(0.988);
+}
+.cv-ai-stage-leave-to {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.99);
+}
+
+/* 7. Tactile Apple Press & Smooth Scroll Edge Fade */
+:root[data-ui-style="macos"] .cv-mac-tactile {
+  transition: transform 220ms var(--cv-mac-ease-tactile), background-color 150ms ease, color 150ms ease, box-shadow 200ms ease;
+}
+:root[data-ui-style="macos"] .cv-mac-tactile:active:not(:disabled) {
+  transform: scale(0.965);
+}
+
+.cv-fade-edge-enter-active,
+.cv-fade-edge-leave-active {
+  transition: opacity 180ms ease;
+}
+.cv-fade-edge-enter-from,
+.cv-fade-edge-leave-to {
+  opacity: 0;
+}
+
+/* Accessibility: complete motion reduction guarantee */
+@media (prefers-reduced-motion: reduce) {
+  html[data-vt-mode="circle"]::view-transition-new(root),
+  :root[data-ui-style="macos"] .cv-mac-stagger,
+  :root[data-ui-style="macos"] [data-testid="settings-content-guide"] section,
+  :root[data-ui-style="macos"] .cv-mac-msg-user,
+  :root[data-ui-style="macos"] .cv-mac-msg-assistant,
+  :root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"] .cv-ai-glow-rotor {
+    animation: none !important;
+  }
+  .cv-ai-stage-enter-active,
+  .cv-ai-stage-leave-active,
+  :root[data-ui-style="macos"] .cv-mac-tactile {
+    transition: none !important;
+  }
+}

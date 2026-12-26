@@ -126,15 +126,15 @@ const avgMsDisplay = computed(() => {
 const streamBadge = computed(() => {
   switch (stationsStore.streamStatus) {
     case 'streaming':
-      return { label: '实时同步', cls: 'text-ok-soft-fg', dot: 'bg-ok' };
+      return { label: '实时同步', cls: 'bg-ok-soft text-ok-soft-fg', dot: 'bg-ok' };
     case 'connecting':
-      return { label: '连接中', cls: 'text-fg-subtle', dot: 'bg-info animate-pulse' };
+      return { label: '连接中', cls: 'bg-action-soft text-action-soft-fg', dot: 'bg-action animate-pulse' };
     case 'reconnecting':
-      return { label: '重连中', cls: 'text-warn-soft-fg', dot: 'bg-warn animate-pulse' };
+      return { label: '重连中', cls: 'bg-warn-soft text-warn-soft-fg', dot: 'bg-warn animate-pulse' };
     case 'error':
-      return { label: '通道异常', cls: 'text-ng-soft-fg', dot: 'bg-ng' };
+      return { label: '通道异常', cls: 'bg-ng-soft text-ng-soft-fg', dot: 'bg-ng' };
     default:
-      return { label: '未连接', cls: 'text-fg-subtle', dot: 'bg-fg-subtle/60' };
+      return { label: '未连接', cls: 'bg-toolbar text-fg-subtle', dot: 'bg-fg-subtle/60' };
   }
 });
 
@@ -254,71 +254,77 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-full flex-col overflow-hidden bg-bg" data-testid="stations-view">
-    <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-      <div class="mx-auto flex max-w-[1600px] flex-col gap-3.5">
-        <!-- Single-row streamlined control bar (aligned with Projects / Results) -->
-        <header class="cv-panel-surface flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-2">
-          <div class="flex flex-wrap items-center gap-2.5 min-w-0">
-            <div class="relative w-60 sm:w-68">
-              <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
-              <input
-                v-model="keyword"
-                type="text"
-                placeholder="搜索工位名称、ID 或产线..."
-                data-testid="stations-search-input"
-                class="h-8.5 w-full rounded-md border border-border bg-toolbar pl-8 pr-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
-              />
+    <div class="flex-1 overflow-y-auto px-5 py-5 sm:px-7">
+      <div class="mx-auto flex max-w-[1600px] flex-col gap-5">
+        <!-- Apple Large Title Header -->
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div class="min-w-0">
+            <div class="flex items-center gap-3">
+              <h1 class="text-[28px] font-semibold tracking-[-0.03em] text-fg leading-tight">工位监控</h1>
+              <span
+                class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium shrink-0"
+                :class="streamBadge.cls"
+                :title="stationsStore.lastStreamError || `离线判定阈值 ${stationsStore.offlineThresholdSeconds}s`"
+                data-testid="stations-stream-status"
+              >
+                <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
+                <span>{{ streamBadge.label }}</span>
+              </span>
             </div>
-
-            <span
-              class="inline-flex items-center gap-1.5 text-xs font-medium shrink-0"
-              :class="streamBadge.cls"
-              :title="stationsStore.lastStreamError || `离线判定阈值 ${stationsStore.offlineThresholdSeconds}s`"
-              data-testid="stations-stream-status"
-            >
-              <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
-              <span>{{ streamBadge.label }}</span>
-            </span>
+            <p class="mt-1 text-[13px] text-fg-muted">实时监测产线工站在线状态、运行包部署与指令回执</p>
           </div>
 
-          <div class="flex shrink-0 items-center gap-2">
-            <!-- Animated sliding status filter -->
-            <div
-              class="inline-flex h-8.5 items-center rounded-md border border-border bg-toolbar p-0.5"
-              role="group"
-              aria-label="工位状态筛选"
-            >
-              <button
-                v-for="tab in filterOptions"
-                :key="tab.id"
-                type="button"
-                :data-testid="tab.testId"
-                class="relative inline-flex h-7 items-center gap-1 rounded px-2.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
-                :class="statusFilter === tab.id ? 'text-fg' : 'text-fg-muted hover:text-fg'"
-                @click="statusFilter = tab.id"
-              >
-                <m.span
-                  v-if="statusFilter === tab.id"
-                  layout-id="stations-filter-pill"
-                  :transition="SPRING_SNAPPY"
-                  aria-hidden="true"
-                  class="pointer-events-none absolute inset-0 rounded bg-surface cv-shadow-card"
-                />
-                <span class="relative z-10">{{ tab.label }}</span>
-                <span class="relative z-10 font-mono text-[11px] tabular-nums opacity-70">{{ tab.count }}</span>
-              </button>
-            </div>
+          <UiButton
+            variant="secondary"
+            size="sm"
+            class="rounded-full px-3.5"
+            :disabled="stationsStore.loadingFleet"
+            data-testid="btn-refresh-stations"
+            @click="refreshAll"
+          >
+            <RefreshCw class="size-3.5" :class="stationsStore.loadingFleet && 'animate-spin'" />
+            <span>刷新</span>
+          </UiButton>
+        </div>
 
-            <UiButton
-              variant="secondary"
-              size="sm"
-              :disabled="stationsStore.loadingFleet"
-              data-testid="btn-refresh-stations"
-              @click="refreshAll"
+        <!-- Frameless Filter & Segmented Control Bar -->
+        <header class="flex flex-wrap items-center justify-between gap-3">
+          <div class="relative w-64 sm:w-80">
+            <Search class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-fg-subtle" />
+            <input
+              v-model="keyword"
+              type="text"
+              placeholder="搜索工位名称、ID 或产线..."
+              data-testid="stations-search-input"
+              class="h-9.5 w-full rounded-full border border-transparent bg-surface pl-10 pr-4 text-[13.5px] text-fg cv-shadow-card placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-[3px] focus:ring-action/18 transition-all"
+            />
+          </div>
+
+          <!-- Apple Capsule Segmented Status Filter -->
+          <div
+            class="cv-mac-segment-track inline-flex h-9 items-center rounded-full bg-toolbar p-1"
+            role="group"
+            aria-label="工位状态筛选"
+          >
+            <button
+              v-for="tab in filterOptions"
+              :key="tab.id"
+              type="button"
+              :data-testid="tab.testId"
+              class="relative inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+              :class="statusFilter === tab.id ? 'text-fg' : 'text-fg-muted hover:text-fg'"
+              @click="statusFilter = tab.id"
             >
-              <RefreshCw class="size-3.5" :class="stationsStore.loadingFleet && 'animate-spin'" />
-              <span class="hidden sm:inline">刷新</span>
-            </UiButton>
+              <m.span
+                v-if="statusFilter === tab.id"
+                layout-id="stations-filter-pill"
+                :transition="SPRING_SNAPPY"
+                aria-hidden="true"
+                class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
+              />
+              <span class="relative z-10">{{ tab.label }}</span>
+              <span class="relative z-10 font-mono text-[11px] tabular-nums opacity-70">{{ tab.count }}</span>
+            </button>
           </div>
         </header>
 
@@ -329,16 +335,16 @@ onBeforeUnmount(() => {
         >
           <div class="grid grid-cols-2 divide-y divide-border/70 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
             <!-- 在线工位 -->
-            <div class="px-4 py-3">
+            <div class="flex flex-col justify-between px-5 py-4">
               <div class="flex items-center justify-between text-xs text-fg-muted">
                 <span>在线工位</span>
                 <span class="font-mono text-[11px] text-fg-subtle tabular-nums">阈值 {{ stationsStore.offlineThresholdSeconds }}s</span>
               </div>
-              <div class="mt-1 flex items-baseline gap-1 font-mono text-2xl font-semibold tracking-tight tabular-nums text-fg">
+              <div class="mt-2 flex items-baseline gap-1 font-sans text-[28px] leading-none font-semibold tracking-[-0.03em] tabular-nums text-fg">
                 <span>{{ Math.round(animatedOnline) }}</span>
                 <span class="text-sm font-normal text-fg-subtle">/ {{ summaryKpis.total }}</span>
               </div>
-              <div class="mt-2 h-[3px] w-full overflow-hidden rounded-full bg-surface-2">
+              <div class="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                 <div
                   class="h-full rounded-full bg-ok transition-all duration-500 ease-out"
                   :style="{ width: `${summaryKpis.onlineRatio}%` }"
@@ -347,69 +353,73 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- 告警 / 故障 -->
-            <div class="px-4 py-3">
+            <div class="flex flex-col justify-between px-5 py-4">
               <div class="flex items-center justify-between text-xs text-fg-muted">
                 <span>告警 / 故障</span>
                 <span
                   v-if="summaryKpis.alertCount > 0"
-                  class="text-[11px] font-medium text-warn-soft-fg"
+                  class="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn-soft-fg"
                 >需关注</span>
               </div>
               <div
-                class="mt-1 font-mono text-2xl font-semibold tracking-tight tabular-nums"
+                class="mt-2 font-sans text-[28px] leading-none font-semibold tracking-[-0.03em] tabular-nums"
                 :class="summaryKpis.alertCount > 0 ? 'text-warn-soft-fg' : 'text-fg'"
                 data-testid="stations-kpi-alerts"
               >
                 {{ Math.round(animatedAlert) }}
               </div>
-              <div class="mt-1.5 text-xs text-fg-subtle">
+              <div class="mt-2.5 text-[11px] text-fg-subtle">
                 {{ summaryKpis.offline }} 离线 · 含告警与故障工位
               </div>
             </div>
 
             <!-- 集群良率 -->
-            <div class="px-4 py-3">
+            <div class="flex flex-col justify-between px-5 py-4">
               <div class="flex items-center justify-between text-xs text-fg-muted">
                 <span>集群良率</span>
                 <span class="font-mono text-[11px] text-fg-subtle tabular-nums">
                   {{ summaryKpis.ok }} OK / {{ summaryKpis.ng }} NG
                 </span>
               </div>
-              <div class="mt-1 flex items-baseline justify-between gap-2">
+              <div class="mt-2 flex items-baseline justify-between gap-2">
                 <span
-                  class="font-mono text-2xl font-semibold tracking-tight tabular-nums"
+                  class="font-sans text-[28px] leading-none font-semibold tracking-[-0.03em] tabular-nums"
                   :class="summaryKpis.yieldRate === null ? 'text-fg-subtle' : summaryKpis.yieldRate >= 95 ? 'text-ok-soft-fg' : 'text-warn-soft-fg'"
                 >
                   {{ yieldDisplay }}
                 </span>
-                <span v-if="summaryKpis.failures > 0" class="font-mono text-xs text-ng-soft-fg tabular-nums">
+                <span
+                  v-if="summaryKpis.failures > 0"
+                  class="rounded-full bg-ng-soft px-2 py-0.5 font-mono text-[11px] font-medium text-ng-soft-fg tabular-nums"
+                >
                   {{ summaryKpis.failures }} 异常
                 </span>
               </div>
-              <div class="mt-2 flex h-[3px] w-full overflow-hidden rounded-full bg-surface-2">
+              <div class="mt-2.5 flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-surface-2">
                 <div
-                  class="h-full bg-ok transition-all duration-500 ease-out"
+                  v-if="summaryKpis.ok > 0"
+                  class="h-full rounded-full bg-ok transition-all duration-500 ease-out"
                   :style="{ width: `${summaryKpis.okRatio}%` }"
                 />
                 <div
-                  v-if="summaryKpis.valid > 0"
-                  class="h-full bg-ng transition-all duration-500 ease-out"
+                  v-if="summaryKpis.ng > 0"
+                  class="h-full min-w-[4px] rounded-full bg-ng transition-all duration-500 ease-out"
                   :style="{ width: `${Math.max(0, 100 - summaryKpis.okRatio)}%` }"
                 />
               </div>
             </div>
 
             <!-- 平均节拍 -->
-            <div class="px-4 py-3">
+            <div class="flex flex-col justify-between px-5 py-4">
               <div class="flex items-center justify-between text-xs text-fg-muted">
                 <span>平均节拍</span>
                 <span class="text-[11px] text-fg-subtle">近期均值</span>
               </div>
-              <div class="mt-1 flex items-baseline gap-1 font-mono text-2xl font-semibold tracking-tight tabular-nums text-fg">
+              <div class="mt-2 flex items-baseline gap-1 font-sans text-[28px] leading-none font-semibold tracking-[-0.03em] tabular-nums text-fg">
                 <span>{{ avgMsDisplay.num }}</span>
-                <span v-if="avgMsDisplay.unit" class="text-xs font-normal text-fg-subtle">{{ avgMsDisplay.unit }}</span>
+                <span v-if="avgMsDisplay.unit" class="text-sm font-normal text-fg-subtle">{{ avgMsDisplay.unit }}</span>
               </div>
-              <div class="mt-1.5 text-xs text-fg-subtle" data-testid="stations-kpi-avg-ms-subtitle">
+              <div class="mt-2.5 text-[11px] text-fg-subtle" data-testid="stations-kpi-avg-ms-subtitle">
                 {{ summaryKpis.avgMsSubtitle }}
               </div>
             </div>
