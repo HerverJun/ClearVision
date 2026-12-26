@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 01:50:23 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 分类统计 / Category Summary
@@ -153,7 +153,7 @@
 | `OperatorType.LineMeasurement` | 直线测量 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 1 | 6 | 8 | `1.4.0` | 霍夫初值引导的多截面 Steger 高斯导数卡尺重采样与正交 IRLS 直线计量 | [LineMeasurement](./operators/LineMeasurement.md) |
 | `OperatorType.Measurement` | 测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 6 | 17 | 8 | `1.1.0` | 统一二维基础几何距离与角度测量门面算子 | [Measurement](./operators/Measurement.md) |
 | `OperatorType.MinEnclosingGeometry` | 最小外接几何体 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 10 | `1.2.0` | 轮廓驱动的最小外接几何体求解与 RANSAC/MSAC 鲁棒圆弧拟合 | [MinEnclosingGeometry](./operators/MinEnclosingGeometry.md) |
-| `OperatorType.PhaseClosure` | 相位解缠绕 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 4 | 0 | `1.0.1` | Itoh 行列积分、质量图引导与 2D DCT 全局最小二乘二维相位解缠绕 | [PhaseClosure](./operators/PhaseClosure.md) |
+| `OperatorType.PhaseClosure` | 相位解缠绕 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 4 | 2 | `1.0.1` | Itoh 行列积分、质量图引导与 2D DCT 全局最小二乘二维相位解缠绕 | [PhaseClosure](./operators/PhaseClosure.md) |
 | `OperatorType.PointLineDistance` | 点线距离 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 2 | `1.1.0` | 二维点到线段/无限直线局部中心化双精度正交投影与解析不确定度传播 | [PointLineDistance](./operators/PointLineDistance.md) |
 | `OperatorType.WidthMeasurement` | 宽度测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 8 | 8 | `1.1.0` | 双参考线引导的多截面物理空间高斯导数卡尺测宽与跨扫描一致性配对 | [WidthMeasurement](./operators/WidthMeasurement.md) |
 

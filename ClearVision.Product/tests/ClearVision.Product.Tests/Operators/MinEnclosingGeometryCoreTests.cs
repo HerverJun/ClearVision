@@ -573,6 +573,22 @@ public class MinEnclosingGeometryCoreTests
         state.EffectiveIgnored.Should().BeFalse(state.Constraint.Parameter);
     }
 
+    [Fact]
+    public void DeduplicatePoints_WithHugeCoordinates_AndSubpixelEllipseCondition_ShouldRemainSafeAndBounded()
+    {
+        var huge = new[]
+        {
+            new GeometryPoint2D(1e16, 1e16),
+            new GeometryPoint2D(1e16 + 1e10, 1e16),
+            new GeometryPoint2D(1e16, 1e16)
+        };
+        var deduped = MinEnclosingGeometryCore.DeduplicatePoints(huge);
+        deduped.Should().HaveCount(2);
+
+        MinEnclosingGeometryCore.CalculateEllipseCondition(0.8, 0.4).Should().BeApproximately(4.0, 1e-9);
+        MinEnclosingGeometryCore.CalculateEllipseCondition(0.5, 0.5).Should().BeApproximately(1.0, 1e-9);
+    }
+
     private static void AssertInactive(OperatorParameterConstraintState state)
     {
         state.EffectiveDisabled.Should().BeTrue(state.Constraint.Parameter);

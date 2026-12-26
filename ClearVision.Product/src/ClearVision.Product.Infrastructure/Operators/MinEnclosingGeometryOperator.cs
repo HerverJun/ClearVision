@@ -434,6 +434,16 @@ public class MinEnclosingGeometryOperator : OperatorBase
 
             var majorAxis = Math.Max(rotatedRect.Size.Width, rotatedRect.Size.Height);
             var minorAxis = Math.Min(rotatedRect.Size.Width, rotatedRect.Size.Height);
+            double majorAngle = rotatedRect.Angle;
+            if (rotatedRect.Size.Height > rotatedRect.Size.Width)
+            {
+                majorAngle += 90.0;
+            }
+            majorAngle %= 180.0;
+            if (majorAngle < 0.0)
+            {
+                majorAngle += 180.0;
+            }
             if (checkCondition)
             {
                 var cond = MinEnclosingGeometryCore.CalculateEllipseCondition(majorAxis, minorAxis);
@@ -454,7 +464,7 @@ public class MinEnclosingGeometryOperator : OperatorBase
             result["Center"] = new Position(rotatedRect.Center.X, rotatedRect.Center.Y);
             result["MajorAxis"] = majorAxis;
             result["MinorAxis"] = minorAxis;
-            result["Angle"] = rotatedRect.Angle;
+            result["Angle"] = (float)majorAngle;
             result["Eccentricity"] = eccentricity;
             result["Area"] = Math.PI * a * b;
         });

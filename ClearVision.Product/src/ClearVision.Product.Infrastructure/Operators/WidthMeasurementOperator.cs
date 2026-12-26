@@ -221,7 +221,15 @@ public class WidthMeasurementOperator : OperatorBase
         }
 
         var resultImage = EnsureDepthSafeBgr8Canvas(src, gray);
-        DrawMeasurementOverlay(resultImage, line1, line2, measurements, summary.MeanWidth, summary.MinWidth, summary.MaxWidth);
+        try
+        {
+            DrawMeasurementOverlay(resultImage, line1, line2, measurements, summary.MeanWidth, summary.MinWidth, summary.MaxWidth);
+        }
+        catch
+        {
+            resultImage.Dispose();
+            throw;
+        }
 
         var output = CreateImageOutput(resultImage, "ImageWidth", "ImageHeight", new Dictionary<string, object>
         {
