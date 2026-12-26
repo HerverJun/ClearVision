@@ -587,7 +587,11 @@ public class DeepLearningOperator : OperatorBase
             !normalizedVersionText.Equals("v5", StringComparison.OrdinalIgnoreCase) &&
             !normalizedVersionText.Equals("v6", StringComparison.OrdinalIgnoreCase) &&
             !normalizedVersionText.Equals("v8", StringComparison.OrdinalIgnoreCase) &&
-            !normalizedVersionText.Equals("v11", StringComparison.OrdinalIgnoreCase))
+            !normalizedVersionText.Equals("v11", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("5", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("6", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("8", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("11", StringComparison.OrdinalIgnoreCase))
         {
             return OperatorExecutionOutput.Failure($"Unsupported ModelVersion '{yoloVersionStr}'. Expected Auto, YOLOv5, YOLOv6, YOLOv8, or YOLOv11.");
         }

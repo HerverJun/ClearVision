@@ -630,8 +630,25 @@ public sealed class SemanticSegmentationOperator : OperatorBase
 
         using var results = session.Run([NamedOnnxValue.CreateFromTensor(inputName, tensor)]);
         var firstResult = results.First();
-        var (outputArray, dims) = ExtractOutputTensorAsFloat(firstResult);
-        ReadOnlySpan<float> outputSpan = outputArray;
+        ReadOnlySpan<float> outputSpan;
+        int[] dims;
+        if (firstResult.Value is DenseTensor<float> denseFloat)
+        {
+            // 对浮点输出保留零拷贝 Span，避免大分辨率 logits 每帧触发 LOH 数组复制
+            outputSpan = denseFloat.Buffer.Span;
+            dims = denseFloat.Dimensions.ToArray();
+        }
+        else if (firstResult.Value is Tensor<float> floatTensor)
+        {
+            outputSpan = floatTensor.ToArray();
+            dims = floatTensor.Dimensions.ToArray();
+        }
+        else
+        {
+            var (outputArray, convertedDims) = ExtractOutputTensorAsFloat(firstResult);
+            outputSpan = outputArray;
+            dims = convertedDims;
+        }
 
         if (!SemanticSegmentationCore.TryDecodeArgMax(
                 outputSpan,

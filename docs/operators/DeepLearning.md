@@ -190,7 +190,7 @@
 | `TopClassLabel` | ALL(TaskType == ImageClassification) | `DEEP_LEARNING_CLASSIFICATION_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`7D8D8E9378D149ABF5756DE4CB73EF5EE5EF9EB0A3F3B9EC794BE3EEC1A96BAC`
+- 组合指纹 (Generation Fingerprint)：`B9F6FCC93EC592305A1A437597C110C32595D7F7D15B6E33BC57D0E344BFECE3`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.DeepLearningCore`
 - `type:ClearVision.Product.Infrastructure.Operators.DeepLearningImageContractProvider`
