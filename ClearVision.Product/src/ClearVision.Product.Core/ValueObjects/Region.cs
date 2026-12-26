@@ -22,7 +22,16 @@ public readonly struct RunLength : IEquatable<RunLength>
         EndX = endX;
     }
 
-    public int Length => EndX - StartX + 1;
+    public int Length
+    {
+        get
+        {
+            long length = LongLength;
+            return length > int.MaxValue ? int.MaxValue : (int)length;
+        }
+    }
+
+    internal long LongLength => EndX < StartX ? 0L : (long)EndX - StartX + 1L;
 
     public bool Contains(int x) => x >= StartX && x <= EndX;
 
@@ -68,10 +77,10 @@ public class Region : ValueObject
     public RegionRect BoundingBox => _boundingBoxCache ??= CalculateBoundingBox();
 
     /// <summary>
-    /// 区域面积（像素数）
+    /// 区域面积（去重有效像素数，溢出时饱和至 Int32.MaxValue）
     /// </summary>
     [JsonIgnore]
-    public int Area => _areaCache ??= RunLengths.Sum(r => r.Length);
+    public int Area => _areaCache ??= CalculateArea();
 
     /// <summary>
     /// 区域中心点
@@ -177,27 +186,43 @@ public class Region : ValueObject
             return new OpenCvSharp.Mat(1, 1, OpenCvSharp.MatType.CV_8UC1, OpenCvSharp.Scalar.All(0));
 
         var bbox = BoundingBox;
+        if (bbox.Width <= 0 || bbox.Height <= 0)
+            return new OpenCvSharp.Mat(1, 1, OpenCvSharp.MatType.CV_8UC1, OpenCvSharp.Scalar.All(0));
+
         var mat = new OpenCvSharp.Mat(bbox.Height, bbox.Width, OpenCvSharp.MatType.CV_8UC1, OpenCvSharp.Scalar.All(0));
-
-        foreach (var run in RunLengths)
+        try
         {
-            int y = run.Y - bbox.Y;
-            if (y < 0 || y >= bbox.Height)
-                continue;
-
-            int startX = run.StartX - bbox.X;
-            int endX = run.EndX - bbox.X;
-
-            startX = Math.Max(0, startX);
-            endX = Math.Min(bbox.Width - 1, endX);
-
-            if (startX <= endX)
+            var indexer = mat.GetGenericIndexer<byte>();
+            foreach (var run in RunLengths)
             {
-                mat.Row(y).ColRange(startX, endX + 1).SetTo(OpenCvSharp.Scalar.All(255));
-            }
-        }
+                if (run.EndX < run.StartX)
+                    continue;
 
-        return mat;
+                long relY = (long)run.Y - bbox.Y;
+                if (relY < 0 || relY >= bbox.Height)
+                    continue;
+
+                long relStartX = Math.Max(0L, (long)run.StartX - bbox.X);
+                long relEndX = Math.Min((long)bbox.Width - 1L, (long)run.EndX - bbox.X);
+                if (relStartX > relEndX)
+                    continue;
+
+                int y = (int)relY;
+                int startX = (int)relStartX;
+                int endX = (int)relEndX;
+                for (int x = startX; x <= endX; x++)
+                {
+                    indexer[y, x] = 255;
+                }
+            }
+
+            return mat;
+        }
+        catch
+        {
+            mat.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -206,12 +231,6 @@ public class Region : ValueObject
     public bool ContainsPoint(int x, int y)
     {
         if (IsEmpty)
-        {
-            return false;
-        }
-
-        var bbox = BoundingBox;
-        if (!bbox.Contains(x, y))
         {
             return false;
         }
@@ -257,13 +276,22 @@ public class Region : ValueObject
             return new List<OpenCvSharp.Point>();
         }
 
+        var bbox = BoundingBox;
+        if (bbox.Width <= 0 || bbox.Height <= 0)
+        {
+            return new List<OpenCvSharp.Point>();
+        }
+
         // 使用 Mat 提取轮廓（简化实现）
         using var mat = ToMat();
-        using var fullMat = new OpenCvSharp.Mat(BoundingBox.Height + 2, BoundingBox.Width + 2,
+        using var fullMat = new OpenCvSharp.Mat(bbox.Height + 2, bbox.Width + 2,
             OpenCvSharp.MatType.CV_8UC1, OpenCvSharp.Scalar.All(0));
 
-        var roi = new OpenCvSharp.Rect(1, 1, BoundingBox.Width, BoundingBox.Height);
-        mat.CopyTo(fullMat[roi]);
+        var roi = new OpenCvSharp.Rect(1, 1, bbox.Width, bbox.Height);
+        using (var dstRoi = fullMat[roi])
+        {
+            mat.CopyTo(dstRoi);
+        }
 
         OpenCvSharp.Cv2.FindContours(fullMat, out var contours, out _,
             OpenCvSharp.RetrievalModes.External, OpenCvSharp.ContourApproximationModes.ApproxSimple);
@@ -273,7 +301,7 @@ public class Region : ValueObject
         {
             foreach (var pt in contour)
             {
-                points.Add(new OpenCvSharp.Point(pt.X - 1 + BoundingBox.X, pt.Y - 1 + BoundingBox.Y));
+                points.Add(new OpenCvSharp.Point(pt.X - 1 + bbox.X, pt.Y - 1 + bbox.Y));
             }
         }
 
@@ -294,43 +322,73 @@ public class Region : ValueObject
     /// </summary>
     public Region Scale(double scaleX, double scaleY)
     {
-        if (IsEmpty)
+        if (IsEmpty || !double.IsFinite(scaleX) || !double.IsFinite(scaleY) || scaleX <= 0 || scaleY <= 0)
+            return new Region();
+
+        var bbox = BoundingBox;
+        if (bbox.Width <= 0 || bbox.Height <= 0)
             return new Region();
 
         using var mat = ToMat();
-        var scaledMat = new OpenCvSharp.Mat();
+        using var scaledMat = new OpenCvSharp.Mat();
         OpenCvSharp.Cv2.Resize(mat, scaledMat, new OpenCvSharp.Size(0, 0), scaleX, scaleY,
             OpenCvSharp.InterpolationFlags.Nearest);
 
         var result = FromMat(scaledMat);
-        scaledMat.Dispose();
 
-        // 调整位置
-        var bbox = BoundingBox;
+        // FromMat 输出原点在 (0, 0)，需平移到缩放后的左上角坐标 (round(bbox.X * scaleX), round(bbox.Y * scaleY))
         return result.Translate(
-            (int)(bbox.X * scaleX) - bbox.X,
-            (int)(bbox.Y * scaleY) - bbox.Y);
+            (int)Math.Round(bbox.X * scaleX, MidpointRounding.AwayFromZero),
+            (int)Math.Round(bbox.Y * scaleY, MidpointRounding.AwayFromZero));
     }
 
     /// <summary>
-    /// 合并相邻的游程（优化存储）
+    /// 合并相邻或重叠的有效游程（优化存储并去重）
     /// </summary>
     public Region MergeAdjacentRuns()
     {
-        if (RunLengths.Count <= 1)
-            return this;
+        var merged = GetMergedValidRuns();
+        return merged.Count == 0 ? new Region() : new Region(merged);
+    }
 
-        var merged = new List<RunLength>();
-        var current = RunLengths[0];
+    private List<RunLength> GetMergedValidRuns()
+    {
+        if (RunLengths.Count == 0)
+            return new List<RunLength>();
 
-        for (int i = 1; i < RunLengths.Count; i++)
+        var valid = new List<RunLength>(RunLengths.Count);
+        for (int i = 0; i < RunLengths.Count; i++)
         {
-            var next = RunLengths[i];
-
-            // 同一行且相邻或重叠
-            if (next.Y == current.Y && next.StartX <= current.EndX + 1)
+            var run = RunLengths[i];
+            if (run.EndX >= run.StartX)
             {
-                current = new RunLength(current.Y, current.StartX, Math.Max(current.EndX, next.EndX));
+                valid.Add(run);
+            }
+        }
+
+        if (valid.Count <= 1)
+            return valid;
+
+        valid.Sort(static (a, b) =>
+        {
+            int cmpY = a.Y.CompareTo(b.Y);
+            if (cmpY != 0) return cmpY;
+            int cmpStart = a.StartX.CompareTo(b.StartX);
+            return cmpStart != 0 ? cmpStart : a.EndX.CompareTo(b.EndX);
+        });
+
+        var merged = new List<RunLength>(valid.Count);
+        var current = valid[0];
+
+        for (int i = 1; i < valid.Count; i++)
+        {
+            var next = valid[i];
+            if (next.Y == current.Y && (long)next.StartX <= (long)current.EndX + 1L)
+            {
+                if (next.EndX > current.EndX)
+                {
+                    current = new RunLength(current.Y, current.StartX, next.EndX);
+                }
             }
             else
             {
@@ -338,9 +396,25 @@ public class Region : ValueObject
                 current = next;
             }
         }
-        merged.Add(current);
 
-        return new Region(merged);
+        merged.Add(current);
+        return merged;
+    }
+
+    private int CalculateArea()
+    {
+        var merged = GetMergedValidRuns();
+        long total = 0L;
+        for (int i = 0; i < merged.Count; i++)
+        {
+            total += merged[i].LongLength;
+            if (total >= int.MaxValue)
+            {
+                return int.MaxValue;
+            }
+        }
+
+        return (int)total;
     }
 
     private RegionRect CalculateBoundingBox()
@@ -348,43 +422,87 @@ public class Region : ValueObject
         if (IsEmpty)
             return new RegionRect(0, 0, 0, 0);
 
-        int minX = RunLengths.Min(r => r.StartX);
-        int maxX = RunLengths.Max(r => r.EndX);
-        int minY = RunLengths.Min(r => r.Y);
-        int maxY = RunLengths.Max(r => r.Y);
+        bool foundValid = false;
+        int minX = int.MaxValue;
+        int maxX = int.MinValue;
+        int minY = int.MaxValue;
+        int maxY = int.MinValue;
 
-        return new RegionRect(minX, minY, maxX - minX + 1, maxY - minY + 1);
+        for (int i = 0; i < RunLengths.Count; i++)
+        {
+            var run = RunLengths[i];
+            if (run.EndX < run.StartX)
+                continue;
+
+            foundValid = true;
+            if (run.StartX < minX) minX = run.StartX;
+            if (run.EndX > maxX) maxX = run.EndX;
+            if (run.Y < minY) minY = run.Y;
+            if (run.Y > maxY) maxY = run.Y;
+        }
+
+        if (!foundValid)
+            return new RegionRect(0, 0, 0, 0);
+
+        long width = (long)maxX - minX + 1L;
+        long height = (long)maxY - minY + 1L;
+        return new RegionRect(
+            minX,
+            minY,
+            width > int.MaxValue ? int.MaxValue : (int)width,
+            height > int.MaxValue ? int.MaxValue : (int)height);
     }
 
     private RegionPoint2f CalculateCenter()
     {
-        if (IsEmpty)
+        var merged = GetMergedValidRuns();
+        if (merged.Count == 0)
             return new RegionPoint2f(0, 0);
 
-        double sumX = 0;
-        double sumY = 0;
-        int count = 0;
+        double sumX = 0.0;
+        double sumY = 0.0;
+        double totalCount = 0.0;
 
-        foreach (var run in RunLengths)
+        for (int i = 0; i < merged.Count; i++)
         {
-            for (int x = run.StartX; x <= run.EndX; x++)
-            {
-                sumX += x;
-                sumY += run.Y;
-                count++;
-            }
+            var run = merged[i];
+            double len = run.LongLength;
+            sumX += len * (((double)run.StartX + run.EndX) * 0.5);
+            sumY += len * run.Y;
+            totalCount += len;
         }
 
-        return new RegionPoint2f((float)(sumX / count), (float)(sumY / count));
+        if (totalCount <= 0.0)
+            return new RegionPoint2f(0, 0);
+
+        return new RegionPoint2f((float)(sumX / totalCount), (float)(sumY / totalCount));
     }
 
     private Dictionary<int, RunLength[]> BuildRunsByRowIndex()
     {
-        return RunLengths
-            .GroupBy(run => run.Y)
-            .ToDictionary(
-                group => group.Key,
-                group => group.OrderBy(run => run.StartX).ToArray());
+        var merged = GetMergedValidRuns();
+        var map = new Dictionary<int, RunLength[]>();
+        int i = 0;
+        while (i < merged.Count)
+        {
+            int rowY = merged[i].Y;
+            int start = i;
+            while (i < merged.Count && merged[i].Y == rowY)
+            {
+                i++;
+            }
+
+            int count = i - start;
+            var rowRuns = new RunLength[count];
+            for (int k = 0; k < count; k++)
+            {
+                rowRuns[k] = merged[start + k];
+            }
+
+            map[rowY] = rowRuns;
+        }
+
+        return map;
     }
 
     protected override IEnumerable<object> GetEqualityComponents()
@@ -470,8 +588,8 @@ public class MorphologyKernel : ValueObject
             ToOpenCvShape(),
             new OpenCvSharp.Size(Width, Height));
 
-        int anchorX = (Width - 1) / 2;
-        int anchorY = (Height - 1) / 2;
+        int anchorX = Width / 2;
+        int anchorY = Height / 2;
         var offsets = new List<(int dx, int dy)>();
 
         for (int y = 0; y < kernel.Rows; y++)
@@ -533,12 +651,22 @@ public readonly struct RegionRect : IEquatable<RegionRect>
     public int Right => X + Width;
     public int Bottom => Y + Height;
 
-    public bool Contains(int x, int y) => x >= Left && x < Right && y >= Top && y < Bottom;
+    public bool Contains(int x, int y) =>
+        Width > 0 && Height > 0 &&
+        (long)x >= X && (long)x < (long)X + Width &&
+        (long)y >= Y && (long)y < (long)Y + Height;
 
     public bool IntersectsWith(RegionRect other)
     {
-        return Left < other.Right && Right > other.Left &&
-               Top < other.Bottom && Bottom > other.Top;
+        if (Width <= 0 || Height <= 0 || other.Width <= 0 || other.Height <= 0)
+            return false;
+
+        long right = (long)X + Width;
+        long bottom = (long)Y + Height;
+        long otherRight = (long)other.X + other.Width;
+        long otherBottom = (long)other.Y + other.Height;
+        return X < otherRight && right > other.X &&
+               Y < otherBottom && bottom > other.Y;
     }
 
     public RegionRect Intersect(RegionRect other)

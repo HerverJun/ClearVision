@@ -295,4 +295,65 @@ public class MorphologicalOperationOperatorTests
         using var outImg = resValid.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
         outImg.MatReadOnly.Type().Should().Be(MatType.CV_16UC3);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithAsymmetricAnchorOrEvenKernel_OpenAndCloseShouldNotDriftAndShouldAvoidBorderStick()
+    {
+        // 1) 非对称锚点 (0,0) + 3x3 Rect 对居中 5x5 方块做 Open / Close 必须原位保形不漂移
+        using var centered = new Mat(11, 11, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Rectangle(centered, new Rect(3, 3, 5, 5), Scalar.White, -1);
+
+        foreach (var operation in new[] { "Open", "Close" })
+        {
+            var op = CreateOperator();
+            op.AddParameter(TestHelpers.CreateParameter("Operation", operation, "enum"));
+            op.AddParameter(TestHelpers.CreateParameter("KernelShape", "Rect", "enum"));
+            op.AddParameter(TestHelpers.CreateParameter("KernelWidth", 3, "int"));
+            op.AddParameter(TestHelpers.CreateParameter("KernelHeight", 3, "int"));
+            op.AddParameter(TestHelpers.CreateParameter("AnchorX", 0, "int"));
+            op.AddParameter(TestHelpers.CreateParameter("AnchorY", 0, "int"));
+
+            using var centeredImg = new ImageWrapper(centered.Clone());
+            var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(centeredImg));
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            using var outImg = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+
+            using var diff = new Mat();
+            Cv2.Absdiff(centered, outImg.MatReadOnly, diff);
+            Cv2.CountNonZero(diff).Should().Be(0, $"{operation} with asymmetric anchor (0,0) must not shift the square");
+
+            // 同步校验纯托管核心与 OpenCV 路径比特级一致
+            MorphologicalOperationCore.TryResolveParameters(op, out var resolved, out var err).Should().BeTrue(err);
+            var srcBytes = new byte[11 * 11];
+            for (int y = 0; y < 11; y++)
+                for (int x = 0; x < 11; x++)
+                    srcBytes[y * 11 + x] = centered.At<byte>(y, x);
+
+            MorphologicalOperationCore.TryApplyByte(srcBytes, 11, 11, 1, in resolved, out var coreOut, out err).Should().BeTrue(err);
+            for (int y = 0; y < 11; y++)
+                for (int x = 0; x < 11; x++)
+                    coreOut[y * 11 + x].Should().Be(outImg.MatReadOnly.At<byte>(y, x));
+        }
+
+        // 2) 离边 1px 暗缝的方块做 3x3 / 4x4 闭运算不得粘连到图像边线
+        using var nearEdge = new Mat(11, 11, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Rectangle(nearEdge, new Rect(1, 1, 4, 4), Scalar.White, -1);
+
+        foreach (int kSize in new[] { 3, 4 })
+        {
+            var closeOp = CreateOperator();
+            closeOp.AddParameter(TestHelpers.CreateParameter("Operation", "Close", "enum"));
+            closeOp.AddParameter(TestHelpers.CreateParameter("KernelShape", "Rect", "enum"));
+            closeOp.AddParameter(TestHelpers.CreateParameter("KernelWidth", kSize, "int"));
+            closeOp.AddParameter(TestHelpers.CreateParameter("KernelHeight", kSize, "int"));
+
+            using var nearEdgeImg = new ImageWrapper(nearEdge.Clone());
+            var closeRes = await _operator.ExecuteAsync(closeOp, TestHelpers.CreateImageInputs(nearEdgeImg));
+            closeRes.IsSuccess.Should().BeTrue(closeRes.ErrorMessage);
+            using var closed = closeRes.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+            closed.MatReadOnly.At<byte>(0, 2).Should().Be(0, $"Close {kSize}x{kSize} must not stick near-border object to top edge");
+            closed.MatReadOnly.At<byte>(2, 0).Should().Be(0, $"Close {kSize}x{kSize} must not stick near-border object to left edge");
+            closed.MatReadOnly.At<byte>(2, 2).Should().Be(255);
+        }
+    }
 }
