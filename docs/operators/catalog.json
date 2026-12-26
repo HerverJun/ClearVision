@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-27T03:53:48.8996715+08:00",
-  "generationFingerprint": "CE8DA2798CCCE70B5CACB40035D9CCC7274BFF8EC4BEB2AEC22B7907A507F779",
+  "generatedAt": "2026-12-27T04:10:06.9725015+08:00",
+  "generationFingerprint": "CAF71616B436857406A0C22C19B0A126C6659DF7D8BB56B01F5EACD6183332B4",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -39475,7 +39475,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.TemplateMatchCore",
         "type:ClearVision.Product.Infrastructure.Operators.TemplateMatchImageContractProvider"
       ],
-      "generationFingerprint": "E6A740FD13A43573123B71330C5BA0DF1BDF4F4102706C4B72B43C7AF72D6484",
+      "generationFingerprint": "58047E55FF65881AF424531DE2AB4930CA9FFDB76D4B048CC85B3E8D2BCF7E85",
       "docPath": "docs/算子资料/算子名片/TemplateMatching.md"
     },
     {

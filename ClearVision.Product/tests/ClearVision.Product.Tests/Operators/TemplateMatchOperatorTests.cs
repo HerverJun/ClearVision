@@ -1289,4 +1289,30 @@ public class TemplateMatchOperatorTests
         result.OutputData!["IsMatch"].Should().Be(true);
         Convert.ToDouble(result.OutputData["Score"]).Should().BeApproximately(1.0, 1e-6);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCCorrNormedPoseSearchOnZeroEnergyBlackImage_ShouldNotMatchInfiniteResponse()
+    {
+        var op = new Operator("template_ccorrnormed_zero_energy", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "CCorrNormed", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Domain", "Gray", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.8, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("EnablePoseSearch", true, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStart", -10.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleExtent", 20.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", 10.0, "double"));
+
+        using var template = CreatePatternTemplate();
+        using var zeroBlackSearch = new Mat(120, 120, MatType.CV_8UC3, Scalar.Black);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = zeroBlackSearch.ToBytes(".png"),
+            ["Template"] = template.ToBytes(".png")
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["IsMatch"].Should().Be(false);
+        Convert.ToInt32(result.OutputData["MatchCount"]).Should().Be(0);
+    }
 }

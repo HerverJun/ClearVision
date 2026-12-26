@@ -1501,15 +1501,21 @@ public class TemplateMatchOperator : OperatorBase
         double scale,
         int pyramidLevels)
     {
-        using var eligibleMask = searchMask != null && !searchMask.Empty()
+        using var rawNonFiniteMask = BuildNonFiniteMask(result);
+        using var searchEligibleMask = searchMask != null && !searchMask.Empty()
             ? BuildEligibleSearchMask(result.Size(), searchMask, templateSize, templateMask)
             : null;
-        using var scoreMap = BuildThresholdScoreMap(result, matchMethod, templateSize, eligibleMask);
-        using var normalizedScoreMap = BuildNormalizedScoreMap(result, matchMethod, templateSize, eligibleMask);
-        if (eligibleMask != null)
+        using var finiteOnlyMask = rawNonFiniteMask != null
+            ? CreateCombinedFiniteEligibleMask(result.Size(), searchEligibleMask, rawNonFiniteMask)
+            : null;
+        var effectiveEligibleMask = finiteOnlyMask ?? searchEligibleMask;
+
+        using var scoreMap = BuildThresholdScoreMap(result, matchMethod, templateSize, effectiveEligibleMask);
+        using var normalizedScoreMap = BuildNormalizedScoreMap(result, matchMethod, templateSize, effectiveEligibleMask);
+        if (effectiveEligibleMask != null)
         {
             using var invalidMask = new Mat();
-            Cv2.BitwiseNot(eligibleMask, invalidMask);
+            Cv2.BitwiseNot(effectiveEligibleMask, invalidMask);
             scoreMap.SetTo(Scalar.All(float.NegativeInfinity), invalidMask);
             normalizedScoreMap.SetTo(Scalar.All(0f), invalidMask);
         }
@@ -1759,6 +1765,44 @@ public class TemplateMatchOperator : OperatorBase
         using var invalidMask = new Mat();
         Cv2.BitwiseNot(eligibleMask, invalidMask);
         scoreMap.SetTo(Scalar.All(invalidFillValue), invalidMask);
+    }
+
+    private static Mat? BuildNonFiniteMask(Mat map)
+    {
+        if (map.Empty() || Cv2.CheckRange(map, quiet: true))
+        {
+            return null;
+        }
+
+        var nonFiniteMask = new Mat(map.Size(), MatType.CV_8UC1, Scalar.All(0));
+        var rows = map.Rows;
+        var cols = map.Cols;
+        var srcIndexer = map.GetGenericIndexer<float>();
+        var dstIndexer = nonFiniteMask.GetGenericIndexer<byte>();
+        for (var y = 0; y < rows; y++)
+        {
+            for (var x = 0; x < cols; x++)
+            {
+                if (!float.IsFinite(srcIndexer[y, x]))
+                {
+                    dstIndexer[y, x] = 255;
+                }
+            }
+        }
+
+        return nonFiniteMask;
+    }
+
+    private static Mat CreateCombinedFiniteEligibleMask(Size size, Mat? searchEligibleMask, Mat nonFiniteMask)
+    {
+        var combined = new Mat();
+        Cv2.BitwiseNot(nonFiniteMask, combined);
+        if (searchEligibleMask != null)
+        {
+            Cv2.BitwiseAnd(combined, searchEligibleMask, combined);
+        }
+
+        return combined;
     }
 
     private static void SuppressNonFinite(Mat scoreMap, float invalidFillValue = float.NegativeInfinity)
