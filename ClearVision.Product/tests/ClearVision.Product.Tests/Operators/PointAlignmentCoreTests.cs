@@ -460,4 +460,23 @@ public sealed class PointAlignmentCoreTests
 
         return Math.Sqrt(sumSq / current.Count);
     }
+
+    [Fact]
+    public void TryExecute_WithNullOptionalMultiPointPorts_ShouldStillRunSinglePointAlignment()
+    {
+        var op = new Operator("pa_null_multi", OperatorType.PointAlignment, 0, 0);
+        var inputs = new Dictionary<string, object?>
+        {
+            ["CurrentPoint"] = new Position(110.0, 220.0),
+            ["ReferencePoint"] = new Position(100.0, 200.0),
+            ["CurrentPoints"] = null,
+            ["ReferencePoints"] = null
+        };
+
+        var ok = PointAlignmentCore.TryExecute(op, inputs!, out var result, out var error);
+
+        Assert.True(ok, error);
+        Assert.Equal(10.0, result.OffsetX, 6);
+        Assert.Equal(20.0, result.OffsetY, 6);
+    }
 }

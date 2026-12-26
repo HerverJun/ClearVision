@@ -117,6 +117,11 @@ internal static class BlobLabelingCore
         ArgumentNullException.ThrowIfNull(@operator);
         parameters = null!;
 
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
+
         if (!TryReadStrictStringParam(@operator, "LabelBy", DefaultLabelBy, out var rawLabelBy) ||
             !TryParseLabelBy(rawLabelBy, out var labelBy, out var canonicalLabelBy))
         {
@@ -582,13 +587,18 @@ internal static class BlobLabelingCore
         int imageHeight,
         IReadOnlyList<BlobLabelThreshold> thresholds)
     {
-        for (var i = 0; i < thresholds.Count; i++)
+        if (thresholds.Count > 0)
         {
-            var threshold = thresholds[i];
-            if (feature >= threshold.Min && feature <= threshold.Max)
+            for (var i = 0; i < thresholds.Count; i++)
             {
-                return threshold.Name;
+                var threshold = thresholds[i];
+                if (feature >= threshold.Min && feature <= threshold.Max)
+                {
+                    return threshold.Name;
+                }
             }
+
+            return "Unclassified";
         }
 
         switch (labelBy)
@@ -1063,6 +1073,28 @@ internal static class BlobLabelingCore
                 value = double.NaN;
                 return false;
         }
+    }
+
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in @operator.Parameters)
+        {
+            if (parameter is null || string.IsNullOrWhiteSpace(parameter.Name))
+            {
+                continue;
+            }
+
+            var trimmed = parameter.Name.Trim();
+            if (!seen.Add(trimmed))
+            {
+                error = $"Duplicate or case-conflicting parameter '{trimmed}' is not allowed.";
+                return false;
+            }
+        }
+
+        error = string.Empty;
+        return true;
     }
 
     private static bool TryReadStrictBoolParam(Operator @operator, string paramName, bool defaultValue, out bool value)

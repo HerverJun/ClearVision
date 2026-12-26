@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T03:12:05.6029746+08:00",
+  "generationFingerprint": "204AFD90B058E375875E2D1342F1364D16A4BD2768012AAFD31B77634AE8B84D",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -21570,7 +21570,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.BlobSegmentation",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "3BDB41B831365DD50EB9FD51C7C328823796F4FF9411329B9C74CA7ECF90CFB4",
+      "generationFingerprint": "0CCAFF957747DC0859CB9A177B93AB55A113BAF3F6E717B3DF82B3F0A2D7BDD8",
       "docPath": "docs/算子资料/算子名片/BlobLabeling.md"
     },
     {
@@ -34800,7 +34800,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.PointAlignmentCore"
       ],
-      "generationFingerprint": "827F043A54B0932DDE16A0A3DD247C6099DA1A23E2D212C87187DE097B4E3703",
+      "generationFingerprint": "F875C9B2F6E670B49DE764BD874257546A864F53445AFB22B3FDFEB3CE9B0C37",
       "docPath": "docs/算子资料/算子名片/PointAlignment.md"
     },
     {
@@ -35608,7 +35608,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.PositionCorrectionCore"
       ],
-      "generationFingerprint": "7D47DC6DCD2E9CADE78EE06D28642834A8B097C15181D1B1C836443F2F6DF5F3",
+      "generationFingerprint": "CDB111A923FE43CC4508D04B02C2E9C1B16B92F6ACBA84189CDD5B902AAC3262",
       "docPath": "docs/算子资料/算子名片/PositionCorrection.md"
     },
     {
@@ -37227,7 +37227,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RectangleDetectionCore",
         "type:ClearVision.Product.Infrastructure.Operators.RectangleDetectionImageContractProvider"
       ],
-      "generationFingerprint": "9088894DBC5FC6378F9DE2389897ECB9168A4E11ED1C3BCA0FD7A81A4A86BF70",
+      "generationFingerprint": "A1658301FD1F9A501E53511287153D99703D1BFF904AB5CF7BC7D6BCEF6C575E",
       "docPath": "docs/算子资料/算子名片/RectangleDetection.md"
     },
     {

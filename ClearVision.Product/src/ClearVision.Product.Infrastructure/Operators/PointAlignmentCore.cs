@@ -177,7 +177,7 @@ internal static class PointAlignmentCore
         }
 
         // 显式使用 CurrentPoints / ReferencePoints 多点端口路径
-        if (hasCurrentPointsKey || hasReferencePointsKey)
+        if (hasMultiPorts)
         {
             if (!hasCurrentPointsKey || rawCurrentPoints is null)
             {

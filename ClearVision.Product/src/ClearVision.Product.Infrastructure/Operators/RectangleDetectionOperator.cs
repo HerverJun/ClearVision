@@ -150,34 +150,43 @@ public class RectangleDetectionOperator : OperatorBase
             }
 
             var refinedCorners = RefineCorners(gray8u, approx);
-            if (refinedCorners.Length != 4 ||
-                refinedCorners.Any(point =>
+            var refinedValid =
+                refinedCorners.Length == 4 &&
+                !refinedCorners.Any(point =>
                     !float.IsFinite(point.X) ||
                     !float.IsFinite(point.Y) ||
                     point.X < -0.5f ||
-                    point.X > gray8u.Cols + 0.5f ||
+                    point.X > gray8u.Cols - 0.5f ||
                     point.Y < -0.5f ||
-                    point.Y > gray8u.Rows + 0.5f))
+                    point.Y > gray8u.Rows - 0.5f);
+
+            RectangleVertex2D[]? orderedVertices = null;
+            if (refinedValid)
             {
-                continue;
+                var refinedVertices = new RectangleVertex2D[4];
+                for (var i = 0; i < 4; i++)
+                {
+                    refinedVertices[i] = new RectangleVertex2D(refinedCorners[i].X, refinedCorners[i].Y);
+                }
+
+                var refinedSignedArea = RectangleDetectionCore.ComputeSignedArea(refinedVertices);
+                if (double.IsFinite(refinedSignedArea) &&
+                    (approxSignedArea * refinedSignedArea) > 0.0 &&
+                    RectangleDetectionCore.TryValidateAndOrderQuadrilateral(
+                        refinedVertices,
+                        parameters.AngleTolerance,
+                        out var candidateOrdered,
+                        out _))
+                {
+                    orderedVertices = candidateOrdered;
+                }
             }
 
-            var refinedVertices = new RectangleVertex2D[4];
-            for (var i = 0; i < 4; i++)
-            {
-                refinedVertices[i] = new RectangleVertex2D(refinedCorners[i].X, refinedCorners[i].Y);
-            }
-
-            var refinedSignedArea = RectangleDetectionCore.ComputeSignedArea(refinedVertices);
-            if (!double.IsFinite(refinedSignedArea) || (approxSignedArea * refinedSignedArea) <= 0.0)
-            {
-                continue;
-            }
-
-            if (!RectangleDetectionCore.TryValidateAndOrderQuadrilateral(
-                    refinedVertices,
+            if (orderedVertices == null &&
+                !RectangleDetectionCore.TryValidateAndOrderQuadrilateral(
+                    approxVertices,
                     parameters.AngleTolerance,
-                    out var orderedVertices,
+                    out orderedVertices,
                     out _))
             {
                 continue;
@@ -299,15 +308,25 @@ public class RectangleDetectionOperator : OperatorBase
             return corners;
         }
 
-        if (corners.Any(point => point.X < 1 || point.X >= gray8u.Cols - 1 || point.Y < 1 || point.Y >= gray8u.Rows - 1))
+        var minMargin = int.MaxValue;
+        for (var i = 0; i < corners.Length; i++)
+        {
+            var pt = corners[i];
+            var marginX = Math.Min((int)Math.Floor(pt.X), (gray8u.Cols - 1) - (int)Math.Ceiling(pt.X));
+            var marginY = Math.Min((int)Math.Floor(pt.Y), (gray8u.Rows - 1) - (int)Math.Ceiling(pt.Y));
+            minMargin = Math.Min(minMargin, Math.Min(marginX, marginY));
+        }
+
+        if (minMargin < 1)
         {
             return corners;
         }
 
+        var winHalf = Math.Min(5, minMargin);
         Cv2.CornerSubPix(
             gray8u,
             corners,
-            new Size(5, 5),
+            new Size(winHalf, winHalf),
             new Size(-1, -1),
             new TermCriteria(CriteriaTypes.Eps | CriteriaTypes.MaxIter, 30, 0.01));
         return corners;
