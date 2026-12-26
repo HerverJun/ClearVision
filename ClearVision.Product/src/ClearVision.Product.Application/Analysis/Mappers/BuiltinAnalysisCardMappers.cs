@@ -525,6 +525,8 @@ public class DetectionAnalysisCardMapper : IAnalysisCardMapper
         OperatorType.SurfaceDefectDetection,
         OperatorType.BlobLabeling,
         OperatorType.AnomalyDetection,
+        OperatorType.VariationModel,
+        OperatorType.ColorAnomaly,
         OperatorType.BoxNms,
         OperatorType.BoxFilter
     ];

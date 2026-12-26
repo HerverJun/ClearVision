@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-25T15:18:24.7881571\u002B08:00",
+  "generatedAt": "2026-12-26T10:31:00.6718454\u002B08:00",
   "operators": [
     {
       "id": "AdaptiveThreshold",
@@ -772,6 +772,12 @@
           "sourceHash": "0129155C97C970F480A9C2849916306A07A24465527492B5E99D2569B93EFDBC",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-24T14:37:37.3729521\u002B08:00"
+        },
+        {
+          "version": "1.4.0",
+          "sourceHash": "9782ED506864C4FE830019E2E3E866D086359EA580F7FAE6743EB5AF007DA15C",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-26T10:31:00.6718454\u002B08:00"
         }
       ]
     },
@@ -2566,6 +2572,21 @@
           "sourceHash": "752364727057381B6A694F0298374263C1824FE6E6BEA3EAD2C631577E4C94DD",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-24T14:37:37.3729521\u002B08:00"
+        }
+      ]
+    },
+    {
+      "id": "ColorAnomaly",
+      "displayName": "\u989C\u8272\u5206\u5E03\u5F02\u5E38\u68C0\u6D4B",
+      "categoryId": "DefectDetection",
+      "category": "\u7F3A\u9677\u68C0\u6D4B",
+      "lifecycle": "Stable",
+      "records": [
+        {
+          "version": "1.0.0",
+          "sourceHash": "B46D9C631E011F1A77585FD4DDF768B838E63823076A6EE6DBA008B1CB482093",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-26T10:31:00.6718454\u002B08:00"
         }
       ]
     },
@@ -18757,6 +18778,21 @@
           "sourceHash": "0733C9836D28B77D622B0167748C3981BD2D5646EF3F42F202823FF61061A9F5",
           "fingerprintVersion": "operator-runtime-metadata-v2",
           "recordedAt": "2026-12-23T21:31:42.7935371\u002B08:00"
+        }
+      ]
+    },
+    {
+      "id": "VariationModel",
+      "displayName": "\u7EDF\u8BA1\u9EC4\u91D1\u6A21\u677F\u6BD4\u5BF9",
+      "categoryId": "DefectDetection",
+      "category": "\u7F3A\u9677\u68C0\u6D4B",
+      "lifecycle": "Stable",
+      "records": [
+        {
+          "version": "1.0.0",
+          "sourceHash": "2FA7CE194B4C9012557C3E8900D9682E52453F42F9A3CF1040111BACEED09A2C",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-26T10:31:00.6718454\u002B08:00"
         }
       ]
     },

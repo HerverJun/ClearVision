@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `AiInference` |
 | 分类 (Category) | AI推理 |
 | 分类顺序 (CategoryOrder) | 9 |
-| 版本 (Version) | `1.3.0` |
+| 版本 (Version) | `1.4.0` |
 | 生命周期 (Lifecycle) | 实验 `Experimental` |
 | 生命周期说明 (Lifecycle Note) | 简化 PatchCore 风格实现，部署前必须使用现场数据验证特征库、阈值和稳定性。 |
 | 默认隐藏 (Default Hidden) | No |
@@ -62,7 +62,7 @@
 | `ModelId` | 模型ID | `string` | "" | - | No | 通过模型目录（ModelCatalog）检索特征库资源的标识 ID（推理模式下与 FeatureBankPath 二选一）。 |
 | `ModelCatalogPath` | 模型目录路径 | `file` | "" | - | No | 模型资源目录 JSON 清单文件路径；当通过 ModelId 或 EmbeddingModelId 解析资源时用于定位自定义目录。 |
 | `Backbone` | 主干网络 | `string` | simple_patchcore | - | No | 异常检测算法骨干标识，当前仅支持 simple_patchcore（兼容别名 patchcore）。 |
-| `FeatureExtractorId` | 特征提取器 ID | `string` | lab_gradient_stats | - | No | 图块特征提取器类型：lab_gradient_stats 使用免模型 Lab 色彩与梯度统计；onnx_embedding 使用外部 ONNX 深度特征模型。 |
+| `FeatureExtractorId` | 特征提取器 ID | `string` | lab_gradient_stats | - | No | 图块特征提取器类型：lab_gradient_stats 使用免模型 Lab 色彩与梯度统计；onnx_embedding 逐块提取 ONNX 深度向量；onnx_feature_map 整图一次前向输出多尺度空间特征图。 |
 | `EmbeddingModelId` | 嵌入模型 ID | `string` | "" | - | No | 当 FeatureExtractorId 为 onnx_embedding 时，从模型目录检索深度特征提取 ONNX 模型的标识 ID。 |
 | `EmbeddingModelPath` | 嵌入模型路径 | `file` | "" | - | No | 当 FeatureExtractorId 为 onnx_embedding 时，直接指定的深度特征提取 ONNX 模型本地文件路径。 |
 | `EmbeddingManifestPath` | Embedding Manifest Path | `file` | "" | - | No | ONNX 嵌入模型的伴随清单文件路径，用于严格校验模型 SHA-256 哈希与图像归一化预处理指纹一致性。 |
@@ -97,9 +97,9 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| `EmbeddingManifestPath` | required; ALL(FeatureExtractorId == onnx_embedding) | visible: -; hidden: ALL(FeatureExtractorId != onnx_embedding) | enabled: -; disabled: ALL(FeatureExtractorId != onnx_embedding) | ALL(FeatureExtractorId != onnx_embedding) | model_resource | - | `ANOMALY_EMBEDDING_MANIFEST_REQUIRED` |
-| `EmbeddingModelId` | required; ALL(Mode == train && FeatureExtractorId == onnx_embedding) | visible: -; hidden: ALL(FeatureExtractorId != onnx_embedding) | enabled: -; disabled: ALL(FeatureExtractorId != onnx_embedding) | ALL(FeatureExtractorId != onnx_embedding) | model_resource | - | `ANOMALY_TRAINING_EMBEDDING_MODEL_REQUIRED` |
-| `EmbeddingModelPath` | required; ALL(Mode == train && FeatureExtractorId == onnx_embedding) | visible: -; hidden: ALL(FeatureExtractorId != onnx_embedding) | enabled: -; disabled: ALL(FeatureExtractorId != onnx_embedding) | ALL(FeatureExtractorId != onnx_embedding) | model_resource | - | `ANOMALY_TRAINING_EMBEDDING_MODEL_REQUIRED` |
+| `EmbeddingManifestPath` | required; ANY(FeatureExtractorId == onnx_embedding \|\| FeatureExtractorId == onnx_feature_map) | visible: -; hidden: ALL(FeatureExtractorId != onnx_embedding && FeatureExtractorId != onnx_feature_map) | enabled: -; disabled: ALL(FeatureExtractorId != onnx_embedding && FeatureExtractorId != onnx_feature_map) | ALL(FeatureExtractorId != onnx_embedding && FeatureExtractorId != onnx_feature_map) | model_resource | - | `ANOMALY_EMBEDDING_MANIFEST_REQUIRED` |
+| `EmbeddingModelId` | required; ALL(Mode == train); ANY(FeatureExtractorId == onnx_embedding \|\| FeatureExtractorId == onnx_feature_map) | visible: -; hidden: ALL(FeatureExtractorId != onnx_embedding && FeatureExtractorId != onnx_feature_map) | enabled: -; disabled: ALL(FeatureExtractorId != onnx_embedding && FeatureExtractorId != onnx_feature_map) | ALL(FeatureExtractorId != onnx_embedding && FeatureExtractorId != onnx_feature_map) | model_resource | - | `ANOMALY_TRAINING_EMBEDDING_MODEL_REQUIRED` |
+| `EmbeddingModelPath` | required; ALL(Mode == train); ANY(FeatureExtractorId == onnx_embedding \|\| FeatureExtractorId == onnx_feature_map) | visible: -; hidden: ALL(FeatureExtractorId != onnx_embedding && FeatureExtractorId != onnx_feature_map) | enabled: -; disabled: ALL(FeatureExtractorId != onnx_embedding && FeatureExtractorId != onnx_feature_map) | ALL(FeatureExtractorId != onnx_embedding && FeatureExtractorId != onnx_feature_map) | model_resource | - | `ANOMALY_TRAINING_EMBEDDING_MODEL_REQUIRED` |
 | `FeatureBankPath` | metadata; ALL(Mode == inference) | visible: -; hidden: - | enabled: -; disabled: - | - | feature_bank | - | `ANOMALY_FEATURE_BANK_SOURCE_REQUIRED` |
 | `ModelCatalogPath` | optional; - | visible: -; hidden: - | enabled: -; disabled: ALL(ModelId is empty && EmbeddingModelId is empty) | - | model_catalog | - | `ANOMALY_CATALOG_REQUIRES_RESOURCE_ID` |
 | `ModelId` | metadata; ALL(Mode == inference) | visible: -; hidden: - | enabled: -; disabled: - | - | feature_bank | - | `ANOMALY_FEATURE_BANK_SOURCE_REQUIRED` |
@@ -122,7 +122,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`0129155C97C970F480A9C2849916306A07A24465527492B5E99D2569B93EFDBC`
+- 组合指纹 (Generation Fingerprint)：`9782ED506864C4FE830019E2E3E866D086359EA580F7FAE6743EB5AF007DA15C`
 - `type:ClearVision.Product.Infrastructure.AI.Anomaly.OnnxPatchEmbeddingExtractor`
 - `type:ClearVision.Product.Infrastructure.AI.Anomaly.SimplePatchCoreDetector`
 - `type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionCore`
@@ -162,4 +162,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.3.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.4.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

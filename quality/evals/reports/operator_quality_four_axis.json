@@ -1,25 +1,25 @@
 {
   "schemaVersion": "2026-07-15.operator-quality-four-axis.v1",
-  "generatedAtUtc": "2026-12-25T15:18:24.7881571+08:00",
+  "generatedAtUtc": "2026-12-26T10:31:00.6718454+08:00",
   "claimBoundary": "Four independent evidence axes. Unknown, compatibility-only and synthetic/public-dataset evidence never imply Release Ready or Field Verified.",
   "summary": {
-    "total": 157,
+    "total": 159,
     "execution": {
-      "Implemented": 157
+      "Implemented": 159
     },
     "algorithmQuality": {
-      "Unknown": 153,
+      "Unknown": 155,
       "PublicDatasetEvidence": 1,
       "SyntheticBenchmarkEvidence": 3
     },
     "productionReadiness": {
-      "Unknown": 150,
+      "Unknown": 152,
       "Experimental": 5,
       "CompatibilityOnly": 1,
       "Reference": 1
     },
     "fieldValidation": {
-      "NotValidated": 157
+      "NotValidated": 159
     }
   },
   "operators": [
@@ -358,6 +358,19 @@
     {
       "operatorType": "CodeRecognition",
       "DisplayName": "条码识别",
+      "Lifecycle": "Stable",
+      "Execution": "Implemented",
+      "AlgorithmQuality": "Unknown",
+      "ProductionReadiness": "Unknown",
+      "FieldValidation": "NotValidated",
+      "EvidenceScope": "Operator",
+      "EvidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
+      "evidenceRefs": [],
+      "modeEvidence": []
+    },
+    {
+      "operatorType": "ColorAnomaly",
+      "DisplayName": "颜色分布异常检测",
       "Lifecycle": "Stable",
       "Execution": "Implemented",
       "AlgorithmQuality": "Unknown",
@@ -2142,6 +2155,19 @@
     {
       "operatorType": "VariableWrite",
       "DisplayName": "变量写入",
+      "Lifecycle": "Stable",
+      "Execution": "Implemented",
+      "AlgorithmQuality": "Unknown",
+      "ProductionReadiness": "Unknown",
+      "FieldValidation": "NotValidated",
+      "EvidenceScope": "Operator",
+      "EvidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
+      "evidenceRefs": [],
+      "modeEvidence": []
+    },
+    {
+      "operatorType": "VariationModel",
+      "DisplayName": "统计黄金模板比对",
       "Lifecycle": "Stable",
       "Execution": "Implemented",
       "AlgorithmQuality": "Unknown",

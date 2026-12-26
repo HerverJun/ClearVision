@@ -1,6 +1,6 @@
 # Operator Quality Four-Axis State
 
-GeneratedAtUtc: `2026-12-25T15:18:24.7881571+08:00`
+GeneratedAtUtc: `2026-12-26T10:31:00.6718454+08:00`
 
 > Execution, AlgorithmQuality, ProductionReadiness and FieldValidation are independent. Synthetic/public-dataset evidence is not Release Ready or Field Verified evidence.
 
@@ -26,6 +26,7 @@ GeneratedAtUtc: `2026-12-25T15:18:24.7881571+08:00`
 | `CircleMeasurement` | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | `ModeAggregate` | Method=CaliperFitV2; RefinementLoss=Legacy(default): SyntheticBenchmarkEvidence; adopted=True; default=True<br>Method=CaliperFitV2; RefinementLoss=Welsch: SyntheticBenchmarkEvidence; adopted=False; default=False | quality/evals/reports/operator-product-e2e-baseline-acceptance.json<br>quality/evals/reports/operator-product-e2e-after-acceptance.json<br>quality/evals/reports/operator-product-e2e-phase5-comparison.json<br>quality/evals/reports/operator-quality-phase5-evidence.json |
 | `ClaheEnhancement` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `CodeRecognition` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
+| `ColorAnomaly` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `ColorConversion` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `ColorDetection` | `Implemented` | `Unknown` | `Experimental` | `NotValidated` | `Operator` |  |  |
 | `ColorMeasurement` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
@@ -161,5 +162,6 @@ GeneratedAtUtc: `2026-12-25T15:18:24.7881571+08:00`
 | `VariableIncrement` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `VariableRead` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `VariableWrite` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
+| `VariationModel` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `VoxelDownsample` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `WidthMeasurement` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |

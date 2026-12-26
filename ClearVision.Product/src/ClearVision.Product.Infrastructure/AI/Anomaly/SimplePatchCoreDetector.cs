@@ -324,7 +324,7 @@ public static class SimplePatchCoreDetector
         var json = File.ReadAllText(resolved);
         var bank = JsonSerializer.Deserialize<SimplePatchCoreFeatureBank>(json, JsonOptions)
             ?? throw new InvalidOperationException($"Failed to parse feature bank: {resolved}");
-        if (string.Equals(bank.FeatureExtractorId, "onnx_embedding", StringComparison.OrdinalIgnoreCase))
+        if (AnomalyDetectionCore.RequiresOnnxEmbedding(bank.FeatureExtractorId))
         {
             if (string.IsNullOrWhiteSpace(bank.EmbeddingModelSha256) ||
                 string.IsNullOrWhiteSpace(bank.PreprocessFingerprint) ||
@@ -353,8 +353,23 @@ public static class SimplePatchCoreDetector
         {
             "lab_gradient_stats" => ExtractLabGradientStatsFeatures(image, options),
             "onnx_embedding" => ExtractOnnxEmbeddingFeatures(image, options),
+            "onnx_feature_map" => ExtractOnnxFeatureMapFeatures(image, options),
             _ => throw new InvalidOperationException($"Unsupported feature extractor: {options.FeatureExtractorId}")
         };
+    }
+
+    private static List<PatchFeature> ExtractOnnxFeatureMapFeatures(Mat image, SimplePatchCoreOptions options)
+    {
+        var spatialPatches = OnnxPatchEmbeddingExtractor.ExtractSpatialFeatureMap(image, options);
+        var features = new List<PatchFeature>(spatialPatches.Count);
+        foreach (var item in spatialPatches)
+        {
+            features.Add(new PatchFeature(
+                new Rect(item.Region.X, item.Region.Y, item.Region.Width, item.Region.Height),
+                item.Feature));
+        }
+
+        return features;
     }
 
     private static List<PatchFeature> ExtractOnnxEmbeddingFeatures(Mat image, SimplePatchCoreOptions options)
@@ -411,6 +426,7 @@ public static class SimplePatchCoreDetector
         return extractorId switch
         {
             "onnx_embedding" => "simple_patchcore:onnx_embedding:v2",
+            "onnx_feature_map" => "simple_patchcore:onnx_feature_map:v1",
             _ => "simple_patchcore:v3"
         };
     }
@@ -477,7 +493,7 @@ public static class SimplePatchCoreDetector
 
     private static void ValidateOnnxOptions(SimplePatchCoreOptions options)
     {
-        if (!string.Equals(options.FeatureExtractorId?.Trim(), "onnx_embedding", StringComparison.OrdinalIgnoreCase))
+        if (!AnomalyDetectionCore.RequiresOnnxEmbedding(options.FeatureExtractorId))
         {
             return;
         }
@@ -515,7 +531,7 @@ public static class SimplePatchCoreDetector
 
     private static void ValidateFeatureBankIdentity(SimplePatchCoreFeatureBank bank, SimplePatchCoreOptions options)
     {
-        if (!string.Equals(bank.FeatureExtractorId, "onnx_embedding", StringComparison.OrdinalIgnoreCase))
+        if (!AnomalyDetectionCore.RequiresOnnxEmbedding(bank.FeatureExtractorId))
         {
             return;
         }
