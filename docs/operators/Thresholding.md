@@ -41,6 +41,7 @@
 - `Cv2.CheckRange`
 - `Cv2.CvtColor`
 - `Cv2.Threshold`
+- `Cv2.MinMaxLoc`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -96,7 +97,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`C9C4F8364E9EA8B7ED9A2ACA869EDA6AF25183F679E8D5C121F908F0D0705FE9`
+- 组合指纹 (Generation Fingerprint)：`85FDCAFA1961916BC6F8DCFA4EF5F18212F0B41CE5A60F447D2840BB52FF4F27`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.ThresholdCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ThresholdImageContractProvider`
@@ -135,4 +136,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

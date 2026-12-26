@@ -462,4 +462,12 @@ public sealed class AdaptiveThresholdCoreTests
 
         return op;
     }
+
+    [Fact]
+    public void TryParseParameters_DuplicateCasing_ShouldFailClosed()
+    {
+        var op = CreateOperator(("BlockSize", 11, "int"), ("blocksize", 15, "int"));
+        AdaptiveThresholdCore.TryParseParameters(op, out _, out var err).Should().BeFalse();
+        err.Should().Contain("Duplicate");
+    }
 }

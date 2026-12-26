@@ -231,6 +231,15 @@ internal static class BlobDetectionCore
         ArgumentNullException.ThrowIfNull(@operator);
         parameters = null!;
 
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!seenNames.Add(param.Name))
+            {
+                return Fail($"Duplicate parameter '{param.Name}' with differing casing is not allowed.", out error);
+            }
+        }
+
         if (!TryReadStrictDoubleParam(@operator, "MinArea", DefaultMinArea, out var minArea))
         {
             return Fail("MinArea must be a finite number.", out error);

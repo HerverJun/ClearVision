@@ -112,6 +112,13 @@ public sealed class BinaryImageToRegionOperator : OperatorBase
         cancellationToken.ThrowIfCancellationRequested();
 
         using var gray = EnsureDepthSafeSingleChannelGray(src);
+        if ((gray.Depth() == MatType.CV_32F || gray.Depth() == MatType.CV_64F) && !Cv2.CheckRange(gray, quiet: true))
+        {
+            var grayDepthName = ImageInputRuntimeContractEvaluator.ToDepthName(gray.Depth());
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"IMAGE_NONFINITE_INPUT: Converted {grayDepthName} grayscale image contains NaN or Infinity values."));
+        }
+
         using var binary = new Mat();
         if (parameters.ForegroundMode == BinaryImageToRegionForegroundMode.Threshold)
         {

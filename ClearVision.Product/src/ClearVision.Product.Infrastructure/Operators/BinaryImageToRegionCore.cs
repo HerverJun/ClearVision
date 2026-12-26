@@ -334,7 +334,7 @@ public static class BinaryImageToRegionCore
 
                 if (observedMax <= observedMin)
                 {
-                    return observedMin;
+                    return observedMax <= 0.0 ? t : observedMin;
                 }
 
                 return ((1.0 - t) * observedMin) + (t * observedMax);

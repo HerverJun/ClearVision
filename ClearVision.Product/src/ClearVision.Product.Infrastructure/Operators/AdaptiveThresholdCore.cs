@@ -72,6 +72,16 @@ internal static class AdaptiveThresholdCore
         ArgumentNullException.ThrowIfNull(@operator);
         parameters = default;
 
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!seenNames.Add(param.Name))
+            {
+                error = $"Duplicate parameter '{param.Name}' with differing casing is not allowed.";
+                return false;
+            }
+        }
+
         if (!TryReadStrictDoubleParam(@operator, "MaxValue", DefaultMaxValue, out var maxValue) ||
             maxValue < MinMaxValue ||
             maxValue > MaxMaxValue)
