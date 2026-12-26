@@ -491,11 +491,28 @@ public class StegerSubpixelEdgeDetector : IDisposable
         var sigma2 = sigma * sigma;
         var gaussian = CreateGaussianKernel();
         var kernel = new double[gaussian.Length];
+        double firstMoment = 0.0;
 
         for (var i = -radius; i <= radius; i++)
         {
             // Cv2.SepFilter2D 执行互相关 sum_i K[i+r]*I(x+i)，故一阶高斯导数相关核符号为 +(i / sigma^2) * G(i)
-            kernel[i + radius] = (i / sigma2) * gaussian[i + radius];
+            var value = (i / sigma2) * gaussian[i + radius];
+            kernel[i + radius] = value;
+            firstMoment += i * value;
+        }
+
+        if (Math.Abs(firstMoment) > 1e-12)
+        {
+            for (var i = 0; i < kernel.Length; i++)
+            {
+                kernel[i] /= firstMoment;
+            }
+        }
+        else if (kernel.Length >= 3)
+        {
+            kernel[radius - 1] = -0.5;
+            kernel[radius] = 0.0;
+            kernel[radius + 1] = 0.5;
         }
 
         return kernel;
@@ -517,9 +534,26 @@ public class StegerSubpixelEdgeDetector : IDisposable
         }
 
         var mean = kernel.Average();
+        double secondMoment = 0.0;
         for (var i = 0; i < kernel.Length; i++)
         {
             kernel[i] -= mean;
+            var d = i - radius;
+            secondMoment += 0.5 * d * d * kernel[i];
+        }
+
+        if (Math.Abs(secondMoment) > 1e-12)
+        {
+            for (var i = 0; i < kernel.Length; i++)
+            {
+                kernel[i] /= secondMoment;
+            }
+        }
+        else if (kernel.Length >= 3)
+        {
+            kernel[radius - 1] = 1.0;
+            kernel[radius] = -2.0;
+            kernel[radius + 1] = 1.0;
         }
 
         return kernel;
@@ -684,8 +718,15 @@ public class StegerSubpixelEdgeDetector : IDisposable
         double ny;
         if (Math.Abs(sxy) > NumericalEpsilon)
         {
-            nx = lambda - sxx;
+            // (C - lambda * I) * n = 0 => (sxx - lambda) * nx + sxy * ny = 0 => n = (lambda - syy, sxy)
+            nx = lambda - syy;
             ny = sxy;
+        }
+        else if (sxx <= syy)
+        {
+            // 垂直或近垂直点集（X 方差最小），法向量沿 X 轴
+            nx = 1;
+            ny = 0;
         }
         else
         {

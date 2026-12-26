@@ -4,6 +4,7 @@ using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
+using Microsoft.ML.OnnxRuntime.Tensors;
 using NSubstitute;
 using OpenCvSharp;
 
@@ -301,5 +302,50 @@ public class EdgeDetectionOperatorTests
                 disposable.Dispose();
             }
         }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OtsuGradientOnLowContrastStepEdge_ShouldDenormalizeAndDetectEdges()
+    {
+        var op = new Operator("edge_otsu_low_contrast", OperatorType.EdgeDetection, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "Canny", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("AutoThreshold", true, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("AutoThresholdStrategy", "OtsuGradient", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("EnableGaussianBlur", false, "bool"));
+
+        // Low-contrast 8-bit step (100 -> 115): Sobel magnitude is ~60, previously MinMax-stretched Otsu returned high~147 > 60 -> 0 edges!
+        using var img = new Mat(80, 80, MatType.CV_8UC1, Scalar.All(100));
+        using (var right = new Mat(img, new Rect(40, 0, 40, 80)))
+        {
+            right.SetTo(Scalar.All(115));
+        }
+
+        using var wrapper = new ImageWrapper(img.Clone());
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+        try
+        {
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            Convert.ToDouble(result.OutputData!["EdgePixelRatio"]).Should().BeGreaterThan(0.005);
+        }
+        finally
+        {
+            DisposeOutputImages(result.OutputData);
+        }
+    }
+
+    [Fact]
+    public void EdgeOutputToProbabilityMap_WithMixedLogitsAndNonFiniteValues_ShouldKeepInvalidPixelsZeroAfterSigmoid()
+    {
+        var tensor = new DenseTensor<float>(new[] { 1, 1, 1, 4 });
+        tensor[0, 0, 0, 0] = -2f;
+        tensor[0, 0, 0, 1] = float.NegativeInfinity;
+        tensor[0, 0, 0, 2] = 2f;
+        tensor[0, 0, 0, 3] = float.NaN;
+
+        using var probMap = CannyEdgeOperator.EdgeOutputToProbabilityMap(tensor, 4, 1);
+        probMap.At<float>(0, 0).Should().BeApproximately(1f / (1f + MathF.Exp(2f)), 1e-5f);
+        probMap.At<float>(0, 1).Should().Be(0f);
+        probMap.At<float>(0, 2).Should().BeApproximately(1f / (1f + MathF.Exp(-2f)), 1e-5f);
+        probMap.At<float>(0, 3).Should().Be(0f);
     }
 }

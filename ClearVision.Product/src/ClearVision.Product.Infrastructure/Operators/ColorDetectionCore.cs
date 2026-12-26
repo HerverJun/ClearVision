@@ -69,6 +69,24 @@ internal static class ColorDetectionCore
     private const string MissingCompleteReferencePrefix =
         "LabDeltaE mode requires a complete reference color";
 
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in @operator.Parameters)
+        {
+            if (parameter is null || string.IsNullOrWhiteSpace(parameter.Name)) continue;
+            var trimmed = parameter.Name.Trim();
+            if (!seen.Add(trimmed))
+            {
+                error = $"Duplicate or case-conflicting parameter '{trimmed}' is not allowed.";
+                return false;
+            }
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
     public static ValidationResult ValidateParameters(Operator @operator)
     {
         ArgumentNullException.ThrowIfNull(@operator);
@@ -88,6 +106,11 @@ internal static class ColorDetectionCore
         ArgumentNullException.ThrowIfNull(@operator);
         parameters = null!;
         error = string.Empty;
+
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
 
         if (!TryResolveAnalysisMode(@operator, out var mode, out var canonicalMode, out error))
         {

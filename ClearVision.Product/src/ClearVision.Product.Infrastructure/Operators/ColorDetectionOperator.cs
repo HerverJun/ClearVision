@@ -169,6 +169,66 @@ public class ColorDetectionOperator : OperatorBase
     public override ValidationResult ValidateParameters(Operator @operator) =>
         ColorDetectionCore.ValidateParameters(@operator);
 
+    /// <summary>
+    /// 计算 OpenCV 8U HSV Hue ([0, 180)) 的圆周均值，避免红色跨 0°/180° 边界时算术均值偏色至 90° 青色。
+    /// </summary>
+    private static double ComputeCircularHueMean(Mat hsv, Mat? mask, double fallbackHue)
+    {
+        if (hsv.Empty() || hsv.Depth() != MatType.CV_8U || hsv.Channels() < 1)
+        {
+            return fallbackHue;
+        }
+
+        const double toRad = Math.PI / 90.0; // 2*PI / 180
+        var rows = hsv.Rows;
+        var cols = hsv.Cols;
+        var channels = hsv.Channels();
+        double sinSum = 0.0;
+        double cosSum = 0.0;
+        long count = 0;
+
+        unsafe
+        {
+            var hsvBase = (byte*)hsv.DataPointer;
+            var hsvStep = (long)hsv.Step();
+            var maskBase = mask != null && !mask.Empty() ? (byte*)mask.DataPointer : null;
+            var maskStep = mask != null && !mask.Empty() ? (long)mask.Step() : 0L;
+
+            for (var y = 0; y < rows; y++)
+            {
+                var hsvRow = hsvBase + (y * hsvStep);
+                var maskRow = maskBase != null ? maskBase + (y * maskStep) : null;
+                for (var x = 0; x < cols; x++)
+                {
+                    if (maskRow != null && maskRow[x] == 0)
+                    {
+                        continue;
+                    }
+
+                    var h = hsvRow[x * channels];
+                    var angle = h * toRad;
+                    sinSum += Math.Sin(angle);
+                    cosSum += Math.Cos(angle);
+                    count++;
+                }
+            }
+        }
+
+        if (count == 0 || (Math.Abs(sinSum) < 1e-12 && Math.Abs(cosSum) < 1e-12))
+        {
+            return fallbackHue;
+        }
+
+        var meanAngle = Math.Atan2(sinSum, cosSum);
+        if (meanAngle < 0.0)
+        {
+            meanAngle += 2.0 * Math.PI;
+        }
+
+        var hue = meanAngle / toRad;
+        return hue >= 180.0 ? 0.0 : hue;
+    }
+
     private OperatorExecutionOutput AnalyzeAverageColor(
         Mat bgr,
         Rect roi,
@@ -180,10 +240,11 @@ public class ColorDetectionOperator : OperatorBase
         using var converted = new Mat();
         Cv2.CvtColor(roiView, converted, isLab ? ColorConversionCodes.BGR2Lab : ColorConversionCodes.BGR2HSV);
         var mean = Cv2.Mean(converted);
+        var meanHueOrL = isLab ? mean.Val0 : ComputeCircularHueMean(converted, null, mean.Val0);
 
         var info = isLab
             ? string.Create(CultureInfo.InvariantCulture, $"L:{mean.Val0:F1} a:{mean.Val1:F1} b:{mean.Val2:F1}")
-            : string.Create(CultureInfo.InvariantCulture, $"H:{mean.Val0:F1} S:{mean.Val1:F1} V:{mean.Val2:F1}");
+            : string.Create(CultureInfo.InvariantCulture, $"H:{meanHueOrL:F1} S:{mean.Val1:F1} V:{mean.Val2:F1}");
 
         var meanColor = isLab
             ? new Dictionary<string, object>
@@ -194,7 +255,7 @@ public class ColorDetectionOperator : OperatorBase
             }
             : new Dictionary<string, object>
             {
-                { "Hue", mean.Val0 },
+                { "Hue", meanHueOrL },
                 { "Saturation", mean.Val1 },
                 { "Value", mean.Val2 }
             };
@@ -373,15 +434,16 @@ public class ColorDetectionOperator : OperatorBase
                 parameters.ValLow,
                 parameters.ValHigh);
 
-        var totalPixels = Math.Max(1, mask.Rows * mask.Cols);
+        var totalPixels = Math.Max(1L, (long)mask.Rows * mask.Cols);
         var matchedPixels = Cv2.CountNonZero(mask);
         var coverage = (double)matchedPixels / totalPixels;
         var mean = matchedPixels > 0 ? Cv2.Mean(converted, mask) : new Scalar(0, 0, 0);
+        var meanCh1 = matchedPixels > 0 && isHsv ? ComputeCircularHueMean(converted, mask, mean.Val0) : mean.Val0;
         var whiteBalance = EvaluateWhiteBalance(bgr, roi, parameters.WhiteBalanceTolerance);
 
         var meanColor = new Dictionary<string, object>
         {
-            { "Channel1", mean.Val0 },
+            { "Channel1", meanCh1 },
             { "Channel2", mean.Val1 },
             { "Channel3", mean.Val2 }
         };
@@ -457,15 +519,16 @@ public class ColorDetectionOperator : OperatorBase
             parameters.SatHigh,
             parameters.ValLow,
             parameters.ValHigh);
-        var totalPixels = Math.Max(1, mask.Rows * mask.Cols);
+        var totalPixels = Math.Max(1L, (long)mask.Rows * mask.Cols);
         var matchedPixels = Cv2.CountNonZero(mask);
         var coverage = (double)matchedPixels / totalPixels;
         var mean = matchedPixels > 0 ? Cv2.Mean(hsv, mask) : new Scalar(0, 0, 0);
+        var meanHue = matchedPixels > 0 ? ComputeCircularHueMean(hsv, mask, mean.Val0) : 0.0;
         var whiteBalance = EvaluateWhiteBalance(bgr, roi, parameters.WhiteBalanceTolerance);
 
         var meanColor = new Dictionary<string, object>
         {
-            { "Hue", mean.Val0 },
+            { "Hue", meanHue },
             { "Saturation", mean.Val1 },
             { "Value", mean.Val2 }
         };

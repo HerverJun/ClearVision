@@ -585,4 +585,55 @@ public sealed class SubpixelEdgeDetectionCoreTests
 
         return op;
     }
+
+    [Fact]
+    public void CreateStegerGaussianKernels_SmallSigma_ShouldPreserveUnitFirstMomentAndAvoidCollapse()
+    {
+        var (_, first, second, radius) = SubpixelEdgeDetectionCore.CreateStegerGaussianKernels(0.2);
+        double firstMoment = 0.0;
+        double secondMoment = 0.0;
+        for (var i = -radius; i <= radius; i++)
+        {
+            firstMoment += i * first[i + radius];
+            secondMoment += 0.5 * i * i * second[i + radius];
+        }
+
+        firstMoment.Should().BeApproximately(1.0, 1e-6);
+        secondMoment.Should().BeApproximately(1.0, 1e-6);
+    }
+
+    [Fact]
+    public void StegerFitLine_VerticalAndDiagonalLines_ShouldProduceAccurateUnitNormal()
+    {
+        var detector = new ClearVision.Product.Infrastructure.ImageProcessing.StegerSubpixelEdgeDetector();
+        var verticalPoints = new List<ClearVision.Product.Infrastructure.ImageProcessing.SubpixelEdgePoint>
+        {
+            new() { X = 50.0, Y = 10.0, NormalX = 1.0, NormalY = 0.0, Strength = 100.0 },
+            new() { X = 50.0, Y = 20.0, NormalX = 1.0, NormalY = 0.0, Strength = 100.0 },
+            new() { X = 50.0, Y = 30.0, NormalX = 1.0, NormalY = 0.0, Strength = 100.0 }
+        };
+
+        var (va, vb, _, vRmse) = detector.FitLine(verticalPoints);
+        Math.Abs(va).Should().BeApproximately(1.0, 1e-6);
+        Math.Abs(vb).Should().BeApproximately(0.0, 1e-6);
+        vRmse.Should().BeApproximately(0.0, 1e-6);
+
+        var diagonalPoints = new List<ClearVision.Product.Infrastructure.ImageProcessing.SubpixelEdgePoint>
+        {
+            new() { X = 10.0, Y = 20.0, NormalX = 1.0, NormalY = 0.0, Strength = 100.0 },
+            new() { X = 20.0, Y = 40.0, NormalX = 1.0, NormalY = 0.0, Strength = 100.0 },
+            new() { X = 30.0, Y = 60.0, NormalX = 1.0, NormalY = 0.0, Strength = 100.0 }
+        };
+
+        var (da, db, _, dRmse) = detector.FitLine(diagonalPoints);
+        dRmse.Should().BeApproximately(0.0, 1e-6);
+        Math.Abs((da * 1.0) + (db * 2.0)).Should().BeLessThan(1e-6);
+    }
+
+    [Fact]
+    public void TryComputeParabolicAndGaussianOffset_NonLocalMaximum_ShouldReturnFalse()
+    {
+        SubpixelEdgeDetectionCore.TryComputeParabolicOffset(100.0, 80.0, 90.0, out _).Should().BeFalse();
+        SubpixelEdgeDetectionCore.TryComputeGaussianFitOffset(100.0, 80.0, 90.0, out _).Should().BeFalse();
+    }
 }
