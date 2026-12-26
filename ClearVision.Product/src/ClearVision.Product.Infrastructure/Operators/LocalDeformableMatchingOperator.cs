@@ -234,10 +234,10 @@ public class LocalDeformableMatchingOperator : OperatorBase
 
             return Task.FromResult(CreateDetailedFailureOutput(searchImage, failureResult, stopwatch.ElapsedMilliseconds));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogError(ex, "Deformable matching failed");
-            return Task.FromResult(CreateFailureOutput(searchImage, $"Exception: {ex.Message}", 0));
+            return Task.FromResult(OperatorExecutionOutput.Failure($"Deformable matching failed: {ex.Message}"));
         }
         finally
         {
@@ -400,13 +400,18 @@ public class LocalDeformableMatchingOperator : OperatorBase
                 bestVerifiedMatchCount = Math.Max(bestVerifiedMatchCount, matches.Count);
                 bestVerifiedInlierRatio = Math.Max(bestVerifiedInlierRatio, matches.Count / (double)Math.Max(1, levelTemplate.KeyPoints.Length));
 
-                // Upsample to the next pyramid level.
+                // Upsample to the next pyramid level (scaling points and homography S * H * S^-1 coherently).
                 if (level > 0)
                 {
                     controlPoints = UpsampleControlPoints(controlPoints, 2.0);
                     if (deformedPoints != null)
                     {
                         deformedPoints = UpsampleControlPoints(deformedPoints, 2.0);
+                    }
+
+                    if (currentHomography != null && !currentHomography.Empty())
+                    {
+                        ScaleHomographyInPlace(currentHomography, 2.0);
                     }
                 }
             }
@@ -946,7 +951,13 @@ public class LocalDeformableMatchingOperator : OperatorBase
             out _,
             out _);
 
-        return verified && homography != null && !homography.Empty() ? homography : null;
+        if (verified && homography != null && !homography.Empty())
+        {
+            return homography;
+        }
+
+        homography?.Dispose();
+        return null;
     }
 
     private (Point2f[] templatePts, Point2f[] searchPts) ComputeCorrespondences(
@@ -1072,18 +1083,53 @@ public class LocalDeformableMatchingOperator : OperatorBase
         var (warped, mask) = ApplyTPSWarp(templateImage, controlPoints, deformedPoints, searchImage.Size());
         var (score, occlusionMask, _, occlusionRate) = ComputeMatchScoreAndOcclusion(warped, mask, searchImage, occlusionThreshold);
 
+        var rigidReference = homography != null && !homography.Empty() && controlPoints.Length > 0
+            ? Cv2.PerspectiveTransform(controlPoints, homography)
+            : controlPoints;
         var deformation = 0.0;
+        var validCount = 0;
         for (var index = 0; index < controlPoints.Length; index++)
         {
-            var dx = deformedPoints[index].X - controlPoints[index].X;
-            var dy = deformedPoints[index].Y - controlPoints[index].Y;
-            deformation += Math.Sqrt((dx * dx) + (dy * dy));
+            var refPt = index < rigidReference.Length && float.IsFinite(rigidReference[index].X) && float.IsFinite(rigidReference[index].Y)
+                ? rigidReference[index]
+                : controlPoints[index];
+            var dx = deformedPoints[index].X - refPt.X;
+            var dy = deformedPoints[index].Y - refPt.Y;
+            var mag = Math.Sqrt((dx * dx) + (dy * dy));
+            if (double.IsFinite(mag))
+            {
+                deformation += mag;
+                validCount++;
+            }
         }
 
-        deformation /= Math.Max(1, controlPoints.Length);
+        deformation /= Math.Max(1, validCount);
         warped.Dispose();
         mask.Dispose();
         return (score, occlusionMask, occlusionRate, deformation);
+    }
+
+    private static void ScaleHomographyInPlace(Mat homography, double scale)
+    {
+        if (homography.Rows != 3 || homography.Cols != 3 || scale <= 0.0)
+        {
+            return;
+        }
+
+        if (homography.Type() == MatType.CV_64FC1)
+        {
+            homography.Set(0, 2, homography.At<double>(0, 2) * scale);
+            homography.Set(1, 2, homography.At<double>(1, 2) * scale);
+            homography.Set(2, 0, homography.At<double>(2, 0) / scale);
+            homography.Set(2, 1, homography.At<double>(2, 1) / scale);
+        }
+        else if (homography.Type() == MatType.CV_32FC1)
+        {
+            homography.Set(0, 2, (float)(homography.At<float>(0, 2) * scale));
+            homography.Set(1, 2, (float)(homography.At<float>(1, 2) * scale));
+            homography.Set(2, 0, (float)(homography.At<float>(2, 0) / scale));
+            homography.Set(2, 1, (float)(homography.At<float>(2, 1) / scale));
+        }
     }
 
     private double ComputeOcclusionRate(Mat occlusionMask, Mat supportMask)

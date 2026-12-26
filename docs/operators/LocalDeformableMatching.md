@@ -122,7 +122,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`1482BE6C54B6D5DCF89BDA03D05BDE6A13EF81CE89970B681D6BC681979A901F`
+- 组合指纹 (Generation Fingerprint)：`E744182694DDB3AB24C9D2E2938FE7E348524CCD13A7C13FC9D366EEF86BCABB`
 - `type:ClearVision.Product.Infrastructure.Operators.HomographyVerificationHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
@@ -163,7 +163,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 9 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：可能发生局部非刚性形变、轻微局部遮挡或多实例共存的富纹理柔性目标（如软包标签、织物、印刷品）。
@@ -182,4 +182,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

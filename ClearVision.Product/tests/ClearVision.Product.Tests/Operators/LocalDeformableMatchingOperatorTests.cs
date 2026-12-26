@@ -686,4 +686,25 @@ public class LocalDeformableMatchingOperatorTests
             Math.Sqrt((dx * dx) + (dy * dy)).Should().BeLessThanOrEqualTo(maxDeformation + 1e-3);
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenCancelled_ShouldPropagateOperationCanceledException()
+    {
+        var op = new Operator("LocalDeformable_Cancel", OperatorType.LocalDeformableMatching, 0, 0);
+        using var template = CreatePatternTemplate();
+        using var scene = template.Clone();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        Func<Task> act = () => _operator.ExecuteAsync(
+            op,
+            new Dictionary<string, object>
+            {
+                ["Image"] = new ImageWrapper(scene),
+                ["Template"] = new ImageWrapper(template)
+            },
+            cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
 }

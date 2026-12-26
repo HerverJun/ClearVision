@@ -313,9 +313,15 @@ public class PlanarMatchingOperator : OperatorBase, IDisposable
         var verificationScore = HomographyVerificationHelper.ComputeVerificationScore(verificationMetrics, parameters.RansacThreshold);
         var finalScore = PlanarMatchingCore.CombineMatchScore(candidateScore, verificationScore);
         var corners = rawCorners.Select(static point => new Position(point.X, point.Y)).ToArray();
-        var center = corners.Length == 4
-            ? new Position(corners.Average(static point => point.X), corners.Average(static point => point.Y))
-            : new Position(0, 0);
+        var center = PlanarMatchingCore.TryProjectPoint(
+                homographyMatrix,
+                templateFeatures.ImageWidth / 2.0,
+                templateFeatures.ImageHeight / 2.0,
+                out var projectedCenter)
+            ? projectedCenter
+            : (corners.Length == 4
+                ? new Position(corners.Average(static point => point.X), corners.Average(static point => point.Y))
+                : new Position(0, 0));
 
         return new MatchResult
         {
@@ -636,12 +642,15 @@ public class PlanarMatchingOperator : OperatorBase, IDisposable
                 ["FeatureMatchCount"] = 0,
                 ["TemplateFeatures"] = 0,
                 ["SearchFeatures"] = 0,
-                ["MeanReprojectionError"] = double.PositiveInfinity,
-                ["MaxReprojectionError"] = double.PositiveInfinity,
+                ["MeanReprojectionError"] = 0.0,
+                ["MaxReprojectionError"] = 0.0,
                 ["AreaRatio"] = 0.0,
                 ["CornersInsideCount"] = 0,
                 ["ProjectedCenterInside"] = false,
                 ["HomographyFailureReason"] = reason,
+                ["Center"] = new Position(0, 0),
+                ["Corners"] = new List<Position>(),
+                ["Homography"] = Array.Empty<double[]>(),
                 ["DetectorParameterDiagnostics"] = new Dictionary<string, object>(detectorDiagnostics),
                 ["MatchResult"] = BuildMatchResultPayload(method, 0.0, 0.0, 0, 0.0, false, reason, detectorDiagnostics),
                 ["Message"] = reason
@@ -695,12 +704,15 @@ public class PlanarMatchingOperator : OperatorBase, IDisposable
                 ["TemplateFeatures"] = match?.TemplateFeatures ?? fallbackTemplateFeatureCount,
                 ["SearchFeatures"] = match?.SearchFeatures ?? 0,
                 ["Score"] = match?.Score ?? 0.0,
-                ["MeanReprojectionError"] = match?.MeanReprojectionError ?? double.PositiveInfinity,
-                ["MaxReprojectionError"] = match?.MaxReprojectionError ?? double.PositiveInfinity,
+                ["MeanReprojectionError"] = match != null && double.IsFinite(match.MeanReprojectionError) ? match.MeanReprojectionError : 0.0,
+                ["MaxReprojectionError"] = match != null && double.IsFinite(match.MaxReprojectionError) ? match.MaxReprojectionError : 0.0,
                 ["AreaRatio"] = match?.AreaRatio ?? 0.0,
                 ["CornersInsideCount"] = match?.CornersInsideCount ?? 0,
                 ["ProjectedCenterInside"] = match?.ProjectedCenterInside ?? false,
                 ["HomographyFailureReason"] = homographyFailureReason,
+                ["Center"] = match?.Corners.Length == 4 ? match.Center : new Position(0, 0),
+                ["Corners"] = match?.Corners.Length == 4 ? match.Corners.ToList() : new List<Position>(),
+                ["Homography"] = match?.Corners.Length == 4 ? match.Homography : Array.Empty<double[]>(),
                 ["DetectorParameterDiagnostics"] = new Dictionary<string, object>(detectorDiagnostics),
                 ["MatchResult"] = BuildMatchResultPayload(
                     method,
@@ -714,12 +726,6 @@ public class PlanarMatchingOperator : OperatorBase, IDisposable
                 ["Message"] = reason
             };
 
-            if (match?.Corners.Length == 4)
-            {
-                resultData["Center"] = match.Center;
-                resultData["Corners"] = match.Corners.ToList();
-                resultData["Homography"] = match.Homography;
-            }
             return OperatorExecutionOutput.Success(CreateImageOutput(resultImage, resultData));
         }
         catch
@@ -860,9 +866,7 @@ public class PlanarMatchingOperator : OperatorBase, IDisposable
                 if (Corners.Length > 0)
                 {
                     Corners = Corners.Select(point => new Position(point.X + roiX, point.Y + roiY)).ToArray();
-                    Center = Corners.Length == 4
-                        ? new Position(Corners.Average(static point => point.X), Corners.Average(static point => point.Y))
-                        : new Position(Center.X + roiX, Center.Y + roiY);
+                    Center = new Position(Center.X + roiX, Center.Y + roiY);
                 }
                 Homography = PlanarMatchingCore.TranslateHomography(Homography, roiX, roiY);
             }
@@ -872,6 +876,7 @@ public class PlanarMatchingOperator : OperatorBase, IDisposable
                 var projectedCenter = PlanarMatchingCore.TryProjectPoint(Homography, templateWidth / 2.0, templateHeight / 2.0, out var homographyCenter)
                     ? homographyCenter
                     : Center;
+                Center = projectedCenter;
                 (CornersInsideCount, ProjectedCenterInside) = PlanarMatchingCore.EvaluateGlobalProjectionBounds(
                     Corners, projectedCenter, globalImageWidth, globalImageHeight);
             }

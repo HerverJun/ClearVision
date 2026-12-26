@@ -191,7 +191,7 @@ public class PyramidShapeMatchOperator : OperatorBase, IDisposable
                             try
                             {
                                 resultImage = srcImage.Depth() == MatType.CV_8U
-                                    ? srcImage.Clone()
+                                    ? OperatorImageDepthHelper.EnsureBgrColor(srcImage)
                                     : OperatorImageDepthHelper.EnsureBgrColor(searchWorking);
                                 var (primaryMatch, allMatches) = DrawShapeMatchResults(resultImage, matches, (float)p.MinScore);
                                 var matcherConfig = matcher.GetConfig();

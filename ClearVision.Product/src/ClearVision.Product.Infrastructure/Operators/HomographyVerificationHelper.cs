@@ -163,7 +163,10 @@ internal static class HomographyVerificationHelper
                 CultureInfo.InvariantCulture,
                 $"Inlier ratio too low ({inlierRatio:F2} < {minInlierRatio:F2}).");
         }
-        else if (meanReprojectionError > maxMeanReprojectionError || maxReprojectionError > maxPeakReprojectionError)
+        else if (!double.IsFinite(meanReprojectionError) ||
+                 !double.IsFinite(maxReprojectionError) ||
+                 meanReprojectionError > maxMeanReprojectionError ||
+                 maxReprojectionError > maxPeakReprojectionError)
         {
             failureReason = string.Create(
                 CultureInfo.InvariantCulture,
@@ -676,6 +679,11 @@ internal static class HomographyVerificationHelper
             var dx = projected[index].X - expected[index].X;
             var dy = projected[index].Y - expected[index].Y;
             var error = Math.Sqrt((dx * dx) + (dy * dy));
+            if (!double.IsFinite(error))
+            {
+                return (double.PositiveInfinity, double.PositiveInfinity);
+            }
+
             sum += error;
             max = Math.Max(max, error);
             count++;

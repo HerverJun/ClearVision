@@ -615,4 +615,28 @@ public class PlanarMatchingOperatorTests
         Convert.ToInt32(result.OutputData["TemplateFeatures"]).Should().BeGreaterThan(0);
         Convert.ToInt32(result.OutputData["SearchFeatures"]).Should().BeGreaterThan(0);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_OnNoMatchBlankScene_ShouldEmitFiniteJsonSerializableReprojectionMetricsAndContractKeys()
+    {
+        var op = new Operator("Planar_NoMatchFinite", OperatorType.PlanarMatching, 0, 0);
+        using var template = new Mat(120, 160, MatType.CV_8UC3, Scalar.All(40));
+        Cv2.Rectangle(template, new Rect(20, 20, 120, 80), Scalar.All(220), 2);
+        Cv2.Circle(template, new Point(80, 60), 20, Scalar.All(200), -1);
+        using var blankScene = new Mat(240, 320, MatType.CV_8UC3, Scalar.All(20));
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(blankScene),
+            ["Template"] = new ImageWrapper(template)
+        });
+        using var outImg = result.OutputData?["Image"] as IDisposable;
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(false);
+        double.IsFinite(Convert.ToDouble(result.OutputData["MeanReprojectionError"])).Should().BeTrue();
+        double.IsFinite(Convert.ToDouble(result.OutputData["MaxReprojectionError"])).Should().BeTrue();
+        result.OutputData.Should().ContainKey("Corners");
+        result.OutputData.Should().ContainKey("Homography");
+    }
 }
