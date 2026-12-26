@@ -713,6 +713,19 @@ public sealed class PhaseClosureCoreTests
         }
     }
 
+    [Fact]
+    public void OperatorMetadata_ShouldExposeUnwrapMethodAndWavelengthParametersWithPortSatisfactionRules()
+    {
+        var metadata = new OperatorFactory().GetMetadata(OperatorType.PhaseClosure);
+        metadata.Should().NotBeNull();
+        metadata!.Parameters.Select(p => p.Name).Should().Contain("UnwrapMethod");
+        metadata.Parameters.Select(p => p.Name).Should().Contain("Wavelength");
+
+        var rulesByParam = metadata.ParameterConstraints.ToDictionary(c => c.Parameter, StringComparer.OrdinalIgnoreCase);
+        rulesByParam["UnwrapMethod"].SatisfiedByInputPorts.Should().Contain("UnwrapMethod");
+        rulesByParam["Wavelength"].SatisfiedByInputPorts.Should().Contain("Wavelength");
+    }
+
     private static double ComputeMaeAllowingGlobalOffset(
         ReadOnlySpan<float> actual,
         ReadOnlySpan<double> expectedRadians,

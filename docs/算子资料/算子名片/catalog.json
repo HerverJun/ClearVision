@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T01:50:23.8742639+08:00",
+  "generationFingerprint": "E5195FDEF844CCFF823539E9038CE3F842E74C324F267D71BB213ED9A1D4337D",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -51067,7 +51067,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "511A02791D858F93FAFE1B17621A277114B9D3BF5E1A57AE3EC8FEAC5F07266E",
+      "generationFingerprint": "41C50FBEFC313211DF57923902F6DE32F778FD55E4D71838DAD9F54B7AAF48A6",
       "docPath": "docs/算子资料/算子名片/Measurement.md"
     },
     {
@@ -51688,7 +51688,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MinEnclosingGeometryImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "D9B1CA17B627A1579350DC0447EE0A92CBA02B661D02B96059C47761468BB1D5",
+      "generationFingerprint": "DAC46508E4535EED876222AA2187375C3BDDAE25D75BBB0649B3917578D7EEAB",
       "docPath": "docs/算子资料/算子名片/MinEnclosingGeometry.md"
     },
     {
@@ -51751,14 +51751,14 @@
           "displayName": "波长",
           "dataType": "Float",
           "isRequired": false,
-          "description": "干涉测量波长（nm，默认 0）；大于 0 时将解缠相位按 Wavelength/(2π) 换算为物理位移量，小于等于 0 时保持弧度（rad）。"
+          "description": "干涉测量波长（nm，默认 0）；未连接时优先读取节点参数 Wavelength。大于 0 时将解缠相位按 Wavelength/(2π) 换算为物理位移量，小于等于 0 时保持弧度（rad）。"
         },
         {
           "name": "UnwrapMethod",
           "displayName": "解缠绕方法",
           "dataType": "String",
           "isRequired": false,
-          "description": "解缠绕算法选择字符串：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）、floodfill（四邻域洪泛解缠）或 dct_ls（基于 2D Type-II DCT 的全局最小二乘泊松方程解缠）。"
+          "description": "解缠绕算法选择字符串（未连接时优先读取节点参数 UnwrapMethod）：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）、floodfill（四邻域洪泛解缠）或 dct_ls（基于 2D Type-II DCT 的全局最小二乘泊松方程解缠）。"
         },
         {
           "name": "QualityMap",
@@ -51781,7 +51781,7 @@
           "displayName": "相位不连续图",
           "dataType": "Image",
           "isRequired": false,
-          "description": "包裹相位相邻像素跳变幅度超过 0.9π 的条纹不连续边界二值掩膜图（CV_8UC1）。"
+          "description": "包裹相位相邻像素跳变幅度超过 0.9π 的相位撕裂/跳变不连续边界二值掩膜图（CV_8UC1）。"
         },
         {
           "name": "Quality",
@@ -51798,8 +51798,87 @@
           "description": "横向三联拼接伪彩色可视化图像（依次显示包裹相位 Wrapped、解缠相位 Unwrapped 及不连续掩膜叠加图）。"
         }
       ],
-      "parameters": [],
-      "parameterConditions": [],
+      "parameters": [
+        {
+          "name": "UnwrapMethod",
+          "displayName": "解缠绕方法",
+          "dataType": "enum",
+          "description": "未连接 UnwrapMethod 输入端口时使用的二维相位解缠绕算法。",
+          "defaultValue": "itoh",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "itoh",
+              "label": "Itoh 行列积分"
+            },
+            {
+              "value": "quality",
+              "label": "质量图引导"
+            },
+            {
+              "value": "floodfill",
+              "label": "四邻域洪泛"
+            },
+            {
+              "value": "dct_ls",
+              "label": "2D DCT 最小二乘"
+            }
+          ]
+        },
+        {
+          "name": "Wavelength",
+          "displayName": "波长(nm)",
+          "dataType": "double",
+          "description": "未连接 Wavelength 输入端口时的干涉测量波长（nm，默认 0 表示输出弧度 rad；大于 0 时按 Wavelength/(2π) 换算物理位移）。",
+          "defaultValue": "0",
+          "min": "0",
+          "max": null,
+          "isRequired": true,
+          "options": null
+        }
+      ],
+      "parameterConditions": [
+        {
+          "parameter": "UnwrapMethod",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PHASE_CLOSURE_PORT_OR_PARAM",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "UnwrapMethod"
+          ]
+        },
+        {
+          "parameter": "Wavelength",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PHASE_CLOSURE_PORT_OR_PARAM",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "Wavelength"
+          ]
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -51984,7 +52063,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PhaseClosureCore",
         "type:ClearVision.Product.Infrastructure.Operators.PhaseClosureImageContractProvider"
       ],
-      "generationFingerprint": "7C5BE8E14866AEDBD8F8FB8EFD5B57A578DC6F2A317B0D9B54DF4D6BBD6B21B6",
+      "generationFingerprint": "F79325C0939DDDDB7DC0CE110486E4F172261A50BFBE85552748790055A57A1E",
       "docPath": "docs/算子资料/算子名片/PhaseClosure.md"
     },
     {
@@ -52144,7 +52223,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.PointLineDistanceCore"
       ],
-      "generationFingerprint": "89FC4F527917782606241A20CA50243B240632AB9860EFEBE2FE725A76361EA2",
+      "generationFingerprint": "50C69A356D2E865F7985723883A3F5631DEB48E7D97FD43C9CCCF3D481ED6C1E",
       "docPath": "docs/算子资料/算子名片/PointLineDistance.md"
     },
     {
@@ -52596,7 +52675,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementCore",
         "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementImageContractProvider"
       ],
-      "generationFingerprint": "72C438DD0144E11342356A852CFBE4646187EBD7E7B322FD3FA0D1B61EC469E1",
+      "generationFingerprint": "B8D7E6F520BDB099D6BB2C465926F576CF143D08FC10B5B93D35A331E9BD5329",
       "docPath": "docs/算子资料/算子名片/WidthMeasurement.md"
     },
     {

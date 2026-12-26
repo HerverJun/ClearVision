@@ -1097,7 +1097,7 @@ internal static class PointLineDistanceCore
             }
         }
 
-        if (exactCount > 1 || (exactCount == 0 && caseInsensitiveCount > 1))
+        if (exactCount + caseInsensitiveCount > 1)
         {
             error = $"Duplicate parameter entries detected for '{canonicalName}'.";
             return false;

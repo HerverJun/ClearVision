@@ -52,13 +52,17 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [InputPort("PhaseImage", "包裹相位图", PortDataType.Image, IsRequired = true, Description = "输入的二维包裹相位图像（8U/16U 自动按 [0, 2π] 线性缩放后折叠至 (-π, π]，32F/64F 直接按弧度折叠至 (-π, π]）。")]
-[InputPort("Wavelength", "波长", PortDataType.Float, IsRequired = false, Description = "干涉测量波长（nm，默认 0）；大于 0 时将解缠相位按 Wavelength/(2π) 换算为物理位移量，小于等于 0 时保持弧度（rad）。")]
-[InputPort("UnwrapMethod", "解缠绕方法", PortDataType.String, IsRequired = false, Description = "解缠绕算法选择字符串：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）、floodfill（四邻域洪泛解缠）或 dct_ls（基于 2D Type-II DCT 的全局最小二乘泊松方程解缠）。")]
+[InputPort("Wavelength", "波长", PortDataType.Float, IsRequired = false, Description = "干涉测量波长（nm，默认 0）；未连接时优先读取节点参数 Wavelength。大于 0 时将解缠相位按 Wavelength/(2π) 换算为物理位移量，小于等于 0 时保持弧度（rad）。")]
+[InputPort("UnwrapMethod", "解缠绕方法", PortDataType.String, IsRequired = false, Description = "解缠绕算法选择字符串（未连接时优先读取节点参数 UnwrapMethod）：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）、floodfill（四邻域洪泛解缠）或 dct_ls（基于 2D Type-II DCT 的全局最小二乘泊松方程解缠）。")]
 [InputPort("QualityMap", "质量图", PortDataType.Image, IsRequired = false, Description = "可选外部像素质量权重图（分辨率须与 PhaseImage 完全一致，值越大优先级越高）；未提供时按局部梯度倒数自动生成。")]
 [OutputPort("UnwrappedPhase", "解缠绕相位图", PortDataType.Image, Description = "连续解缠后的单通道 32 位浮点相位图像（CV_32FC1，Wavelength>0 时量纲为 nm，否则为 rad）。")]
-[OutputPort("Discontinuities", "相位不连续图", PortDataType.Image, Description = "包裹相位相邻像素跳变幅度超过 0.9π 的条纹不连续边界二值掩膜图（CV_8UC1）。")]
+[OutputPort("Discontinuities", "相位不连续图", PortDataType.Image, Description = "包裹相位相邻像素跳变幅度超过 0.9π 的相位撕裂/跳变不连续边界二值掩膜图（CV_8UC1）。")]
 [OutputPort("Quality", "质量评分", PortDataType.Float, Description = "基于解缠相位场 Sobel 梯度幅值标准差计算的平滑稳定性评分（范围 0~1，越接近 1 表示场越平滑）。")]
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "横向三联拼接伪彩色可视化图像（依次显示包裹相位 Wrapped、解缠相位 Unwrapped 及不连续掩膜叠加图）。")]
+[OperatorParam("UnwrapMethod", "解缠绕方法", "enum", DefaultValue = "itoh", Options = new[] { "itoh|Itoh 行列积分", "quality|质量图引导", "floodfill|四邻域洪泛", "dct_ls|2D DCT 最小二乘" }, Description = "未连接 UnwrapMethod 输入端口时使用的二维相位解缠绕算法。")]
+[OperatorParam("Wavelength", "波长(nm)", "double", DefaultValue = 0.0, Min = 0.0, Description = "未连接 Wavelength 输入端口时的干涉测量波长（nm，默认 0 表示输出弧度 rad；大于 0 时按 Wavelength/(2π) 换算物理位移）。")]
+[OperatorParameterRule("UnwrapMethod", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, SatisfiedByInputPorts = new[] { "UnwrapMethod" }, ReasonCode = "PHASE_CLOSURE_PORT_OR_PARAM")]
+[OperatorParameterRule("Wavelength", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, SatisfiedByInputPorts = new[] { "Wavelength" }, ReasonCode = "PHASE_CLOSURE_PORT_OR_PARAM")]
 public class PhaseClosureOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.PhaseClosure;

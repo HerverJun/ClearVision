@@ -1505,10 +1505,10 @@ internal static class MeasureDistanceCore
                 return true;
 
             case ValueTuple<double, double> vtDouble:
-                return ValidateParsedPoint(vtDouble.Item1, vtDouble.Item2, portName, out point, out sigmaPx, out error);
+                return ApplyAnglePointSigmaPolicy(ValidateParsedPoint(vtDouble.Item1, vtDouble.Item2, portName, out point, out sigmaPx, out error), useAnglePointSigmaPolicy, 0.05, ref sigmaPx);
 
             case ValueTuple<float, float> vtFloat:
-                return ValidateParsedPoint(vtFloat.Item1, vtFloat.Item2, portName, out point, out sigmaPx, out error);
+                return ApplyAnglePointSigmaPolicy(ValidateParsedPoint(vtFloat.Item1, vtFloat.Item2, portName, out point, out sigmaPx, out error), useAnglePointSigmaPolicy, 0.08, ref sigmaPx);
 
             case ValueTuple<int, int> vtInt:
                 point = new MeasureDistancePoint2D(vtInt.Item1, vtInt.Item2);
@@ -1521,13 +1521,13 @@ internal static class MeasureDistanceCore
                 return true;
 
             case ValueTuple<decimal, decimal> vtDec:
-                return ValidateParsedPoint((double)vtDec.Item1, (double)vtDec.Item2, portName, out point, out sigmaPx, out error);
+                return ApplyAnglePointSigmaPolicy(ValidateParsedPoint((double)vtDec.Item1, (double)vtDec.Item2, portName, out point, out sigmaPx, out error), useAnglePointSigmaPolicy, 0.05, ref sigmaPx);
 
             case Tuple<double, double> tupDouble:
-                return ValidateParsedPoint(tupDouble.Item1, tupDouble.Item2, portName, out point, out sigmaPx, out error);
+                return ApplyAnglePointSigmaPolicy(ValidateParsedPoint(tupDouble.Item1, tupDouble.Item2, portName, out point, out sigmaPx, out error), useAnglePointSigmaPolicy, 0.05, ref sigmaPx);
 
             case Tuple<float, float> tupFloat:
-                return ValidateParsedPoint(tupFloat.Item1, tupFloat.Item2, portName, out point, out sigmaPx, out error);
+                return ApplyAnglePointSigmaPolicy(ValidateParsedPoint(tupFloat.Item1, tupFloat.Item2, portName, out point, out sigmaPx, out error), useAnglePointSigmaPolicy, 0.08, ref sigmaPx);
 
             case Tuple<int, int> tupInt:
                 point = new MeasureDistancePoint2D(tupInt.Item1, tupInt.Item2);
@@ -1540,21 +1540,24 @@ internal static class MeasureDistanceCore
                 return true;
 
             case JsonElement jsonElement:
-                return jsonElement.ValueKind switch
+            {
+                var parsed = jsonElement.ValueKind switch
                 {
                     JsonValueKind.Object => TryParsePointJsonObject(jsonElement, portName, out point, out sigmaPx, out error),
                     JsonValueKind.Array => TryParsePointJsonArray(jsonElement, portName, out point, out sigmaPx, out error),
                     JsonValueKind.String => TryParsePointString(jsonElement.GetString(), portName, out point, out sigmaPx, out error),
                     _ => Fail($"Input '{portName}' has an unsupported JSON point payload ({jsonElement.ValueKind}).", out error)
                 };
+                return ApplyAnglePointSigmaPolicy(parsed, useAnglePointSigmaPolicy, 0.05, ref sigmaPx);
+            }
 
             case string text:
-                return TryParsePointString(text, portName, out point, out sigmaPx, out error);
+                return ApplyAnglePointSigmaPolicy(TryParsePointString(text, portName, out point, out sigmaPx, out error), useAnglePointSigmaPolicy, 0.05, ref sigmaPx);
         }
 
         if (TryExtractNormalizedMap(raw!, portName, out var map, out var mapError))
         {
-            return TryParsePointMap(map, portName, out point, out sigmaPx, out error);
+            return ApplyAnglePointSigmaPolicy(TryParsePointMap(map, portName, out point, out sigmaPx, out error), useAnglePointSigmaPolicy, 0.05, ref sigmaPx);
         }
 
         if (!string.IsNullOrEmpty(mapError))
@@ -1596,11 +1599,21 @@ internal static class MeasureDistanceCore
             }
 
             point = new MeasureDistancePoint2D(sx, sy);
-            sigmaPx = EstimatePointSigma(point);
+            sigmaPx = useAnglePointSigmaPolicy ? 0.05 : EstimatePointSigma(point);
             return true;
         }
 
         return Fail($"Input '{portName}' is not a valid 2D point.", out error);
+    }
+
+    private static bool ApplyAnglePointSigmaPolicy(bool parsed, bool useAnglePointSigmaPolicy, double angleSigmaPx, ref double sigmaPx)
+    {
+        if (parsed && useAnglePointSigmaPolicy)
+        {
+            sigmaPx = angleSigmaPx;
+        }
+
+        return parsed;
     }
 
     public static bool TryParseLineStrict(
