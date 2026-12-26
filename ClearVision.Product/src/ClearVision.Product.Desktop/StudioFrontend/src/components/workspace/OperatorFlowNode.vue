@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-vue-next';
+import OperatorIcon from '@/components/ui/OperatorIcon.vue';
 import { buildPortTooltipModel } from '@/engine/core/canvas/portTypeCompatibility.mjs';
 import {
   STUDIO_CANVAS_OVERLAY_KEY,
@@ -24,7 +25,6 @@ import {
 import {
   buildNodeCompactSummary,
   getRefinedPortColor,
-  resolveNodeVisualPreset,
   type NodeRuntimeStatus,
 } from '@/lib/flowNodeVisuals';
 import {
@@ -47,10 +47,6 @@ const runtimeStatus = computed<NodeRuntimeStatus | null>(
 const connectedPorts = computed(() => overlay?.connectedPortIndex.value.get(props.id) ?? null);
 const isExpanded = computed(() => Boolean(overlay?.expandedNodeIds.value.has(props.id)));
 const activeConnection = computed(() => overlay?.activeConnection.value ?? null);
-
-const visual = computed(() =>
-  resolveNodeVisualPreset(props.data?.operatorType ?? '', props.data?.category)
-);
 
 const compactSummary = computed(() =>
   buildNodeCompactSummary(
@@ -286,19 +282,14 @@ const cardStateClass = computed(() => {
       class="flex items-center gap-2 px-2.5 py-2"
       :class="(portRows.length > 0 || canToggleExpand) && 'border-b border-border/70'"
     >
-      <span
-        class="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border"
-        :style="{
-          color: data.disabled ? 'var(--cv-fg-subtle)' : visual.accent,
-          backgroundColor: data.disabled ? 'var(--cv-surface-2)' : visual.softBg,
-          borderColor: data.disabled
-            ? 'var(--cv-border)'
-            : `color-mix(in srgb, ${visual.accent} 24%, transparent)`,
-        }"
-        aria-hidden="true"
-      >
-        <component :is="visual.icon" class="size-3.5 stroke-[1.9]" />
-      </span>
+      <OperatorIcon
+        :type="data.operatorType"
+        :category="data.category"
+        :icon-name="data.iconName"
+        size="lg"
+        badged
+        :monochrome="Boolean(data.disabled)"
+      />
 
       <div class="min-w-0 flex-1">
         <div

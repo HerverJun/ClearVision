@@ -22,6 +22,11 @@ import {
   Wrench,
 } from 'lucide-vue-next';
 import { resolvePortTypeName } from '@/engine/core/canvas/portTypeCompatibility.mjs';
+import {
+  resolveCategoryIconDef,
+  resolveOperatorIconDef,
+  type OperatorSvgIconDef,
+} from '@/lib/operatorIcons';
 import type { NodePreviewResult, OperatorParameter } from '@/types/studio';
 
 export interface NodeRuntimeStatus {
@@ -35,6 +40,7 @@ export interface NodeVisualPreset {
   accent: string;
   softBg: string;
   icon: Component;
+  svgIcon: OperatorSvgIconDef;
   groupLabel: string;
 }
 
@@ -42,6 +48,7 @@ const makeGroup = (token: string, icon: Component, groupLabel: string): NodeVisu
   accent: `var(--cv-op-${token})`,
   softBg: `color-mix(in srgb, var(--cv-op-${token}) 14%, transparent)`,
   icon,
+  svgIcon: resolveCategoryIconDef(groupLabel),
   groupLabel,
 });
 
@@ -68,29 +75,30 @@ const VISUAL_GROUPS = {
 
 export function resolveCategoryVisualPreset(category?: string | null): NodeVisualPreset {
   const cat = String(category || '').trim();
+  const svgIcon = resolveCategoryIconDef(cat);
 
-  if (/采集|输入/.test(cat)) return VISUAL_GROUPS.acquisition;
-  if (/AI|推理|深度学习/i.test(cat)) return VISUAL_GROUPS.ai;
-  if (/检测|缺陷|识别|特征/.test(cat)) return VISUAL_GROUPS.detect;
-  if (/定位|匹配/.test(cat)) return VISUAL_GROUPS.locate;
-  if (/测量|几何/.test(cat)) return VISUAL_GROUPS.measure;
-  if (/标定|坐标/.test(cat)) return VISUAL_GROUPS.calibration;
-  if (/区域|分割|形态/.test(cat)) return VISUAL_GROUPS.region;
-  if (/颜色/.test(cat)) return VISUAL_GROUPS.color;
-  if (/通信/.test(cat)) return VISUAL_GROUPS.comm;
-  if (/控制|逻辑/.test(cat)) return VISUAL_GROUPS.logic;
-  if (/变量/.test(cat)) return VISUAL_GROUPS.variable;
-  if (/输出|判定/.test(cat)) return VISUAL_GROUPS.judgment;
-  if (/脚本/.test(cat)) return VISUAL_GROUPS.script;
-  if (/存储|保存|数据/.test(cat)) return VISUAL_GROUPS.storage;
-  if (/频域/.test(cat)) return VISUAL_GROUPS.frequency;
-  if (/3D|点云/i.test(cat)) return VISUAL_GROUPS.cloud3d;
-  if (/预处理|图像|纹理/.test(cat)) return VISUAL_GROUPS.preprocess;
+  if (/采集|输入/.test(cat)) return { ...VISUAL_GROUPS.acquisition, svgIcon };
+  if (/AI|推理|深度学习/i.test(cat)) return { ...VISUAL_GROUPS.ai, svgIcon };
+  if (/检测|缺陷|识别|特征/.test(cat)) return { ...VISUAL_GROUPS.detect, svgIcon };
+  if (/定位|匹配/.test(cat)) return { ...VISUAL_GROUPS.locate, svgIcon };
+  if (/测量|几何/.test(cat)) return { ...VISUAL_GROUPS.measure, svgIcon };
+  if (/标定|坐标/.test(cat)) return { ...VISUAL_GROUPS.calibration, svgIcon };
+  if (/区域|分割|形态/.test(cat)) return { ...VISUAL_GROUPS.region, svgIcon };
+  if (/颜色/.test(cat)) return { ...VISUAL_GROUPS.color, svgIcon };
+  if (/通信/.test(cat)) return { ...VISUAL_GROUPS.comm, svgIcon };
+  if (/控制|逻辑/.test(cat)) return { ...VISUAL_GROUPS.logic, svgIcon };
+  if (/变量/.test(cat)) return { ...VISUAL_GROUPS.variable, svgIcon };
+  if (/输出|判定/.test(cat)) return { ...VISUAL_GROUPS.judgment, svgIcon };
+  if (/脚本/.test(cat)) return { ...VISUAL_GROUPS.script, svgIcon };
+  if (/存储|保存|数据/.test(cat)) return { ...VISUAL_GROUPS.storage, svgIcon };
+  if (/频域/.test(cat)) return { ...VISUAL_GROUPS.frequency, svgIcon };
+  if (/3D|点云/i.test(cat)) return { ...VISUAL_GROUPS.cloud3d, svgIcon };
+  if (/预处理|图像|纹理/.test(cat)) return { ...VISUAL_GROUPS.preprocess, svgIcon };
 
-  return { ...VISUAL_GROUPS.generic, icon: Cpu };
+  return { ...VISUAL_GROUPS.generic, icon: Cpu, svgIcon };
 }
 
-export function resolveNodeVisualPreset(
+function resolveNodeGroupVisualPreset(
   operatorType: string,
   category?: string | null
 ): NodeVisualPreset {
@@ -126,6 +134,17 @@ export function resolveNodeVisualPreset(
   }
 
   return resolveCategoryVisualPreset(cat);
+}
+
+export function resolveNodeVisualPreset(
+  operatorType: string,
+  category?: string | null
+): NodeVisualPreset {
+  const base = resolveNodeGroupVisualPreset(operatorType, category);
+  return {
+    ...base,
+    svgIcon: resolveOperatorIconDef(operatorType, category),
+  };
 }
 
 /**
