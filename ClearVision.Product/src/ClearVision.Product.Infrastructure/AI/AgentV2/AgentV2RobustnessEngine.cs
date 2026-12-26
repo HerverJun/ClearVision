@@ -92,10 +92,18 @@ public sealed class AgentV2RobustnessEngine
 
     private static readonly HashSet<string> NonMeasurementNumericKeys = new(StringComparer.OrdinalIgnoreCase)
     {
-        "ExecutionTimeMs", "ElapsedMs", "TotalMs", "AverageMs",
+        "ExecutionTimeMs", "ElapsedMs", "TotalMs", "AverageMs", "ProcessingTimeMs",
         "CycleCount", "MaxCycles", "RemainingCycles",
         "Version", "Index", "StatusCode", "BytesReceived", "TriggerCount",
-        "InputCount", "SuppressedCount", "SampleCount", "NumericCount"
+        "InputCount", "SuppressedCount", "SampleCount", "NumericCount",
+        // 质量/残差/不确定度诊断辅助项（扰动下理应变化，不应与业务尺寸主指标混算相对漂移）
+        "FitResidual", "ResidualMean", "ResidualRmse", "ResidualMax",
+        "UncertaintyPx", "UncertaintyDeg", "UncertaintyRad", "MeasurementUncertainty",
+        "Confidence", "AmbiguityCount", "AmbiguityRate",
+        "ProfileSampleCount", "SamplePitchPx", "OutlierCount", "RefineIterations",
+        "RobustScale", "SigmaAngleDegrees", "SigmaOffsetPx",
+        "DeltaEStdDev", "DeltaEStdError", "DeltaESampleCount",
+        "HueCircularStdDeg", "HueStdErrorDeg"
     };
 
     private static readonly string[] MetricKeys =

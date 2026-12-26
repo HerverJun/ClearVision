@@ -432,7 +432,7 @@ internal static class ColorMeasurementCore
         var dL = dLp / (kL * sL);
         var dC = dCp / (kC * sC);
         var dH = dHp / (kH * sH);
-        return Math.Sqrt((dL * dL) + (dC * dC) + (dH * dH) + (rT * dC * dH));
+        return Math.Sqrt(Math.Max(0.0, (dL * dL) + (dC * dC) + (dH * dH) + (rT * dC * dH)));
     }
 
     public static bool TryReadStrictIntParam(Operator @operator, string name, int defaultValue, out int value)

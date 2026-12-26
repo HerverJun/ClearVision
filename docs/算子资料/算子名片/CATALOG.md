@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 01:14:04 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 分类统计 / Category Summary
@@ -140,7 +140,7 @@
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.AngleMeasurement` | 角度测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 6 | 6 | 7 | `1.1.0` | 二维三点/双线矢量夹角测量、不确定度传播与安全视口裁剪叠加 | [AngleMeasurement](./AngleMeasurement.md) |
-| `OperatorType.ArcCaliper` | 圆弧卡尺 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 7 | 2 | 5 | `1.1.0` | 径向条带剖面圆弧边缘亚像素扫描 | [ArcCaliper](./ArcCaliper.md) |
+| `OperatorType.ArcCaliper` | 圆弧卡尺 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 7 | 2 | 11 | `1.1.0` | 径向条带剖面圆弧边缘亚像素扫描 | [ArcCaliper](./ArcCaliper.md) |
 | `OperatorType.CaliperTool` | 卡尺工具 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 2 | 10 | 17 | `1.3.0` | 一维条带鲁棒投影与物理空间 Steger 高斯导数卡尺测量 | [CaliperTool](./CaliperTool.md) |
 | `OperatorType.CircleMeasurement` | 圆测量 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 1 | 14 | 26 | `1.3.0` | 多模式圆形检测与径向卡尺鲁棒几何圆计量 | [CircleMeasurement](./CircleMeasurement.md) |
 | `OperatorType.ColorMeasurement` | 颜色测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 8 | 9 | `2.1.0` | ROI 感知均匀 CIE Lab 色差计量与 HSV 圆周方向统计 | [ColorMeasurement](./ColorMeasurement.md) |

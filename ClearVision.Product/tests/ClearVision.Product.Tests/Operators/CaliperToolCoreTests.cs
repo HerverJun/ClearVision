@@ -756,4 +756,85 @@ public sealed class CaliperToolCoreTests
 
         return op;
     }
+
+    [Fact]
+    public void LegacySubpixelRefinement_OnMonotonicRampInflection_ShouldNotDivergeOrBiasHalfStep()
+    {
+        // 构造对称于索引 10.0 的单调斜坡（拐点处 g0 ≈ g1），旧公式 denom = g0 - g1 -> 0 会将坐标炸飞至 0 或 N-1
+        var profile = new double[21];
+        for (var i = 0; i < profile.Length; i++)
+        {
+            profile[i] = i < 9 ? 20.0 : (i == 9 ? 50.0 : (i == 10 ? 110.0 : (i == 11 ? 170.0 : 200.0)));
+        }
+
+        var op = CreateOperator(new Dictionary<string, object?>
+        {
+            ["MeasureMode"] = "single_edge",
+            ["SubpixelAccuracy"] = true,
+            ["SubPixelMode"] = "gradient_centroid",
+            ["EdgeThreshold"] = 20.0,
+            ["Polarity"] = "DarkToLight",
+            ["EdgeSelect"] = "Strongest"
+        });
+        CaliperToolCore.TryResolveParameters(op, out var settings, out var paramErr).Should().BeTrue(paramErr);
+        var scanLine = new CaliperToolScanLine(
+            StartX: 0.0, StartY: 10.0, EndX: 20.0, EndY: 10.0,
+            Length: 20.0, SampleCount: 21, SamplePitchPx: 1.0,
+            UseBoundedProjection: false, EffectivePerpendicularSpan: 1.0, LegacyAveragingThickness: 1.0);
+
+        CaliperToolCore.TryEvaluateProfileMeasurement(profile, in settings, in scanLine, out var outcome, out var evalErr)
+            .Should().BeTrue(evalErr);
+        outcome.MeetsExpectedCount.Should().BeTrue();
+        outcome.PrimaryEdgePosition.Should().BeApproximately(10.0, 0.25);
+
+        // 触发回退分支（EdgeThreshold 较高使窗口质心不满足）时仍不得发散至边界 0 或 20
+        var fallbackProfile = new double[] { 0, 0, 0, 0, 0, 49.9, 100, 100, 100, 100, 100 };
+        var fallbackOp = CreateOperator(new Dictionary<string, object?>
+        {
+            ["MeasureMode"] = "single_edge",
+            ["SubpixelAccuracy"] = true,
+            ["SubPixelMode"] = "gradient_centroid",
+            ["EdgeThreshold"] = 60.0,
+            ["Polarity"] = "DarkToLight",
+            ["EdgeSelect"] = "Strongest"
+        });
+        CaliperToolCore.TryResolveParameters(fallbackOp, out var fbSettings, out _).Should().BeTrue();
+        var fbScan = scanLine with { EndX = 10.0, Length = 10.0, SampleCount = 11 };
+        CaliperToolCore.TryEvaluateProfileMeasurement(fallbackProfile, in fbSettings, in fbScan, out var fbOutcome, out _)
+            .Should().BeTrue();
+        if (fbOutcome.MeetsExpectedCount)
+        {
+            fbOutcome.PrimaryEdgePosition.Should().BeInRange(4.0, 6.0);
+        }
+    }
+
+    [Fact]
+    public void CaliperMeasurementEngine_ShouldRejectNaNEdgesAndDetectAmbiguityUnderHighOversampling()
+    {
+        // 1. 含 NaN 的剖面不得因 NaN 绕过比较产生 NaN 毒边缘
+        var nanProfile = new double[40];
+        for (var i = 0; i < nanProfile.Length; i++) nanProfile[i] = i < 20 ? 20.0 : 220.0;
+        nanProfile[20] = double.NaN;
+        var nanEdges = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(
+            nanProfile,
+            new CaliperGaussianDerivativeOptions(EdgeThreshold: 15.0, Polarity: "Both", SigmaPx: 1.2, SamplePitchPx: 1.0));
+        nanEdges.Should().NotContain(e => !double.IsFinite(e.SamplePosition) || !double.IsFinite(e.Strength));
+
+        // 2. 高过采样（sigmaSamples = 24）下双同极性邻近阶跃必须仍检出次峰歧义 Ambiguous = true
+        const double pitch = 0.05; // 20x oversampling -> sigmaSamples = 1.2 / 0.05 = 24
+        var hiProfile = new double[401];
+        for (var i = 0; i < hiProfile.Length; i++)
+        {
+            var x = i * pitch; // 0..20 px
+            var step1 = 0.5 * (1.0 + Math.Tanh((x - 8.0) / 0.4));
+            var step2 = 0.5 * (1.0 + Math.Tanh((x - 11.5) / 0.4));
+            hiProfile[i] = 20.0 + (100.0 * step1) + (90.0 * step2);
+        }
+
+        var hiEdges = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(
+            hiProfile,
+            new CaliperGaussianDerivativeOptions(EdgeThreshold: 20.0, Polarity: "DarkToLight", SigmaPx: 1.2, SamplePitchPx: pitch));
+        hiEdges.Should().NotBeEmpty();
+        hiEdges.Should().Contain(e => e.Ambiguous);
+    }
 }

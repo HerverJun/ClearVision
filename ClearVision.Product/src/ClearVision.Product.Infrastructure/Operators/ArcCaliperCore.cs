@@ -30,8 +30,49 @@ internal static class ArcCaliperCore
     public const string DefaultTransition = "all";
     private const double AngleEpsilon = 1e-6;
 
-    public static ValidationResult ValidateParameters(Operator @operator) =>
-        TryResolveParameters(@operator, out _, out var error) ? ValidationResult.Valid() : ValidationResult.Invalid(error);
+    public static ValidationResult ValidateParameters(Operator @operator)
+    {
+        if (!TryResolveParameters(@operator, out _, out var error))
+            return ValidationResult.Invalid(error);
+
+        if (!TryValidateOptionalGeometryParameters(@operator, out var geomError))
+            return ValidationResult.Invalid(geomError);
+
+        return ValidationResult.Valid();
+    }
+
+    private static bool TryValidateOptionalGeometryParameters(Operator @operator, out string error)
+    {
+        error = string.Empty;
+        var rawCx = FindRawParameter(@operator, "CenterX");
+        if (rawCx is not (null or JsonElement { ValueKind: JsonValueKind.Null }) && !TryParseStrictInt(rawCx, out _))
+            return Fail("CenterX must be a finite integer.", out error);
+
+        var rawCy = FindRawParameter(@operator, "CenterY");
+        if (rawCy is not (null or JsonElement { ValueKind: JsonValueKind.Null }) && !TryParseStrictInt(rawCy, out _))
+            return Fail("CenterY must be a finite integer.", out error);
+
+        var rawRad = FindRawParameter(@operator, "Radius");
+        if (rawRad is not (null or JsonElement { ValueKind: JsonValueKind.Null }))
+        {
+            if (!TryParseStrictInt(rawRad, out var paramRadius) || paramRadius < 0)
+                return Fail("Radius must be a non-negative integer (0 for auto fallback).", out error);
+        }
+
+        if (!TryReadDouble(FindRawParameter(@operator, "StartAngle"), DefaultStartAngle, out var startAngle) ||
+            !TryReadDouble(FindRawParameter(@operator, "EndAngle"), DefaultEndAngle, out var endAngle))
+            return Fail("StartAngle and EndAngle must be finite.", out error);
+
+        var arcSpan = ComputePositiveArcSpanDegrees(startAngle, endAngle);
+        if (!double.IsFinite(arcSpan) || arcSpan <= AngleEpsilon)
+            return Fail("Arc span must be a finite angle greater than zero.", out error);
+
+        if (!TryReadString(FindRawParameter(@operator, "Transition"), DefaultTransition, out var rawTransition) ||
+            !TryParseTransitionPolarity(rawTransition, out _))
+            return Fail("Transition must be 'all' ('both'), 'positive' ('darktolight'), or 'negative' ('lighttodark').", out error);
+
+        return true;
+    }
 
     public static bool TryResolveParameters(Operator @operator, out ArcCaliperScanParameters parameters, out string error)
     {
@@ -66,21 +107,63 @@ internal static class ArcCaliperCore
 
     public static bool TryResolveInputs(
         Dictionary<string, object>? inputs, int imageWidth, int imageHeight,
+        out ArcCaliperScanInputs resolved, out string error) =>
+        TryResolveInputs(@operator: null, inputs, imageWidth, imageHeight, out resolved, out error);
+
+    public static bool TryResolveInputs(
+        Operator? @operator, Dictionary<string, object>? inputs, int imageWidth, int imageHeight,
         out ArcCaliperScanInputs resolved, out string error)
     {
         resolved = default;
 
-        if (!TryReadInt(FindRawInput(inputs, "CenterX"), imageWidth / 2, out var cx))
+        var rawRadiusPort = FindRawInput(inputs, "Radius");
+        var hasRadiusPort = rawRadiusPort is not (null or JsonElement { ValueKind: JsonValueKind.Null });
+        var rawRadiusParam = @operator != null ? FindRawParameter(@operator, "Radius") : null;
+        var paramRadius = 0;
+        if (rawRadiusParam is not (null or JsonElement { ValueKind: JsonValueKind.Null }))
+        {
+            if (!TryParseStrictInt(rawRadiusParam, out paramRadius) || paramRadius < 0)
+                return Fail("Radius must be a non-negative integer (0 for auto fallback).", out error);
+        }
+
+        var useGeometryParams = !hasRadiusPort && paramRadius > 0;
+
+        var rawCx = FindRawInput(inputs, "CenterX");
+        var effectiveCxRaw = rawCx is not (null or JsonElement { ValueKind: JsonValueKind.Null })
+            ? rawCx
+            : (useGeometryParams && @operator != null ? FindRawParameter(@operator, "CenterX") : null);
+        if (!TryReadInt(effectiveCxRaw, imageWidth / 2, out var cx))
             return Fail("CenterX must be a finite integer.", out error);
-        if (!TryReadInt(FindRawInput(inputs, "CenterY"), imageHeight / 2, out var cy))
+
+        var rawCy = FindRawInput(inputs, "CenterY");
+        var effectiveCyRaw = rawCy is not (null or JsonElement { ValueKind: JsonValueKind.Null })
+            ? rawCy
+            : (useGeometryParams && @operator != null ? FindRawParameter(@operator, "CenterY") : null);
+        if (!TryReadInt(effectiveCyRaw, imageHeight / 2, out var cy))
             return Fail("CenterY must be a finite integer.", out error);
-        if (!TryReadInt(FindRawInput(inputs, "Radius"), Math.Min(imageWidth, imageHeight) / 4, out var radius))
-            return Fail("Radius must be a finite integer greater than zero.", out error);
+
+        int radius;
+        if (hasRadiusPort)
+        {
+            if (!TryReadInt(rawRadiusPort, Math.Min(imageWidth, imageHeight) / 4, out radius))
+                return Fail("Radius must be a finite integer greater than zero.", out error);
+        }
+        else if (paramRadius > 0)
+        {
+            radius = paramRadius;
+        }
+        else
+        {
+            radius = Math.Min(imageWidth, imageHeight) / 4;
+        }
+
         if (radius <= 0)
             return Fail("Radius must be greater than zero.", out error);
 
-        if (!TryReadDouble(FindRawInput(inputs, "StartAngle"), DefaultStartAngle, out var startAngle) ||
-            !TryReadDouble(FindRawInput(inputs, "EndAngle"), DefaultEndAngle, out var endAngle))
+        var rawStart = FindRawInput(inputs, "StartAngle") ?? (@operator != null ? FindRawParameter(@operator, "StartAngle") : null);
+        var rawEnd = FindRawInput(inputs, "EndAngle") ?? (@operator != null ? FindRawParameter(@operator, "EndAngle") : null);
+        if (!TryReadDouble(rawStart, DefaultStartAngle, out var startAngle) ||
+            !TryReadDouble(rawEnd, DefaultEndAngle, out var endAngle))
             return Fail("StartAngle and EndAngle must be finite.", out error);
 
         var normalizedStartAngle = NormalizeAngleDegrees(startAngle);
@@ -88,7 +171,8 @@ internal static class ArcCaliperCore
         if (!double.IsFinite(normalizedStartAngle) || !double.IsFinite(arcSpan) || arcSpan <= AngleEpsilon)
             return Fail("Arc span must be a finite angle greater than zero.", out error);
 
-        if (!TryReadString(FindRawInput(inputs, "Transition"), DefaultTransition, out var rawTransition) ||
+        var rawTrans = FindRawInput(inputs, "Transition") ?? (@operator != null ? FindRawParameter(@operator, "Transition") : null);
+        if (!TryReadString(rawTrans, DefaultTransition, out var rawTransition) ||
             !TryParseTransitionPolarity(rawTransition, out var polarity))
             return Fail("Transition must be 'all' ('both'), 'positive' ('darktolight'), or 'negative' ('lighttodark').", out error);
 
