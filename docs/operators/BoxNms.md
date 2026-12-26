@@ -108,7 +108,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`4AF8DFDA4114475FDEB4352C746C9ABDE2102286631D03F91E0F3AE03E5086E9`
+- 组合指纹 (Generation Fingerprint)：`9FCF65F45D015D943E8F955A49C829E8AE93DC1FB0E55E2E17B6716EB69C283D`
 - `type:ClearVision.Product.Infrastructure.Operators.BoxNmsCore`
 - `type:ClearVision.Product.Infrastructure.Operators.BoxNmsImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
@@ -148,4 +148,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

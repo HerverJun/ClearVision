@@ -147,7 +147,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A975B64DC861255C4E089F4EC9DF4D3220912242F5C534E5F4D33B9078726831`
+- 组合指纹 (Generation Fingerprint)：`9E9C19586960DA0381D90E98B72F46ADEAF996EC640995FD47C08FA779984DDE`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.HomographyVerificationHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
@@ -200,4 +200,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

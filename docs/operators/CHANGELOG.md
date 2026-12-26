@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 04:30:53 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -171,6 +171,7 @@
 ### OperatorType.AdaptiveThreshold / 自适应阈值
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `ECE2BF1DEAC1` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `20D61DAB132B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `4A3A4B56A33B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-19T15:36:16.8825719+08:00` | `35E04EDC622E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -192,6 +193,7 @@
 ### OperatorType.AffineTransform / 仿射变换
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `7CCFF501DB82` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `3044B1405F66` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `F8D86CAEA4E7` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-16T16:44:03.2240360+00:00` | `E333B4B638E2` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -236,6 +238,7 @@
 ### OperatorType.AkazeFeatureMatch / AKAZE特征匹配
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `66E7227096EF` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `3EF912245791` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `6B7CED507ED8` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-19T10:54:56.9851707+00:00` | `EE788A7D2435` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -262,6 +265,7 @@
 ### OperatorType.AngleMeasurement / 角度测量
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `DC5EBB5F303B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `AAEA98BCE0FE` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-16T16:44:03.2240360+00:00` | `5BBB00F248ED` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `3AC5D143418F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -284,6 +288,7 @@
 ### OperatorType.AnomalyDetection / 异常检测
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.4.0` | `2026-12-27T03:25:56.9153885+08:00` | `6E76950C5D8A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-26T11:12:04.8943437+08:00` | `C247C4C76127` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-26T10:31:00.6718454+08:00` | `9782ED506864` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-24T14:37:37.3729521+08:00` | `0129155C97C9` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -361,6 +366,7 @@
 ### OperatorType.BilateralFilter / 双边滤波
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `FFDF48E1F564` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-26T17:24:34.4431692+08:00` | `30AED2E4F092` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T14:37:37.3729521+08:00` | `DA0A8777E324` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `A8534ADF84A3` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -382,6 +388,7 @@
 ### OperatorType.BinaryImageToRegion / 二值图转区域
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `A37079FC554B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T13:27:50.3636459+08:00` | `3D7F90F75D45` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `79A2CA238B3D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-20T12:04:54.0299232+00:00` | `50901A73F437` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -394,6 +401,7 @@
 ### OperatorType.BlobAnalysis / Blob分析
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.4.0` | `2026-12-27T03:25:56.9153885+08:00` | `F7B83EBEF972` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-26T17:24:34.4431692+08:00` | `435CCC21921D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-24T13:27:50.3636459+08:00` | `503800D01D9F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-23T15:17:34.7413648+08:00` | `897128F8F175` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -451,6 +459,7 @@
 ### OperatorType.BoxFilter / 候选框筛选
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `83D65B419715` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `003F87D723A1` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `11462A609494` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `AD7BDD2BC147` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -474,6 +483,7 @@
 ### OperatorType.BoxNms / 候选框抑制
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `9FCF65F45D01` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `4AF8DFDA4114` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `9A4253B4D497` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `2A162EF63FA7` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -515,6 +525,7 @@
 ### OperatorType.CaliperTool / 卡尺工具
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.3.0` | `2026-12-27T03:25:56.9153885+08:00` | `85949B00216A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-26T17:24:34.4431692+08:00` | `A2E20602A94E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-24T15:50:35.0553834+08:00` | `26653D0864EA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-24T13:27:50.3636459+08:00` | `78EE644FF204` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -554,6 +565,7 @@
 ### OperatorType.CameraCalibration / 相机标定
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.3.0` | `2026-12-27T03:25:56.9153885+08:00` | `3A7DBB63BFD7` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-24T13:27:50.3636459+08:00` | `78DB8ADB8FE9` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-23T15:17:34.7413648+08:00` | `6D4756B09FF1` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-22T18:05:31.7475100+08:00` | `1DF033746CA3` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -581,6 +593,7 @@
 ### OperatorType.CircleMeasurement / 圆测量
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.3.0` | `2026-12-27T03:25:56.9153885+08:00` | `0574ABF95C0E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-26T17:24:34.4431692+08:00` | `C970297367EA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-24T15:50:35.0553834+08:00` | `30829A9CD64C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-24T13:27:50.3636459+08:00` | `E684390CBBD6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -615,6 +628,7 @@
 ### OperatorType.ClaheEnhancement / CLAHE增强
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `4F1AC48DA2CA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `B1D537660B62` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T15:50:35.0553834+08:00` | `9FB8866585A9` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `90802615A484` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -638,6 +652,7 @@
 ### OperatorType.CodeRecognition / 条码识别
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `2EC76707AEBB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `FFE0E6D7C217` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T14:37:37.3729521+08:00` | `752364727057` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `22EAC35EC46E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -662,12 +677,14 @@
 ### OperatorType.ColorAnomaly / 颜色分布异常检测
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `8A2D07202A53` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T11:12:04.8943437+08:00` | `05DB8E4BAB13` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T10:31:00.6718454+08:00` | `B46D9C631E01` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 
 ### OperatorType.ColorConversion / 颜色空间转换
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `21D9BB1853C6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `2558E46C45D9` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `435276A2C3C4` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `A03F085B7F1C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -687,6 +704,7 @@
 ### OperatorType.ColorDetection / 颜色分析
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `46E7FB9BDFC9` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `2.1.0` | `2026-12-16T16:44:03.2240360+00:00` | `F0A68EA3EFC6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `2.0.1` | `2026-12-16T07:50:08.3274492+00:00` | `BCD51E1113BB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `2.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `56CBB45486B2` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -714,6 +732,7 @@
 ### OperatorType.ColorMeasurement / 颜色测量
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `89CC70AB05EE` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `2.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `7821D10FBB94` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `2.1.0` | `2026-12-16T16:44:03.2240360+00:00` | `470B93AC9B84` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `2.1.0` | `2026-12-16T07:50:08.3274492+00:00` | `98ECDBD5A960` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -850,6 +869,7 @@
 ### OperatorType.CoordinateTransform / 像素到物理坐标（单点）
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `A8ADF633F2AA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-18T05:17:17.6772682+00:00` | `493BEF5D71BA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `73D040524177` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-07-15T11:26:25.6098568+08:00` | `A42A7A6B0B58` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -868,6 +888,7 @@
 ### OperatorType.CopyMakeBorder / 边界填充
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `5891ED242058` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `DD3AD4044947` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `4609FFB8B19D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `CFF6E01315CE` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -945,6 +966,7 @@
 ### OperatorType.DeepLearning / 深度学习
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `F1D8D32247CB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-26T17:24:34.4431692+08:00` | `B543E862D8F1` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T13:27:50.3636459+08:00` | `CB24C9F1EF8B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `8388B171583D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1073,6 +1095,7 @@
 ### OperatorType.EdgeDetection / 边缘检测
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `ACEEF6363B1E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `AB1A3E714CD2` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `0B4936F4F043` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `552950D447DE` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1179,6 +1202,7 @@
 ### OperatorType.Filtering / 滤波
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.3.0` | `2026-12-27T03:25:56.9153885+08:00` | `4777B4BAA9C5` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-26T17:24:34.4431692+08:00` | `F93FA7DE8241` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-24T14:37:37.3729521+08:00` | `1D3E5FEFAAB8` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-23T15:17:34.7413648+08:00` | `43D9FF275610` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1207,6 +1231,7 @@
 ### OperatorType.FisheyeCalibration / 鱼眼标定
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.3.0` | `2026-12-27T03:25:56.9153885+08:00` | `642981AA239A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-24T13:27:50.3636459+08:00` | `EF78F571AE4B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-23T15:17:34.7413648+08:00` | `908569E36C5B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-22T18:05:31.7475100+08:00` | `F2A5788131EB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1230,6 +1255,7 @@
 ### OperatorType.FisheyeUndistort / 鱼眼去畸变
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `161DA558F646` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T13:27:50.3636459+08:00` | `2449FA86E771` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `375941285264` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-21T13:33:33.6947635+00:00` | `FB2B9AA44C9B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1275,6 +1301,7 @@
 ### OperatorType.FrameAveraging / 帧平均
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-27T03:25:56.9153885+08:00` | `B39BCDA2A41A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-26T17:24:34.4431692+08:00` | `DC11F171FBD8` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-24T13:27:50.3636459+08:00` | `66F3874A5C58` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-24T12:42:18.7179714+08:00` | `FF882475A80D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1305,6 +1332,7 @@
 ### OperatorType.FrameChangeTrigger / 帧变化触发
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-27T03:25:56.9153885+08:00` | `560FC8BCF584` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-24T13:27:50.3636459+08:00` | `E140CBC4D51F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-24T12:42:18.7179714+08:00` | `19A50788EC85` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-23T15:17:34.7413648+08:00` | `52FBCABF6A20` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1340,6 +1368,7 @@
 ### OperatorType.GapMeasurement / 间隙测量
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `93619F9E3E5E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-26T17:24:34.4431692+08:00` | `EA0059C16B36` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T15:50:35.0553834+08:00` | `FDA37672DAA3` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T13:27:50.3636459+08:00` | `0F9D4CDA262B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1387,6 +1416,7 @@
 ### OperatorType.GeometricFitting / 几何拟合
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.3.0` | `2026-12-27T03:25:56.9153885+08:00` | `EBEF4D02CEB4` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-26T17:24:34.4431692+08:00` | `0D65A2DFC477` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-24T13:27:50.3636459+08:00` | `C3DD3ECF4755` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-23T15:17:34.7413648+08:00` | `DEA9A242BBB4` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1420,6 +1450,7 @@
 ### OperatorType.GeometricTolerance / 二维几何公差判定
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `8345354C9D32` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `8D136A22F064` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `1B87721C3BAB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-19T15:36:16.8825719+08:00` | `7BB659330BB6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1451,6 +1482,7 @@
 ### OperatorType.GlcmTexture / GLCM纹理特征
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `89C8F8B14F28` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `4DB86343E9F5` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `4814CA07A13B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-19T15:36:16.8825719+08:00` | `D3249C312A26` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1475,6 +1507,7 @@
 ### OperatorType.GradientShapeMatch / 梯度形状匹配
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.3.0` | `2026-12-27T03:25:56.9153885+08:00` | `922F7158778F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-26T17:24:34.4431692+08:00` | `864FA45F8178` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-24T13:27:50.3636459+08:00` | `41AA81A8F665` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-23T15:17:34.7413648+08:00` | `A39DFDFAFF5C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1543,6 +1576,8 @@
 ### OperatorType.HistogramAnalysis / 直方图分析
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T04:30:53.3306787+08:00` | `89D11F69C130` | `operator-runtime-metadata-v2:image-contract-v2.1` |
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `E073D5713AB0` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T13:27:50.3636459+08:00` | `4D16692A0333` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `47FDCA3B07E8` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-19T15:36:16.8825719+08:00` | `F88150BC0FF9` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1571,6 +1606,7 @@
 ### OperatorType.HistogramEqualization / 直方图均衡化
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `10CCD9D7128A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `DAD45AEC0D58` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `9E454D1A5D02` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-19T15:36:16.8825719+08:00` | `881371B0C932` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1616,6 +1652,7 @@
 ### OperatorType.ImageAcquisition / 图像采集
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `CE5495B447DC` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `280DB09B9DD6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-25T15:18:24.7881571+08:00` | `F76A5D7811C6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `F94DE9C4B2A5` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1652,6 +1689,7 @@
 ### OperatorType.ImageAdd / 图像加法
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `5F148CAEF049` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `E811DBC8DB7C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `949E02B2ED36` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `4687BBA7CEE6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1671,6 +1709,7 @@
 ### OperatorType.ImageBlend / 图像融合
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `0E2C636F71FF` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `4B51E899E072` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `724A5AD6EF21` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `9CA10F2E6A91` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1687,6 +1726,7 @@
 ### OperatorType.ImageCompose / 图像组合
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `0477CC5877F4` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `3641E108675D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `CFFB571268A1` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `ADEB24D4583B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1712,6 +1752,7 @@
 ### OperatorType.ImageCrop / 图像裁剪
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `493EBE460D66` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `FB4AC8E32792` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `94B0AE11B3C2` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `E7710EBA1966` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1728,6 +1769,7 @@
 ### OperatorType.ImageDiff / 图像差异率分析
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `916D23EBC1AE` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `C9635E9115B4` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `2CC2A9A66DA8` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `466C2710F36B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1747,6 +1789,7 @@
 ### OperatorType.ImageNormalize / 图像归一化
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.3` | `2026-12-27T03:25:56.9153885+08:00` | `B60C541FC078` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.3` | `2026-12-26T17:24:34.4431692+08:00` | `2765B5EF9C1B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.3` | `2026-12-24T13:27:50.3636459+08:00` | `D7F34689F72C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.3` | `2026-12-23T15:17:34.7413648+08:00` | `D90BF83AD66D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1775,6 +1818,7 @@
 ### OperatorType.ImageResize / 图像缩放
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `E6E7504F7794` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `7DCBC5ADFA9A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `EF1B1F9472BC` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `CBEB7FD7B17E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1792,6 +1836,7 @@
 ### OperatorType.ImageRotate / 图像旋转
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `12D7DB2DB976` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `E31C8CD9A766` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `EED9F991DD37` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `272207C39569` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1808,6 +1853,7 @@
 ### OperatorType.ImageSave / 图像保存
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `AD471CCDEFE0` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `0091A1F10F0C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `7D5DDD85A27C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `E8FAEEE5EC60` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1834,6 +1880,7 @@
 ### OperatorType.ImageStitching / 图像拼接
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `0F1422FBC626` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `68AD12193601` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T15:50:35.0553834+08:00` | `F14C35147075` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T14:37:37.3729521+08:00` | `4F182D877D58` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1861,6 +1908,7 @@
 ### OperatorType.ImageSubtract / 图像减法
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `7DF096175320` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `429011DF08CC` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `6A9C5249AF35` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `CF846147BAB1` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1883,6 +1931,7 @@
 ### OperatorType.ImageTiling / 图像切片
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `9A5364634C6F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `B57B257643DB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `E391DA3AA220` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `F286BA05311E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1941,6 +1990,7 @@
 ### OperatorType.LaplacianSharpen / 拉普拉斯锐化
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.3` | `2026-12-27T03:25:56.9153885+08:00` | `C5D4E2B3002E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.3` | `2026-12-26T17:24:34.4431692+08:00` | `58C47FB6A0F3` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.3` | `2026-12-24T13:27:50.3636459+08:00` | `44DEF1DFF633` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.3` | `2026-12-23T15:17:34.7413648+08:00` | `CD5D1601C9A9` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1962,6 +2012,7 @@
 ### OperatorType.LawsTextureFilter / Laws纹理滤波
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `453F991AE118` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `EBBB6189570E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `E5F6A6F4E222` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-19T15:36:16.8825719+08:00` | `4DAC704C3BEA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2003,6 +2054,7 @@
 ### OperatorType.LineMeasurement / 直线测量
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.4.0` | `2026-12-27T03:25:56.9153885+08:00` | `31855ACA456E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-24T15:50:35.0553834+08:00` | `0E607182AC87` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-24T13:27:50.3636459+08:00` | `FD608A2F314A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-23T15:17:34.7413648+08:00` | `221851E64957` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2034,6 +2086,7 @@
 ### OperatorType.LocalDeformableMatching / 局部可变形匹配
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `549CC2BA13E9` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-26T12:56:35.1982015+08:00` | `1482BE6C54B6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T14:37:37.3729521+08:00` | `3292114B8DC3` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T13:27:50.3636459+08:00` | `C205BACEB145` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2098,6 +2151,7 @@
 ### OperatorType.MeanFilter / 均值滤波
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `42B3CCAD8D1F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-26T17:24:34.4431692+08:00` | `FEE25D774FF5` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T14:37:37.3729521+08:00` | `02188683CF17` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `D497E03BCA14` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2123,6 +2177,7 @@
 ### OperatorType.Measurement / 测量
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `C8304E1E263B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `511A02791D85` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `792B0E06CE89` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-19T15:36:16.8825719+08:00` | `3CDF9A98D1A5` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2148,6 +2203,7 @@
 ### OperatorType.MedianBlur / 中值滤波
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `91F71E78A06B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-26T17:24:34.4431692+08:00` | `0538D1DFE669` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T14:37:37.3729521+08:00` | `0AB182A39266` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `142BD488F535` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2168,6 +2224,7 @@
 ### OperatorType.MinEnclosingGeometry / 最小外接几何体
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `FD67CE24E9B0` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T15:50:35.0553834+08:00` | `D9B1CA17B627` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T13:27:50.3636459+08:00` | `86712568F269` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `17677C8D0754` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2249,6 +2306,7 @@
 ### OperatorType.MorphologicalOperation / 形态学操作
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `406AD71096C4` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `87D67FBFECEC` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `1D461CA68396` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `67303D1993E7` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2291,6 +2349,7 @@
 ### OperatorType.NPointCalibration / N点标定
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `27BDEC6B0786` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-16T16:44:03.2240360+00:00` | `894831F1A596` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-13T23:28:29.4768758+08:00` | `ED48A5A5A1DB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-13T23:24:13.0645499+08:00` | `1BE1A30DA3FA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2318,6 +2377,7 @@
 ### OperatorType.OcrRecognition / OCR 识别
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `345D9753DE85` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `0E36B60774E2` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-25T15:18:24.7881571+08:00` | `BE72E7CF51D3` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `DF9C800BAE0D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2362,6 +2422,7 @@
 ### OperatorType.OrbFeatureMatch / ORB特征匹配
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `AC26B68364CA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `9E4F374D6D94` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `BB7DA655AAE3` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-19T15:36:16.8825719+08:00` | `B835AE353529` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2443,6 +2504,7 @@
 ### OperatorType.PerspectiveTransform / 透视变换
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `D9878F311A5D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `38B04B017E4E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-16T16:44:03.2240360+00:00` | `A27F08C0F666` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `5C101F783BCB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2463,6 +2525,7 @@
 ### OperatorType.PhaseClosure / 相位解缠绕
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-27T03:25:56.9153885+08:00` | `FA57F2CF7570` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-26T12:56:35.1982015+08:00` | `7C5BE8E14866` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-24T14:37:37.3729521+08:00` | `F8A3E94CD1DF` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-24T13:27:50.3636459+08:00` | `3CDF97CF724C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2491,6 +2554,7 @@
 ### OperatorType.PixelStatistics / 像素统计
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `5466C11E758F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `30EA20BED280` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `D1B9A93D2213` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `EFADAA798289` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2525,6 +2589,7 @@
 ### OperatorType.PixelToWorldTransform / 像素世界映射
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `5E41380AEC5A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `DE9059337F62` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `257CB7AC7809` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-22T18:05:31.7475100+08:00` | `664149041146` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2552,6 +2617,7 @@
 ### OperatorType.PlanarMatching / 平面特征匹配
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `9E9C19586960` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T14:37:37.3729521+08:00` | `A975B64DC861` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T13:27:50.3636459+08:00` | `B1942F0D82F6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `0AE42946A7D7` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2668,6 +2734,7 @@
 ### OperatorType.PolarUnwrap / 极坐标展开
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `E07FA52C5973` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `01D5262BF4B2` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-17T09:02:43.1292159+00:00` | `4C4A201BCA24` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `9258D351F1E4` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2712,6 +2779,7 @@
 ### OperatorType.PyramidShapeMatch / 金字塔形状匹配
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `7EC87B618AD6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-26T17:24:34.4431692+08:00` | `EE942A7152B9` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T13:27:50.3636459+08:00` | `A4C52BB4B08A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `D4DC4A647718` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2801,6 +2869,7 @@
 ### OperatorType.RegionClosing / 区域闭运算
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `F12A7050FF2F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `BEBCCA87F707` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `A1626EF17BB5` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-21T03:50:43.8946699+00:00` | `AAB30E60298E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2826,6 +2895,7 @@
 ### OperatorType.RegionComplement / 区域补集
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `1A27388C12BB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `3B803BF6B0C9` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `0762F17EDD39` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-21T03:50:43.8946699+00:00` | `EBE0CC1C4D9B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2870,6 +2940,7 @@
 ### OperatorType.RegionDilation / 区域膨胀
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `5B02CC9A95DD` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `CD4996A32784` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `E831B8A485EC` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-20T12:04:54.0299232+00:00` | `7F30D635220F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2894,6 +2965,7 @@
 ### OperatorType.RegionErosion / 区域腐蚀
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `EC6439603647` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `6BC3EE5B24D4` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `194F62C25801` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-20T12:04:54.0299232+00:00` | `6030923D8FC4` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2937,6 +3009,7 @@
 ### OperatorType.RegionOpening / 区域开运算
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `D1492F2C79BF` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `55CDE4825317` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `79E6BCE8DFD2` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-20T12:04:54.0299232+00:00` | `D893CF378046` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2963,6 +3036,7 @@
 ### OperatorType.RegionSkeleton / 区域骨架化
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `00992E6D68C8` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T14:37:37.3729521+08:00` | `8B88F9048104` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `A6B068A7E683` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `81BFD1B8B16C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3029,6 +3103,7 @@
 ### OperatorType.ResultOutput / 结果输出
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `68F2072B2018` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `0A5F6A21C09E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `F32F3857B3DD` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `D7896C7FB6C2` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3065,6 +3140,7 @@
 ### OperatorType.RoiManager / ROI裁剪与掩膜
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `9C4C62035F5A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `F6266473E78F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `541E7AC0CEC5` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `C4755B633001` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3129,6 +3205,7 @@
 ### OperatorType.SemanticSegmentation / 语义分割
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `AE7B3DA0D7AA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `1AF5A39B2966` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `26EBD3E8F8F2` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `B1B413E2B748` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3207,6 +3284,7 @@
 ### OperatorType.ShapeMatching / 旋转尺度模板匹配
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.4.0` | `2026-12-27T03:25:56.9153885+08:00` | `C61D86A01335` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-26T17:24:34.4431692+08:00` | `93F9BEE0F87F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-24T13:27:50.3636459+08:00` | `785B4B9B23C4` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-23T15:17:34.7413648+08:00` | `AEA5CB6FFFF8` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3239,6 +3317,7 @@
 ### OperatorType.SharpnessEvaluation / 清晰度评估
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `BAA96C31E440` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T14:37:37.3729521+08:00` | `90963B6F17E6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T13:27:50.3636459+08:00` | `4DBB51C9BEEE` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `10A50AB23190` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3336,6 +3415,7 @@
 ### OperatorType.StereoCalibration / 双目标定
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `5AF4018A8F83` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T14:37:37.3729521+08:00` | `40AC52D37F72` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T13:27:50.3636459+08:00` | `680F96D3540D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `A33A4CD3D2FB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3384,6 +3464,7 @@
 ### OperatorType.SubpixelEdgeDetection / 亚像素边缘
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `E110F1D2D0A3` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `9948BF99B35C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `CF3E934E872C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `760522248E5E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3415,6 +3496,7 @@
 ### OperatorType.SurfaceDefectDetection / 表面缺陷检测
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.1` | `2026-12-27T03:25:56.9153885+08:00` | `8DAB9713B2F6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `2.0.1` | `2026-12-26T17:24:34.4431692+08:00` | `71BCCD25EF50` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `2.0.1` | `2026-12-24T15:50:35.0553834+08:00` | `EB7FD2F7F1D1` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `2.0.1` | `2026-12-24T14:37:37.3729521+08:00` | `428CFA7F1D34` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3469,6 +3551,7 @@
 ### OperatorType.TemplateMatching / 模板匹配
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.4.0` | `2026-12-27T03:25:56.9153885+08:00` | `8FA20C40E3F7` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-24T13:27:50.3636459+08:00` | `517A1559E58D` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-23T15:17:34.7413648+08:00` | `52BAA18A70CA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-21T03:50:43.8946699+00:00` | `DD499B7D35C5` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3525,6 +3608,7 @@
 ### OperatorType.Thresholding / 全局阈值处理
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `C50A2DF99FCA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `C9C4F8364E9E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `B890BF8DBD18` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-19T15:36:16.8825719+08:00` | `1FD5ECACE251` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3575,6 +3659,7 @@
 ### OperatorType.TranslationRotationCalibration / 平移旋转标定
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T03:25:56.9153885+08:00` | `C2DFCAF73C61` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T13:27:50.3636459+08:00` | `3C86FC4340E8` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `02126BA72A00` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-19T15:36:16.8825719+08:00` | `50933B267388` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3672,6 +3757,7 @@
 ### OperatorType.Undistort / 畸变校正
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `C39E9A6110AF` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-16T16:44:03.2240360+00:00` | `999C58714F3A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-16T07:50:08.3274492+00:00` | `E1ED5EBDCB99` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-16T01:15:36.1809979+00:00` | `CE10FCB64381` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3776,6 +3862,12 @@
 | `1.0.0` | `2026-03-26T18:46:50.6676488+08:00` | `42DA20C2270A` | `legacy-source-only` |
 | `1.0.0` | `2026-02-26T21:18:02.8071504+08:00` | `34636F7341BC` | `legacy-source-only` |
 
+### OperatorType.VariationModel / 统计黄金模板比对
+| 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
+|------|------|------|------|
+| `1.0.0` | `2026-12-27T03:25:56.9153885+08:00` | `3A531268B4F5` | `operator-runtime-metadata-v2:image-contract-v2.1` |
+| `1.0.0` | `2026-12-26T10:31:00.6718454+08:00` | `2FA7CE194B4C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
+
 ### OperatorType.VoxelDownsample / 体素下采样
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
@@ -3796,6 +3888,7 @@
 ### OperatorType.WidthMeasurement / 宽度测量
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:25:56.9153885+08:00` | `51DF2BA8618A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `72C438DD0144` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T15:50:35.0553834+08:00` | `B2F88BF60942` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `1388DDD9CCA2` | `operator-runtime-metadata-v2:image-contract-v2.1` |

@@ -190,7 +190,7 @@
 | `TopClassLabel` | ALL(TaskType == ImageClassification) | `DEEP_LEARNING_CLASSIFICATION_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B543E862D8F16D0E3B308E164FCE42B5875E3B24965989F3C3B3A2A09F83943D`
+- 组合指纹 (Generation Fingerprint)：`F1D8D32247CBFD773570727918A2DAF2D378B2BF7F1CDB44C58B1F1E9621EF5E`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.DeepLearningCore`
 - `type:ClearVision.Product.Infrastructure.Operators.DeepLearningImageContractProvider`
@@ -246,4 +246,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

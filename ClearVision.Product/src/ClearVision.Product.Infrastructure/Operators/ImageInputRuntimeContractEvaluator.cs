@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text.Json;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
@@ -501,16 +502,26 @@ internal static class ImageInputRuntimeContractEvaluator
     private static string? Canonical(string value, params string[] candidates) =>
         candidates.SingleOrDefault(candidate => candidate.Equals(value, StringComparison.OrdinalIgnoreCase));
 
-    private static object? GetParameterValue(Operator @operator, string name) =>
-        @operator.Parameters
+    private static object? GetParameterValue(Operator @operator, string name)
+    {
+        var raw = @operator.Parameters
             .FirstOrDefault(parameter => parameter.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?
             .Value;
+        return raw is JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined }
+            ? null
+            : raw;
+    }
 
     private static string GetString(Operator @operator, string name, string defaultValue)
     {
         var value = GetParameterValue(@operator, name);
-        return value is null
-            ? defaultValue
+        if (value is null)
+        {
+            return defaultValue;
+        }
+
+        return value is JsonElement { ValueKind: JsonValueKind.String } jsonString
+            ? jsonString.GetString() ?? defaultValue
             : Convert.ToString(value, CultureInfo.InvariantCulture) ?? defaultValue;
     }
 

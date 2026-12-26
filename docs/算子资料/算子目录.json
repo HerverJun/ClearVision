@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T04:30:53.3306787+08:00",
+  "generationFingerprint": "18DEF5C95FF782A6958E39A35A86FD677BD343EA96915955A3A958510E350E65",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -1083,7 +1083,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "280DB09B9DD64F43BDB2DDA6EBDE89A121B483136EECE9ADC7AECB07D9BFDF7C",
+      "generationFingerprint": "CE5495B447DC872CC2C17666EE3CAF6371F1A1574DAD9F9420C0CA28B8221293",
       "docPath": "docs/算子资料/算子名片/ImageAcquisition.md"
     },
     {
@@ -1636,7 +1636,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.AffineTransformImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory"
       ],
-      "generationFingerprint": "3044B1405F66E7652B72F20947BB3AEC5956EB9DA180233947E57EADD9BC94D1",
+      "generationFingerprint": "7CCFF501DB822A05ECFA0CE700340F72D801E1D5CB2C5AE41AB3CFD01D00505A",
       "docPath": "docs/算子资料/算子名片/AffineTransform.md"
     },
     {
@@ -1834,7 +1834,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "30AED2E4F0920A5C0ECA049904F72F323304C9E6B2E8E566F8698C45E85872F9",
+      "generationFingerprint": "FFDF48E1F564C73A8BD85985ABBF99131956F5B844A8D35E75D31F3B6882663D",
       "docPath": "docs/算子资料/算子名片/BilateralFilter.md"
     },
     {
@@ -2143,7 +2143,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ClaheEnhancementImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory"
       ],
-      "generationFingerprint": "B1D537660B62EE49A3BA639211DBAF6D6EAA85169BA8E72E48FC15FA87749726",
+      "generationFingerprint": "4F1AC48DA2CAF8480E142B08572BFF4CF1995806EACE7EA9EA0797028F8DA309",
       "docPath": "docs/算子资料/算子名片/ClaheEnhancement.md"
     },
     {
@@ -2477,7 +2477,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ColorConversionImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "2558E46C45D9C6518039A02927DD3CCAC08694960A2B00A49C180DA7682E1AD9",
+      "generationFingerprint": "21D9BB1853C681C2B4991D48D4C4F47F1A04CF17D3BE5B545C0B7448F146C83C",
       "docPath": "docs/算子资料/算子名片/ColorConversion.md"
     },
     {
@@ -2784,7 +2784,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "DD3AD40449475AAA5841BF59E258B5310F114AD45088A09B3D49D597355A6C17",
+      "generationFingerprint": "5891ED242058692320ABC2F0742BE5B7454B9CAA04B3C075A3A3C599C4D67ADB",
       "docPath": "docs/算子资料/算子名片/CopyMakeBorder.md"
     },
     {
@@ -3764,7 +3764,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "F93FA7DE824109A760B1E0A63176AA056A147B4A42776EDEAD9CADFB4F92A3C3",
+      "generationFingerprint": "4777B4BAA9C5E4FED33DAF13B60E24B909ACD494016D28FC52C22FF2317CB569",
       "docPath": "docs/算子资料/算子名片/Filtering.md"
     },
     {
@@ -4165,7 +4165,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.FrameAveragingWindowStore",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "DC11F171FBD89101CC78DF46B2A689F1D2FA84581E735D325AAC3C2963DBA85F",
+      "generationFingerprint": "B39BCDA2A41A248FFE997479B546359142A7339806C953AB8E8C2EEAE6150C05",
       "docPath": "docs/算子资料/算子名片/FrameAveraging.md"
     },
     {
@@ -4691,7 +4691,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "DAD45AEC0D58A48F32BC6852A43C49A2E70CE868F434B34553FE95477D06E6EB",
+      "generationFingerprint": "10CCD9D7128A229A79717E8BEDC56407DE212A47BF57B960094AC714543CA167",
       "docPath": "docs/算子资料/算子名片/HistogramEqualization.md"
     },
     {
@@ -5814,7 +5814,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageAddImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "E811DBC8DB7CB0DB9F7C212D9CCACD08BA59769F23CE3C230F49D90A19EA6ABF",
+      "generationFingerprint": "5F148CAEF04940D66352DD01B07A2E73F6CEA49B00261ECB544DF8520E25ACAB",
       "docPath": "docs/算子资料/算子名片/ImageAdd.md"
     },
     {
@@ -6795,7 +6795,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageBlendImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "4B51E899E072A61F1ECC59BA17AC461F1025B7E00EA80F78B45A21FC733CFDBB",
+      "generationFingerprint": "0E2C636F71FFDCD80CF8C44436EB586629D4D287549374FDA77E2BC3EF34AA79",
       "docPath": "docs/算子资料/算子名片/ImageBlend.md"
     },
     {
@@ -7430,7 +7430,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "3641E108675D515D28C13F57E0DF022EE2CABD413761252486C0B3B5EB9E59C3",
+      "generationFingerprint": "0477CC5877F455BD0912763C795C8F56094BDA36CFD2865235B2480171AC777E",
       "docPath": "docs/算子资料/算子名片/ImageCompose.md"
     },
     {
@@ -7653,7 +7653,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageCropImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "FB4AC8E32792AE4795B7041E298F271065C8E641B500503987A650FA93D4E53B",
+      "generationFingerprint": "493EBE460D66CF8794DB6F85B717BD0857D78AC782ED6766C767225EA2A87A40",
       "docPath": "docs/算子资料/算子名片/ImageCrop.md"
     },
     {
@@ -8354,7 +8354,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageNormalizeCore",
         "type:ClearVision.Product.Infrastructure.Operators.ImageNormalizeImageContractProvider"
       ],
-      "generationFingerprint": "2765B5EF9C1B55DE53434B413EECFACDB276E76308B4481EA60080678CA5836D",
+      "generationFingerprint": "B60C541FC0786D51DAC76517503F142E3EFFB137E530E85874F97F73D0FB07DA",
       "docPath": "docs/算子资料/算子名片/ImageNormalize.md"
     },
     {
@@ -8742,7 +8742,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageResizeCore",
         "type:ClearVision.Product.Infrastructure.Operators.ImageResizeImageContractProvider"
       ],
-      "generationFingerprint": "7DCBC5ADFA9A2D9114B9262029163B6319E373CB3DA130AD6EA1362C79AC0CED",
+      "generationFingerprint": "E6E7504F7794F35868FB1B17249791329DA41CD7575670956697A96D048C9F3F",
       "docPath": "docs/算子资料/算子名片/ImageResize.md"
     },
     {
@@ -8976,7 +8976,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageRotateCore",
         "type:ClearVision.Product.Infrastructure.Operators.ImageRotateImageContractProvider"
       ],
-      "generationFingerprint": "E31C8CD9A7662A740879EDEBA232B87D22ADC729C003D5CBB072A575FEE8DBC8",
+      "generationFingerprint": "12D7DB2DB976AF72C587ACF729A152CEB05E4A941C7EEE95F6863B8DF676878F",
       "docPath": "docs/算子资料/算子名片/ImageRotate.md"
     },
     {
@@ -10033,7 +10033,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageStitchingImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "68AD121936015B55634A0C778EF911F0ACC4BE4348DDE602A68BE1EE0C05AEAD",
+      "generationFingerprint": "0F1422FBC62672B16A6552134AA0402A39C7706870CD0A6C18A7F029197B741D",
       "docPath": "docs/算子资料/算子名片/ImageStitching.md"
     },
     {
@@ -11014,7 +11014,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageSubtractImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "429011DF08CC6A0B2D5F259817C03276A0A370C1B496624C0A67B9A59A7EA3A7",
+      "generationFingerprint": "7DF096175320C5ADA5FBFC958B3258470869316A2AD7D24FD460D42321ABA179",
       "docPath": "docs/算子资料/算子名片/ImageSubtract.md"
     },
     {
@@ -11257,7 +11257,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageTilingImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "B57B257643DBB5AD8FC2B7FF7B0AC186A1224085E6EEDB75024367B96421CED9",
+      "generationFingerprint": "9A5364634C6F389A7BA21AAD3C8C55EE5F3B0C9887E02653C0D0DE470AE7669A",
       "docPath": "docs/算子资料/算子名片/ImageTiling.md"
     },
     {
@@ -11680,7 +11680,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.LaplacianSharpenCore",
         "type:ClearVision.Product.Infrastructure.Operators.LaplacianSharpenImageContractProvider"
       ],
-      "generationFingerprint": "58C47FB6A0F389FB3651808FE672647123FACE2D40C2CB33FD40B70245FAF526",
+      "generationFingerprint": "C5D4E2B3002EAE1B9875827835DEC413F5739E13FDE9D8616FA22B98FB227FA6",
       "docPath": "docs/算子资料/算子名片/LaplacianSharpen.md"
     },
     {
@@ -11854,7 +11854,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "FEE25D774FF506EC93E151A3DE18E89B4F89D1CBCEA5C122E35161E3008E7DDA",
+      "generationFingerprint": "42B3CCAD8D1F4E2A4DA0439D363ABC21F05E7A4B1FCEBCBF608ACD6533E5DFEC",
       "docPath": "docs/算子资料/算子名片/MeanFilter.md"
     },
     {
@@ -12102,7 +12102,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "0538D1DFE66993777FADDC671C3ABF35195E38546E266492D8871D8DE645282F",
+      "generationFingerprint": "91F71E78A06BFDCB50B76F7FEBD855D8B0D1B0D20D28989EC73D5DBB82E57415",
       "docPath": "docs/算子资料/算子名片/MedianBlur.md"
     },
     {
@@ -13553,7 +13553,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PerspectiveTransformCore",
         "type:ClearVision.Product.Infrastructure.Operators.PerspectiveTransformImageContractProvider"
       ],
-      "generationFingerprint": "38B04B017E4E2E0888657009F067F41F7C6D5B1F741687149E7D8BF0E7F230C6",
+      "generationFingerprint": "D9878F311A5D751D92018EBC27B3E2D779C7F04849F47BE603154ABF982C7F1E",
       "docPath": "docs/算子资料/算子名片/PerspectiveTransform.md"
     },
     {
@@ -13862,7 +13862,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PolarUnwrapCore",
         "type:ClearVision.Product.Infrastructure.Operators.PolarUnwrapImageContractProvider"
       ],
-      "generationFingerprint": "01D5262BF4B2792277C2FAE60FA71974136AFAA6DE959B7117D143A02A802E9A",
+      "generationFingerprint": "E07FA52C597340FBFDE2DA088AFAAFFE6DED554EC92B17F093798918D610B537",
       "docPath": "docs/算子资料/算子名片/PolarUnwrap.md"
     },
     {
@@ -14544,7 +14544,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RoiManagerCore",
         "type:ClearVision.Product.Infrastructure.Operators.RoiManagerImageContractProvider"
       ],
-      "generationFingerprint": "F6266473E78F381A9A70DE7DFF117532357850A069430E7C9D9B58FF52BFD304",
+      "generationFingerprint": "9C4C62035F5AF63287D38E7CDACE5E17AE39A0CCFE4A0FE9513235097AB91DED",
       "docPath": "docs/算子资料/算子名片/RoiManager.md"
     },
     {
@@ -16355,7 +16355,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "20D61DAB132BBE6EB57B13D7B75604FD0A437D73790F3E7E38593C1AC4D3B1D5",
+      "generationFingerprint": "ECE2BF1DEAC1684E610AF2F5DAB38ABFFF5132BB3F534F6BBB2FC828E70D4B54",
       "docPath": "docs/算子资料/算子名片/AdaptiveThreshold.md"
     },
     {
@@ -16638,7 +16638,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "3D7F90F75D456E830284F80CC8A0539D85BD4A80326A1B6C51B504756810B8B1",
+      "generationFingerprint": "A37079FC554B93C4D2F3C009892BFCFD7D29DF08657788F0CFFB001A90FE0F43",
       "docPath": "docs/算子资料/算子名片/BinaryImageToRegion.md"
     },
     {
@@ -18079,7 +18079,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "435CCC21921D66006748CBD298374DD2FEB5B9E50362B0A510FBE0C9D76A811C",
+      "generationFingerprint": "F7B83EBEF972723836B4880C4A457934A77CE5E481842F6BADD99C4330F634F0",
       "docPath": "docs/算子资料/算子名片/BlobAnalysis.md"
     },
     {
@@ -18801,7 +18801,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MorphologicalOperationImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.MorphologyExecutionHelper"
       ],
-      "generationFingerprint": "87D67FBFECEC7B3048737DDB71D06C809C42D9B2DC46337C6EC1F43CCAC7893E",
+      "generationFingerprint": "406AD71096C469833F4DB102E637B5A1F0CBB82BC9CB6B2182D84E8B12C545D0",
       "docPath": "docs/算子资料/算子名片/MorphologicalOperation.md"
     },
     {
@@ -19378,7 +19378,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionClosingCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionClosingImageContractProvider"
       ],
-      "generationFingerprint": "BEBCCA87F707099679EB0693BE017EF89850A8CD664814458F8B83290A66456F",
+      "generationFingerprint": "F12A7050FF2F33D09EFC97554B29D8A811722227FC736F44FB57A3163A4A35BE",
       "docPath": "docs/算子资料/算子名片/RegionClosing.md"
     },
     {
@@ -19590,7 +19590,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionComplementCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionComplementImageContractProvider"
       ],
-      "generationFingerprint": "3B803BF6B0C9C75EC3C65FC44AEBFDFDCAF19AF3723D57E0626406788B1A539B",
+      "generationFingerprint": "1A27388C12BB4F32108BBAC812EEBD713D027A0C56410C667C8D4A1E84564048",
       "docPath": "docs/算子资料/算子名片/RegionComplement.md"
     },
     {
@@ -19942,7 +19942,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionDilationCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionDilationImageContractProvider"
       ],
-      "generationFingerprint": "CD4996A32784401AB94AC993BC5D5603CB992ED2BB862954A79264898FF26219",
+      "generationFingerprint": "5B02CC9A95DDBA127AAAD6E72413B292613613030F81511C0C2319297E2DAC73",
       "docPath": "docs/算子资料/算子名片/RegionDilation.md"
     },
     {
@@ -20199,7 +20199,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionErosionCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionErosionImageContractProvider"
       ],
-      "generationFingerprint": "6BC3EE5B24D4251D324C7902D6600F091F59E1D8BE97D8DADE72CC963821DBC9",
+      "generationFingerprint": "EC64396036478CCA026B92CE21A646AE63FAAAD4E83E71234D9ACEEE3E4F2048",
       "docPath": "docs/算子资料/算子名片/RegionErosion.md"
     },
     {
@@ -20539,7 +20539,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionOpeningCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionOpeningImageContractProvider"
       ],
-      "generationFingerprint": "55CDE482531766ABEF0BE16B665B2CE95F8C6EA3F4CB7B234FFE1A501560E9C8",
+      "generationFingerprint": "D1492F2C79BFE1E9999DD6249039F9362CB45011D9A71CE4EA70E7660D258C31",
       "docPath": "docs/算子资料/算子名片/RegionOpening.md"
     },
     {
@@ -20789,7 +20789,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionSkeletonCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionSkeletonImageContractProvider"
       ],
-      "generationFingerprint": "8B88F9048104056A017D7C51D2215D1B1C0A743AFA522900F23BD0D117CC255B",
+      "generationFingerprint": "00992E6D68C8C3585175C70C8A27F14094E8AC2B7E1B715968B8FCBF1427D969",
       "docPath": "docs/算子资料/算子名片/RegionSkeleton.md"
     },
     {
@@ -21269,7 +21269,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ThresholdCore",
         "type:ClearVision.Product.Infrastructure.Operators.ThresholdImageContractProvider"
       ],
-      "generationFingerprint": "C9C4F8364E9EA8B7ED9A2ACA869EDA6AF25183F679E8D5C121F908F0D0705FE9",
+      "generationFingerprint": "C50A2DF99FCABB463C13D9C9F40B53A280C269BC7ED8BBA2B2784B77756B28F5",
       "docPath": "docs/算子资料/算子名片/Thresholding.md"
     },
     {
@@ -21845,7 +21845,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "FFE0E6D7C2171D0AD6264342C423C2B78A36DD58DF8531E89774BE4BFACFD408",
+      "generationFingerprint": "2EC76707AEBB7AC21D15B4123BBF0136212F08F90A184EACBEC6B219FF52E289",
       "docPath": "docs/算子资料/算子名片/CodeRecognition.md"
     },
     {
@@ -22989,7 +22989,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "F0A68EA3EFC67BA9BC7ACB2BCDAE83C14FDBD9C47908A24A05DFBD31C512B974",
+      "generationFingerprint": "46E7FB9BDFC9747EA50A5EA9882EAEA763496795F901F3D43986AB691C6E5396",
       "docPath": "docs/算子资料/算子名片/ColorDetection.md"
     },
     {
@@ -25160,7 +25160,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "AB1A3E714CD20B524AB06918CB82C5702F8F8BB02BC7CFFA12FC761A4B348FF9",
+      "generationFingerprint": "ACEEF6363B1ECC534C64E6576CD38D2D679221CE4CE089429D0A9E78C046F18A",
       "docPath": "docs/算子资料/算子名片/EdgeDetection.md"
     },
     {
@@ -25529,7 +25529,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "4DB86343E9F5B85660CEB4B0629F312CFD0BA8E7FC20071F38FDD5F6488368D9",
+      "generationFingerprint": "89C8F8B14F2885B2C53E0C4EB8223728549F9F4BE512495193FD11F84C2D4DB8",
       "docPath": "docs/算子资料/算子名片/GlcmTexture.md"
     },
     {
@@ -25808,7 +25808,7 @@
           "verifiedSupportVariantCount": 7,
           "verifiedConversionVariantCount": 2,
           "legacyCompatibilityVariantCount": 0,
-          "verifiedRejectionVariantCount": 51,
+          "verifiedRejectionVariantCount": 103,
           "unknownVariantCount": 0,
           "hasProductionSupport": true,
           "compatibilityOnly": false,
@@ -25816,11 +25816,12 @@
           "exactVariantGroups": [
             {
               "mode": "Channel=B",
-              "condition": "A named B/G/R channel is unavailable on C1 input.",
+              "condition": "A named B/G/R channel is unavailable on C1 or C2 input.",
               "admission": "Rejected",
               "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1"
+                "CV_8UC1",
+                "CV_8UC2"
               ],
               "conversionPolicy": "None",
               "outputDepthPolicy": "No output; rejected before the native image call.",
@@ -25851,16 +25852,28 @@
               "admission": "Rejected",
               "verification": "VerifiedRejection",
               "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
                 "CV_16UC1",
+                "CV_16UC2",
                 "CV_16UC3",
                 "CV_16UC4",
                 "CV_16SC1",
+                "CV_16SC2",
                 "CV_16SC3",
                 "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
                 "CV_32FC1",
+                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
+                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
@@ -25873,11 +25886,12 @@
             },
             {
               "mode": "Channel=G",
-              "condition": "A named B/G/R channel is unavailable on C1 input.",
+              "condition": "A named B/G/R channel is unavailable on C1 or C2 input.",
               "admission": "Rejected",
               "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1"
+                "CV_8UC1",
+                "CV_8UC2"
               ],
               "conversionPolicy": "None",
               "outputDepthPolicy": "No output; rejected before the native image call.",
@@ -25908,16 +25922,28 @@
               "admission": "Rejected",
               "verification": "VerifiedRejection",
               "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
                 "CV_16UC1",
+                "CV_16UC2",
                 "CV_16UC3",
                 "CV_16UC4",
                 "CV_16SC1",
+                "CV_16SC2",
                 "CV_16SC3",
                 "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
                 "CV_32FC1",
+                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
+                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
@@ -25961,20 +25987,47 @@
             },
             {
               "mode": "Channel=Gray",
+              "condition": "HistogramAnalysis does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Channel=Gray",
               "condition": "HistogramAnalysis is intentionally restricted to the verified 8-bit domain.",
               "admission": "Rejected",
               "verification": "VerifiedRejection",
               "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
                 "CV_16UC1",
+                "CV_16UC2",
                 "CV_16UC3",
                 "CV_16UC4",
                 "CV_16SC1",
+                "CV_16SC2",
                 "CV_16SC3",
                 "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
                 "CV_32FC1",
+                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
+                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
@@ -25987,11 +26040,12 @@
             },
             {
               "mode": "Channel=R",
-              "condition": "A named B/G/R channel is unavailable on C1 input.",
+              "condition": "A named B/G/R channel is unavailable on C1 or C2 input.",
               "admission": "Rejected",
               "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1"
+                "CV_8UC1",
+                "CV_8UC2"
               ],
               "conversionPolicy": "None",
               "outputDepthPolicy": "No output; rejected before the native image call.",
@@ -26022,16 +26076,28 @@
               "admission": "Rejected",
               "verification": "VerifiedRejection",
               "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
                 "CV_16UC1",
+                "CV_16UC2",
                 "CV_16UC3",
                 "CV_16UC4",
                 "CV_16SC1",
+                "CV_16SC2",
                 "CV_16SC3",
                 "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
                 "CV_32FC1",
+                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
+                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
@@ -26053,7 +26119,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementRoiHelper",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper"
       ],
-      "generationFingerprint": "4D16692A0333149D3D097A3634AC9129DF62E6F9A13BA52A88AD0429B09B9195",
+      "generationFingerprint": "89D11F69C13014C1CD008362C468B3FDA2C390DA82BE6366C62243BFEA80B165",
       "docPath": "docs/算子资料/算子名片/HistogramAnalysis.md"
     },
     {
@@ -26353,7 +26419,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageDiffImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "C9635E9115B407C0341B60A82F2BECDC73FA3F88B5C59C848D09260EFC2C54B7",
+      "generationFingerprint": "916D23EBC1AE5CF1437EF4F4906870F9907C06DFD594308BA70C2F6AEA6F7841",
       "docPath": "docs/算子资料/算子名片/ImageDiff.md"
     },
     {
@@ -26672,7 +26738,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.LawsTextureFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "EBBB6189570EEB35D50B81925BCDCA886411A2FADB2FC2304165E767ADEB4930",
+      "generationFingerprint": "453F991AE118C58A21D4FCECAECF4555ADD5396ED866C44E51DE9B177D9964A6",
       "docPath": "docs/算子资料/算子名片/LawsTextureFilter.md"
     },
     {
@@ -27009,12 +27075,55 @@
           "verifiedSupportVariantCount": 7,
           "verifiedConversionVariantCount": 6,
           "legacyCompatibilityVariantCount": 0,
-          "verifiedRejectionVariantCount": 0,
+          "verifiedRejectionVariantCount": 15,
           "unknownVariantCount": 0,
           "hasProductionSupport": true,
           "compatibilityOnly": false,
           "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
+            {
+              "mode": "Default",
+              "condition": "PixelStatistics does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Signed integer and 64-bit floating-point inputs are supported only as single-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
             {
               "mode": "Default",
               "condition": "Single-channel statistics use typed scalar reads without depth conversion.",
@@ -27121,12 +27230,27 @@
           "verifiedSupportVariantCount": 1,
           "verifiedConversionVariantCount": 2,
           "legacyCompatibilityVariantCount": 0,
-          "verifiedRejectionVariantCount": 0,
+          "verifiedRejectionVariantCount": 25,
           "unknownVariantCount": 0,
           "hasProductionSupport": true,
           "compatibilityOnly": false,
           "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
+            {
+              "mode": "Default",
+              "condition": "Mask does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
             {
               "mode": "Default",
               "condition": "Mask is converted to single-channel binary 8U before sampling.",
@@ -27157,6 +27281,44 @@
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_NONFINITE_INPUT",
               "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Mask supports only CV_8U depth.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16UC1",
+                "CV_16UC2",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_32FC1",
+                "CV_32FC2",
+                "CV_32FC3",
+                "CV_32FC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
@@ -27169,7 +27331,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PixelStatisticsCore",
         "type:ClearVision.Product.Infrastructure.Operators.PixelStatisticsImageContractProvider"
       ],
-      "generationFingerprint": "30EA20BED2808E0EEE2EFABB018879A87449D29BD0EAFD89DC62AA8E690CAE9F",
+      "generationFingerprint": "5466C11E758FCB2B4E093126E2F24FE89C778F030390C3B73C907DC7CD9BF996",
       "docPath": "docs/算子资料/算子名片/PixelStatistics.md"
     },
     {
@@ -27447,7 +27609,7 @@
           "verifiedSupportVariantCount": 64,
           "verifiedConversionVariantCount": 128,
           "legacyCompatibilityVariantCount": 0,
-          "verifiedRejectionVariantCount": 24,
+          "verifiedRejectionVariantCount": 480,
           "unknownVariantCount": 0,
           "hasProductionSupport": true,
           "compatibilityOnly": false,
@@ -27505,6 +27667,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "Brenner:Manual:FullOverlay",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Brenner:Manual:FullOverlay",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "Brenner:Manual:None",
               "condition": "Manual threshold is interpreted in the method's native score unit.",
               "admission": "Allowed",
@@ -27570,6 +27779,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "Brenner:Manual:None",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Brenner:Manual:None",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "Brenner:Manual:Passthrough",
               "condition": "Manual threshold is interpreted in the method's native score unit.",
               "admission": "Allowed",
@@ -27633,6 +27889,53 @@
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NONFINITE_INPUT",
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
+            },
+            {
+              "mode": "Brenner:Manual:Passthrough",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Brenner:Manual:Passthrough",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
             },
             {
               "mode": "Brenner:PerMethodDefault:FullOverlay",
@@ -27686,6 +27989,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "Brenner:PerMethodDefault:FullOverlay",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Brenner:PerMethodDefault:FullOverlay",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "Brenner:PerMethodDefault:None",
               "condition": "Per-method default decisions are calibrated only for CV_8U; higher depths return DecisionReady=false.",
               "admission": "Allowed",
@@ -27751,6 +28101,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "Brenner:PerMethodDefault:None",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Brenner:PerMethodDefault:None",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "Brenner:PerMethodDefault:Passthrough",
               "condition": "Per-method default decisions are calibrated only for CV_8U; higher depths return DecisionReady=false.",
               "admission": "Allowed",
@@ -27814,6 +28211,53 @@
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NONFINITE_INPUT",
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
+            },
+            {
+              "mode": "Brenner:PerMethodDefault:Passthrough",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Brenner:PerMethodDefault:Passthrough",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
             },
             {
               "mode": "Laplacian:Manual:FullOverlay",
@@ -27867,6 +28311,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "Laplacian:Manual:FullOverlay",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Laplacian:Manual:FullOverlay",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "Laplacian:Manual:None",
               "condition": "Manual threshold is interpreted in the method's native score unit.",
               "admission": "Allowed",
@@ -27932,6 +28423,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "Laplacian:Manual:None",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Laplacian:Manual:None",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "Laplacian:Manual:Passthrough",
               "condition": "Manual threshold is interpreted in the method's native score unit.",
               "admission": "Allowed",
@@ -27995,6 +28533,53 @@
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NONFINITE_INPUT",
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
+            },
+            {
+              "mode": "Laplacian:Manual:Passthrough",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Laplacian:Manual:Passthrough",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
             },
             {
               "mode": "Laplacian:PerMethodDefault:FullOverlay",
@@ -28048,6 +28633,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "Laplacian:PerMethodDefault:FullOverlay",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Laplacian:PerMethodDefault:FullOverlay",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "Laplacian:PerMethodDefault:None",
               "condition": "Per-method default decisions are calibrated only for CV_8U; higher depths return DecisionReady=false.",
               "admission": "Allowed",
@@ -28113,6 +28745,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "Laplacian:PerMethodDefault:None",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Laplacian:PerMethodDefault:None",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "Laplacian:PerMethodDefault:Passthrough",
               "condition": "Per-method default decisions are calibrated only for CV_8U; higher depths return DecisionReady=false.",
               "admission": "Allowed",
@@ -28176,6 +28855,53 @@
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NONFINITE_INPUT",
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
+            },
+            {
+              "mode": "Laplacian:PerMethodDefault:Passthrough",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Laplacian:PerMethodDefault:Passthrough",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
             },
             {
               "mode": "SMD:Manual:FullOverlay",
@@ -28229,6 +28955,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "SMD:Manual:FullOverlay",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "SMD:Manual:FullOverlay",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "SMD:Manual:None",
               "condition": "Manual threshold is interpreted in the method's native score unit.",
               "admission": "Allowed",
@@ -28294,6 +29067,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "SMD:Manual:None",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "SMD:Manual:None",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "SMD:Manual:Passthrough",
               "condition": "Manual threshold is interpreted in the method's native score unit.",
               "admission": "Allowed",
@@ -28357,6 +29177,53 @@
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NONFINITE_INPUT",
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
+            },
+            {
+              "mode": "SMD:Manual:Passthrough",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "SMD:Manual:Passthrough",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
             },
             {
               "mode": "SMD:PerMethodDefault:FullOverlay",
@@ -28410,6 +29277,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "SMD:PerMethodDefault:FullOverlay",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "SMD:PerMethodDefault:FullOverlay",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "SMD:PerMethodDefault:None",
               "condition": "Per-method default decisions are calibrated only for CV_8U; higher depths return DecisionReady=false.",
               "admission": "Allowed",
@@ -28475,6 +29389,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "SMD:PerMethodDefault:None",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "SMD:PerMethodDefault:None",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "SMD:PerMethodDefault:Passthrough",
               "condition": "Per-method default decisions are calibrated only for CV_8U; higher depths return DecisionReady=false.",
               "admission": "Allowed",
@@ -28538,6 +29499,53 @@
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NONFINITE_INPUT",
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
+            },
+            {
+              "mode": "SMD:PerMethodDefault:Passthrough",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "SMD:PerMethodDefault:Passthrough",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
             },
             {
               "mode": "Tenengrad:Manual:FullOverlay",
@@ -28591,6 +29599,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "Tenengrad:Manual:FullOverlay",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Tenengrad:Manual:FullOverlay",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "Tenengrad:Manual:None",
               "condition": "Manual threshold is interpreted in the method's native score unit.",
               "admission": "Allowed",
@@ -28656,6 +29711,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "Tenengrad:Manual:None",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Tenengrad:Manual:None",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "Tenengrad:Manual:Passthrough",
               "condition": "Manual threshold is interpreted in the method's native score unit.",
               "admission": "Allowed",
@@ -28719,6 +29821,53 @@
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NONFINITE_INPUT",
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
+            },
+            {
+              "mode": "Tenengrad:Manual:Passthrough",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Tenengrad:Manual:Passthrough",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
             },
             {
               "mode": "Tenengrad:PerMethodDefault:FullOverlay",
@@ -28772,6 +29921,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "Tenengrad:PerMethodDefault:FullOverlay",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Tenengrad:PerMethodDefault:FullOverlay",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "Tenengrad:PerMethodDefault:None",
               "condition": "Per-method default decisions are calibrated only for CV_8U; higher depths return DecisionReady=false.",
               "admission": "Allowed",
@@ -28837,6 +30033,53 @@
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
             },
             {
+              "mode": "Tenengrad:PerMethodDefault:None",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Tenengrad:PerMethodDefault:None",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
               "mode": "Tenengrad:PerMethodDefault:Passthrough",
               "condition": "Per-method default decisions are calibrated only for CV_8U; higher depths return DecisionReady=false.",
               "admission": "Allowed",
@@ -28900,6 +30143,53 @@
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NONFINITE_INPUT",
               "evidenceLevel": "E2_NUMERICAL_ORACLE"
+            },
+            {
+              "mode": "Tenengrad:PerMethodDefault:Passthrough",
+              "condition": "SharpnessEvaluation does not support 2-channel images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
+            },
+            {
+              "mode": "Tenengrad:PerMethodDefault:Passthrough",
+              "condition": "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_16SC1",
+                "CV_16SC2",
+                "CV_16SC3",
+                "CV_16SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4",
+                "CV_64FC1",
+                "CV_64FC2",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE2_CLOSURE"
             }
           ]
         }
@@ -28913,7 +30203,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SharpnessEvaluationCore",
         "type:ClearVision.Product.Infrastructure.Operators.SharpnessImageContractProvider"
       ],
-      "generationFingerprint": "90963B6F17E68DDF50E9F802130C08A1C74C580415949D7E76A8E54AB74E3E64",
+      "generationFingerprint": "BAA96C31E44024487D6E0C49D5A013A66601FC00113D68BD3AB9891EF7A4FC7F",
       "docPath": "docs/算子资料/算子名片/SharpnessEvaluation.md"
     },
     {
@@ -29357,7 +30647,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SubpixelEdgeDetectionCore",
         "type:ClearVision.Product.Infrastructure.Operators.SubpixelEdgeDetectionImageContractProvider"
       ],
-      "generationFingerprint": "9948BF99B35CC7FD82BA22304D8D50E97602E6BA206C3DB7CEA44F8337C6B53A",
+      "generationFingerprint": "E110F1D2D0A3A864427258FAA2C34304083D74270AD7585B6DE6CE95DFB11072",
       "docPath": "docs/算子资料/算子名片/SubpixelEdgeDetection.md"
     },
     {
@@ -30088,7 +31378,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "3EF9122457915119375A92FA98354E26EABBF86C45C5265D56519869AF75B416",
+      "generationFingerprint": "66E7227096EFC3E55ED4334F79A0CAB09D37441429243790B52B578D822FD44B",
       "docPath": "docs/算子资料/算子名片/AkazeFeatureMatch.md"
     },
     {
@@ -31575,7 +32865,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "864FA45F8178975789F17CA077E0C7E7E48227B7305F3B46A3D9C8988F17D493",
+      "generationFingerprint": "922F7158778F78BFD7256C5E24761DC6693BCC2E6D8B8E510CB4975493B64190",
       "docPath": "docs/算子资料/算子名片/GradientShapeMatch.md"
     },
     {
@@ -32166,7 +33456,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.LocalDeformableMovingLeastSquaresHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "1482BE6C54B6D5DCF89BDA03D05BDE6A13EF81CE89970B681D6BC681979A901F",
+      "generationFingerprint": "549CC2BA13E9C5CEA9513084DB0C8AB11099D864843E18E12B2CE49E07FEFDAA",
       "docPath": "docs/算子资料/算子名片/LocalDeformableMatching.md"
     },
     {
@@ -32930,7 +34220,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.OrbFeatureMatchCore",
         "type:ClearVision.Product.Infrastructure.Operators.OrbFeatureMatchImageContractProvider"
       ],
-      "generationFingerprint": "9E4F374D6D94AD2CD0D5FF6EFCED1D1A2526F274FD802E87ACEB8663FCAEDAB2",
+      "generationFingerprint": "AC26B68364CAD3BECFEE0BBF9C9748FBF58E34DFCF33D0FDE969AEF985EFF790",
       "docPath": "docs/算子资料/算子名片/OrbFeatureMatch.md"
     },
     {
@@ -34548,7 +35838,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlanarMatchingCore",
         "type:ClearVision.Product.Infrastructure.Operators.PlanarMatchingImageContractProvider"
       ],
-      "generationFingerprint": "A975B64DC861255C4E089F4EC9DF4D3220912242F5C534E5F4D33B9078726831",
+      "generationFingerprint": "9E9C19586960DA0381D90E98B72F46ADEAF996EC640995FD47C08FA779984DDE",
       "docPath": "docs/算子资料/算子名片/PlanarMatching.md"
     },
     {
@@ -36664,7 +37954,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchCore",
         "type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchImageContractProvider"
       ],
-      "generationFingerprint": "EE942A7152B97F73AB3FDD2CB27E40D2C9F96AEC930BC5A1B51C206459557DED",
+      "generationFingerprint": "7EC87B618AD66EF8D8A683F0467D1F67CEEE96E6A6AD59AC299CED0770BA379F",
       "docPath": "docs/算子资料/算子名片/PyramidShapeMatch.md"
     },
     {
@@ -38063,7 +39353,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ShapeMatchingImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SparseGradientShapeEngine"
       ],
-      "generationFingerprint": "93F9BEE0F87FFFD4CADA5E25BC581C34DD7654F2E7B8D5B95126D95B212CD316",
+      "generationFingerprint": "C61D86A013353D04FB767589676CDE2399C90BBA3DAA78F64293CD8E239D824D",
       "docPath": "docs/算子资料/算子名片/ShapeMatching.md"
     },
     {
@@ -39475,7 +40765,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.TemplateMatchCore",
         "type:ClearVision.Product.Infrastructure.Operators.TemplateMatchImageContractProvider"
       ],
-      "generationFingerprint": "517A1559E58D82EB645D954E666F43444D33FD6F35D5E30205550BFBC5E03F0E",
+      "generationFingerprint": "8FA20C40E3F7EB9E8B4ACC5988855E7A829E87CD22C4FEE2852A793441162591",
       "docPath": "docs/算子资料/算子名片/TemplateMatching.md"
     },
     {
@@ -39725,7 +41015,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ColorAnomalyImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "05DB8E4BAB1307DAFAC0235380FEBC3B2A74A3A90C88651C8F6EB49F7251AEEC",
+      "generationFingerprint": "8A2D07202A53CA2E477171A7D66CEAB0B029CD72D86710B60601F749A96D6ED8",
       "docPath": "docs/算子资料/算子名片/ColorAnomaly.md"
     },
     {
@@ -42601,7 +43891,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionCore",
         "type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionImageContractProvider"
       ],
-      "generationFingerprint": "71BCCD25EF5048881D63AF7B0B782BF46CE46A1FE987904802FC51FFCF74FD3E",
+      "generationFingerprint": "8DAB9713B2F6F92E250692980FD4FBD246E773503F6D92233EC5D9456CDBE7C2",
       "docPath": "docs/算子资料/算子名片/SurfaceDefectDetection.md"
     },
     {
@@ -42894,7 +44184,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.VariationModelImageContractProvider"
       ],
-      "generationFingerprint": "2FA7CE194B4C9012557C3E8900D9682E52453F42F9A3CF1040111BACEED09A2C",
+      "generationFingerprint": "3A531268B4F519F7A50B25D4D899962B67C6B01E3A64B979E2B7300B41BDC00D",
       "docPath": "docs/算子资料/算子名片/VariationModel.md"
     },
     {
@@ -43386,7 +44676,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "AAEA98BCE0FEC4BAE22A2B40801209CE9ED422184B03C105C6238CF9366C0846",
+      "generationFingerprint": "DC5EBB5F303B5458F24C8F4D05EFA2A3C9C8DE626E7932BEED72DFFB8D320C22",
       "docPath": "docs/算子资料/算子名片/AngleMeasurement.md"
     },
     {
@@ -44685,7 +45975,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "A2E20602A94EF936274FFF2F837D5ACB7A8E62041FF8BFBA7659A93973987779",
+      "generationFingerprint": "85949B00216A2180228EA52BBEC5E255DC1776B9967EAAF780142EEB04EE185E",
       "docPath": "docs/算子资料/算子名片/CaliperTool.md"
     },
     {
@@ -46439,7 +47729,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "C970297367EABDD9B2ADC1027F95A00414BDF650CA64BBC7C4ECA3C3CEDF73AB",
+      "generationFingerprint": "0574ABF95C0E413AC1388FA45421FF87D47B485A82F485CDC728BDD2BF1EB2C4",
       "docPath": "docs/算子资料/算子名片/CircleMeasurement.md"
     },
     {
@@ -47000,7 +48290,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper"
       ],
-      "generationFingerprint": "7821D10FBB94E85300617B6E166E51C33E38B6F419A10A97B87BE04F7C479830",
+      "generationFingerprint": "89CC70AB05EE708F6E1E4C5A40E69781FEFDB4D483C9BDE6E72CC3511B9313A2",
       "docPath": "docs/算子资料/算子名片/ColorMeasurement.md"
     },
     {
@@ -47667,7 +48957,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "EA0059C16B36B86C0A96EECB947B894D1BDE7C4AE08385244F1A50DEADD7C07D",
+      "generationFingerprint": "93619F9E3E5E868A9F3FE2734BD3EDC9E3B93F038DE58BB463D272A3A055D1C8",
       "docPath": "docs/算子资料/算子名片/GapMeasurement.md"
     },
     {
@@ -48578,7 +49868,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "0D65A2DFC4772A5B6F95589EB5C2F0D5B846D869A6F06AA95911589A208436EE",
+      "generationFingerprint": "EBEF4D02CEB4D99A1A198385024AECD173C8703BB5FC90D3E5579E491884A874",
       "docPath": "docs/算子资料/算子名片/GeometricFitting.md"
     },
     {
@@ -49095,7 +50385,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "8D136A22F06415A3F6DED562D8B7C5FF53E820D883B5FF92E8071E698169B948",
+      "generationFingerprint": "8345354C9D3232B832AE8836CFF2A2A5C424BF285274F09BB54ED1B38A49A598",
       "docPath": "docs/算子资料/算子名片/GeometricTolerance.md"
     },
     {
@@ -49868,7 +51158,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "0E607182AC878DB988E7C8CBB7A1E1BC163758DC14DBEE9927496D3C687986FD",
+      "generationFingerprint": "31855ACA456E11A697C18477DF34C53C6DE09738C0AC51B87F22111823A3945C",
       "docPath": "docs/算子资料/算子名片/LineMeasurement.md"
     },
     {
@@ -51067,7 +52357,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "511A02791D858F93FAFE1B17621A277114B9D3BF5E1A57AE3EC8FEAC5F07266E",
+      "generationFingerprint": "C8304E1E263BA867A15667635032585B23D2B50470AC3ECFC995C17089C5129B",
       "docPath": "docs/算子资料/算子名片/Measurement.md"
     },
     {
@@ -51688,7 +52978,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MinEnclosingGeometryImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "D9B1CA17B627A1579350DC0447EE0A92CBA02B661D02B96059C47761468BB1D5",
+      "generationFingerprint": "FD67CE24E9B0B94EAF55AC7A8EFF08C7393FB39FC8BFA560469CDDDD75290660",
       "docPath": "docs/算子资料/算子名片/MinEnclosingGeometry.md"
     },
     {
@@ -51984,7 +53274,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PhaseClosureCore",
         "type:ClearVision.Product.Infrastructure.Operators.PhaseClosureImageContractProvider"
       ],
-      "generationFingerprint": "7C5BE8E14866AEDBD8F8FB8EFD5B57A578DC6F2A317B0D9B54DF4D6BBD6B21B6",
+      "generationFingerprint": "FA57F2CF75700BE42EE2493FB2D9156A637AD4B15C1E2BAE81641E6036EC0571",
       "docPath": "docs/算子资料/算子名片/PhaseClosure.md"
     },
     {
@@ -52596,7 +53886,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementCore",
         "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementImageContractProvider"
       ],
-      "generationFingerprint": "72C438DD0144E11342356A852CFBE4646187EBD7E7B322FD3FA0D1B61EC469E1",
+      "generationFingerprint": "51DF2BA8618A0BCC7CDBC65A088F9C866B70507B5CF3F1EED7145BEF5588F7D1",
       "docPath": "docs/算子资料/算子名片/WidthMeasurement.md"
     },
     {
@@ -53379,7 +54669,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "78DB8ADB8FE9D361FF72850719ED13E6A9CF34603A0585964164530AB1E4B0EE",
+      "generationFingerprint": "3A7DBB63BFD777298A0FB450786F9AACCB70209ACCD8C1BFD89A34C53AC84D02",
       "docPath": "docs/算子资料/算子名片/CameraCalibration.md"
     },
     {
@@ -53671,7 +54961,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "493BEF5D71BA09DED8648CC256C65D3D78F60683B5FFC03669CD7F79A6868A25",
+      "generationFingerprint": "A8ADF633F2AAE4A8445E2877F325BA14D0AC19A51B037EB0A71DAD4C633916A7",
       "docPath": "docs/算子资料/算子名片/CoordinateTransform.md"
     },
     {
@@ -54332,7 +55622,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "EF78F571AE4B74EDE92B4048351ED0C0D1CA33665929CD55F4E13CD97516F6F1",
+      "generationFingerprint": "642981AA239A0C8F48EBBC35B9BFCF5F78E76DD0CF23A366925183B4B04CC659",
       "docPath": "docs/算子资料/算子名片/FisheyeCalibration.md"
     },
     {
@@ -54616,7 +55906,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "2449FA86E7719F9537B3EFD6C353EB5B3039FB3CEF86AE267E1AFF7D4858CB1A",
+      "generationFingerprint": "161DA558F646DEB144B23DEF246501B0FD40CC96F16F4FD6E0844EC524AAF122",
       "docPath": "docs/算子资料/算子名片/FisheyeUndistort.md"
     },
     {
@@ -55693,7 +56983,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "894831F1A59631E13F1B7F6FD6F54BB16F65D16BC2737C0E72B17C63D0A16F8F",
+      "generationFingerprint": "27BDEC6B0786E7782FA0EF9D389F31649C4FB1BB173EE3C0FF042C7CD1BC3895",
       "docPath": "docs/算子资料/算子名片/NPointCalibration.md"
     },
     {
@@ -56078,7 +57368,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PixelToWorldTransformCore",
         "type:ClearVision.Product.Infrastructure.Operators.PixelToWorldTransformImageContractProvider"
       ],
-      "generationFingerprint": "DE9059337F6287B122BE394B9D4A37A06947BDD97478CB3EA01841E8DD618F1A",
+      "generationFingerprint": "5E41380AEC5A9109019247060BEC62CF602753D4A80011272D894CAD3976174F",
       "docPath": "docs/算子资料/算子名片/PixelToWorldTransform.md"
     },
     {
@@ -56709,7 +57999,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationCore",
         "type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationImageContractProvider"
       ],
-      "generationFingerprint": "40AC52D37F72FFA9842042EA31EDC930762F201FB18B6922C7D94E52E843D25D",
+      "generationFingerprint": "5AF4018A8F83FBD227CF6D9C3E2C30CCDD989CE25D0B4E46463BE172E78B4F6F",
       "docPath": "docs/算子资料/算子名片/StereoCalibration.md"
     },
     {
@@ -57362,7 +58652,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.TranslationRotationCalibrationCore",
         "type:ClearVision.Product.Infrastructure.Operators.TranslationRotationCalibrationImageContractProvider"
       ],
-      "generationFingerprint": "3C86FC4340E8034D3D2F258DD9EA4C3ECC3773587E742816B45EDB7482BE467C",
+      "generationFingerprint": "C2DFCAF73C614A7D0112058FD64DB1772FA03653FC608E162E50B99D0477F516",
       "docPath": "docs/算子资料/算子名片/TranslationRotationCalibration.md"
     },
     {
@@ -57645,7 +58935,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.UndistortCore",
         "type:ClearVision.Product.Infrastructure.Operators.UndistortImageContractProvider"
       ],
-      "generationFingerprint": "999C58714F3A8E67FD724658C2FFD78E9F6BB0CAE3F7003914D5ED6E3FF6C1D1",
+      "generationFingerprint": "C39E9A6110AF9C3EF7E73B05AFF7175D6B58F1C75297C03D7715C8BFFF14CF36",
       "docPath": "docs/算子资料/算子名片/Undistort.md"
     },
     {
@@ -58559,7 +59849,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "C247C4C7612783A43731A59C64219E613E911A0D28D271A2A074BBAEB1F0AB01",
+      "generationFingerprint": "6E76950C5D8A513AD69D0ABB879B51A1F17C650F66085E2AA8C5E53A3864F411",
       "docPath": "docs/算子资料/算子名片/AnomalyDetection.md"
     },
     {
@@ -60935,7 +62225,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationOperator",
         "type:ClearVision.Product.Infrastructure.Services.DeepLearningLabelResolver"
       ],
-      "generationFingerprint": "B543E862D8F16D0E3B308E164FCE42B5875E3B24965989F3C3B3A2A09F83943D",
+      "generationFingerprint": "F1D8D32247CBFD773570727918A2DAF2D378B2BF7F1CDB44C58B1F1E9621EF5E",
       "docPath": "docs/算子资料/算子名片/DeepLearning.md"
     },
     {
@@ -61113,7 +62403,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.OcrRecognitionImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Services.OcrEngineProvider"
       ],
-      "generationFingerprint": "0E36B60774E2E2A75DE84DF85FBF834C1D416730C8552F5B9EFC1F44E7C0852A",
+      "generationFingerprint": "345D9753DE8599862B0BBBD159EA7FD3541D22E559E973F6C8FD653A2917AEA7",
       "docPath": "docs/算子资料/算子名片/OcrRecognition.md"
     },
     {
@@ -61611,7 +62901,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Services.GpuAvailabilityChecker"
       ],
-      "generationFingerprint": "1AF5A39B2966762103DE353185AA422E4BC8D04763F98CA24E9110C8211E58CE",
+      "generationFingerprint": "AE7B3DA0D7AA3EFDF55BF8B063C63DC2B64903B307C87FB8EE439DEC473D83BC",
       "docPath": "docs/算子资料/算子名片/SemanticSegmentation.md"
     },
     {
@@ -63479,7 +64769,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "003F87D723A1D333F2591222D6568F0865740EB35BC393A1EAC4BAE1AE10ED43",
+      "generationFingerprint": "83D65B41971593F213AC4A41CC29AC6FFFA4C66FFB94FA0E0DA882F9C73CB3D6",
       "docPath": "docs/算子资料/算子名片/BoxFilter.md"
     },
     {
@@ -63928,7 +65218,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "4AF8DFDA4114475FDEB4352C746C9ABDE2102286631D03F91E0F3AE03E5086E9",
+      "generationFingerprint": "9FCF65F45D015D943E8F955A49C829E8AE93DC1FB0E55E2E17B6716EB69C283D",
       "docPath": "docs/算子资料/算子名片/BoxNms.md"
     },
     {
@@ -68607,7 +69897,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "E140CBC4D51F38D2F7E0ED4317B47A0512BCFBA727E9EA08B489CB512052A572",
+      "generationFingerprint": "560FC8BCF584160FB4E0F2A2532DD2AB716DD12AD4602E8255A92850FD81CA83",
       "docPath": "docs/算子资料/算子名片/FrameChangeTrigger.md"
     },
     {
@@ -73502,7 +74792,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageSaveCore",
         "type:ClearVision.Product.Infrastructure.Operators.ImageSaveImageContractProvider"
       ],
-      "generationFingerprint": "0091A1F10F0C777CE81E010223E636E9B2FE18E72BC7B86940385988CB6EB344",
+      "generationFingerprint": "AD471CCDEFE08E9665D091ACB557E62DCF0D994A67F87E004D9FDAF010B394DE",
       "docPath": "docs/算子资料/算子名片/ImageSave.md"
     },
     {
@@ -73813,7 +75103,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ResultOutputCore",
         "type:ClearVision.Product.Infrastructure.Operators.ResultOutputImageContractProvider"
       ],
-      "generationFingerprint": "0A5F6A21C09E8E2F95D46FCA31084D698F428B39D4D078C555B4F1B6EA1AB229",
+      "generationFingerprint": "68F2072B20186591A0605181210E7B790AC686C6D4A09BF700C3F58CCC496FF9",
       "docPath": "docs/算子资料/算子名片/ResultOutput.md"
     },
     {

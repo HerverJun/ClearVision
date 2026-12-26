@@ -214,6 +214,28 @@ public class ImageDiffOperatorTests
         DisposeOutputImages(result);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_OutputImageAndDiffImage_ShouldBeDistinctSharedViewsWithIndependentLifetime()
+    {
+        using var baseImage = CreateGrayImage(8, 8, 10);
+        using var compareImage = CreateGrayImage(8, 8, 30);
+
+        var result = await _operator.ExecuteAsync(CreateOperator(), new Dictionary<string, object>
+        {
+            ["BaseImage"] = baseImage,
+            ["CompareImage"] = compareImage
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var imageWrapper = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        var diffWrapper = result.OutputData["DiffImage"].Should().BeOfType<ImageWrapper>().Subject;
+
+        ReferenceEquals(imageWrapper, diffWrapper).Should().BeFalse();
+        imageWrapper.Dispose();
+        diffWrapper.GetMat().At<byte>(0, 0).Should().Be(20);
+        diffWrapper.Dispose();
+    }
+
     private static void DisposeOutputImages(OperatorExecutionOutput result)
     {
         if (result.OutputData is null)
