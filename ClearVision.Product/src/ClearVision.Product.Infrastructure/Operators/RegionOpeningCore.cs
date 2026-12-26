@@ -114,7 +114,14 @@ public static class RegionOpeningCore
             return true;
         }
 
-        switch (raw.Trim().ToLowerInvariant())
+        var token = raw.Trim();
+        var pipeIdx = token.IndexOf('|');
+        if (pipeIdx >= 0)
+        {
+            token = token[..pipeIdx].Trim();
+        }
+
+        switch (token.ToLowerInvariant())
         {
             case "rectangle":
                 shape = RegionOpeningKernelShape.Rectangle;
@@ -185,8 +192,8 @@ public static class RegionOpeningCore
             return [];
         }
 
-        int anchorX = (width - 1) / 2;
-        int anchorY = (height - 1) / 2;
+        int anchorX = width / 2;
+        int anchorY = height / 2;
         int r = height / 2;
         int c = width / 2;
         double invR2 = r > 0 ? 1.0 / ((double)r * r) : 0.0;
@@ -594,12 +601,20 @@ public static class RegionOpeningCore
         opened = new Region();
         error = string.Empty;
 
+        const long maxCandidateIntervals = 20_000_000L;
+        long candidateCount = 0;
         var expandedByY = new SortedDictionary<int, List<LongInterval>>();
         for (int i = 0; i < erodedRuns.Count; i++)
         {
             var run = erodedRuns[i];
             for (int s = 0; s < spans.Length; s++)
             {
+                if (++candidateCount > maxCandidateIntervals)
+                {
+                    error = $"Intermediate dilated interval count exceeds safety budget ({maxCandidateIntervals}).";
+                    return false;
+                }
+
                 var span = spans[s];
                 long targetYLong = (long)run.Y + span.Dy;
                 long startLong = (long)run.StartX + span.DxMin;

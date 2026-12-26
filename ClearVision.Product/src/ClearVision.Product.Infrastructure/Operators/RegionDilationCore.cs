@@ -153,8 +153,8 @@ public static class RegionDilationCore
             return [];
         }
 
-        int anchorX = (width - 1) / 2;
-        int anchorY = (height - 1) / 2;
+        int anchorX = width / 2;
+        int anchorY = height / 2;
         int r = height / 2;
         int c = width / 2;
         double invR2 = r > 0 ? 1.0 / ((double)r * r) : 0.0;
@@ -196,7 +196,9 @@ public static class RegionDilationCore
 
             if (j2 > j1)
             {
-                spans.Add(new RegionDilationRowSpan(i - anchorY, j1 - anchorX, (j2 - 1) - anchorX));
+                // Reflected OpenCV dilation offsets (anchor - elem): preserves exact OpenCV 4x4 anchor [-1,2]
+                // while guaranteeing origin (0,0) membership for even Cross/Ellipse kernels (e.g. 2x2).
+                spans.Add(new RegionDilationRowSpan(anchorY - i, anchorX - (j2 - 1), anchorX - j1));
             }
         }
 
@@ -507,7 +509,14 @@ public static class RegionDilationCore
             return true;
         }
 
-        switch (text.Trim().ToLowerInvariant())
+        var token = text.Trim();
+        var pipeIdx = token.IndexOf('|');
+        if (pipeIdx >= 0)
+        {
+            token = token[..pipeIdx].Trim();
+        }
+
+        switch (token.ToLowerInvariant())
         {
             case "rectangle":
                 shape = RegionDilationKernelShape.Rectangle;

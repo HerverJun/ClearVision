@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 04:41:56 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 分类统计 / Category Summary
@@ -78,7 +78,7 @@
 | `OperatorType.Morphology` | 形态学（旧版） | `Implemented` | `Unknown` | `CompatibilityOnly` | `NotValidated` | 1 | 1 | 6 | `1.0.1` | 方形核图像形态学变换（旧版兼容） | [Morphology](./operators/Morphology.md) |
 | `OperatorType.RectangleRegion` | 矩形框定义 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 0 | 1 | 4 | `1.0.2` | 参数化轴对齐矩形框构造 | [RectangleRegion](./operators/RectangleRegion.md) |
 | `OperatorType.RegionClosing` | 区域闭运算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 3 | `1.1.0` | 纯托管游程编码行区间区域形态学闭运算 | [RegionClosing](./operators/RegionClosing.md) |
-| `OperatorType.RegionComplement` | 区域补集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 3 | 0 | `1.1.0` | 纯托管有界游程编码区域补集计算 | [RegionComplement](./operators/RegionComplement.md) |
+| `OperatorType.RegionComplement` | 区域补集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 3 | 2 | `1.1.0` | 纯托管有界游程编码区域补集计算 | [RegionComplement](./operators/RegionComplement.md) |
 | `OperatorType.RegionDifference` | 区域差集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 0 | `1.1.0` | 纯托管游程编码按行双指针区间差集 | [RegionDifference](./operators/RegionDifference.md) |
 | `OperatorType.RegionDilation` | 区域膨胀 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 4 | `1.1.0` | 游程编码行区间归并区域膨胀 | [RegionDilation](./operators/RegionDilation.md) |
 | `OperatorType.RegionErosion` | 区域腐蚀 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 4 | `1.1.0` | 纯托管游程编码行区间区域形态学腐蚀 | [RegionErosion](./operators/RegionErosion.md) |

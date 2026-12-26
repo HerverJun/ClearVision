@@ -89,7 +89,7 @@ public class RegionSkeletonOperator : OperatorBase
         cancellationToken.ThrowIfCancellationRequested();
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        if (!RegionSkeletonCore.TryComputeSkeleton(region, parameters, out var skeletonResult, out var skeletonError))
+        if (!RegionSkeletonCore.TryComputeSkeleton(region, parameters, out var skeletonResult, out var skeletonError, cancellationToken))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(skeletonError));
         }
