@@ -74,7 +74,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`100407DD4EF7E22026DF6E495C7F6F30B40799CEA6693B821B1283C22C9D2CD2`
+- 组合指纹 (Generation Fingerprint)：`7D034289E03D0DCBA61F0270389EC6FC5BDAC465AC663475B965657510271E55`
 - `type:ClearVision.Product.Infrastructure.Operators.EuclideanClusterExtractionCore`
 - `type:ClearVision.Product.Infrastructure.PointCloud.Segmentation.EuclideanClusterExtraction`
 
@@ -113,4 +113,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

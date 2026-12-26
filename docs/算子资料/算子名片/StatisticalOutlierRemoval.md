@@ -72,7 +72,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`BEC4495563B7AD2958B6461895A4EC9FFB6C03D6F82A75553512C7EA4C96A066`
+- 组合指纹 (Generation Fingerprint)：`34259CEF47486FC0ED7ACDAA35189B6CEE96FC1AFCCF67D6EB94D3EA8658D86E`
 - `type:ClearVision.Product.Infrastructure.Operators.StatisticalOutlierRemovalCore`
 - `type:ClearVision.Product.Infrastructure.PointCloud.Filters.StatisticalOutlierRemoval`
 
@@ -107,4 +107,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -238,6 +238,47 @@ public sealed class EuclideanClusterExtractionCoreTests
         act.Should().Throw<OperationCanceledException>();
     }
 
+    [Fact]
+    public void Extract_SingleFarOutlierWithLargeNormalCloud_ShouldUseHybridHashAndStayAccurate()
+    {
+        var pts = new List<Vector3>(2001);
+        for (int i = 0; i < 1000; i++)
+        {
+            pts.Add(new Vector3(i * 0.001f, 0f, 0f));
+        }
+        for (int i = 0; i < 1000; i++)
+        {
+            pts.Add(new Vector3(10f + (i * 0.001f), 0f, 0f));
+        }
+        // 单个极远飞点：不应迫使主体 2000 点退化为 O(N^2) BFS
+        pts.Add(new Vector3(1e12f, 0f, 0f));
+
+        var clusters = EuclideanClusterExtractionCore.Extract(pts.ToArray(), clusterTolerance: 0.005f, minClusterSize: 100, maxClusterSize: 5000);
+
+        clusters.Should().HaveCount(2);
+        clusters[0].Length.Should().Be(1000);
+        clusters[1].Length.Should().Be(1000);
+    }
+
+    [Fact]
+    public void Extract_LargeOffsetCompactCloudWithTinyTolerance_ShouldStayFastViaShiftedHash()
+    {
+        // Codex P2 回归：整片 10,000 点紧凑云平移到 X=10000 且容差 1e-6 时，须保留偏移原点空间哈希，绝不退化为 O(N^2)
+        const int count = 10_000;
+        var pts = new Vector3[count];
+        for (int i = 0; i < count; i++)
+        {
+            pts[i] = new Vector3(10_000f, i * 2e-6f, 0f);
+        }
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var clusters = EuclideanClusterExtractionCore.Extract(pts, clusterTolerance: 1e-6f, minClusterSize: 2, maxClusterSize: count);
+        sw.Stop();
+
+        clusters.Should().BeEmpty();
+        sw.ElapsedMilliseconds.Should().BeLessThan(2000, "shifted spatial hash must stay O(N) for large-offset compact clouds");
+    }
+
     [Theory]
     [InlineData("ClusterTolerance", -0.1)]
     [InlineData("ClusterTolerance", "NaN")]

@@ -283,19 +283,35 @@ public static class EuclideanClusterExtractionCore
         }
 
         double cellSize = tol * GridCellMarginFactor;
-        double spanX = (maxX - minX) / cellSize;
-        double spanY = (maxY - minY) / cellSize;
-        double spanZ = (maxZ - minZ) / cellSize;
+        List<int[]> clusters;
+        if (double.IsFinite(cellSize) && cellSize > 0.0)
+        {
+            double spanX = (maxX - minX) / cellSize;
+            double spanY = (maxY - minY) / cellSize;
+            double spanZ = (maxZ - minZ) / cellSize;
+            bool isBoundedSpan =
+                double.IsFinite(spanX) && spanX <= MaxSafeGridSpan &&
+                double.IsFinite(spanY) && spanY <= MaxSafeGridSpan &&
+                double.IsFinite(spanZ) && spanZ <= MaxSafeGridSpan;
 
-        bool canUseSpatialHash =
-            double.IsFinite(cellSize) && cellSize > 0.0 &&
-            double.IsFinite(spanX) && spanX <= MaxSafeGridSpan &&
-            double.IsFinite(spanY) && spanY <= MaxSafeGridSpan &&
-            double.IsFinite(spanZ) && spanZ <= MaxSafeGridSpan;
+            double originX, originY, originZ;
+            if (isBoundedSpan)
+            {
+                originX = minX;
+                originY = minY;
+                originZ = minZ;
+            }
+            else
+            {
+                (originX, originY, originZ) = SelectRobustOrigin(points, n);
+            }
 
-        var clusters = canUseSpatialHash
-            ? ExtractWithSpatialHash(points, n, minX, minY, minZ, cellSize, tol2, minClusterSize, maxClusterSize, cancellationToken)
-            : ExtractWithExactPairwiseBfs(points, n, tol2, minClusterSize, maxClusterSize, cancellationToken);
+            clusters = ExtractWithHybridSpatialHash(points, n, originX, originY, originZ, cellSize, tol2, minClusterSize, maxClusterSize, cancellationToken);
+        }
+        else
+        {
+            clusters = ExtractWithExactPairwiseBfs(points, n, tol2, minClusterSize, maxClusterSize, cancellationToken);
+        }
 
         // Sort deterministically: largest cluster first, tie-break by smallest original point index.
         if (clusters.Count > 1)
@@ -317,7 +333,7 @@ public static class EuclideanClusterExtractionCore
         return clusters;
     }
 
-    private static List<int[]> ExtractWithSpatialHash(
+    private static List<int[]> ExtractWithHybridSpatialHash(
         ReadOnlySpan<Vector3> points,
         int n,
         double originX,
@@ -331,6 +347,8 @@ public static class EuclideanClusterExtractionCore
     {
         var visited = new bool[n];
         var grid = new Dictionary<CellKey, List<int>>(capacity: Math.Min(n, 1_000_000));
+        var overflowIndices = new List<int>();
+        var isHashable = new bool[n];
 
         for (int i = 0; i < n; i++)
         {
@@ -346,14 +364,21 @@ public static class EuclideanClusterExtractionCore
                 continue;
             }
 
-            var key = ComputeCellKey(p, originX, originY, originZ, tol);
-            ref var list = ref CollectionsMarshal.GetValueRefOrAddDefault(grid, key, out bool exists);
-            if (!exists || list == null)
+            if (TryComputeSafeCellKey(p, originX, originY, originZ, tol, out var key))
             {
-                list = new List<int>(capacity: 8);
-            }
+                isHashable[i] = true;
+                ref var list = ref CollectionsMarshal.GetValueRefOrAddDefault(grid, key, out bool exists);
+                if (!exists || list == null)
+                {
+                    list = new List<int>(capacity: 8);
+                }
 
-            list.Add(i);
+                list.Add(i);
+            }
+            else
+            {
+                overflowIndices.Add(i);
+            }
         }
 
         var clusters = new List<int[]>();
@@ -387,44 +412,93 @@ public static class EuclideanClusterExtractionCore
                 }
 
                 var cp = points[current];
-                var cKey = ComputeCellKey(cp, originX, originY, originZ, tol);
-
-                for (long dz = -1; dz <= 1; dz++)
+                if (isHashable[current] && TryComputeSafeCellKey(cp, originX, originY, originZ, tol, out var cKey))
                 {
-                    for (long dy = -1; dy <= 1; dy++)
+                    for (long dz = -1; dz <= 1; dz++)
                     {
-                        for (long dx = -1; dx <= 1; dx++)
+                        for (long dy = -1; dy <= 1; dy++)
                         {
-                            var key = new CellKey(cKey.X + dx, cKey.Y + dy, cKey.Z + dz);
-                            if (!grid.TryGetValue(key, out var candidates))
+                            for (long dx = -1; dx <= 1; dx++)
                             {
-                                continue;
-                            }
-
-                            for (int c = 0; c < candidates.Count; c++)
-                            {
-                                if ((c & 1023) == 0)
-                                {
-                                    cancellationToken.ThrowIfCancellationRequested();
-                                }
-
-                                int j = candidates[c];
-                                if (visited[j])
+                                var key = new CellKey(cKey.X + dx, cKey.Y + dy, cKey.Z + dz);
+                                if (!grid.TryGetValue(key, out var candidates))
                                 {
                                     continue;
                                 }
 
-                                var jp = points[j];
-                                double ddx = (double)jp.X - cp.X;
-                                double ddy = (double)jp.Y - cp.Y;
-                                double ddz = (double)jp.Z - cp.Z;
-                                double d2 = ddx * ddx + ddy * ddy + ddz * ddz;
-                                if (d2 <= tol2)
+                                for (int c = 0; c < candidates.Count; c++)
                                 {
-                                    visited[j] = true;
-                                    queue.Enqueue(j);
+                                    if ((c & 1023) == 0)
+                                    {
+                                        cancellationToken.ThrowIfCancellationRequested();
+                                    }
+
+                                    int j = candidates[c];
+                                    if (visited[j])
+                                    {
+                                        continue;
+                                    }
+
+                                    var jp = points[j];
+                                    double ddx = (double)jp.X - cp.X;
+                                    double ddy = (double)jp.Y - cp.Y;
+                                    double ddz = (double)jp.Z - cp.Z;
+                                    double d2 = ddx * ddx + ddy * ddy + ddz * ddz;
+                                    if (d2 <= tol2)
+                                    {
+                                        visited[j] = true;
+                                        queue.Enqueue(j);
+                                    }
                                 }
                             }
+                        }
+                    }
+
+                    // 仅与极少数超出空间哈希范围的超远点交叉比对（常规点云 overflowIndices 为空，零开销）
+                    for (int o = 0; o < overflowIndices.Count; o++)
+                    {
+                        int j = overflowIndices[o];
+                        if (visited[j])
+                        {
+                            continue;
+                        }
+
+                        var jp = points[j];
+                        double ddx = (double)jp.X - cp.X;
+                        double ddy = (double)jp.Y - cp.Y;
+                        double ddz = (double)jp.Z - cp.Z;
+                        double d2 = ddx * ddx + ddy * ddy + ddz * ddz;
+                        if (d2 <= tol2)
+                        {
+                            visited[j] = true;
+                            queue.Enqueue(j);
+                        }
+                    }
+                }
+                else
+                {
+                    // 当前点本身属于超远点，对所有未访问点做精确距离检查
+                    for (int j = 0; j < n; j++)
+                    {
+                        if ((j & 1023) == 0)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                        }
+
+                        if (visited[j])
+                        {
+                            continue;
+                        }
+
+                        var jp = points[j];
+                        double ddx = (double)jp.X - cp.X;
+                        double ddy = (double)jp.Y - cp.Y;
+                        double ddz = (double)jp.Z - cp.Z;
+                        double d2 = ddx * ddx + ddy * ddy + ddz * ddz;
+                        if (d2 <= tol2)
+                        {
+                            visited[j] = true;
+                            queue.Enqueue(j);
                         }
                     }
                 }
@@ -437,6 +511,71 @@ public static class EuclideanClusterExtractionCore
         }
 
         return clusters;
+    }
+
+    private static (double X, double Y, double Z) SelectRobustOrigin(ReadOnlySpan<Vector3> points, int n)
+    {
+        const int maxSamples = 256;
+        int step = Math.Max(1, n / maxSamples);
+        var xs = new List<double>(Math.Min(n, maxSamples + 1));
+        var ys = new List<double>(Math.Min(n, maxSamples + 1));
+        var zs = new List<double>(Math.Min(n, maxSamples + 1));
+
+        for (int i = 0; i < n; i += step)
+        {
+            var p = points[i];
+            if (!IsFinite(p))
+            {
+                continue;
+            }
+
+            xs.Add(p.X);
+            ys.Add(p.Y);
+            zs.Add(p.Z);
+        }
+
+        if (xs.Count == 0)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var p = points[i];
+                if (IsFinite(p))
+                {
+                    return (p.X, p.Y, p.Z);
+                }
+            }
+
+            return (0.0, 0.0, 0.0);
+        }
+
+        xs.Sort();
+        ys.Sort();
+        zs.Sort();
+        int mid = xs.Count / 2;
+        return (xs[mid], ys[mid], zs[mid]);
+    }
+
+    private static bool TryComputeSafeCellKey(
+        Vector3 p,
+        double originX,
+        double originY,
+        double originZ,
+        double cellSize,
+        out CellKey key)
+    {
+        const double maxSafeCoord = MaxSafeGridSpan;
+        double gx = Math.Floor((p.X - originX) / cellSize);
+        double gy = Math.Floor((p.Y - originY) / cellSize);
+        double gz = Math.Floor((p.Z - originZ) / cellSize);
+        if (!double.IsFinite(gx) || !double.IsFinite(gy) || !double.IsFinite(gz) ||
+            Math.Abs(gx) > maxSafeCoord || Math.Abs(gy) > maxSafeCoord || Math.Abs(gz) > maxSafeCoord)
+        {
+            key = default;
+            return false;
+        }
+
+        key = new CellKey((long)gx, (long)gy, (long)gz);
+        return true;
     }
 
     private static List<int[]> ExtractWithExactPairwiseBfs(
