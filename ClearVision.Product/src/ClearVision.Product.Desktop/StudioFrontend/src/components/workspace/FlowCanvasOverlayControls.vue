@@ -101,7 +101,7 @@ function focusNextIncompatibleEdge(): void {
   >
     <div
       v-if="readOnly"
-      class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-info/35 bg-surface/95 px-2.5 py-1 text-xs font-medium text-info-soft-fg cv-shadow-card backdrop-blur-xs"
+      class="cv-glass-popover inline-flex shrink-0 items-center gap-1.5 rounded-full border border-info/35 px-2.5 py-1 text-xs font-medium text-info-soft-fg"
       data-testid="canvas-readonly-badge"
     >
       <span class="size-1.5 rounded-full bg-info" />
@@ -110,7 +110,7 @@ function focusNextIncompatibleEdge(): void {
 
     <div
       v-if="activeDiagnostic && (incompatibleEdges?.length ?? 0) > 0"
-      class="pointer-events-auto ml-auto flex min-w-0 max-w-[min(540px,100%)] items-center gap-2 rounded-lg border border-ng/40 bg-surface/95 px-3 py-1.5 text-xs text-fg cv-shadow-card backdrop-blur-xs"
+      class="cv-glass-popover pointer-events-auto ml-auto flex min-w-0 max-w-[min(540px,100%)] items-center gap-2 rounded-lg border border-ng/40 px-3 py-1.5 text-xs text-fg"
       data-testid="canvas-incompatible-edges-banner"
       role="alert"
     >
@@ -132,7 +132,7 @@ function focusNextIncompatibleEdge(): void {
 
   <!-- 底部悬浮工具条（层级 z-30 低于算子抽屉 z-[120]；开启小地图时预留右下空间防碰撞） -->
   <div
-    class="absolute left-3.5 bottom-3.5 z-30 inline-flex items-center gap-0.5 rounded-xl border border-border bg-surface/95 p-1 backdrop-blur-sm cv-shadow-float overflow-x-auto [scrollbar-width:none]"
+    class="cv-glass-popover absolute left-3.5 bottom-3.5 z-30 inline-flex items-center gap-0.5 rounded-xl border border-border p-1 overflow-x-auto [scrollbar-width:none]"
     :class="showMinimap ? 'max-w-[calc(100%-214px)]' : 'max-w-[calc(100%-28px)]'"
     data-testid="canvas-zoom-controls"
   >
@@ -252,7 +252,7 @@ function focusNextIncompatibleEdge(): void {
   <div
     v-if="contextMenu.open"
     data-testid="canvas-context-menu"
-    class="cv-popover-anim absolute z-[130] min-w-[184px] rounded-lg border border-border bg-surface p-1 text-[13px] cv-shadow-float"
+    class="cv-popover-anim cv-glass-popover absolute z-[130] min-w-[184px] rounded-lg border border-border p-1 text-[13px]"
     :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
   >
     <template v-if="contextMenu.kind === 'node' && contextNode">

@@ -100,36 +100,40 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
 
 <template>
   <section
-    class="flex h-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface"
+    class="cv-panel-surface flex h-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface"
     data-testid="property-inspector-panel"
   >
     <!-- Panel Header -->
-    <div class="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+    <div class="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-toolbar/55 px-3.5">
       <div class="flex items-center gap-2 min-w-0">
-        <SlidersHorizontal class="size-4 shrink-0 text-action" />
-        <span class="text-sm font-semibold text-fg">属性检查器</span>
+        <SlidersHorizontal class="size-3.5 shrink-0 text-action" />
+        <span class="text-[13px] font-semibold text-fg">属性检查器</span>
         <span
           v-if="readOnly"
-          class="rounded border border-info/30 bg-info-soft px-1.5 py-0.5 text-xs font-medium text-info-soft-fg"
+          class="rounded border border-info/30 bg-info-soft px-1.5 py-0.5 text-[11px] font-medium text-info-soft-fg"
           data-testid="property-readonly-badge"
         >
           只读
         </span>
       </div>
-      <span v-if="node" class="truncate font-mono text-xs text-fg-subtle max-w-28" :title="node.id">
+      <span v-if="node" class="truncate font-mono text-[11.5px] text-fg-subtle max-w-28" :title="node.id">
         #{{ node.id.slice(0, 8) }}
       </span>
     </div>
 
     <!-- Empty State -->
     <div v-if="!node" class="flex flex-1 flex-col items-center justify-start pt-14 px-5 text-center">
-      <div class="grid size-11 place-items-center rounded-lg border border-border bg-toolbar text-fg-subtle">
-        <SlidersHorizontal class="size-5" />
-      </div>
-      <div class="mt-3 text-[15px] font-semibold text-fg">未选择算子</div>
-      <p class="mt-1.5 text-[13px] leading-relaxed text-fg-subtle">
+      <svg viewBox="0 0 56 56" class="size-14 text-fg-subtle/75" fill="none" aria-hidden="true">
+        <circle cx="28" cy="28" r="21" stroke="currentColor" stroke-width="1" stroke-dasharray="3 3" opacity="0.55" />
+        <circle cx="28" cy="28" r="12" stroke="currentColor" stroke-width="1.15" opacity="0.8" />
+        <path d="M28 3v8M28 45v8M3 28h8M45 28h8" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" opacity="0.7" />
+        <path d="M11 17V11h6M45 17V11h-6M11 39v6h6M45 39v6h-6" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" opacity="0.45" />
+        <circle cx="28" cy="28" r="2.2" fill="var(--cv-action)" opacity="0.9" />
+      </svg>
+      <div class="mt-3 text-[14px] font-semibold text-fg">未选择算子</div>
+      <p class="mt-1.5 max-w-[230px] text-[12.5px] leading-relaxed text-fg-subtle">
         点击画布中的算子节点编辑参数，或按
-        <kbd class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs text-fg-muted">Ctrl+K</kbd>
+        <kbd class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-[11px] text-fg-muted">Ctrl+K</kbd>
         快速添加
       </p>
     </div>

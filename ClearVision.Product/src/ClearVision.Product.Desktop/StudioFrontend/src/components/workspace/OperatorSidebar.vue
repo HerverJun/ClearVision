@@ -226,7 +226,7 @@ onUnmounted(() => {
   <div ref="rootRef" class="relative flex h-full shrink-0">
     <!-- 78px Operator Category Icon Rail (Floating Island, 1080P comfortable scale) -->
     <aside
-      class="flex h-full w-[78px] shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-surface"
+      class="cv-panel-surface flex h-full w-[78px] shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-surface"
       aria-label="算子分类轨"
       data-testid="operator-rail"
     >
@@ -321,11 +321,11 @@ onUnmounted(() => {
     <Transition name="cv-flyout">
       <section
         v-if="activeRail"
-        class="absolute top-0 bottom-0 left-[86px] z-[120] flex w-[min(420px,calc(100vw-110px))] flex-col overflow-hidden rounded-lg border border-border bg-surface cv-shadow-float"
+        class="cv-glass-popover absolute top-0 bottom-0 left-[86px] z-[120] flex w-[min(420px,calc(100vw-110px))] flex-col overflow-hidden rounded-lg border border-border"
         data-testid="operator-flyout"
         aria-label="算子选择抽屉"
       >
-        <header class="flex shrink-0 items-start justify-between gap-2 border-b border-border px-4 py-3">
+        <header class="flex shrink-0 items-start justify-between gap-2 border-b border-border bg-toolbar/40 px-4 py-3">
           <div class="min-w-0">
             <div class="text-xs font-medium text-fg-subtle">算子库 · 点击添加或拖拽至画布</div>
             <div class="mt-0.5 flex items-center gap-2">

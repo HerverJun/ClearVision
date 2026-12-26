@@ -32,6 +32,7 @@ import {
 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useGeneralSettingsStore } from '@/stores/generalSettings';
+import { useInspectionStore } from '@/stores/inspection';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
 import { getCurrentTheme, toggleStudioTheme } from '@/lib/theme';
@@ -48,6 +49,7 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const generalStore = useGeneralSettingsStore();
+const inspectionStore = useInspectionStore();
 const workspace = useWorkspaceStore();
 const {
   state: desktop,
@@ -182,7 +184,7 @@ function handleDesktopOpenDevTools(): void {
               <DropdownMenuContent
                 align="start"
                 :side-offset="6"
-                class="cv-popover-anim cv-window-no-drag z-[170] w-56 overflow-hidden rounded-lg border border-border bg-surface p-1.5 cv-shadow-float"
+                class="cv-popover-anim cv-glass-popover cv-window-no-drag z-[170] w-56 overflow-hidden rounded-lg border border-border p-1.5"
                 data-testid="desktop-app-menu-content"
               >
                 <DropdownMenuItem
@@ -300,6 +302,15 @@ function handleDesktopOpenDevTools(): void {
             />
             <component :is="item.icon" class="relative z-10 size-3.5 shrink-0" />
             <span class="relative z-10">{{ item.label }}</span>
+            <span
+              v-if="item.name === 'inspection' && inspectionStore.isRealtimeRunning"
+              class="relative z-10 ml-0.5 flex size-2 shrink-0"
+              data-testid="nav-inspection-live-dot"
+              title="实时检测运行中"
+            >
+              <span class="absolute inline-flex h-full w-full animate-ping motion-reduce:animate-none rounded-full bg-ok opacity-70" />
+              <span class="relative inline-flex size-2 rounded-full bg-ok" />
+            </span>
           </button>
         </nav>
       </div>

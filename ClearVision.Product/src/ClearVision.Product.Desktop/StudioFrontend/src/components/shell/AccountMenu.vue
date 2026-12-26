@@ -86,7 +86,7 @@ function requestLogout(): void {
       <DropdownMenuContent
         align="end"
         :side-offset="6"
-        class="cv-popover-anim z-[140] w-72 overflow-hidden rounded-lg border border-border bg-surface p-1.5 cv-shadow-float"
+        class="cv-popover-anim cv-glass-popover z-[140] w-72 overflow-hidden rounded-xl border border-border-strong/75 p-1.5"
         data-testid="account-menu-content"
       >
         <!-- Account & Role Summary -->
