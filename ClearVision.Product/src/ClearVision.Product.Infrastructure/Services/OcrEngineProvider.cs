@@ -24,6 +24,11 @@ public sealed class OcrEngineProvider : IDisposable
 
     public OCRResult DetectText(byte[] imageBytes)
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("PaddleOCR native runtime is only supported on Windows.");
+        }
+
         if (imageBytes == null || imageBytes.Length == 0)
         {
             throw new ArgumentException("Image bytes cannot be empty.", nameof(imageBytes));
@@ -34,6 +39,26 @@ public sealed class OcrEngineProvider : IDisposable
             ThrowIfDisposed();
             var engine = EnsureEngineLocked();
             return DetectTextCore(engine, imageBytes);
+        }
+    }
+
+    public string DetectTextRaw(byte[] imageBytes)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("PaddleOCR native runtime is only supported on Windows.");
+        }
+
+        if (imageBytes == null || imageBytes.Length == 0)
+        {
+            throw new ArgumentException("Image bytes cannot be empty.", nameof(imageBytes));
+        }
+
+        lock (_syncRoot)
+        {
+            ThrowIfDisposed();
+            var engine = EnsureEngineLocked();
+            return DetectTextRawCore(engine, imageBytes);
         }
     }
 
@@ -70,8 +95,19 @@ public sealed class OcrEngineProvider : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string DetectTextRawCore(object engine, byte[] imageBytes)
+    {
+        return ((PaddleOCREngine)engine).DetectText(imageBytes)?.Text ?? string.Empty;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private object EnsureEngineLocked()
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("PaddleOCR native runtime is only supported on Windows.");
+        }
+
         if (_engine != null)
         {
             return _engine;

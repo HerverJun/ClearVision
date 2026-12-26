@@ -325,4 +325,25 @@ public sealed class SemanticSegmentationCoreTests
         double.IsFinite(plan.Scale).Should().BeTrue();
         double.IsFinite(plan.Shift).Should().BeTrue();
     }
+
+    [Fact]
+    public void TryDecodeArgMax_WithNonFiniteLogitsOrClassMap_ShouldFailClosed()
+    {
+        var names = new[] { "bg", "fg" };
+
+        float[] nanNchw = [1f, float.NaN, 0f, 1f, 0f, 1f, 1f, 0f];
+        SemanticSegmentationCore.TryDecodeArgMax(nanNchw, [1, 2, 2, 2], 2, names, maxClassMasks: 2, out _, out var nchwError)
+            .Should().BeFalse();
+        nchwError.Should().Contain("NaN");
+
+        float[] infNhwc = [1f, 0f, float.PositiveInfinity, 1f, 0f, 1f, 1f, 0f];
+        SemanticSegmentationCore.TryDecodeArgMax(infNhwc, [1, 2, 2, 2], 2, names, maxClassMasks: 2, out _, out var nhwcError)
+            .Should().BeFalse();
+        nhwcError.Should().Contain("NaN");
+
+        float[] nanClassMap = [0f, float.NaN, 1f, 0f];
+        SemanticSegmentationCore.TryDecodeArgMax(nanClassMap, [1, 2, 2], 2, names, maxClassMasks: 2, out _, out var mapError)
+            .Should().BeFalse();
+        mapError.Should().Contain("non-finite");
+    }
 }

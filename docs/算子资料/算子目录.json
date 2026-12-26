@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T06:56:54.1380609+08:00",
+  "generationFingerprint": "203C256B2FC032067FD9406A870BF7A858B630E1221E77DD419D03CBDC73BB34",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -58559,7 +58559,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "C247C4C7612783A43731A59C64219E613E911A0D28D271A2A074BBAEB1F0AB01",
+      "generationFingerprint": "B3088AFE9B4EEC0A9929308E46B8072616663469BA44CA42A4F13E6D06D752E8",
       "docPath": "docs/算子资料/算子名片/AnomalyDetection.md"
     },
     {
@@ -60935,7 +60935,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationOperator",
         "type:ClearVision.Product.Infrastructure.Services.DeepLearningLabelResolver"
       ],
-      "generationFingerprint": "B543E862D8F16D0E3B308E164FCE42B5875E3B24965989F3C3B3A2A09F83943D",
+      "generationFingerprint": "7D8D8E9378D149ABF5756DE4CB73EF5EE5EF9EB0A3F3B9EC794BE3EEC1A96BAC",
       "docPath": "docs/算子资料/算子名片/DeepLearning.md"
     },
     {
@@ -61113,7 +61113,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.OcrRecognitionImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Services.OcrEngineProvider"
       ],
-      "generationFingerprint": "0E36B60774E2E2A75DE84DF85FBF834C1D416730C8552F5B9EFC1F44E7C0852A",
+      "generationFingerprint": "3DD026951E2494CE0E6F391D51C8CBC5485FAF7462E0B922453B1C41CDF60D39",
       "docPath": "docs/算子资料/算子名片/OcrRecognition.md"
     },
     {
@@ -61217,7 +61217,7 @@
           "displayName": "存在类别",
           "dataType": "Any",
           "isRequired": false,
-          "description": "当前画面内实际出现的所有类别统计列表（包含类别索引、类别名与像素面积信息）。"
+          "description": "当前画面内实际出现的所有类别名称列表（string[]）。"
         },
         {
           "name": "ResolvedModelPath",
@@ -61611,7 +61611,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Services.GpuAvailabilityChecker"
       ],
-      "generationFingerprint": "1AF5A39B2966762103DE353185AA422E4BC8D04763F98CA24E9110C8211E58CE",
+      "generationFingerprint": "4CC5E6AD01A5DD006AC40E530F8FD39F758AF5CE36110BEAD59CB2A9D7E16B11",
       "docPath": "docs/算子资料/算子名片/SemanticSegmentation.md"
     },
     {

@@ -82,7 +82,7 @@
 | `ClassCount` | 类别数量 | `Integer` | 当前分割结果画面中实际出现（像素数大于 0）的不同类别总数。 |
 | `ClassMaskCount` | 类别掩码数量 | `Integer` | 本次实际生成并包含在 ClassMasks 输出字典中的单类别二值掩码数量。 |
 | `OmittedClassMaskCount` | 省略类别掩码数 | `Integer` | 因达到 MaxClassMasks 数量上限而省略未生成独立二值掩码的出现类别数。 |
-| `PresentClasses` | 存在类别 | `Any` | 当前画面内实际出现的所有类别统计列表（包含类别索引、类别名与像素面积信息）。 |
+| `PresentClasses` | 存在类别 | `Any` | 当前画面内实际出现的所有类别名称列表（string[]）。 |
 | `ResolvedModelPath` | 解析后的模型路径 | `String` | 经显式路径或模型目录解析后实际加载的本地 ONNX 分割模型文件路径。 |
 | `ResolvedModelId` | 解析后的模型ID | `String` | 通过模型目录加载时解析生效的模型唯一标识 ID（直接指定路径时为空）。 |
 | `ResolvedModelCatalogPath` | 解析后的模型目录路径 | `String` | 通过模型目录加载时实际读取的模型目录清单 JSON 文件路径。 |
@@ -116,7 +116,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`1AF5A39B2966762103DE353185AA422E4BC8D04763F98CA24E9110C8211E58CE`
+- 组合指纹 (Generation Fingerprint)：`4CC5E6AD01A5DD006AC40E530F8FD39F758AF5CE36110BEAD59CB2A9D7E16B11`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs`
 - `type:ClearVision.Product.Infrastructure.AI.Runtime.ModelCatalog`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
@@ -159,4 +159,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
