@@ -556,6 +556,49 @@ public class LineLineDistanceCoreTests
         return op;
     }
 
+    [Fact]
+    public void Evaluate_InfiniteLineWithZeroParallelThresholdAndNearParallelLines_ShouldReturnTrueParallelDistance()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["DistanceModel"] = "InfiniteLine",
+            ["ParallelThreshold"] = 0.0
+        });
+
+        // Two virtually parallel horizontal lines separated by 50 px with tiny 1e-13 rad skew (|unitCross| < 1e-12)
+        MeasureExact(
+            op,
+            new ExactLine2D(0.0, 0.0, 1000.0, 0.0),
+            new ExactLine2D(0.0, 50.0, 1000.0, 50.0 + 1e-10),
+            out var result);
+
+        result.HasIntersection.Should().BeFalse();
+        result.Distance.Should().BeApproximately(50.0, 1e-6);
+        result.UncertaintyPx.Should().BeGreaterThan(0.0);
+    }
+
+    [Fact]
+    public void Evaluate_SegmentEndpointTouchAtTinyAngle_ShouldReportIntersectionConsistentWithZeroDistance()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["DistanceModel"] = "Segment",
+            ["ParallelThreshold"] = 0.01
+        });
+
+        // Long segments sharing endpoint (1000, 0) at angle ~1e-13 rad (falling into parallel endpoint-distance branch)
+        MeasureExact(
+            op,
+            new ExactLine2D(0.0, 0.0, 1000.0, 0.0),
+            new ExactLine2D(1000.0, 0.0, 2000.0, 1e-10),
+            out var result);
+
+        result.Distance.Should().Be(0.0);
+        result.HasIntersection.Should().BeTrue();
+        result.Intersection.X.Should().BeApproximately(1000.0, 1e-6);
+        result.Intersection.Y.Should().BeApproximately(0.0, 1e-6);
+    }
+
     private static void RunWithCulture(string cultureName, Action action)
     {
         var previousCulture = CultureInfo.CurrentCulture;

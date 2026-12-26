@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 01:59:05 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -1340,6 +1340,7 @@
 ### OperatorType.GapMeasurement / 间隙测量
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T01:37:45.3564084+08:00` | `06E2C6797BC6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-26T17:24:34.4431692+08:00` | `EA0059C16B36` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T15:50:35.0553834+08:00` | `FDA37672DAA3` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-12-24T13:27:50.3636459+08:00` | `0F9D4CDA262B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1366,6 +1367,7 @@
 ### OperatorType.GeoMeasurement / 几何测量
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T01:37:45.3564084+08:00` | `9EE1537D9304` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-19T01:00:09.8432646+08:00` | `CC2D631113B5` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `E87FC00B8DEC` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `1C5CC7256DC5` | `operator-runtime-metadata-v2` |
@@ -1387,6 +1389,7 @@
 ### OperatorType.GeometricFitting / 几何拟合
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.3.0` | `2026-12-27T01:37:45.3564084+08:00` | `673D6C82DA3B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-26T17:24:34.4431692+08:00` | `0D65A2DFC477` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-24T13:27:50.3636459+08:00` | `C3DD3ECF4755` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-23T15:17:34.7413648+08:00` | `DEA9A242BBB4` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1420,6 +1423,7 @@
 ### OperatorType.GeometricTolerance / 二维几何公差判定
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T01:37:45.3564084+08:00` | `F1551E0D449F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `8D136A22F064` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `1B87721C3BAB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-19T15:36:16.8825719+08:00` | `7BB659330BB6` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1983,6 +1987,8 @@
 ### OperatorType.LineLineDistance / 线线距离
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T01:59:05.5025789+08:00` | `AD5EC009CBF1` | `operator-runtime-metadata-v2` |
+| `1.1.0` | `2026-12-27T01:37:45.3564084+08:00` | `4359AC1BE05B` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-17T09:02:43.1292159+00:00` | `628F7DF7B163` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `34E5F2CE3CEB` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `249BEE4DFDAC` | `operator-runtime-metadata-v2` |
@@ -2003,6 +2009,7 @@
 ### OperatorType.LineMeasurement / 直线测量
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.4.0` | `2026-12-27T01:37:45.3564084+08:00` | `53F44715B92C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-24T15:50:35.0553834+08:00` | `0E607182AC87` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-24T13:27:50.3636459+08:00` | `FD608A2F314A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.4.0` | `2026-12-23T15:17:34.7413648+08:00` | `221851E64957` | `operator-runtime-metadata-v2:image-contract-v2.1` |

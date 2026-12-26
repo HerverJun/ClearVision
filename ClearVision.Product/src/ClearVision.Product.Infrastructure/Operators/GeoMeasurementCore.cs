@@ -1530,7 +1530,8 @@ internal static class GeoMeasurementCore
         double centerY)
     {
         var contacts = new List<(double S, GeoMeasurementPoint2D WorldPt)>(2);
-        var mergeTol = Math.Max(tol, 1e-9 * Math.Max(1.0, len));
+        var rawMergeTol = Math.Max(tol, 1e-9 * Math.Max(radius, Math.Min(1.0, len)));
+        var mergeTol = radius > 0.0 ? Math.Min(rawMergeTol, radius * 0.25) : rawMergeTol;
 
         if (dPerp >= radius - tol)
         {
@@ -1999,6 +2000,7 @@ internal static class GeoMeasurementCore
 
             var original = coords[i];
             var step = Math.Max(1e-5, Math.Abs(original) * 1e-5);
+            var jacobianSpatialTol = Math.Min(spatialTol, step * 0.05);
 
             coords[i] = original + step;
             var fPlus = EvaluateLineLineDistanceForJacobianLocal(
@@ -2006,7 +2008,7 @@ internal static class GeoMeasurementCore
                 new GeoMeasurementLine2D(coords[4], coords[5], coords[6], coords[7]),
                 model,
                 parallelSinTol,
-                spatialTol);
+                jacobianSpatialTol);
 
             coords[i] = original - step;
             var fMinus = EvaluateLineLineDistanceForJacobianLocal(
@@ -2014,7 +2016,7 @@ internal static class GeoMeasurementCore
                 new GeoMeasurementLine2D(coords[4], coords[5], coords[6], coords[7]),
                 model,
                 parallelSinTol,
-                spatialTol);
+                jacobianSpatialTol);
 
             coords[i] = original;
 
@@ -2122,6 +2124,8 @@ internal static class GeoMeasurementCore
                 continue;
             }
 
+            var jacobianTol = Math.Min(tol, step * 0.05);
+
             coords[i] = original + step;
             var fPlus = EvaluateLineCircleGapLocal(
                 coords[0] - coords[4],
@@ -2130,7 +2134,7 @@ internal static class GeoMeasurementCore
                 coords[3] - coords[5],
                 coords[6],
                 model,
-                tol);
+                jacobianTol);
 
             coords[i] = original - step;
             var fMinus = EvaluateLineCircleGapLocal(
@@ -2140,7 +2144,7 @@ internal static class GeoMeasurementCore
                 coords[3] - coords[5],
                 coords[6],
                 model,
-                tol);
+                jacobianTol);
 
             coords[i] = original;
 

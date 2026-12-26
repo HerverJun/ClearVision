@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T01:59:05.5025789+08:00",
+  "generationFingerprint": "D4EDD09776F5583404DEB9FF0A3967137270CA7DF98E742BCDAC0ACA4057D749",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -47667,7 +47667,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "EA0059C16B36B86C0A96EECB947B894D1BDE7C4AE08385244F1A50DEADD7C07D",
+      "generationFingerprint": "06E2C6797BC66377C3F525CBEF95DE478624B0E6427B87A009FF3612515B29C0",
       "docPath": "docs/算子资料/算子名片/GapMeasurement.md"
     },
     {
@@ -47906,7 +47906,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.GeoMeasurementCore"
       ],
-      "generationFingerprint": "CC2D631113B59316CCFC0DDA63A43DC975BFAECB910268CD964BACD1BBE41197",
+      "generationFingerprint": "9EE1537D9304E3E1ABF1B93D63038460DBA7F4FC64D5529D7095D91A144A3416",
       "docPath": "docs/算子资料/算子名片/GeoMeasurement.md"
     },
     {
@@ -48578,7 +48578,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "0D65A2DFC4772A5B6F95589EB5C2F0D5B846D869A6F06AA95911589A208436EE",
+      "generationFingerprint": "673D6C82DA3B0768F05FF5A311003A3B13B2BD731BF8A1B2DC15B19448205E33",
       "docPath": "docs/算子资料/算子名片/GeometricFitting.md"
     },
     {
@@ -49095,7 +49095,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "8D136A22F06415A3F6DED562D8B7C5FF53E820D883B5FF92E8071E698169B948",
+      "generationFingerprint": "F1551E0D449FB513781530E49B9A4A344793068C8869EFAB4C8031EA3F24C0B2",
       "docPath": "docs/算子资料/算子名片/GeometricTolerance.md"
     },
     {
@@ -49303,7 +49303,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.LineLineDistanceCore"
       ],
-      "generationFingerprint": "628F7DF7B1635C01EBAFFB019DE7521FA91BD8E1AD056766CBA3C4144621951E",
+      "generationFingerprint": "AD5EC009CBF1E102244A536F79B3F5DC66FF8943F20B27006C287B05A748865B",
       "docPath": "docs/算子资料/算子名片/LineLineDistance.md"
     },
     {
@@ -49868,7 +49868,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "0E607182AC878DB988E7C8CBB7A1E1BC163758DC14DBEE9927496D3C687986FD",
+      "generationFingerprint": "53F44715B92CFAAE12BAF1CA0A0046D7E10F506C7141E5641C14FC3F6DF45974",
       "docPath": "docs/算子资料/算子名片/LineMeasurement.md"
     },
     {

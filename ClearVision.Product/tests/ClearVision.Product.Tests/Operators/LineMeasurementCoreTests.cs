@@ -19,6 +19,10 @@ public class LineMeasurementCoreTests
     [InlineData("ProbabilisticHough", "ProbabilisticHough")]
     [InlineData("FitLine", "FitLine")]
     [InlineData("  FitLine  ", "FitLine")]
+    [InlineData("fitline", "FitLine")]
+    [InlineData("probabilistichough", "ProbabilisticHough")]
+    [InlineData("houghlines", "HoughLines")]
+    [InlineData("HOUGHLINE", "HoughLines")]
     [InlineData("Ransac", null)]
     [InlineData("", null)]
     public void ResolveMethod_ShouldNormalizeSupportedMethods(string raw, string? expected)

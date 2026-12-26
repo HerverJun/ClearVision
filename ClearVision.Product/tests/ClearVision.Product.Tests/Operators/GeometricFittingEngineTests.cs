@@ -518,4 +518,27 @@ public sealed class GeometricFittingEngineTests
         if (diff < -90.0) diff += 180.0;
         return Math.Abs(diff);
     }
+
+    [Fact]
+    public void FitEllipse_WithOutlierNearCenter_ShouldBoundSampsonResidualAndAvoidBlowup()
+    {
+        var points = new List<GeoPoint2D>();
+        for (var i = 0; i < 48; i++)
+        {
+            points.Add(SampleEllipsePoint(120.0, 90.0, 100.0, 60.0, 25.0, i * (360.0 / 48.0)));
+        }
+
+        // Inject an outlier right next to the ellipse center where Sampson gradient norm approaches zero.
+        points.Add(new GeoPoint2D(120.0 + 1e-4, 90.0));
+
+        var result = GeometricFittingEngine.FitEllipse(points.ToArray(), GeoRobustEstimator.Tukey);
+
+        result.Success.Should().BeTrue();
+        result.CenterX.Should().BeApproximately(120.0, 0.2);
+        result.CenterY.Should().BeApproximately(90.0, 0.2);
+        result.MajorAxis.Should().BeApproximately(100.0, 0.4);
+        result.MinorAxis.Should().BeApproximately(60.0, 0.4);
+        // True geometric distance from any interior point to the boundary cannot exceed min(a, b) = 30.
+        result.AllResidualMax.Should().BeLessOrEqualTo(35.0);
+    }
 }
