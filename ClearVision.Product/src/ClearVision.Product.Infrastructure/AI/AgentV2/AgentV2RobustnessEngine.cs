@@ -88,11 +88,23 @@ public sealed class AgentV2RobustnessEngine
         "ContourCount", "CircleCount", "LineCount", "CodeCount", "PairCount", "Count"
     ];
 
+    private static readonly HashSet<string> NonMeasurementNumericKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ExecutionTimeMs", "ElapsedMs", "TotalMs", "AverageMs",
+        "CycleCount", "MaxCycles", "RemainingCycles",
+        "Version", "Index", "StatusCode", "BytesReceived", "TriggerCount",
+        "InputCount", "SuppressedCount", "SampleCount", "NumericCount"
+    };
+
     private static readonly string[] MetricKeys =
     [
-        "Width", "MeanWidth", "Radius", "Area", "Perimeter", "Length", "Distance",
-        "Angle", "DeltaE", "Score", "NormalizedScore", "AnomalyScore",
-        "MeanGap", "AverageDistance", "MaxDeviation", "DiffRate", "Value", "Mean", "Result"
+        "Width", "MeanWidth", "MinWidth", "MaxWidth", "P95Width",
+        "Radius", "Circularity", "Area", "Perimeter", "Length", "Distance",
+        "Angle", "AngleDegrees", "DeltaE", "HueMean", "SaturationMean", "ValueMean",
+        "EdgePosition", "AverageDistance", "DistanceStdDev",
+        "Score", "NormalizedScore", "AnomalyScore", "AbnormalAreaRatio", "AlignmentScore",
+        "MeanGap", "MinGap", "MaxGap", "P95Gap", "MaxDeviation", "DiffRate",
+        "Value", "Mean", "StdDev", "Median", "Min", "Max", "Cpk", "Result"
     ];
 
     private readonly IOperatorFactory _operatorFactory;
@@ -839,7 +851,7 @@ public sealed class AgentV2RobustnessEngine
             }
         }
 
-        // 2. 识码/OCR 文本一致性检查（优先比对完整原文 SHA-256 摘要，避免超过 300 字符截断漏检尾部变化）
+        // 2. 识码/OCR 文本一致性检查（包含基准为空文本时的防误识比对，并优先按全文 SHA-256 摘要校验超长文本）
         bool? textMatched = null;
         if (TryGetOutput(baselineNode.Outputs, "Text", out var baseTextObj))
         {
@@ -848,34 +860,33 @@ public sealed class AgentV2RobustnessEngine
             var caseText = NormalizeScalar(caseTextObj);
             var hasBaseDigest = TryGetTextDigest(baselineNode, "Text", out var baseDigest);
             var hasCaseDigest = TryGetTextDigest(caseNode, "Text", out var caseDigest);
-            if (!string.IsNullOrEmpty(baseText) || hasBaseDigest)
+            if (hasBaseDigest || hasCaseDigest)
             {
-                if (hasBaseDigest || hasCaseDigest)
-                {
-                    textMatched = hasBaseDigest && hasCaseDigest &&
-                                  string.Equals(baseDigest, caseDigest, StringComparison.Ordinal);
-                }
-                else
-                {
-                    textMatched = string.Equals(baseText, caseText, StringComparison.Ordinal);
-                }
+                textMatched = hasBaseDigest && hasCaseDigest &&
+                              string.Equals(baseDigest, caseDigest, StringComparison.Ordinal);
+            }
+            else
+            {
+                textMatched = string.Equals(baseText, caseText, StringComparison.Ordinal);
+            }
 
-                if (textMatched == false)
-                {
-                    diffs.Add(hasBaseDigest || hasCaseDigest
-                        ? "Text: 完整识别文本内容发生变化（超出预览长度，已按全文摘要校验）"
-                        : $"Text: '{baseText}' -> '{caseText}'");
-                    status = "failed";
-                }
+            if (textMatched == false)
+            {
+                diffs.Add(hasBaseDigest || hasCaseDigest
+                    ? "Text: 完整识别文本内容发生变化（超出预览长度，已按全文摘要校验）"
+                    : $"Text: '{baseText}' -> '{caseText}'");
+                status = "failed";
             }
         }
 
         // 3. 目标计数检查
         long? countDelta = null;
+        var comparedCountKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var cKey in CountKeys)
         {
             if (TryGetNumericOutput(baselineNode.Outputs, cKey, out var baseCnt))
             {
+                comparedCountKeys.Add(cKey);
                 var hasCase = TryGetNumericOutput(caseNode.Outputs, cKey, out var caseCnt);
                 var delta = hasCase ? (long)Math.Round(caseCnt - baseCnt) : -(long)Math.Round(baseCnt);
                 countDelta ??= delta;
@@ -894,9 +905,10 @@ public sealed class AgentV2RobustnessEngine
             }
         }
 
-        // 4. 测量/评分连续数值相对漂移检查
+        // 4. 测量/评分连续数值相对漂移检查（优先包含已知 MetricKeys，并自动覆盖节点全部其余有限数值测量输出，防止漏比 HueMean/EdgePosition 等模式专属输出）
         double? maxDriftPct = null;
-        foreach (var mKey in MetricKeys)
+        var metricCandidates = CollectNumericMetricKeys(baselineNode, comparedCountKeys);
+        foreach (var mKey in metricCandidates)
         {
             if (TryGetNumericOutput(baselineNode.Outputs, mKey, out var baseMetric) &&
                 TryGetNumericOutput(caseNode.Outputs, mKey, out var caseMetric))
@@ -1065,6 +1077,49 @@ public sealed class AgentV2RobustnessEngine
         }
         value = null;
         return false;
+    }
+
+    private static List<string> CollectNumericMetricKeys(
+        AgentV2NodeRunSummary baselineNode,
+        HashSet<string> comparedCountKeys)
+    {
+        var ordered = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var known in MetricKeys)
+        {
+            if (comparedCountKeys.Contains(known)) continue;
+            if (TryGetOutput(baselineNode.Outputs, known, out var v) &&
+                !IsDiscreteDecisionValue(known, v, baselineNode.OperatorType) &&
+                TryGetNumericOutput(baselineNode.Outputs, known, out _) &&
+                seen.Add(known))
+            {
+                ordered.Add(known);
+            }
+        }
+
+        foreach (var (key, value) in baselineNode.Outputs)
+        {
+            if (seen.Contains(key) ||
+                comparedCountKeys.Contains(key) ||
+                NonMeasurementNumericKeys.Contains(key))
+            {
+                continue;
+            }
+
+            if (IsDiscreteDecisionValue(key, value, baselineNode.OperatorType))
+            {
+                continue;
+            }
+
+            if (TryGetNumericOutput(baselineNode.Outputs, key, out _))
+            {
+                seen.Add(key);
+                ordered.Add(key);
+            }
+        }
+
+        return ordered;
     }
 
     private static bool IsDiscreteDecisionValue(string key, object? value, OperatorType operatorType)

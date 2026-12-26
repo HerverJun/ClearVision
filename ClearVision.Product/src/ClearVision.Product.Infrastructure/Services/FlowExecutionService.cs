@@ -116,7 +116,14 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
     private readonly ConcurrentDictionary<(Guid DebugSessionId, Guid OperatorId), long> _debugCacheEntrySizes = new();
     private readonly ConcurrentDictionary<Guid, DebugOptions> _debugOptions = new();
     private readonly ConcurrentDictionary<Guid, DateTime> _debugSessionLastAccess = new();
+    private readonly ConcurrentDictionary<Guid, SandboxSessionVariableState> _sandboxSessionVariables = new();
     private readonly object _debugCacheEvictionGate = new();
+
+    private sealed class SandboxSessionVariableState
+    {
+        public long CycleCount { get; set; }
+        public Dictionary<string, object> Variables { get; } = new(StringComparer.Ordinal);
+    }
     private readonly int _debugCacheMaxEntries;
     private readonly long _debugCacheMaxBytes;
     private readonly long _debugCacheMaxEntryBytes;
@@ -3541,14 +3548,19 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         };
 
         // Agent V2 沙盒草稿（SandboxDraft）必须在隔离的 VariableContextScope 中运行，严禁篡改全局产线 CycleCount 与运行态变量；
-        // 普通无项目上下文的调试仍保留原有跨次 Run 变量递增语义（见 EngineExecutionLayerRemediationTests）。
-        using var variableScope = ExecutionAuthorityContext.Current?.Source == ExecutionSnapshotSource.SandboxDraft
+        // 同一 DebugSessionId 跨通讯波次时恢复并持久化本次沙盒隔离变量快照，在 ClearDebugCacheAsync 时释放。
+        var isSandboxDraft = ExecutionAuthorityContext.Current?.Source == ExecutionSnapshotSource.SandboxDraft;
+        using var variableScope = isSandboxDraft
             ? _variableContext.BeginScope(new VariableContextScope(
                 flow.Id,
                 _projectVariableContextAccessor.Current?.RunId ?? options.DebugSessionId,
                 "sandbox-debug-flow-run",
                 SessionId: options.DebugSessionId))
             : null;
+        if (isSandboxDraft && _sandboxSessionVariables.TryGetValue(options.DebugSessionId, out var priorSandboxState))
+        {
+            RestoreSandboxVariableState(priorSandboxState);
+        }
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         ConcurrentDictionary<Guid, Dictionary<string, object>>? operatorOutputs = null;
@@ -3933,7 +3945,43 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                     bareMat.Dispose();
                 }
             }
+
+            if (isSandboxDraft)
+            {
+                _sandboxSessionVariables[options.DebugSessionId] = CaptureSandboxVariableState();
+            }
         }
+    }
+
+    private void RestoreSandboxVariableState(SandboxSessionVariableState saved)
+    {
+        _variableContext.Clear();
+        for (long i = 0; i < saved.CycleCount; i++)
+        {
+            _variableContext.IncrementCycleCount();
+        }
+
+        foreach (var (name, val) in saved.Variables)
+        {
+            _variableContext.SetValue(name, val);
+        }
+    }
+
+    private SandboxSessionVariableState CaptureSandboxVariableState()
+    {
+        var snapshot = new SandboxSessionVariableState
+        {
+            CycleCount = _variableContext.CycleCount
+        };
+        foreach (var name in _variableContext.GetVariableNames())
+        {
+            var val = _variableContext.GetValue<object>(name);
+            if (val != null)
+            {
+                snapshot.Variables[name] = val;
+            }
+        }
+        return snapshot;
     }
 
     /// <summary>
@@ -4109,6 +4157,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
         _debugOptions.TryRemove(debugSessionId, out _);
         _debugSessionLastAccess.TryRemove(debugSessionId, out _);
+        _sandboxSessionVariables.TryRemove(debugSessionId, out _);
 
         _logger.LogInformation("[Debug] Cleared debug cache: {DebugSessionId}", debugSessionId);
         return Task.CompletedTask;

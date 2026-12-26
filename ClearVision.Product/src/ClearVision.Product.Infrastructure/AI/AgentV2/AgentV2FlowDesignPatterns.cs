@@ -140,22 +140,24 @@ public static class AgentV2FlowDesignPatterns
         new(
             Id: "fault_tolerant_fallback",
             Name: "异常容错与空目标安全分支兜底",
-            Summary: "产线偶发无料、极端模糊、识码失败或匹配丢失时，避免下游算子因空输入直接崩溃报错，使用 TryCatch 异常透传或 ConditionalBranch 前置门控走安全 NG 分支。",
+            Summary: "产线偶发无料、极端模糊、识码失败或匹配丢失时，避免下游算子因空输入直接崩溃报错，使用 SharpnessEvaluation + LogicGate/ConditionalBranch 对判定收口门控，或使用 TryCatch 捕获图像/数据算子异常。",
             Keywords: ["容错", "异常", "兜底", "无料", "失败", "分支", "清晰度", "模糊", "trycatch", "fallback", "fault", "tolerant", "branch", "sharpness"],
-            Operators: ["SharpnessEvaluation", "TryCatch", "ConditionalBranch", "ResultJudgment", "StringFormat"],
-            TopologyChain: "ImageAcquisition -> SharpnessEvaluation/核心检测 -> ConditionalBranch(或 TryCatch) -> [正常分支: 测量与判定 | 异常分支: 明确 NG/告警信息]",
+            Operators: ["SharpnessEvaluation", "LogicGate", "TryCatch", "ConditionalBranch", "ResultJudgment", "StringFormat"],
+            TopologyChain: "ImageAcquisition ─┬─> SharpnessEvaluation(IsSharp) ───────┐\n                  └─> 核心检测 -> Comparator(Result) ──┴─> LogicGate(AND) -> ResultJudgment -> ConditionalBranch(True/False 标量分流)；或 ImageAcquisition -> TryCatch(Try/Catch 异常透传)",
             RecommendedConnections:
             [
                 "acq.Image -> sharp.Image",
-                "sharp.IsSharp -> gate_branch.Value",
-                "gate_branch.True -> detect.Image",
-                "detect.Result -> judge.Value"
+                "acq.Image -> detect.Image",
+                "sharp.IsSharp -> gate.InputA",
+                "detect_cmp.Result -> gate.InputB",
+                "gate.Result -> judge.Value",
+                "judge.IsOk -> branch.Value"
             ],
             KeyParametersAndTips:
             [
-                "当对镜头离焦敏感时，可前置 SharpnessEvaluation 拦截虚焦帧，防止模糊图进入高精度卡尺导致错误尺寸。",
-                "TryCatch 的 Try/Catch 输出可捕获上游算子异常并保持流程平稳输出，避免整条产线线程异常中断。",
-                "使用 ConditionalBranch 门控时注意下游数据端口类型匹配，确保未命中分支能干净跳过。"
+                "注意 ConditionalBranch 的 True/False 输出透传的是输入端口 Value 的原数据：不要把布尔值（如 sharp.IsSharp）连入 branch.Value 后再将 branch.True 接到下游算子的 Image 端口；若需拦截虚焦帧，请将 sharp.IsSharp 与检测结果经 LogicGate(AND) 融合，或用 sharp.IsSharp 经 ConditionalBranch 控制标量输出/报警分支。",
+                "需要对易抛异常的定位/检测算子做异常捕获时，可将上游数据连入 TryCatch.Input，利用 Try/Catch/HasError/Error 安全兜底，防止整条产线线程异常中断。",
+                "使用 ConditionalBranch 门控后置写设备或文本格式化时，确保 True/False 端口只连接与 Value 类型兼容的下游端口。"
             ],
             SuggestedPerturbations:
             [

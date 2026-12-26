@@ -429,6 +429,12 @@ public sealed class AgentV2SandboxRunner
         var remainingCommIds = new HashSet<Guid>(
             managedCommOriginalOps.Keys.Where(activeScopeIds.Contains));
 
+        // 整轮沙盒执行（含被托管通讯节点拆分的多波次）复用同一个隔离 DebugSessionId，
+        // 使 Run 作用域变量与 CycleCount 跨波次自然延续，并在整个 RunAsync 结束的 finally 中统一清理。
+        var sandboxDebugSessionId = Guid.NewGuid();
+        var executedAnyMainWave = false;
+        try
+        {
         while (remainingCommIds.Count > 0 || remainingNormalIds.Count > 0)
         {
             // 4a. 执行当前全部依赖已就绪的被接管通讯/触发节点（含静态 SendAndReceive / 读触发 / 依赖前序普通节点的通讯）
@@ -648,7 +654,7 @@ public sealed class AgentV2SandboxRunner
                 : null;
             var debugOptions = new DebugOptions
             {
-                DebugSessionId = Guid.NewGuid(),
+                DebugSessionId = sandboxDebugSessionId,
                 EnableIntermediateCache = false,
                 BreakAtOperatorId = waveStopAtId,
                 ImageFormat = ".png",
@@ -656,12 +662,12 @@ public sealed class AgentV2SandboxRunner
             };
 
             var snapshot = new ExecutionSnapshot(
-                projectId: waveFlow.Id != Guid.Empty ? waveFlow.Id : debugOptions.DebugSessionId,
+                projectId: waveFlow.Id != Guid.Empty ? waveFlow.Id : sandboxDebugSessionId,
                 flow: waveFlow,
                 persistenceRevision: 0,
                 source: ExecutionSnapshotSource.SandboxDraft,
                 runMode: ExecutionRunMode.Debug,
-                sessionId: debugOptions.DebugSessionId);
+                sessionId: sandboxDebugSessionId);
 
             var hasStateWrite = NestedExecutionFlowCatalog.EnumerateEnabledOperators(waveFlow).Any(op =>
                 ExecutionSideEffectCatalog.GetCapabilities(op).HasFlag(ExecutionSideEffect.StateWrite));
@@ -676,20 +682,13 @@ public sealed class AgentV2SandboxRunner
                     isPreview: true)
                 : null;
 
-            FlowDebugExecutionResult waveDebugResult;
-            try
-            {
-                waveDebugResult = await _executionService.ExecuteDebugWithSnapshotAsync(
-                    snapshot,
-                    debugOptions,
-                    inputData,
-                    projectVariables: previewVariableContext,
-                    cancellationToken: cancellationToken);
-            }
-            finally
-            {
-                await _executionService.ClearDebugCacheAsync(debugOptions.DebugSessionId);
-            }
+            executedAnyMainWave = true;
+            var waveDebugResult = await _executionService.ExecuteDebugWithSnapshotAsync(
+                snapshot,
+                debugOptions,
+                inputData,
+                projectVariables: previewVariableContext,
+                cancellationToken: cancellationToken);
 
             mainWaveIndex++;
             totalMainElapsedMs += waveDebugResult.ExecutionTimeMs;
@@ -763,6 +762,14 @@ public sealed class AgentV2SandboxRunner
             if (!waveDebugResult.IsSuccess && deferredNormalIds.Count > 0)
             {
                 remainingNormalIds.Clear();
+            }
+        }
+        }
+        finally
+        {
+            if (executedAnyMainWave)
+            {
+                await _executionService.ClearDebugCacheAsync(sandboxDebugSessionId);
             }
         }
 

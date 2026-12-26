@@ -6,6 +6,7 @@ using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.Services;
+using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.AI.AgentV2;
 using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Infrastructure.Services;
@@ -781,6 +782,262 @@ public sealed class AgentV2RobustnessAndDesignPatternsTests
                 c.GetProperty("status").GetString().Should().Be("failed");
                 c.GetProperty("textMatched").GetBoolean().Should().BeFalse();
             }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RunRobustnessCheck_ShouldCompareEmptyBaselineOcr_AndDynamicMeasurementOutputsLikeHsvStatsAndEdgePosition()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var factory = new OperatorFactory();
+            var state = new AgentV2SessionState(tempDir);
+            var sample = RegisterMockSample(state, tempDir, "s_dyn", "s_dyn.png", Encoding.UTF8.GetBytes("DYN_BASE"));
+            var stubBackend = new StubPerturbationBackend();
+
+            var executionService = Substitute.For<IFlowExecutionService>();
+            executionService.ClearDebugCacheAsync(Arg.Any<Guid>()).Returns(Task.CompletedTask);
+            executionService.ExecuteDebugWithSnapshotAsync(
+                    Arg.Any<ExecutionSnapshot>(),
+                    Arg.Any<DebugOptions>(),
+                    Arg.Any<Dictionary<string, object>?>(),
+                    Arg.Any<ProjectVariableExecutionContext?>(),
+                    Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    var flow = call.Arg<ExecutionSnapshot>().CreateExecutionFlow();
+                    var inputData = call.Arg<Dictionary<string, object>?>();
+                    var tag = inputData != null && inputData.TryGetValue("Image", out var obj) && obj is byte[] b
+                        ? Encoding.UTF8.GetString(b)
+                        : string.Empty;
+                    var isPerturbed = tag.Contains("prim:color_shift", StringComparison.Ordinal) ||
+                                      tag.Contains("prim:translate_rotate_scale", StringComparison.Ordinal);
+
+                    var ocrOp = flow.Operators.FirstOrDefault(o => o.Type == OperatorType.OcrRecognition);
+                    if (ocrOp != null)
+                    {
+                        return Task.FromResult(new FlowDebugExecutionResult
+                        {
+                            IsSuccess = true,
+                            DebugOperatorResults =
+                            [
+                                new OperatorDebugResult
+                                {
+                                    OperatorId = ocrOp.Id,
+                                    OperatorName = ocrOp.Name,
+                                    IsSuccess = true,
+                                    // 基准为空串，扰动后误识出 "GHOST"
+                                    OutputData = new Dictionary<string, object> { ["Text"] = isPerturbed ? "GHOST" : string.Empty }
+                                }
+                            ]
+                        });
+                    }
+
+                    var colorOp = flow.Operators.FirstOrDefault(o => o.Type == OperatorType.ColorMeasurement);
+                    if (colorOp != null)
+                    {
+                        return Task.FromResult(new FlowDebugExecutionResult
+                        {
+                            IsSuccess = true,
+                            DebugOperatorResults =
+                            [
+                                new OperatorDebugResult
+                                {
+                                    OperatorId = colorOp.Id,
+                                    OperatorName = colorOp.Name,
+                                    IsSuccess = true,
+                                    // HsvStats 模式下 DeltaE 为 NaN，仅 HueMean/SaturationMean/ValueMean 为有效数值
+                                    OutputData = new Dictionary<string, object>
+                                    {
+                                        ["DeltaE"] = double.NaN,
+                                        ["HueMean"] = isPerturbed ? 140.0 : 100.0,
+                                        ["SaturationMean"] = 80.0,
+                                        ["ValueMean"] = 120.0
+                                    }
+                                }
+                            ]
+                        });
+                    }
+
+                    var caliperOp = flow.Operators.First(o => o.Type == OperatorType.CaliperTool);
+                    return Task.FromResult(new FlowDebugExecutionResult
+                    {
+                        IsSuccess = true,
+                        DebugOperatorResults =
+                        [
+                            new OperatorDebugResult
+                            {
+                                OperatorId = caliperOp.Id,
+                                OperatorName = caliperOp.Name,
+                                IsSuccess = true,
+                                // 单边模式：Width=0、PairCount=0，实际测量为 EdgePosition
+                                OutputData = new Dictionary<string, object>
+                                {
+                                    ["Width"] = 0.0,
+                                    ["PairCount"] = 0,
+                                    ["EdgePosition"] = isPerturbed ? 260.0 : 200.0
+                                }
+                            }
+                        ]
+                    });
+                });
+
+            var tools = new AgentV2VisionTools(
+                factory,
+                new AgentV2FlowDraftBuilder(factory),
+                new AgentV2SandboxRunner(executionService),
+                state,
+                perturbationBackend: stubBackend);
+
+            // 1. 基准空 OCR -> 扰动误识出 "GHOST" 必须判 failed
+            tools.SetFlowDraft(
+                """[{"alias":"acq","operatorType":"ImageAcquisition"},{"alias":"ocr","operatorType":"OcrRecognition"}]""",
+                """[{"sourceNode":"acq","sourcePort":"Image","targetNode":"ocr","targetPort":"Image"}]""");
+            using (var emptyOcrDoc = JsonDocument.Parse(await tools.RunRobustnessCheck(
+                scenariosJson: """[{"name":"shift","steps":[{"type":"color_shift","hueShift":20}]}]""",
+                sampleImageId: sample.ImageId,
+                targetNodeRef: "ocr")))
+            {
+                emptyOcrDoc.RootElement.GetProperty("overallVerdict").GetString().Should().Be("fail");
+                var c = emptyOcrDoc.RootElement.GetProperty("cases")[0];
+                c.GetProperty("status").GetString().Should().Be("failed");
+                c.GetProperty("textMatched").GetBoolean().Should().BeFalse();
+            }
+
+            // 2. ColorMeasurement HsvStats (HueMean 100 -> 140, +40% 漂移) 必须判 drifted
+            tools.SetFlowDraft(
+                """[{"alias":"acq","operatorType":"ImageAcquisition"},{"alias":"cm","operatorType":"ColorMeasurement"}]""",
+                """[{"sourceNode":"acq","sourcePort":"Image","targetNode":"cm","targetPort":"Image"}]""");
+            using (var hsvDoc = JsonDocument.Parse(await tools.RunRobustnessCheck(
+                scenariosJson: """[{"name":"color","steps":[{"type":"color_shift","hueShift":20}]}]""",
+                sampleImageId: sample.ImageId,
+                targetNodeRef: "cm")))
+            {
+                hsvDoc.RootElement.GetProperty("overallVerdict").GetString().Should().Be("warning");
+                var c = hsvDoc.RootElement.GetProperty("cases")[0];
+                c.GetProperty("status").GetString().Should().Be("drifted");
+                c.GetProperty("maxRelativeDriftPct").GetDouble().Should().BeApproximately(40.0, 0.1);
+            }
+
+            // 3. CaliperTool 单边模式 (EdgePosition 200 -> 260, +30% 漂移) 必须判 drifted
+            tools.SetFlowDraft(
+                """[{"alias":"acq","operatorType":"ImageAcquisition"},{"alias":"cal","operatorType":"CaliperTool"}]""",
+                """[{"sourceNode":"acq","sourcePort":"Image","targetNode":"cal","targetPort":"Image"}]""");
+            using (var calDoc = JsonDocument.Parse(await tools.RunRobustnessCheck(
+                scenariosJson: """[{"name":"pose","steps":[{"type":"translate_rotate_scale","dx":20}]}]""",
+                sampleImageId: sample.ImageId,
+                targetNodeRef: "cal")))
+            {
+                calDoc.RootElement.GetProperty("overallVerdict").GetString().Should().Be("warning");
+                var c = calDoc.RootElement.GetProperty("cases")[0];
+                c.GetProperty("status").GetString().Should().Be("drifted");
+                c.GetProperty("maxRelativeDriftPct").GetDouble().Should().BeApproximately(30.0, 0.1);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SandboxRunner_ShouldPreserveIsolatedRunVariableStateAcrossCommunicationWaves_WithoutPollutingGlobal()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var factory = new OperatorFactory();
+            var variableContext = new VariableContext();
+            var executors = new IOperatorExecutor[]
+            {
+                new CycleCounterOperator(NullLogger<CycleCounterOperator>.Instance, variableContext),
+                new ResultJudgmentOperator(NullLogger<ResultJudgmentOperator>.Instance),
+                new VariableWriteOperator(NullLogger<VariableWriteOperator>.Instance, variableContext),
+                new VariableReadOperator(NullLogger<VariableReadOperator>.Instance, variableContext)
+            };
+
+            using var rawEngine = new FlowExecutionService(executors, NullLogger<FlowExecutionService>.Instance, variableContext);
+            var governedExec = new GovernedFlowExecutionService(rawEngine);
+
+            var tcpProfile = new TcpCommunicationProfile
+            {
+                Id = "tcp-1",
+                Name = "LineTcp",
+                Enabled = true,
+                Mode = TcpCommunicationProfile.ModeClient,
+                RemoteHost = "10.0.0.10",
+                RemotePort = 5000,
+                AllowedOperations = [TcpCommunicationProfile.OperationSendAndReceive, TcpCommunicationProfile.OperationSendOnly]
+            };
+            var tcpResolved = ExecutionResourceProfileResolution<ResolvedTcpExecutionResource>.Allow(
+                new ResolvedTcpExecutionResource("tcp-1", tcpProfile));
+            var profileResolver = Substitute.For<IExecutionResourceProfileResolver>();
+            profileResolver.ResolveTcp("tcp-1").Returns(tcpResolved);
+            profileResolver.ResolveTcp("tcp-1", Arg.Any<string?>()).Returns(tcpResolved);
+
+            // Wave 1: CycleCounter(Increment) + VariableWrite(Run) -> ResultJudgment -> Managed TcpCommunication(Dry-Run) -> Wave 2: VariableRead(Run) + VariableWrite(Run)
+            var flow = new OperatorFlow("multi-wave-state-continuity");
+            var cycleOp = factory.CreateOperator(OperatorType.CycleCounter, "循环计数", 0, 0);
+            cycleOp.UpdateParameter("Action", "Increment");
+
+            var judgeOp = factory.CreateOperator(OperatorType.ResultJudgment, "判定", 150, 0);
+            judgeOp.UpdateParameter("Condition", "GreaterThan");
+            judgeOp.UpdateParameter("ExpectValue", "0");
+
+            var writeBeforeTcp = factory.CreateOperator(OperatorType.VariableWrite, "波次1写变量", 150, 120);
+            writeBeforeTcp.UpdateParameter("Scope", "Run");
+            writeBeforeTcp.UpdateParameter("VariableName", "wave_token");
+            writeBeforeTcp.UpdateParameter("DataType", "String");
+            writeBeforeTcp.UpdateParameter("UseInputValue", false);
+            writeBeforeTcp.UpdateParameter("StaticValue", "FROM_WAVE_1");
+
+            var tcpOp = factory.CreateOperator(OperatorType.TcpCommunication, "TCP发送", 300, 0);
+            tcpOp.UpdateParameter("ProfileId", "tcp-1");
+            tcpOp.UpdateParameter("Operation", "SendOnly");
+
+            var writeAfterTcp = factory.CreateOperator(OperatorType.VariableWrite, "波次2写变量", 450, 0);
+            writeAfterTcp.UpdateParameter("Scope", "Run");
+            writeAfterTcp.UpdateParameter("VariableName", "after_tcp_flag");
+            writeAfterTcp.UpdateParameter("DataType", "String");
+            writeAfterTcp.UpdateParameter("UseInputValue", true);
+
+            flow.AddOperator(cycleOp);
+            flow.AddOperator(judgeOp);
+            flow.AddOperator(writeBeforeTcp);
+            flow.AddOperator(tcpOp);
+            flow.AddOperator(writeAfterTcp);
+
+            flow.AddConnection(new OperatorConnection(
+                cycleOp.Id, cycleOp.OutputPorts.First(p => p.Name == "CycleCount").Id,
+                judgeOp.Id, judgeOp.InputPorts.First(p => p.Name == "Value").Id));
+            flow.AddConnection(new OperatorConnection(
+                judgeOp.Id, judgeOp.OutputPorts.First(p => p.Name == "JudgmentResult").Id,
+                tcpOp.Id, tcpOp.InputPorts.First(p => p.Name == "Data").Id));
+            flow.AddConnection(new OperatorConnection(
+                tcpOp.Id, tcpOp.OutputPorts.First(p => p.Name == "Response").Id,
+                writeAfterTcp.Id, writeAfterTcp.InputPorts.First(p => p.Name == "Value").Id));
+
+            var state = new AgentV2SessionState(tempDir);
+            var samplePath = Path.Combine(tempDir, "dummy.png");
+            await File.WriteAllBytesAsync(samplePath, [137, 80, 78, 71]);
+
+            var runner = new AgentV2SandboxRunner(governedExec, profileResolver, executors);
+            var record = await runner.RunAsync(state, flow, samplePath, enqueueVisualObservation: false);
+
+            record.IsSuccess.Should().BeTrue(record.ErrorMessage);
+            record.Nodes.First(n => n.NodeId == cycleOp.Id).Outputs["CycleCount"].Should().Be(1L);
+            // Wave 2 的 VariableWrite 必须延续 Wave 1 的隔离 CycleCount=1，而非被重置为 0
+            record.Nodes.First(n => n.NodeId == writeAfterTcp.Id).Outputs["CycleCount"].Should().Be(1L);
+
+            // 全局上下文保持 0 污染
+            variableContext.CycleCount.Should().Be(0);
+            variableContext.Contains("wave_token").Should().BeFalse();
+            variableContext.Contains("after_tcp_flag").Should().BeFalse();
         }
         finally
         {
