@@ -34,6 +34,7 @@
 - 可选输入用于覆盖或补充参数配置：`Image3`、`Image4`。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
+- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
@@ -41,9 +42,10 @@
 - `Cv2.CvtColor`
 - `Cv2.Merge`
 - `Cv2.CheckRange`
+- `Cv2.MinMaxLoc`
+- `Cv2.Split`
 - `OperatorImageDepthHelper.EnsureSingleChannelGray`
-- `OperatorImageDepthHelper.ConvertSingleChannelToByte`
-- `OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas`
+- `OperatorImageDepthHelper.EnsureBgrColor`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -109,7 +111,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3641E108675D515D28C13F57E0DF022EE2CABD413761252486C0B3B5EB9E59C3`
+- 组合指纹 (Generation Fingerprint)：`1602D0671E1957A7FF853ACBFB9F9DD1E8DDAA9837E68CA4BB29376237DE9176`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageComposeCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageComposeExactImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
@@ -152,4 +154,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

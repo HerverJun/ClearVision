@@ -121,13 +121,13 @@ public static class CopyMakeBorderCore
 
     public static bool TryParseBorderType(string? raw, out CopyMakeBorderMode mode)
     {
-        if (string.IsNullOrWhiteSpace(raw))
+        if (!TryExtractOptionToken(raw, out var token))
         {
             mode = default;
             return false;
         }
 
-        switch (raw.Trim().ToLowerInvariant())
+        switch (token.ToLowerInvariant())
         {
             case "constant":
                 mode = CopyMakeBorderMode.Constant;
@@ -148,6 +148,38 @@ public static class CopyMakeBorderCore
                 mode = default;
                 return false;
         }
+    }
+
+    private static bool TryExtractOptionToken(string? raw, out string token)
+    {
+        token = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        var pipeIdx = trimmed.IndexOf('|');
+        if (pipeIdx < 0)
+        {
+            token = trimmed;
+            return true;
+        }
+
+        if (pipeIdx == 0 || trimmed.IndexOf('|', pipeIdx + 1) >= 0)
+        {
+            return false;
+        }
+
+        var candidate = trimmed[..pipeIdx].Trim();
+        var label = trimmed[(pipeIdx + 1)..].Trim();
+        if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(label))
+        {
+            return false;
+        }
+
+        token = candidate;
+        return true;
     }
 
     public static bool TryParseHexColor(string? raw, out CopyMakeBorderColorRgba color, out string error)
