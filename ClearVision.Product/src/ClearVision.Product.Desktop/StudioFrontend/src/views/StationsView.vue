@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { m } from 'motion-v';
-import { RefreshCw, Search, Server, Settings } from 'lucide-vue-next';
+import { RefreshCw, Search, Settings } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useStationsStore } from '@/stores/stations';
 import { Capabilities } from '@/lib/permissions';
@@ -254,14 +254,20 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-full flex-col overflow-hidden bg-bg" data-testid="stations-view">
-    <div class="flex-1 overflow-y-auto px-4 py-3.5 sm:px-5">
+    <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-5">
       <div class="mx-auto flex max-w-[1600px] flex-col gap-3.5">
-        <!-- Single-row streamlined control bar -->
-        <header class="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-2 cv-shadow-card">
+        <!-- Single-row streamlined control bar (aligned with Projects / Results) -->
+        <header class="cv-panel-surface flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-2">
           <div class="flex flex-wrap items-center gap-2.5 min-w-0">
-            <div class="flex items-center gap-2 shrink-0">
-              <Server class="size-4 text-brand" />
-              <h1 class="text-sm font-semibold text-fg">工位监控</h1>
+            <div class="relative w-60 sm:w-68">
+              <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
+              <input
+                v-model="keyword"
+                type="text"
+                placeholder="搜索工位名称、ID 或产线..."
+                data-testid="stations-search-input"
+                class="h-8.5 w-full rounded-md border border-border bg-toolbar pl-8 pr-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+              />
             </div>
 
             <span
@@ -273,19 +279,6 @@ onBeforeUnmount(() => {
               <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
               <span>{{ streamBadge.label }}</span>
             </span>
-
-            <span class="hidden sm:inline-block h-4 w-px bg-border shrink-0" aria-hidden="true" />
-
-            <div class="relative w-56 sm:w-64">
-              <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
-              <input
-                v-model="keyword"
-                type="text"
-                placeholder="搜索工位名称、ID 或产线..."
-                data-testid="stations-search-input"
-                class="h-8.5 w-full rounded-md border border-border bg-toolbar pl-8 pr-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
-              />
-            </div>
           </div>
 
           <div class="flex shrink-0 items-center gap-2">

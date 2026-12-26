@@ -109,12 +109,12 @@ function handleUpdate(val: unknown): void {
         :side-offset="4"
         :class="
           cn(
-            'cv-popover-anim z-[180] max-h-72 min-w-[var(--reka-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-surface cv-shadow-float',
+            'cv-popover-anim cv-glass-popover z-[var(--cv-z-modal-popover)] max-h-72 min-w-[var(--reka-select-trigger-width)] overflow-hidden rounded-xl border border-border-strong/75',
             contentClass
           )
         "
       >
-        <SelectViewport class="p-1">
+        <SelectViewport class="p-1.5">
           <div v-if="encodedOptions.length === 0" class="px-3 py-2 text-xs text-fg-subtle">
             暂无可选项
           </div>

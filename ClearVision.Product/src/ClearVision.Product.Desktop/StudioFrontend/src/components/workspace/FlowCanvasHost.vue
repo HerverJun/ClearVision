@@ -45,6 +45,8 @@ const emit = defineEmits<{
 
 const flowId = `cv-flow-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 const hostRef = ref<HTMLElement | null>(null);
+const canvasWidth = ref(0);
+let hostResizeObserver: ResizeObserver | null = null;
 const nodes = shallowRef<StudioFlowNode[]>([]);
 const edges = shallowRef<StudioFlowEdge[]>([]);
 const decisionConfig = ref<Record<string, unknown> | null>(null);
@@ -439,11 +441,24 @@ watch(
 onMounted(() => {
   window.addEventListener('keydown', handleWindowKeyDown);
   document.addEventListener('mousedown', handleDocumentMouseDown);
+  const syncHostWidth = () => {
+    canvasWidth.value = hostRef.value?.clientWidth ?? 0;
+  };
+  syncHostWidth();
+  if (typeof ResizeObserver !== 'undefined' && hostRef.value) {
+    hostResizeObserver = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect?.width;
+      canvasWidth.value = typeof width === 'number' ? Math.round(width) : (hostRef.value?.clientWidth ?? 0);
+    });
+    hostResizeObserver.observe(hostRef.value);
+  }
   syncFlowIntoCanvas(props.flow);
 });
 
 onUnmounted(() => {
   pendingInitialFit = false;
+  hostResizeObserver?.disconnect();
+  hostResizeObserver = null;
   window.removeEventListener('keydown', handleWindowKeyDown);
   document.removeEventListener('mousedown', handleDocumentMouseDown);
   closeContextMenu();
@@ -474,7 +489,7 @@ defineExpose({
 <template>
   <div
     ref="hostRef"
-    class="cv-flow-canvas-surface relative h-full w-full overflow-hidden rounded-lg border transition-shadow duration-100"
+    class="cv-flow-canvas-surface relative h-full w-full overflow-hidden rounded-xl border transition-shadow duration-100"
     :class="isDragOver && 'ring-2 ring-info/70'"
     data-testid="flow-canvas-host"
     @dragover="handleDragOver"
@@ -534,6 +549,7 @@ defineExpose({
 
     <FlowCanvasOverlayControls
       :read-only="readOnly"
+      :canvas-width="canvasWidth"
       :can-undo="mutations.canUndo.value"
       :can-redo="mutations.canRedo.value"
       :can-paste="Boolean(mutations.clipboard.value && mutations.clipboard.value.nodes.length > 0)"

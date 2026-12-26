@@ -322,9 +322,9 @@ function handleApply(): void {
 <template>
   <DialogRoot :open="open" @update:open="(v) => emit('update:open', v)">
     <DialogPortal>
-      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)]" />
       <DialogContent
-        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex h-[min(82vh,700px)] w-[min(980px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] flex h-[min(82vh,700px)] w-[min(980px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border focus:outline-none"
         data-testid="global-variable-dialog"
       >
         <div ref="dialogPortalHost" class="relative flex min-h-0 flex-1 flex-col">

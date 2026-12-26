@@ -86,9 +86,9 @@ function handleManualCompare(): void {
 <template>
   <DialogRoot :open="open" @update:open="emit('update:open', $event)">
     <DialogPortal>
-      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[155] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-modal-nested)]" />
       <DialogContent
-        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[165] flex max-h-[88vh] w-[min(860px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none overflow-hidden"
+        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal-popover)] flex max-h-[88vh] w-[min(860px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border focus:outline-none overflow-hidden"
         data-testid="result-compare-dialog"
       >
         <!-- Header -->

@@ -94,7 +94,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col gap-4 overflow-y-auto bg-bg p-4" data-testid="station-communication-tab">
+  <div class="flex flex-1 flex-col gap-4" data-testid="station-communication-tab">
     <!-- 顶部状态、独立重启提示与运行对比 -->
     <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">
       <div class="flex flex-wrap items-start justify-between gap-3">

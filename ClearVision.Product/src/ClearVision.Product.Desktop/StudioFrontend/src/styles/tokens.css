@@ -50,6 +50,22 @@
   --cv-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.88);
   --cv-hairline: rgba(15, 23, 42, 0.08);
 
+  /* Concentric corner radius scale (R_inner = R_outer - Padding) */
+  --cv-radius-panel: 12px;
+  --cv-radius-control: 8px;
+  --cv-radius-chip: 6px;
+
+  /* Semantic elevation z-index layers */
+  --cv-z-canvas-float: 30;
+  --cv-z-flyout: 120;
+  --cv-z-context: 130;
+  --cv-z-popover: 140;
+  --cv-z-overlay: 150;
+  --cv-z-modal: 160;
+  --cv-z-modal-nested: 170;
+  --cv-z-modal-popover: 180;
+  --cv-z-toast: 220;
+
   /* Quiet Precision motion tokens (snappy, zero bounce, GPU-composited) */
   --cv-dur-instant: 90ms;
   --cv-dur-fast: 130ms;

@@ -5,33 +5,36 @@ namespace ClearVision.Product.Station.UI;
 
 internal static class StationTheme
 {
-    // ClearVision Quiet Precision (Cinnabar Light Mode — aligned with Studio tokens.css)
-    public static readonly Color BgCanvas = Color.FromArgb(0xF2, 0xF3, 0xF5);
-    public static readonly Color Surface = Color.FromArgb(0xFF, 0xFF, 0xFF);
-    public static readonly Color SurfaceSubtle = Color.FromArgb(0xF7, 0xF7, 0xF8);
-    public static readonly Color SurfaceMuted = Color.FromArgb(0xF1, 0xF2, 0xF4);
-    public static readonly Color SurfaceHover = Color.FromArgb(0xE9, 0xEB, 0xEE);
-    public static readonly Color Border = Color.FromArgb(0xDF, 0xE2, 0xE6);
-    public static readonly Color BorderStrong = Color.FromArgb(0xCB, 0xD0, 0xD6);
+    public static string CurrentTheme { get; private set; } = "light";
+    public static bool IsDarkMode => string.Equals(CurrentTheme, "dark", StringComparison.OrdinalIgnoreCase);
 
-    public static readonly Color TextPrimary = Color.FromArgb(0x20, 0x22, 0x26);
-    public static readonly Color TextSecondary = Color.FromArgb(0x5C, 0x60, 0x68);
-    public static readonly Color TextSubtle = Color.FromArgb(0x87, 0x8B, 0x93);
+    // ClearVision Quiet Precision (Light & Dark modes — aligned with Studio tokens.css)
+    public static Color BgCanvas { get; private set; } = Color.FromArgb(0xF2, 0xF3, 0xF5);
+    public static Color Surface { get; private set; } = Color.FromArgb(0xFF, 0xFF, 0xFF);
+    public static Color SurfaceSubtle { get; private set; } = Color.FromArgb(0xF7, 0xF7, 0xF8);
+    public static Color SurfaceMuted { get; private set; } = Color.FromArgb(0xF1, 0xF2, 0xF4);
+    public static Color SurfaceHover { get; private set; } = Color.FromArgb(0xE9, 0xEB, 0xEE);
+    public static Color Border { get; private set; } = Color.FromArgb(0xDF, 0xE2, 0xE6);
+    public static Color BorderStrong { get; private set; } = Color.FromArgb(0xCB, 0xD0, 0xD6);
+
+    public static Color TextPrimary { get; private set; } = Color.FromArgb(0x20, 0x22, 0x26);
+    public static Color TextSecondary { get; private set; } = Color.FromArgb(0x5C, 0x60, 0x68);
+    public static Color TextSubtle { get; private set; } = Color.FromArgb(0x87, 0x8B, 0x93);
 
     // Brand Cinnabar accent
-    public static readonly Color Brand = Color.FromArgb(0xB6, 0x45, 0x3C);
-    public static readonly Color BrandHover = Color.FromArgb(0x9F, 0x39, 0x32);
-    public static readonly Color BrandSoft = Color.FromArgb(0xFA, 0xEE, 0xED);
+    public static Color Brand { get; private set; } = Color.FromArgb(0xB6, 0x45, 0x3C);
+    public static Color BrandHover { get; private set; } = Color.FromArgb(0x9F, 0x39, 0x32);
+    public static Color BrandSoft { get; private set; } = Color.FromArgb(0xFA, 0xEE, 0xED);
 
     // Industrial semantic colors
-    public static readonly Color Info = Color.FromArgb(0x47, 0x73, 0x8F);
-    public static readonly Color InfoSoft = Color.FromArgb(0xEB, 0xF2, 0xF6);
-    public static readonly Color Ok = Color.FromArgb(0x16, 0x86, 0x6F);
-    public static readonly Color OkSoft = Color.FromArgb(0xE7, 0xF5, 0xF1);
-    public static readonly Color Ng = Color.FromArgb(0xD1, 0x2F, 0x3F);
-    public static readonly Color NgSoft = Color.FromArgb(0xFC, 0xEA, 0xEC);
-    public static readonly Color Warn = Color.FromArgb(0xB5, 0x6A, 0x0A);
-    public static readonly Color WarnSoft = Color.FromArgb(0xFD, 0xF3, 0xE3);
+    public static Color Info { get; private set; } = Color.FromArgb(0x47, 0x73, 0x8F);
+    public static Color InfoSoft { get; private set; } = Color.FromArgb(0xEB, 0xF2, 0xF6);
+    public static Color Ok { get; private set; } = Color.FromArgb(0x16, 0x86, 0x6F);
+    public static Color OkSoft { get; private set; } = Color.FromArgb(0xE7, 0xF5, 0xF1);
+    public static Color Ng { get; private set; } = Color.FromArgb(0xD1, 0x2F, 0x3F);
+    public static Color NgSoft { get; private set; } = Color.FromArgb(0xFC, 0xEA, 0xEC);
+    public static Color Warn { get; private set; } = Color.FromArgb(0xB5, 0x6A, 0x0A);
+    public static Color WarnSoft { get; private set; } = Color.FromArgb(0xFD, 0xF3, 0xE3);
 
     // Optical darkroom stage (theme-invariant for industrial image contrast)
     public static readonly Color StageBg = Color.FromArgb(0x0B, 0x0E, 0x14);
@@ -54,8 +57,13 @@ internal static class StationTheme
 
     private static bool _initialized;
 
-    public static void InitializeApplication()
+    public static void InitializeApplication(string? theme = null)
     {
+        if (!string.IsNullOrWhiteSpace(theme))
+        {
+            ApplyTheme(theme);
+        }
+
         if (_initialized)
         {
             return;
@@ -66,10 +74,82 @@ internal static class StationTheme
         System.Windows.Forms.Application.SetDefaultFont(BodyFont);
 
         // Industrial low-overhead AntdUI defaults: crisp flat vector rendering, zero animation/shadow overhead
-        AntdUI.Config.Mode = AntdUI.TMode.Light;
         AntdUI.Config.Animation = false;
         AntdUI.Config.ShadowEnabled = false;
         AntdUI.Config.TextRenderingHighQuality = true;
+
+        ApplyAntdPalette();
+    }
+
+    public static void ApplyTheme(string? theme)
+    {
+        var dark = string.Equals(theme?.Trim(), "dark", StringComparison.OrdinalIgnoreCase);
+        CurrentTheme = dark ? "dark" : "light";
+
+        if (dark)
+        {
+            BgCanvas = Color.FromArgb(0x10, 0x11, 0x14);
+            Surface = Color.FromArgb(0x17, 0x18, 0x1B);
+            SurfaceSubtle = Color.FromArgb(0x1D, 0x1F, 0x23);
+            SurfaceMuted = Color.FromArgb(0x22, 0x25, 0x2B);
+            SurfaceHover = Color.FromArgb(0x2A, 0x2E, 0x35);
+            Border = Color.FromArgb(0x2A, 0x2D, 0x33);
+            BorderStrong = Color.FromArgb(0x3A, 0x3E, 0x47);
+
+            TextPrimary = Color.FromArgb(0xEC, 0xEE, 0xF1);
+            TextSecondary = Color.FromArgb(0x9D, 0xA3, 0xAE);
+            TextSubtle = Color.FromArgb(0x6F, 0x75, 0x80);
+
+            Brand = Color.FromArgb(0xE0, 0x6A, 0x5F);
+            BrandHover = Color.FromArgb(0xEB, 0x7A, 0x70);
+            BrandSoft = Color.FromArgb(0x33, 0x23, 0x25);
+
+            Info = Color.FromArgb(0x75, 0xA4, 0xBF);
+            InfoSoft = Color.FromArgb(0x24, 0x2C, 0x32);
+            Ok = Color.FromArgb(0x4E, 0xAC, 0x94);
+            OkSoft = Color.FromArgb(0x1F, 0x2D, 0x2C);
+            Ng = Color.FromArgb(0xF0, 0x5B, 0x6A);
+            NgSoft = Color.FromArgb(0x35, 0x21, 0x26);
+            Warn = Color.FromArgb(0xD2, 0x9A, 0x4A);
+            WarnSoft = Color.FromArgb(0x35, 0x2D, 0x23);
+        }
+        else
+        {
+            BgCanvas = Color.FromArgb(0xF2, 0xF3, 0xF5);
+            Surface = Color.FromArgb(0xFF, 0xFF, 0xFF);
+            SurfaceSubtle = Color.FromArgb(0xF7, 0xF7, 0xF8);
+            SurfaceMuted = Color.FromArgb(0xF1, 0xF2, 0xF4);
+            SurfaceHover = Color.FromArgb(0xE9, 0xEB, 0xEE);
+            Border = Color.FromArgb(0xDF, 0xE2, 0xE6);
+            BorderStrong = Color.FromArgb(0xCB, 0xD0, 0xD6);
+
+            TextPrimary = Color.FromArgb(0x20, 0x22, 0x26);
+            TextSecondary = Color.FromArgb(0x5C, 0x60, 0x68);
+            TextSubtle = Color.FromArgb(0x87, 0x8B, 0x93);
+
+            Brand = Color.FromArgb(0xB6, 0x45, 0x3C);
+            BrandHover = Color.FromArgb(0x9F, 0x39, 0x32);
+            BrandSoft = Color.FromArgb(0xFA, 0xEE, 0xED);
+
+            Info = Color.FromArgb(0x47, 0x73, 0x8F);
+            InfoSoft = Color.FromArgb(0xEB, 0xF2, 0xF6);
+            Ok = Color.FromArgb(0x16, 0x86, 0x6F);
+            OkSoft = Color.FromArgb(0xE7, 0xF5, 0xF1);
+            Ng = Color.FromArgb(0xD1, 0x2F, 0x3F);
+            NgSoft = Color.FromArgb(0xFC, 0xEA, 0xEC);
+            Warn = Color.FromArgb(0xB5, 0x6A, 0x0A);
+            WarnSoft = Color.FromArgb(0xFD, 0xF3, 0xE3);
+        }
+
+        if (_initialized)
+        {
+            ApplyAntdPalette();
+        }
+    }
+
+    private static void ApplyAntdPalette()
+    {
+        AntdUI.Config.Mode = IsDarkMode ? AntdUI.TMode.Dark : AntdUI.TMode.Light;
 
         AntdUI.Style.SetPrimary(Brand);
         AntdUI.Style.SetSuccess(Ok);
@@ -83,6 +163,16 @@ internal static class StationTheme
         AntdUI.Style.Set(AntdUI.Colour.TextBase, TextPrimary);
         AntdUI.Style.Set(AntdUI.Colour.Text, TextPrimary);
         AntdUI.Style.Set(AntdUI.Colour.TextSecondary, TextSecondary);
+    }
+
+    public static void StyleContextMenu(ContextMenuStrip menu)
+    {
+        menu.Font = BodyFont;
+        menu.BackColor = Surface;
+        menu.ForeColor = TextPrimary;
+        menu.ShowImageMargin = false;
+        menu.Padding = new Padding(4);
+        menu.Renderer = new ToolStripProfessionalRenderer(new StationMenuColorTable());
     }
 
     public static void ConfigureWindowChrome(Form form, Color? captionColor = null)
@@ -105,7 +195,7 @@ internal static class StationTheme
 
             try
             {
-                var darkMode = 0;
+                var darkMode = IsDarkMode ? 1 : 0;
                 _ = DwmSetWindowAttribute(form.Handle, DwmwaUseImmersiveDarkMode, ref darkMode, sizeof(int));
 
                 var color = captionColor ?? SurfaceSubtle;
@@ -523,6 +613,21 @@ internal static class StationTheme
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
+    private sealed class StationMenuColorTable : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground => Surface;
+        public override Color MenuBorder => BorderStrong;
+        public override Color MenuItemBorder => Border;
+        public override Color MenuItemSelected => SurfaceHover;
+        public override Color MenuItemSelectedGradientBegin => SurfaceHover;
+        public override Color MenuItemSelectedGradientEnd => SurfaceHover;
+        public override Color SeparatorDark => Border;
+        public override Color SeparatorLight => Border;
+        public override Color ImageMarginGradientBegin => Surface;
+        public override Color ImageMarginGradientMiddle => Surface;
+        public override Color ImageMarginGradientEnd => Surface;
+    }
 }
 
 /// <summary>

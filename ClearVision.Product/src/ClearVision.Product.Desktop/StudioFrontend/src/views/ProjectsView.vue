@@ -233,7 +233,7 @@ onMounted(() => {
       @refresh="refresh"
     />
     <!-- Unified Canvas Surface (matches Results / Stations layout) -->
-    <div v-else class="flex-1 overflow-y-auto px-4 py-3.5 sm:px-5">
+    <div v-else class="flex-1 overflow-y-auto px-4 py-4 sm:px-5">
       <div class="mx-auto flex max-w-[1600px] flex-col gap-3.5">
         <!-- Single-row streamlined toolbar -->
         <header class="cv-panel-surface flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-2">

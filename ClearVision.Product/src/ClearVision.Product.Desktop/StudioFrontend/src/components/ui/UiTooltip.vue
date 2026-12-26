@@ -45,7 +45,7 @@ const hasOuterProvider = inject(STUDIO_TOOLTIP_PROVIDER_KEY, false);
           :side="side"
           :align="align"
           :side-offset="6"
-          class="cv-popover-anim z-[220] max-w-xs rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-xs leading-snug text-fg cv-shadow-float select-none"
+          class="cv-popover-anim cv-glass-popover z-[var(--cv-z-toast)] max-w-xs rounded-lg border border-border-strong/75 px-2.5 py-1.5 text-xs leading-snug text-fg select-none"
         >
           <div class="flex items-center gap-2">
             <span>{{ content }}</span>
@@ -70,7 +70,7 @@ const hasOuterProvider = inject(STUDIO_TOOLTIP_PROVIDER_KEY, false);
             :side="side"
             :align="align"
             :side-offset="6"
-            class="cv-popover-anim z-[220] max-w-xs rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-xs leading-snug text-fg cv-shadow-float select-none"
+            class="cv-popover-anim cv-glass-popover z-[var(--cv-z-toast)] max-w-xs rounded-lg border border-border-strong/75 px-2.5 py-1.5 text-xs leading-snug text-fg select-none"
           >
             <div class="flex items-center gap-2">
               <span>{{ content }}</span>

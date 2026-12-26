@@ -100,7 +100,7 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
 
 <template>
   <section
-    class="cv-panel-surface flex h-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface"
+    class="cv-panel-surface flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface"
     data-testid="property-inspector-panel"
   >
     <!-- Panel Header -->
@@ -140,8 +140,8 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
 
     <!-- Property Form -->
     <div v-else class="flex-1 min-h-0 overflow-y-auto px-4 py-3.5">
-      <!-- Unified Operator Identity Header (deduplicated basic info) -->
-      <div class="mb-4 flex items-center gap-3 rounded-lg border border-border/80 bg-toolbar/50 p-3">
+      <!-- Unified Operator Identity Header (borderless hairline section, zero box-in-box) -->
+      <div class="mb-4 flex items-center gap-3 border-b border-border/75 pb-3.5">
         <OperatorIcon
           :type="node.type"
           :category="metadata?.category"
@@ -217,17 +217,17 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
           />
         </template>
 
-        <div v-else class="space-y-3">
+        <div v-else class="divide-y divide-border/70 border-t border-border/70">
           <CollapsibleRoot
             v-for="group in paramGroups"
             :key="group.name"
             :open="isGroupOpen(group.name)"
-            class="rounded-md border border-border/80 bg-surface overflow-hidden"
+            class="py-1"
             :data-param-group="group.name"
             @update:open="(open) => setGroupOpen(group.name, open)"
           >
             <CollapsibleTrigger
-              class="flex w-full items-center justify-between gap-2 bg-toolbar/60 px-3 py-2 text-left text-[13px] font-semibold text-fg hover:bg-toolbar transition-colors cursor-pointer"
+              class="flex w-full items-center justify-between gap-2 rounded-md px-1.5 py-2 text-left text-[13px] font-semibold text-fg hover:bg-surface-2/70 transition-colors cursor-pointer"
             >
               <span class="flex items-center gap-1.5 min-w-0">
                 <ChevronDown
@@ -240,7 +240,7 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
                 {{ group.params.length }}
               </span>
             </CollapsibleTrigger>
-            <CollapsibleContent class="space-y-3.5 border-t border-border/70 px-3 py-3">
+            <CollapsibleContent class="space-y-3.5 px-1.5 pt-2 pb-3">
               <ParameterFieldControl
                 v-for="param in group.params"
                 :key="param.name"

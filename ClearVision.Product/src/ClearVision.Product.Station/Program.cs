@@ -48,6 +48,7 @@ internal static class Program
         RegisterGlobalExceptionHandlers(logger);
 
         var settingsStore = host.Services.GetRequiredService<StationLocalSettingsStore>();
+        UI.StationTheme.ApplyTheme(settingsStore.Current.Theme);
         settingsStore.MarkStartup();
         host.Services.GetRequiredService<StationHardwareSettingsService>()
             .ApplyCurrentAsync()

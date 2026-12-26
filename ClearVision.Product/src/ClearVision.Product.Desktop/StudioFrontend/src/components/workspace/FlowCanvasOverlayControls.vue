@@ -8,6 +8,7 @@ import {
   Map as MapIcon,
   Maximize2,
   Minus,
+  MoreHorizontal,
   Network,
   Play,
   Plus,
@@ -16,6 +17,13 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-vue-next';
+import {
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuRoot,
+  DropdownMenuTrigger,
+} from 'reka-ui';
 import { computed } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDialog from '@/components/ui/UiDialog.vue';
@@ -32,6 +40,7 @@ export interface CanvasContextMenuState {
 
 const props = defineProps<{
   readOnly: boolean;
+  canvasWidth?: number;
   canUndo: boolean;
   canRedo: boolean;
   canPaste: boolean;
@@ -71,6 +80,12 @@ const emit = defineEmits<{
   'copy-help': [];
   'select-incompatible-edge': [edgeId: string];
 }>();
+
+const isCompactBar = computed(() => {
+  const width = props.canvasWidth ?? 0;
+  if (width <= 0) return false;
+  return width < 460 || (props.showMinimap && width < 620);
+});
 
 const activeDiagnostic = computed(() => {
   const list = props.incompatibleEdges ?? [];
@@ -130,10 +145,9 @@ function focusNextIncompatibleEdge(): void {
     </div>
   </div>
 
-  <!-- 底部悬浮工具条（层级 z-30 低于算子抽屉 z-[120]；开启小地图时预留右下空间防碰撞） -->
+  <!-- 底部悬浮工具条（层级低于算子抽屉；外 12px + p-1 4px 对应内按钮 8px 同心圆角；窄画布自动折叠次级工具避免与小地图冲突） -->
   <div
-    class="cv-glass-popover absolute left-3.5 bottom-3.5 z-30 inline-flex items-center gap-0.5 rounded-xl border border-border p-1 overflow-x-auto [scrollbar-width:none]"
-    :class="showMinimap ? 'max-w-[calc(100%-214px)]' : 'max-w-[calc(100%-28px)]'"
+    class="cv-glass-popover absolute left-3.5 bottom-3.5 z-[var(--cv-z-canvas-float)] inline-flex items-center gap-0.5 rounded-xl border border-border-strong/75 p-1"
     data-testid="canvas-zoom-controls"
   >
     <template v-if="!readOnly">
@@ -143,7 +157,7 @@ function focusNextIncompatibleEdge(): void {
           aria-label="撤销"
           data-testid="canvas-btn-undo"
           :disabled="!canUndo"
-          class="inline-flex size-7.5 items-center justify-center rounded-md text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+          class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
           @click="emit('undo')"
         >
           <Undo2 class="size-4" />
@@ -155,7 +169,7 @@ function focusNextIncompatibleEdge(): void {
           aria-label="重做"
           data-testid="canvas-btn-redo"
           :disabled="!canRedo"
-          class="inline-flex size-7.5 items-center justify-center rounded-md text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+          class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
           @click="emit('redo')"
         >
           <Redo2 class="size-4" />
@@ -170,7 +184,7 @@ function focusNextIncompatibleEdge(): void {
         aria-label="切换框选模式"
         data-testid="canvas-btn-box-select"
         :aria-pressed="boxSelectMode"
-        class="inline-flex size-7.5 items-center justify-center rounded-md transition-colors cursor-pointer"
+        class="inline-flex size-7.5 items-center justify-center rounded-lg transition-colors cursor-pointer"
         :class="boxSelectMode ? 'bg-action-soft text-action' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'"
         @click="emit('toggle-box-select')"
       >
@@ -184,7 +198,7 @@ function focusNextIncompatibleEdge(): void {
       <button
         type="button"
         aria-label="缩小视图"
-        class="inline-flex size-7.5 items-center justify-center rounded-md text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+        class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
         @click="emit('zoom-out')"
       >
         <Minus class="size-4" />
@@ -194,7 +208,7 @@ function focusNextIncompatibleEdge(): void {
       <button
         type="button"
         aria-label="重置为 100%"
-        class="inline-flex h-7.5 min-w-13 items-center justify-center rounded-md px-2 font-mono text-xs font-medium tabular-nums text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+        class="inline-flex h-7.5 min-w-13 items-center justify-center rounded-lg px-2 font-mono text-xs font-medium tabular-nums text-fg hover:bg-surface-2 transition-colors cursor-pointer"
         data-testid="canvas-zoom-value"
         @click="emit('reset-zoom')"
       >
@@ -205,54 +219,106 @@ function focusNextIncompatibleEdge(): void {
       <button
         type="button"
         aria-label="放大视图"
-        class="inline-flex size-7.5 items-center justify-center rounded-md text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+        class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
         @click="emit('zoom-in')"
       >
         <Plus class="size-4" />
       </button>
     </UiTooltip>
     <span class="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
-    <UiTooltip content="适应画布视口" side="top">
-      <button
-        type="button"
-        aria-label="适应画布视口"
-        class="inline-flex size-7.5 items-center justify-center rounded-md text-fg-muted hover:bg-action-soft hover:text-action transition-colors cursor-pointer"
-        @click="emit('fit-view')"
-      >
-        <Maximize2 class="size-4" />
-      </button>
-    </UiTooltip>
-    <UiTooltip v-if="!readOnly" content="自动整理布局（支持撤销）" side="top">
-      <button
-        type="button"
-        aria-label="自动整理布局"
-        data-testid="canvas-btn-auto-layout"
-        :disabled="!canAutoLayout"
-        class="inline-flex size-7.5 items-center justify-center rounded-md text-fg-muted hover:bg-action-soft hover:text-action disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
-        @click="emit('auto-layout')"
-      >
-        <Network class="size-4" />
-      </button>
-    </UiTooltip>
-    <UiTooltip :content="minimapUserVisible ? '隐藏小地图' : '显示小地图'" side="top">
-      <button
-        type="button"
-        aria-label="切换小地图"
-        data-testid="canvas-btn-minimap"
-        class="inline-flex size-7.5 items-center justify-center rounded-md transition-colors cursor-pointer"
-        :class="showMinimap ? 'bg-surface-2 text-fg' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'"
-        @click="emit('toggle-minimap')"
-      >
-        <MapIcon class="size-4" />
-      </button>
-    </UiTooltip>
+    <template v-if="!isCompactBar">
+      <UiTooltip content="适应画布视口" side="top">
+        <button
+          type="button"
+          aria-label="适应画布视口"
+          class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-action-soft hover:text-action transition-colors cursor-pointer"
+          @click="emit('fit-view')"
+        >
+          <Maximize2 class="size-4" />
+        </button>
+      </UiTooltip>
+      <UiTooltip v-if="!readOnly" content="自动整理布局（支持撤销）" side="top">
+        <button
+          type="button"
+          aria-label="自动整理布局"
+          data-testid="canvas-btn-auto-layout"
+          :disabled="!canAutoLayout"
+          class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-action-soft hover:text-action disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+          @click="emit('auto-layout')"
+        >
+          <Network class="size-4" />
+        </button>
+      </UiTooltip>
+      <UiTooltip :content="minimapUserVisible ? '隐藏小地图' : '显示小地图'" side="top">
+        <button
+          type="button"
+          aria-label="切换小地图"
+          data-testid="canvas-btn-minimap"
+          class="inline-flex size-7.5 items-center justify-center rounded-lg transition-colors cursor-pointer"
+          :class="showMinimap ? 'bg-surface-2 text-fg' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'"
+          @click="emit('toggle-minimap')"
+        >
+          <MapIcon class="size-4" />
+        </button>
+      </UiTooltip>
+    </template>
+    <DropdownMenuRoot v-else>
+      <UiTooltip content="更多画布工具" side="top">
+        <DropdownMenuTrigger as-child>
+          <button
+            type="button"
+            aria-label="更多画布工具"
+            data-testid="canvas-btn-more-tools"
+            class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+          >
+            <MoreHorizontal class="size-4" />
+          </button>
+        </DropdownMenuTrigger>
+      </UiTooltip>
+      <DropdownMenuPortal>
+        <DropdownMenuContent
+          side="top"
+          align="end"
+          :side-offset="8"
+          class="cv-popover-anim cv-glass-popover z-[var(--cv-z-popover)] w-48 overflow-hidden rounded-xl border border-border-strong/75 p-1.5"
+          data-testid="canvas-more-tools-menu"
+        >
+          <DropdownMenuItem
+            class="flex h-8.5 cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-surface-2"
+            data-testid="canvas-menu-fit-view"
+            @select="emit('fit-view')"
+          >
+            <Maximize2 class="size-4 text-fg-muted" />
+            <span>适应画布视口</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            v-if="!readOnly"
+            :disabled="!canAutoLayout"
+            class="flex h-8.5 cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-surface-2 data-[disabled]:opacity-40 data-[disabled]:pointer-events-none"
+            data-testid="canvas-btn-auto-layout"
+            @select="emit('auto-layout')"
+          >
+            <Network class="size-4 text-fg-muted" />
+            <span>自动整理布局</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            class="flex h-8.5 cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-surface-2"
+            data-testid="canvas-btn-minimap"
+            @select="emit('toggle-minimap')"
+          >
+            <MapIcon class="size-4 text-fg-muted" />
+            <span>{{ minimapUserVisible ? '隐藏小地图' : '显示小地图' }}</span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenuPortal>
+    </DropdownMenuRoot>
   </div>
 
   <!-- 右键上下文菜单（节点 / 画布空白） -->
   <div
     v-if="contextMenu.open"
     data-testid="canvas-context-menu"
-    class="cv-popover-anim cv-glass-popover absolute z-[130] min-w-[184px] rounded-lg border border-border p-1 text-[13px]"
+    class="cv-popover-anim cv-glass-popover absolute z-[var(--cv-z-context)] min-w-[184px] rounded-xl border border-border-strong/75 p-1.5 text-[13px]"
     :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
   >
     <template v-if="contextMenu.kind === 'node' && contextNode">

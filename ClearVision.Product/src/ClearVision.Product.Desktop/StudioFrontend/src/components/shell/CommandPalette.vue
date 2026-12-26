@@ -381,9 +381,9 @@ function handleInputKeydown(event: KeyboardEvent): void {
 <template>
   <DialogRoot :open="open" @update:open="(v) => emit('update:open', v)">
     <DialogPortal>
-      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/42 backdrop-blur-[3px]" />
+      <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)]" />
       <DialogContent
-        class="cv-dialog-anim cv-glass-popover fixed top-[17%] left-1/2 z-[160] flex w-[min(640px,calc(100vw-24px))] max-h-[68vh] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-border-strong/80 focus:outline-none"
+        class="cv-dialog-anim cv-glass-popover fixed top-[17%] left-1/2 z-[var(--cv-z-modal)] flex w-[min(640px,calc(100vw-24px))] max-h-[68vh] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-border-strong/80 focus:outline-none"
         data-testid="command-palette-dialog"
       >
         <DialogTitle class="sr-only">全局命令面板</DialogTitle>

@@ -195,7 +195,7 @@ function handleRowClick(event: MouseEvent, row: T): void {
               align="end"
               :side-offset="4"
               data-testid="table-columns-popover"
-              class="cv-popover-anim z-[180] w-44 rounded-lg border border-border bg-surface p-1.5 cv-shadow-float focus:outline-none"
+              class="cv-popover-anim cv-glass-popover z-[var(--cv-z-modal-popover)] w-44 rounded-xl border border-border-strong/75 p-1.5 focus:outline-none"
             >
               <div class="px-2 py-1 text-[11px] font-semibold text-fg-subtle">
                 切换可见列

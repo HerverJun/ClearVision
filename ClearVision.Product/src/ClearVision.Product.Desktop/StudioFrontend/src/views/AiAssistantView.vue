@@ -531,7 +531,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
       </div>
     </footer>
 
-    <div v-if="dragActive" class="pointer-events-none fixed inset-0 z-[150] grid place-items-center bg-bg/75 backdrop-blur-[1px]">
+    <div v-if="dragActive" class="cv-modal-backdrop pointer-events-none fixed inset-0 z-[var(--cv-z-overlay)] grid place-items-center">
       <div class="rounded-2xl border-2 border-dashed border-action bg-surface px-6 py-4 text-sm font-medium text-fg cv-shadow-float">
         松开鼠标即可作为样本图加入当前 AI 会话
       </div>

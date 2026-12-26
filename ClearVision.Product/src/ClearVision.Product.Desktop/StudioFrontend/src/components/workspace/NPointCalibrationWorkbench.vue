@@ -263,9 +263,9 @@ onBeforeUnmount(() => { solveAbort?.abort(); solveAbort = null; });
 
     <DialogRoot v-model:open="modalOpen" :unmount-on-hide="false">
       <DialogPortal>
-        <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/50 backdrop-blur-[1px]" />
+        <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)]" />
         <DialogContent
-          class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex h-[min(820px,calc(100vh-28px))] w-[min(1180px,calc(100vw-28px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
+          class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] flex h-[min(820px,calc(100vh-28px))] w-[min(1180px,calc(100vw-28px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border focus:outline-none"
           data-testid="npoint-workbench-modal"
         >
           <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2.5">

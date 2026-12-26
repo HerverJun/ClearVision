@@ -61,7 +61,7 @@ function requestLogout(): void {
     <DropdownMenuTrigger as-child>
       <button
         type="button"
-        class="inline-flex h-[30px] max-w-[210px] items-center gap-1.5 rounded-md border border-border bg-surface/85 px-2 text-[12.5px] text-fg hover:border-border-strong hover:bg-surface transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/25"
+        class="inline-flex h-[30px] max-w-[136px] xl:max-w-[210px] items-center gap-1.5 rounded-md border border-border bg-surface/85 px-2 text-[12.5px] text-fg hover:border-border-strong hover:bg-surface transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/25"
         :title="`${displayLabel}（${auth.roleLabel}）`"
         data-testid="account-menu-trigger"
       >
@@ -86,7 +86,7 @@ function requestLogout(): void {
       <DropdownMenuContent
         align="end"
         :side-offset="6"
-        class="cv-popover-anim cv-glass-popover z-[140] w-72 overflow-hidden rounded-xl border border-border-strong/75 p-1.5"
+        class="cv-popover-anim cv-glass-popover z-[var(--cv-z-popover)] w-72 overflow-hidden rounded-xl border border-border-strong/75 p-1.5"
         data-testid="account-menu-content"
       >
         <!-- Account & Role Summary -->
@@ -151,9 +151,9 @@ function requestLogout(): void {
   <!-- Unsaved Work Confirmation Before Logout -->
   <DialogRoot v-model:open="logoutConfirmOpen">
     <DialogPortal>
-      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)]" />
       <DialogContent
-        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-6 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-xl border p-6 focus:outline-none"
         data-testid="logout-dirty-confirm-dialog"
       >
         <DialogTitle class="text-base font-semibold text-fg">当前工程有未保存修改</DialogTitle>

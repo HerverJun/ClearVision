@@ -554,4 +554,6 @@ public sealed class StationLocalSettings
     public long LastLogSequenceId { get; set; }
 
     public DateTimeOffset? LastUnexpectedExitAtUtc { get; set; }
+
+    public string Theme { get; set; } = "light";
 }

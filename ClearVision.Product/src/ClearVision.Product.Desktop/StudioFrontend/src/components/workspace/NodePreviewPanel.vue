@@ -229,7 +229,7 @@ function handleImagePointerLeave(): void {
 
 <template>
   <section
-    class="cv-panel-surface flex h-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface"
+    class="cv-panel-surface flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface"
     data-testid="node-preview-panel"
   >
     <!-- Preview Workbench Header (Aligned with legacy PreviewPanelCapabilityOwner) -->
@@ -382,9 +382,9 @@ function handleImagePointerLeave(): void {
     </div>
 
     <!-- Scrollable Preview Workbench Body -->
-    <div class="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5">
-      <!-- Dedicated 16:9 Pure-Black Vision Image Stage -->
-      <div class="overflow-hidden rounded-md border border-border bg-stage-bg">
+    <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+      <!-- Dedicated Optical Darkroom Image Stage -->
+      <div class="overflow-hidden rounded-lg border border-border bg-stage-bg">
         <!-- Stage Top Bar: Source Tag + Fit / 1:1 -->
         <div class="flex h-8 items-center justify-between border-b border-white/10 bg-stage-chrome px-2.5 text-xs">
           <span
@@ -503,23 +503,16 @@ function handleImagePointerLeave(): void {
       <!-- Reserved Assist Bar Slot -->
       <slot name="assist-bar" :node="node" :result="result" />
 
-      <!-- Structured Module Result Card -->
-      <div class="rounded-md border border-border bg-surface p-3 space-y-2.5">
-        <div class="flex items-center justify-between">
+      <!-- Structured Module Result Section (flat hairline section, deduplicated status) -->
+      <div class="border-t border-border/75 pt-3 space-y-2.5" data-testid="preview-module-result">
+        <div class="flex items-center justify-between gap-2">
           <span class="text-[13px] font-semibold text-fg">模块结果</span>
-          <span class="rounded-full border px-2 py-0.5 text-xs" :class="statusPill.cls">
-            {{ statusPill.text }}
+          <span v-if="node && stale" class="text-xs font-medium text-warn-soft-fg">
+            已变更，需重新预览
           </span>
         </div>
 
-        <div v-if="node && stale" class="text-xs text-warn-soft-fg">
-          参数或流程已变更，需重新预览
-        </div>
-
-        <dl class="grid grid-cols-[84px_minmax(0,1fr)] gap-x-2 gap-y-1.5 text-[13px]">
-          <dt class="text-fg-subtle">状态</dt>
-          <dd class="font-medium text-fg">{{ statusPill.text }}</dd>
-
+        <dl class="grid grid-cols-[76px_minmax(0,1fr)] gap-x-2 gap-y-1.5 text-[13px]">
           <dt class="text-fg-subtle">耗时</dt>
           <dd class="font-mono tabular-nums text-fg">{{ formatDurationMs(result?.executionTimeMs) }}</dd>
 
@@ -533,13 +526,13 @@ function handleImagePointerLeave(): void {
           <dd class="font-mono text-xs tabular-nums text-fg-muted">{{ lastUpdatedAt || '-' }}</dd>
         </dl>
 
-        <div v-if="outputEntries.length > 0" class="border-t border-border pt-2.5 space-y-1.5">
+        <div v-if="outputEntries.length > 0" class="border-t border-border/70 pt-2.5 space-y-1.5">
           <div class="text-[13px] font-semibold text-fg">关键输出</div>
-          <div class="divide-y divide-border/70 rounded border border-border bg-toolbar/60">
+          <div class="divide-y divide-border/60">
             <div
               v-for="entry in outputEntries"
               :key="entry.key"
-              class="flex items-start justify-between gap-2 px-2.5 py-1.5 text-xs"
+              class="flex items-start justify-between gap-2 py-1.5 text-xs"
             >
               <span class="font-mono text-fg-muted shrink-0">{{ entry.key }}</span>
               <span class="font-mono font-medium tabular-nums text-fg text-right break-all">{{ entry.value }}</span>
@@ -548,11 +541,11 @@ function handleImagePointerLeave(): void {
         </div>
       </div>
 
-      <!-- Collapsible Upstream Chain & Timing -->
-      <div class="rounded-md border border-border bg-surface">
+      <!-- Collapsible Upstream Chain & Timing (hairline section) -->
+      <div class="border-t border-border/75 pt-2">
         <button
           type="button"
-          class="flex w-full items-center justify-between px-3 py-2.5 text-[13px] font-semibold text-fg hover:bg-toolbar transition-colors cursor-pointer"
+          class="flex w-full items-center justify-between rounded-md px-1 py-1.5 text-[13px] font-semibold text-fg hover:bg-surface-2/70 transition-colors cursor-pointer"
           @click="showChain = !showChain"
         >
           <span class="inline-flex items-center gap-1.5">
@@ -565,7 +558,7 @@ function handleImagePointerLeave(): void {
           </span>
         </button>
 
-        <div v-if="showChain && result?.executedOperators?.length" class="border-t border-border px-2.5 py-2 flex flex-wrap gap-1.5">
+        <div v-if="showChain && result?.executedOperators?.length" class="pt-2 flex flex-wrap gap-1.5">
           <button
             v-for="op in result.executedOperators"
             :key="op.operatorId"

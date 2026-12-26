@@ -421,8 +421,8 @@ watch(
           <ChevronDown v-else class="size-4 shrink-0 text-fg-subtle transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
         </SelectTrigger>
         <SelectPortal>
-          <SelectContent position="popper" :side-offset="4" class="cv-popover-anim z-[180] max-h-64 min-w-[var(--reka-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-surface cv-shadow-float">
-            <SelectViewport class="p-1">
+          <SelectContent position="popper" :side-offset="4" class="cv-popover-anim cv-glass-popover z-[var(--cv-z-modal-popover)] max-h-64 min-w-[var(--reka-select-trigger-width)] overflow-hidden rounded-xl border border-border-strong/75">
+            <SelectViewport class="p-1.5">
               <div v-if="selectOptions.length === 0" class="px-2.5 py-2 text-xs text-fg-subtle">
                 {{
                   isCameraBinding

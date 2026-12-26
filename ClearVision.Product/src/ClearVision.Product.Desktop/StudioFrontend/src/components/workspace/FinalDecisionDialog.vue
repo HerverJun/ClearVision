@@ -300,9 +300,9 @@ async function handleApply(): Promise<void> {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)] opacity-65" />
       <DialogContent
-        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex max-h-[88vh] w-[min(560px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
+        class="cv-drawer-right-anim cv-modal-surface fixed top-0 right-0 bottom-0 z-[var(--cv-z-modal)] flex w-[min(560px,100vw)] flex-col border-l focus:outline-none"
         data-testid="final-decision-dialog"
         :data-project-id="projectId"
       >

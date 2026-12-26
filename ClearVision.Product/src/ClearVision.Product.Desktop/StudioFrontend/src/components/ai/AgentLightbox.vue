@@ -45,9 +45,9 @@ function handleWheel(event: WheelEvent): void {
 <template>
   <DialogRoot :open="open" @update:open="emit('update:open', $event)">
     <DialogPortal>
-      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[170] bg-black/70 backdrop-blur-[2px]" />
+      <DialogOverlay class="cv-overlay-anim cv-modal-backdrop-dark fixed inset-0 z-[var(--cv-z-modal-nested)]" />
       <DialogContent
-        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[180] flex h-[min(90vh,920px)] w-[min(94vw,1220px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal-popover)] flex h-[min(90vh,920px)] w-[min(94vw,1220px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border focus:outline-none"
         data-testid="agent-lightbox"
       >
         <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-toolbar px-4 py-2.5">
