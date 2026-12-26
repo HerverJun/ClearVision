@@ -176,4 +176,44 @@ public sealed class PPFMatcherContractTests
         value.Should().NotBeNull();
         return (T)value!;
     }
+
+    [Fact]
+    public void Match_WhenModelMutatedInPlace_ShouldInvalidateCacheByContentFingerprint()
+    {
+        var gen = new ClearVision.Product.Infrastructure.PointCloud.SyntheticPointCloudGenerator(seed: 701);
+        using var model = gen.GenerateCube(Vector3.Zero, edgeLength: 0.2f, numPoints: 200, noise: 0.0f, includeColors: false, includeNormals: true, outlierRatio: 0.0f);
+        using var sceneOriginal = model.Transform(Matrix4x4.CreateTranslation(0.2f, 0.0f, 0.0f));
+
+        var matcher = new PPFMatcher(seed: 77);
+        _ = matcher.Match(model, sceneOriginal, normalRadius: 0.05f, featureRadius: 0.10f, numSamples: 40, modelRefStride: 2, ransacIterations: 150, inlierThreshold: 0.01f, minInliers: 40);
+
+        // 原地修改 model 点坐标并放大 2 倍，使原模型缓存哈希失效
+        var idx = model.Points.GetGenericIndexer<float>();
+        for (int i = 0; i < model.Count; i++)
+        {
+            idx[i, 0] *= 2.5f;
+            idx[i, 1] *= 2.5f;
+            idx[i, 2] *= 2.5f;
+        }
+
+        // 若未按内容指纹失效，旧缓存仍会针对 sceneOriginal 产出高对应数；失效后因尺度彻底失配对应数为 0 / 匹配失败
+        var afterMutate = matcher.Match(model, sceneOriginal, normalRadius: 0.05f, featureRadius: 0.10f, numSamples: 40, modelRefStride: 2, ransacIterations: 150, inlierThreshold: 0.01f, minInliers: 40);
+        afterMutate.IsMatched.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Match_ConcurrentCallsOnSameMatcherInstance_ShouldBeThreadSafe()
+    {
+        var gen = new ClearVision.Product.Infrastructure.PointCloud.SyntheticPointCloudGenerator(seed: 703);
+        using var model = gen.GenerateCube(Vector3.Zero, edgeLength: 0.2f, numPoints: 120, noise: 0.0f, includeColors: false, includeNormals: true, outlierRatio: 0.0f);
+        using var scene = model.Transform(Matrix4x4.CreateTranslation(0.1f, -0.05f, 0.02f));
+        var matcher = new PPFMatcher(seed: 99);
+
+        var tasks = Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
+            matcher.Match(model, scene, normalRadius: 0.05f, featureRadius: 0.10f, numSamples: 30, modelRefStride: 2, ransacIterations: 80, inlierThreshold: 0.01f, minInliers: 20)));
+        var results = await Task.WhenAll(tasks);
+
+        results.Should().HaveCount(4);
+        results.Select(r => r.InlierCount).Distinct().Should().ContainSingle("fixed-seed PPFMatcher must be thread-safe and deterministic across concurrent calls");
+    }
 }

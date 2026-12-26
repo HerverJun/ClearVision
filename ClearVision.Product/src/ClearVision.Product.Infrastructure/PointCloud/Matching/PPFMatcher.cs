@@ -30,16 +30,16 @@ public sealed class PPFMatcher
 {
     public const double MinimumRecommendedNormalConsistency = PPFMatchCore.MinimumRecommendedNormalConsistency;
     public const double MinimumRecommendedStabilityScore = PPFMatchCore.MinimumRecommendedStabilityScore;
-    private const int MaxCachedModelHashes = 32;
-    private static readonly ConcurrentDictionary<ModelHashCacheKey, PPFMatchCore.ManagedModelHash> ModelHashCache = new();
+    private const int MaxCachedVariantsPerModel = 8;
+    private static readonly ConditionalWeakTable<PointCloud, ConcurrentDictionary<ModelHashCacheKey, PPFMatchCore.ManagedModelHash>> ModelHashCache = new();
 
     private readonly MatPool _pool;
-    private readonly Random _rng;
+    private readonly int? _seed;
 
     public PPFMatcher(int? seed = null, MatPool? pool = null)
     {
         _pool = pool ?? MatPool.Shared;
-        _rng = seed.HasValue ? new Random(seed.Value) : new Random();
+        _seed = seed;
     }
 
     public PPFMatchResult Match(
@@ -119,6 +119,7 @@ public sealed class PPFMatcher
             maxPairsPerKey,
             cancellationToken);
 
+        var rng = _seed.HasValue ? new Random(_seed.Value) : new Random(Random.Shared.Next());
         var coreResult = PPFMatchCore.MatchPrepared(
             modelPoints,
             modelNormals,
@@ -135,7 +136,7 @@ public sealed class PPFMatcher
             ransacIterations,
             inlierThreshold,
             minInliers,
-            _rng,
+            rng,
             cancellationToken);
 
         return new PPFMatchResult(
@@ -237,9 +238,10 @@ public sealed class PPFMatcher
         int maxPairsPerKey,
         CancellationToken cancellationToken)
     {
+        var fingerprint = ComputeCloudFingerprint(modelPoints, modelNormals);
         var key = new ModelHashCacheKey(
-            RuntimeHelpers.GetHashCode(sourceModel),
             sourceModel.Count,
+            fingerprint,
             normalRadius,
             featureRadius,
             distanceStep,
@@ -247,7 +249,8 @@ public sealed class PPFMatcher
             refStride,
             maxPairsPerKey);
 
-        if (ModelHashCache.TryGetValue(key, out var cached))
+        var perModelCache = ModelHashCache.GetOrCreateValue(sourceModel);
+        if (perModelCache.TryGetValue(key, out var cached))
         {
             return cached;
         }
@@ -262,19 +265,42 @@ public sealed class PPFMatcher
             maxPairsPerKey,
             cancellationToken);
 
-        var hash = ModelHashCache.GetOrAdd(key, built);
-        if (ModelHashCache.Count > MaxCachedModelHashes)
+        var hash = perModelCache.GetOrAdd(key, built);
+        if (perModelCache.Count > MaxCachedVariantsPerModel)
         {
-            ModelHashCache.Clear();
-            ModelHashCache.TryAdd(key, hash);
+            perModelCache.Clear();
+            perModelCache.TryAdd(key, hash);
         }
 
         return hash;
     }
 
+    private static ulong ComputeCloudFingerprint(Vector3[] points, Vector3[] normals)
+    {
+        const ulong offsetBasis = 14695981039346656037UL;
+        const ulong prime = 1099511628211UL;
+        var h = offsetBasis;
+        h ^= (uint)points.Length;
+        h *= prime;
+
+        for (int i = 0; i < points.Length; i++)
+        {
+            var p = points[i];
+            var n = normals[i];
+            h ^= (uint)BitConverter.SingleToInt32Bits(p.X); h *= prime;
+            h ^= (uint)BitConverter.SingleToInt32Bits(p.Y); h *= prime;
+            h ^= (uint)BitConverter.SingleToInt32Bits(p.Z); h *= prime;
+            h ^= (uint)BitConverter.SingleToInt32Bits(n.X); h *= prime;
+            h ^= (uint)BitConverter.SingleToInt32Bits(n.Y); h *= prime;
+            h ^= (uint)BitConverter.SingleToInt32Bits(n.Z); h *= prime;
+        }
+
+        return h;
+    }
+
     private readonly record struct ModelHashCacheKey(
-        int ModelIdentity,
         int Count,
+        ulong ContentFingerprint,
         float NormalRadius,
         float FeatureRadius,
         float DistanceStep,

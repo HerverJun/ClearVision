@@ -396,4 +396,81 @@ public sealed class PPFMatchCoreTests
 
         return (pts.ToArray(), nrm.ToArray());
     }
+
+    [Fact]
+    public void TryQuantizeKey64_FineAngleStep1Deg_ShouldNotCollapseAngleSpace()
+    {
+        var angleStepRad = (float)(1.0 * Math.PI / 180.0);
+        var f90 = new PPFFeature(0.05f, (float)(90.0 * Math.PI / 180.0), 0.5f, 0.5f);
+        var f135 = new PPFFeature(0.05f, (float)(135.0 * Math.PI / 180.0), 0.5f, 0.5f);
+        var f175 = new PPFFeature(0.05f, (float)(175.0 * Math.PI / 180.0), 0.5f, 0.5f);
+
+        PPFMatchCore.TryQuantizeKey64(f90, 0.01f, angleStepRad, out var k90).Should().BeTrue();
+        PPFMatchCore.TryQuantizeKey64(f135, 0.01f, angleStepRad, out var k135).Should().BeTrue();
+        PPFMatchCore.TryQuantizeKey64(f175, 0.01f, angleStepRad, out var k175).Should().BeTrue();
+
+        k90.Should().NotBe(k135);
+        k135.Should().NotBe(k175);
+        k90.Should().NotBe(k175);
+    }
+
+    [Fact]
+    public void Match_MillimeterScalePointCloud_ShouldConvergeWithoutMetricHardcodedCutoff()
+    {
+        // 将米制模型放大 1000 倍为工业毫米尺度（半径 ~150 mm, 平移 ~180 mm），验证不再被硬编码 0.10f 截断
+        var (basePts, baseNrm) = BuildAsymmetricHemispherePlusArm(seed: 42);
+        var modelPts = basePts.Select(p => p * 1000f).ToArray();
+        var modelNrm = baseNrm.ToArray();
+
+        var gt = Matrix4x4.CreateFromYawPitchRoll(0.38f, -0.22f, 0.29f) * Matrix4x4.CreateTranslation(180f, -110f, 90f);
+        var scenePts = modelPts.Select(p => Vector3.Transform(p, gt)).ToArray();
+        var sceneNrm = modelNrm.Select(n => Vector3.Normalize(Vector3.TransformNormal(n, gt))).ToArray();
+
+        var parameters = new PPFMatchParameters(
+            NormalRadius: 50f,
+            FeatureRadius: 120f,
+            NumSamples: 140,
+            ModelRefStride: 1,
+            Seed: 123,
+            RansacIterations: 800,
+            InlierThreshold: 10f,
+            MinInliers: 120,
+            DistanceStep: 10f,
+            AngleStepDeg: 5.0f);
+
+        var result = PPFMatchCore.Match(modelPts, modelNrm, scenePts, sceneNrm, parameters);
+
+        result.IsMatched.Should().BeTrue($"rms={result.RmsError}, inliers={result.InlierCount}, ambiguous={result.IsAmbiguous}");
+        result.InlierCount.Should().BeGreaterThanOrEqualTo(120);
+        var transErr = Vector3.Distance(
+            new Vector3(gt.M41, gt.M42, gt.M43),
+            new Vector3(result.TransformModelToScene.M41, result.TransformModelToScene.M42, result.TransformModelToScene.M43));
+        transErr.Should().BeLessThan(5.0f);
+    }
+
+    [Fact]
+    public void Match_FineAngleStep1Deg_ShouldStillRecoverPoseAccurately()
+    {
+        var (modelPts, modelNrm) = BuildAsymmetricHemispherePlusArm(seed: 42);
+        var gt = Matrix4x4.CreateFromYawPitchRoll(0.32f, -0.18f, 0.25f) * Matrix4x4.CreateTranslation(0.15f, -0.09f, 0.06f);
+        var scenePts = modelPts.Select(p => Vector3.Transform(p, gt)).ToArray();
+        var sceneNrm = modelNrm.Select(n => Vector3.Normalize(Vector3.TransformNormal(n, gt))).ToArray();
+
+        var parameters = new PPFMatchParameters(
+            NormalRadius: 0.05f,
+            FeatureRadius: 0.12f,
+            NumSamples: 140,
+            ModelRefStride: 1,
+            Seed: 123,
+            RansacIterations: 800,
+            InlierThreshold: 0.01f,
+            MinInliers: 100,
+            DistanceStep: 0.01f,
+            AngleStepDeg: 1.0f);
+
+        var result = PPFMatchCore.Match(modelPts, modelNrm, scenePts, sceneNrm, parameters);
+
+        result.IsMatched.Should().BeTrue($"rms={result.RmsError}, inliers={result.InlierCount}, ambiguous={result.IsAmbiguous}");
+        result.InlierCount.Should().BeGreaterThanOrEqualTo(100);
+    }
 }

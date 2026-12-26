@@ -238,6 +238,28 @@ public sealed class EuclideanClusterExtractionCoreTests
         act.Should().Throw<OperationCanceledException>();
     }
 
+    [Fact]
+    public void Extract_SingleFarOutlierWithLargeNormalCloud_ShouldUseHybridHashAndStayAccurate()
+    {
+        var pts = new List<Vector3>(2001);
+        for (int i = 0; i < 1000; i++)
+        {
+            pts.Add(new Vector3(i * 0.001f, 0f, 0f));
+        }
+        for (int i = 0; i < 1000; i++)
+        {
+            pts.Add(new Vector3(10f + (i * 0.001f), 0f, 0f));
+        }
+        // 单个极远飞点：不应迫使主体 2000 点退化为 O(N^2) BFS
+        pts.Add(new Vector3(1e12f, 0f, 0f));
+
+        var clusters = EuclideanClusterExtractionCore.Extract(pts.ToArray(), clusterTolerance: 0.005f, minClusterSize: 100, maxClusterSize: 5000);
+
+        clusters.Should().HaveCount(2);
+        clusters[0].Length.Should().Be(1000);
+        clusters[1].Length.Should().Be(1000);
+    }
+
     [Theory]
     [InlineData("ClusterTolerance", -0.1)]
     [InlineData("ClusterTolerance", "NaN")]

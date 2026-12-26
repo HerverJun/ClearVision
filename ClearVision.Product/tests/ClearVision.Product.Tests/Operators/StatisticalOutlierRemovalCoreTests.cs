@@ -200,4 +200,15 @@ public sealed class StatisticalOutlierRemovalCoreTests
 
         StatisticalOutlierRemovalCore.ValidateParameters(op).IsValid.Should().BeFalse();
     }
+
+    [Fact]
+    public void Filter_WhenCanceled_ShouldThrowOperationCanceledException()
+    {
+        var points = Enumerable.Range(0, 64).Select(i => new Vector3(i * 0.01f, 0f, 0f)).ToArray();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var act = () => StatisticalOutlierRemovalCore.Filter(points, meanK: 5, stddevMul: 1.0, cancellationToken: cts.Token);
+        act.Should().Throw<OperationCanceledException>();
+    }
 }

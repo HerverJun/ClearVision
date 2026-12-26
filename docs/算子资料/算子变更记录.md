@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 05:46:55 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -1147,6 +1147,7 @@
 ### OperatorType.EuclideanClusterExtraction / 欧氏聚类分割
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T05:46:55.0607860+08:00` | `2D45C384EE7F` | `operator-runtime-metadata-v2` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `100407DD4EF7` | `operator-runtime-metadata-v2` |
 | `1.2.0` | `2026-12-23T06:23:04.0975698+00:00` | `C5173BD5EFE8` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-13T23:24:13.0645499+08:00` | `769249768C89` | `operator-runtime-metadata-v2` |
@@ -2388,6 +2389,7 @@
 ### OperatorType.PPFEstimation / PPF点对特征
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T05:46:55.0607860+08:00` | `DD9365916C49` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-24T14:37:37.3729521+08:00` | `B2E2A4EDEC38` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `F55F425106FB` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T06:23:04.0975698+00:00` | `81FFCC7450EC` | `operator-runtime-metadata-v2` |
@@ -2402,6 +2404,7 @@
 ### OperatorType.PPFMatch / PPF点云粗匹配
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T05:46:55.0607860+08:00` | `A06CAA79269A` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-24T14:37:37.3729521+08:00` | `3F9AB5AF35BE` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `9C61DE6CF91B` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T06:23:04.0975698+00:00` | `11AC7A1EA6CE` | `operator-runtime-metadata-v2` |
@@ -3296,6 +3299,7 @@
 ### OperatorType.StatisticalOutlierRemoval / 点云统计离群点去除（SOR）
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T05:46:55.0607860+08:00` | `34259CEF4748` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `BEC4495563B7` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T06:23:04.0975698+00:00` | `3DE7EB8DFFF1` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `8DB8B86B7EC1` | `operator-runtime-metadata-v2` |
