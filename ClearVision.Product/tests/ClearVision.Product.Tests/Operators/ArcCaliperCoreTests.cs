@@ -430,4 +430,63 @@ public class ArcCaliperCoreTests
         var y = 1.0 - (((((((((1.061405429 * t) - 1.453152027) * t) + 1.421413741) * t) - 0.284496736) * t) + 0.254829592) * t * Math.Exp(-(ax * ax)));
         return sign * y;
     }
+
+    [Fact]
+    public void TryResolveInputs_WithOperatorParameterFallbacks_ShouldWorkWithoutPortWiringAndPreferConnectedPorts()
+    {
+        var inputPorts = typeof(ArcCaliperOperator)
+            .GetCustomAttributes<InputPortAttribute>(inherit: false)
+            .ToDictionary(p => p.Name, StringComparer.Ordinal);
+        inputPorts["CenterX"].IsRequired.Should().BeFalse();
+        inputPorts["CenterY"].IsRequired.Should().BeFalse();
+        inputPorts["Radius"].IsRequired.Should().BeFalse();
+
+        var op = CreateOperator(
+            ("CenterX", 160),
+            ("CenterY", 155),
+            ("Radius", 82),
+            ("StartAngle", 65.0),
+            ("EndAngle", 360.0),
+            ("Transition", "negative"));
+
+        ArcCaliperCore.ValidateParameters(op).IsValid.Should().BeTrue();
+        ArcCaliperCore.TryResolveInputs(op, inputs: null, imageWidth: 320, imageHeight: 320, out var fromParams, out var err)
+            .Should().BeTrue(err);
+        fromParams.CenterX.Should().Be(160);
+        fromParams.CenterY.Should().Be(155);
+        fromParams.Radius.Should().Be(82);
+        fromParams.NormalizedStartAngle.Should().BeApproximately(65.0, 1e-9);
+        fromParams.ArcSpan.Should().BeApproximately(295.0, 1e-9);
+        fromParams.Polarity.Should().Be("LightToDark");
+
+        // Connected input ports must override operator fallback parameters while preserving unconnected center parameter fallbacks
+        var overrideInputs = new Dictionary<string, object>
+        {
+            ["CenterX"] = 120,
+            ["Radius"] = 50,
+            ["Transition"] = "positive"
+        };
+        ArcCaliperCore.TryResolveInputs(op, overrideInputs, 320, 320, out var overridden, out var err2)
+            .Should().BeTrue(err2);
+        overridden.CenterX.Should().Be(120);
+        overridden.CenterY.Should().Be(155);
+        overridden.Radius.Should().Be(50);
+        overridden.Polarity.Should().Be("DarkToLight");
+
+        // Connecting only Radius input must still preserve CenterX/CenterY parameter fallbacks when parameter Radius > 0
+        var radiusOnlyInputs = new Dictionary<string, object> { ["Radius"] = 50 };
+        ArcCaliperCore.TryResolveInputs(op, radiusOnlyInputs, 320, 320, out var radiusOnly, out var errRadiusOnly)
+            .Should().BeTrue(errRadiusOnly);
+        radiusOnly.CenterX.Should().Be(160);
+        radiusOnly.CenterY.Should().Be(155);
+        radiusOnly.Radius.Should().Be(50);
+
+        // Parameter Radius=0 triggers automatic image-center fallback when no port is wired
+        var autoOp = CreateOperator(("CenterX", 0), ("CenterY", 0), ("Radius", 0));
+        ArcCaliperCore.TryResolveInputs(autoOp, inputs: null, 240, 180, out var autoResolved, out var err3)
+            .Should().BeTrue(err3);
+        autoResolved.CenterX.Should().Be(120);
+        autoResolved.CenterY.Should().Be(90);
+        autoResolved.Radius.Should().Be(45);
+    }
 }

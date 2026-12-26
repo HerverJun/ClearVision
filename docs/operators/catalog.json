@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T01:45:30.7404280+08:00",
+  "generationFingerprint": "08794EF5ADE2F1A42620AF921988603CF330E410DAB478E48348974492184F48",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -43445,43 +43445,43 @@
           "name": "CenterX",
           "displayName": "圆弧中心 X",
           "dataType": "Integer",
-          "isRequired": true,
-          "description": "圆弧扫描路径的圆心 X 像素坐标（px），未提供时回退取图像宽度中心。"
+          "isRequired": false,
+          "description": "圆弧扫描路径的圆心 X 像素坐标（px），未连接时优先使用节点参数 CenterX（当参数 Radius > 0 时），否则回退取图像宽度中心。"
         },
         {
           "name": "CenterY",
           "displayName": "圆弧中心 Y",
           "dataType": "Integer",
-          "isRequired": true,
-          "description": "圆弧扫描路径的圆心 Y 像素坐标（px），未提供时回退取图像高度中心。"
+          "isRequired": false,
+          "description": "圆弧扫描路径的圆心 Y 像素坐标（px），未连接时优先使用节点参数 CenterY（当参数 Radius > 0 时），否则回退取图像高度中心。"
         },
         {
           "name": "Radius",
           "displayName": "圆弧半径",
           "dataType": "Integer",
-          "isRequired": true,
-          "description": "圆弧扫描路径的标称半径（px，须大于 0），径向搜索区间为该半径内外 ±SearchHalfLength。"
+          "isRequired": false,
+          "description": "圆弧扫描路径的标称半径（px，须大于 0），未连接时优先使用节点参数 Radius（>0 时生效，0 表示回退取图像短边的 1/4）。"
         },
         {
           "name": "StartAngle",
           "displayName": "起始角度",
           "dataType": "Float",
           "isRequired": false,
-          "description": "圆弧扫描起始角度（deg，默认 0°），内部自动归一化至 [0°, 360°)。"
+          "description": "圆弧扫描起始角度（deg，默认 0°），未连接时回退使用节点参数 StartAngle 并自动归一化至 [0°, 360°)。"
         },
         {
           "name": "EndAngle",
           "displayName": "终止角度",
           "dataType": "Float",
           "isRequired": false,
-          "description": "圆弧扫描终止角度（deg，默认 360°），与起始角度构成正方向圆弧扫描跨度。"
+          "description": "圆弧扫描终止角度（deg，默认 360°），未连接时回退使用节点参数 EndAngle 并与起始角度构成正方向圆弧扫描跨度。"
         },
         {
           "name": "Transition",
           "displayName": "极性过渡",
           "dataType": "String",
           "isRequired": false,
-          "description": "沿径向由圆心向外的边缘灰度过渡类型：positive/darktolight（暗到亮）、negative/lighttodark（亮到暗）或 all/both（双向，默认）。"
+          "description": "沿径向由圆心向外的边缘灰度过渡类型：positive/darktolight（暗到亮）、negative/lighttodark（亮到暗）或 all/both（双向，默认），未连接时回退使用节点参数 Transition。"
         }
       ],
       "outputPorts": [
@@ -43501,6 +43501,85 @@
         }
       ],
       "parameters": [
+        {
+          "name": "CenterX",
+          "displayName": "圆弧中心 X(px)",
+          "dataType": "int",
+          "description": "未连接 CenterX 端口且 Radius 参数大于 0 时使用的圆弧圆心 X 像素坐标（px）。",
+          "defaultValue": "0",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "CenterY",
+          "displayName": "圆弧中心 Y(px)",
+          "dataType": "int",
+          "description": "未连接 CenterY 端口且 Radius 参数大于 0 时使用的圆弧圆心 Y 像素坐标（px）。",
+          "defaultValue": "0",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "Radius",
+          "displayName": "标称半径(px)",
+          "dataType": "int",
+          "description": "未连接 Radius 端口时使用的圆弧标称半径（px）；设为 0 表示自动回退取图像中心及短边 1/4 半径，大于 0 时启用参数 CenterX/CenterY/Radius。",
+          "defaultValue": "0",
+          "min": "0",
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "StartAngle",
+          "displayName": "起始角度(度)",
+          "dataType": "double",
+          "description": "未连接 StartAngle 端口时的圆弧扫描起始角度（deg，默认 0°）。",
+          "defaultValue": "0",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "EndAngle",
+          "displayName": "终止角度(度)",
+          "dataType": "double",
+          "description": "未连接 EndAngle 端口时的圆弧扫描终止角度（deg，默认 360°）。",
+          "defaultValue": "360",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "Transition",
+          "displayName": "极性过渡",
+          "dataType": "enum",
+          "description": "未连接 Transition 端口时沿径向由圆心向外的边缘灰度过渡极性。",
+          "defaultValue": "all",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "all",
+              "label": "双向(任意极性)"
+            },
+            {
+              "value": "positive",
+              "label": "暗到亮(Positive)"
+            },
+            {
+              "value": "negative",
+              "label": "亮到暗(Negative)"
+            }
+          ]
+        },
         {
           "name": "AngleStep",
           "displayName": "角度步长(度)",
@@ -43574,7 +43653,122 @@
           ]
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "CenterX",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "ARC_CALIPER_GEOMETRY_FALLBACK_PARAM",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "CenterX"
+          ]
+        },
+        {
+          "parameter": "CenterY",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "ARC_CALIPER_GEOMETRY_FALLBACK_PARAM",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "CenterY"
+          ]
+        },
+        {
+          "parameter": "EndAngle",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "ARC_CALIPER_GEOMETRY_FALLBACK_PARAM",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "EndAngle"
+          ]
+        },
+        {
+          "parameter": "Radius",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "ARC_CALIPER_GEOMETRY_FALLBACK_PARAM",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "Radius"
+          ]
+        },
+        {
+          "parameter": "StartAngle",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "ARC_CALIPER_GEOMETRY_FALLBACK_PARAM",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "StartAngle"
+          ]
+        },
+        {
+          "parameter": "Transition",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "ARC_CALIPER_GEOMETRY_FALLBACK_PARAM",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "Transition"
+          ]
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -43700,7 +43894,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "0824782F0D742FFD3E3302C504B5861F0BECDD5EC03D22838E28F275F9505676",
+      "generationFingerprint": "61D05E7041392D3CFDCA21B16C689CDA48290153601F0AA0780F9CA65EB4AC9F",
       "docPath": "docs/算子资料/算子名片/ArcCaliper.md"
     },
     {
@@ -44685,7 +44879,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "A2E20602A94EF936274FFF2F837D5ACB7A8E62041FF8BFBA7659A93973987779",
+      "generationFingerprint": "B3508DC7AEA6B5D6575285D6E2096F5A5B65D6B48B5CB4AF00FB5638A23AD5ED",
       "docPath": "docs/算子资料/算子名片/CaliperTool.md"
     },
     {
@@ -46439,7 +46633,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "C970297367EABDD9B2ADC1027F95A00414BDF650CA64BBC7C4ECA3C3CEDF73AB",
+      "generationFingerprint": "2D5653346032E7211F49639FA591234E0284FE682FA3A0AAC304FF3616873ED7",
       "docPath": "docs/算子资料/算子名片/CircleMeasurement.md"
     },
     {
@@ -47000,7 +47194,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper"
       ],
-      "generationFingerprint": "7821D10FBB94E85300617B6E166E51C33E38B6F419A10A97B87BE04F7C479830",
+      "generationFingerprint": "50D23474D0FDEA7D27C837EAD5DF6C2BABB4CC60BD75EDA2084CD78983B650F5",
       "docPath": "docs/算子资料/算子名片/ColorMeasurement.md"
     },
     {
@@ -47667,7 +47861,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "EA0059C16B36B86C0A96EECB947B894D1BDE7C4AE08385244F1A50DEADD7C07D",
+      "generationFingerprint": "1BC878326F7197DA9C035706E4C28C625FCD94BC2A32F9A497D5F729BD3BC3A1",
       "docPath": "docs/算子资料/算子名片/GapMeasurement.md"
     },
     {
@@ -49868,7 +50062,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "0E607182AC878DB988E7C8CBB7A1E1BC163758DC14DBEE9927496D3C687986FD",
+      "generationFingerprint": "FB052F3CC12F7FFF4C04E71422FB89DA1007AF1235362882803272A87A9EB9BE",
       "docPath": "docs/算子资料/算子名片/LineMeasurement.md"
     },
     {
@@ -52596,7 +52790,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementCore",
         "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementImageContractProvider"
       ],
-      "generationFingerprint": "72C438DD0144E11342356A852CFBE4646187EBD7E7B322FD3FA0D1B61EC469E1",
+      "generationFingerprint": "85DCA060D08383BA01908DBF783297642F164457D53D78958E06DA25855F5E5A",
       "docPath": "docs/算子资料/算子名片/WidthMeasurement.md"
     },
     {

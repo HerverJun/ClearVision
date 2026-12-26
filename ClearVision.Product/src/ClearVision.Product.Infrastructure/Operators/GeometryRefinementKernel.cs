@@ -54,7 +54,7 @@ internal sealed record LineGeometryRefinementResult(
 
 internal static class GeometryRefinementKernel
 {
-    private const double MinimumScale = 1e-6;
+    private const double MinimumScale = 0.04;
 
     public static CircleGeometryRefinementResult RefineCircle(
         IReadOnlyList<Point2d> points,
@@ -74,10 +74,11 @@ internal static class GeometryRefinementKernel
         var centerY = initialCenterY;
         var radius = initialRadius;
         var weights = Enumerable.Repeat(1.0, points.Count).ToArray();
-        var converged = loss == GeometryRefinementLoss.L2 && maxIterations == 0;
+        var effectiveMaxIterations = Math.Max(0, maxIterations);
+        var converged = effectiveMaxIterations == 0 && loss == GeometryRefinementLoss.L2;
         var iterations = 0;
 
-        for (var iteration = 0; iteration < Math.Max(1, maxIterations); iteration++)
+        for (var iteration = 0; iteration < effectiveMaxIterations; iteration++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             iterations = iteration + 1;
@@ -104,20 +105,49 @@ internal static class GeometryRefinementKernel
                 Accumulate(normal, rhs, jacobian, residuals[index], weights[index]);
             }
 
-            if (!Solve(normal, rhs.Select(value => -value).ToArray(), out var delta))
+            if (!SolveWithDamping(normal, rhs.Select(value => -value).ToArray(), out var delta))
             {
                 return CircleGeometryRefinementResult.Failure("Circle normal equations are singular.", true);
             }
 
-            centerX += delta[0];
-            centerY += delta[1];
-            radius += delta[2];
-            if (!double.IsFinite(centerX) || !double.IsFinite(centerY) || !double.IsFinite(radius) || radius <= 0)
+            // 线搜索回溯保护，避免短弧或大步长跳出正半径可行域
+            var step = 1.0;
+            var accepted = false;
+            var currentCost = WeightedSquaredCost(residuals, weights);
+            double nextCx = centerX, nextCy = centerY, nextR = radius;
+            for (var bt = 0; bt < 8; bt++)
+            {
+                var candCx = centerX + (step * delta[0]);
+                var candCy = centerY + (step * delta[1]);
+                var candR = radius + (step * delta[2]);
+                if (double.IsFinite(candCx) && double.IsFinite(candCy) && double.IsFinite(candR) && candR > 1e-6)
+                {
+                    var candRes = CircleResiduals(points, candCx, candCy, candR);
+                    var candCost = WeightedSquaredCost(candRes, weights);
+                    if (double.IsFinite(candCost) && (candCost <= currentCost * (1.0 + 1e-9) || bt == 7))
+                    {
+                        nextCx = candCx;
+                        nextCy = candCy;
+                        nextR = candR;
+                        accepted = true;
+                        break;
+                    }
+                }
+
+                step *= 0.5;
+            }
+
+            if (!accepted)
             {
                 return CircleGeometryRefinementResult.Failure("Circle refinement diverged to a non-finite or non-positive radius.");
             }
 
-            if (delta.Select(Math.Abs).Max() < 1e-8)
+            var stepMax = Math.Max(Math.Abs(nextCx - centerX), Math.Max(Math.Abs(nextCy - centerY), Math.Abs(nextR - radius)));
+            centerX = nextCx;
+            centerY = nextCy;
+            radius = nextR;
+
+            if (stepMax < 1e-8)
             {
                 converged = true;
                 break;
@@ -126,6 +156,11 @@ internal static class GeometryRefinementKernel
 
         var finalResiduals = CircleResiduals(points, centerX, centerY, radius);
         var finalScale = loss == GeometryRefinementLoss.L2 ? RootMeanSquare(finalResiduals) : RobustScale(finalResiduals);
+        for (var index = 0; index < weights.Length; index++)
+        {
+            weights[index] = Weight(finalResiduals[index], finalScale, loss);
+        }
+
         var covariance = CircleCovariance(points, centerX, centerY, weights, finalScale, out var degenerate);
         return new CircleGeometryRefinementResult(
             true,
@@ -192,6 +227,11 @@ internal static class GeometryRefinementKernel
 
         var finalResiduals = points.Select(point => SignedLineResidual(point, fit)).ToArray();
         var finalScale = loss == GeometryRefinementLoss.L2 ? RootMeanSquare(finalResiduals) : RobustScale(finalResiduals);
+        for (var index = 0; index < weights.Length; index++)
+        {
+            weights[index] = Weight(finalResiduals[index], finalScale, loss);
+        }
+
         var (sigmaAngle, sigmaOffset, covariance, degenerate) = LineCovariance(points, fit, weights, finalScale);
         return new LineGeometryRefinementResult(
             true,
@@ -341,8 +381,44 @@ internal static class GeometryRefinementKernel
 
     private static double RobustScale(IReadOnlyList<double> residuals)
     {
-        var median = Median(residuals);
-        return Math.Max(Median(residuals.Select(value => Math.Abs(value - median)).ToArray()) * 1.4826, MinimumScale);
+        // 使用关于 0 的绝对残差中位数 MAD_0 = 1.4826 * median(|r_i|) 并以 MinimumScale (0.04 px) 托底，
+        // 避免低噪/量化内点共享相同非零残差时居中 MAD 归零导致 Welsch 权重全体下溢退化。
+        var absResiduals = new double[residuals.Count];
+        for (var i = 0; i < residuals.Count; i++)
+        {
+            absResiduals[i] = Math.Abs(residuals[i]);
+        }
+
+        return Math.Max(Median(absResiduals) * 1.4826, MinimumScale);
+    }
+
+    private static double WeightedSquaredCost(IReadOnlyList<double> residuals, IReadOnlyList<double> weights)
+    {
+        double sum = 0.0;
+        for (var i = 0; i < residuals.Count; i++)
+        {
+            sum += weights[i] * residuals[i] * residuals[i];
+        }
+
+        return sum;
+    }
+
+    private static bool SolveWithDamping(double[,] normal, double[] rhs, out double[] solution)
+    {
+        if (Solve(normal, rhs, out solution))
+        {
+            return true;
+        }
+
+        var damped = (double[,])normal.Clone();
+        var diagScale = Math.Max(1.0, Math.Max(Math.Abs(damped[0, 0]), Math.Max(Math.Abs(damped[1, 1]), Math.Abs(damped[2, 2]))));
+        var lambda = 1e-6 * diagScale;
+        for (var i = 0; i < 3; i++)
+        {
+            damped[i, i] += lambda;
+        }
+
+        return Solve(damped, rhs, out solution);
     }
 
     private static double RootMeanSquare(IReadOnlyList<double> values) => Math.Sqrt(values.Average(value => value * value));

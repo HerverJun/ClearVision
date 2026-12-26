@@ -218,7 +218,7 @@ public static class CaliperMeasurementEngine
         var pitch = double.IsFinite(options.SamplePitchPx) && options.SamplePitchPx > 1e-9
             ? options.SamplePitchPx
             : 1.0;
-        var sigmaPx = double.IsFinite(options.SigmaPx) ? Math.Clamp(options.SigmaPx, 0.5, 10.0) : 1.2;
+        var sigmaPx = double.IsFinite(options.SigmaPx) ? Math.Clamp(options.SigmaPx, 0.5, 12.0) : 1.2;
         var sigmaSamples = Math.Max(0.5, sigmaPx / pitch);
         var threshold = double.IsFinite(options.EdgeThreshold) ? Math.Max(0.5, options.EdgeThreshold) : 18.0;
 
@@ -228,8 +228,10 @@ public static class CaliperMeasurementEngine
 
         var minSepSamples = Math.Max(2.0, 1.5 * sigmaSamples);
         var evalRadius = Math.Clamp((int)Math.Ceiling(2.0 * sigmaSamples), 2, 12);
-        var ambigRadius = Math.Clamp((int)Math.Ceiling(5.0 * sigmaSamples), 6, 30);
         var ambigExcl = Math.Max(2, (int)Math.Ceiling(1.5 * sigmaSamples));
+        var ambigRadius = Math.Max(
+            Math.Clamp((int)Math.Ceiling(5.0 * sigmaSamples), 6, 30),
+            ambigExcl + Math.Clamp((int)Math.Ceiling(2.5 * sigmaSamples), 4, 128));
 
         for (var i = 1; i < n - 1; i++)
         {
@@ -239,6 +241,11 @@ public static class CaliperMeasurementEngine
             }
 
             var val = response[i];
+            if (!double.IsFinite(val) || !double.IsFinite(response[i - 1]) || !double.IsFinite(response[i + 1]))
+            {
+                continue;
+            }
+
             var mag = Math.Abs(val);
             if (mag < threshold)
             {

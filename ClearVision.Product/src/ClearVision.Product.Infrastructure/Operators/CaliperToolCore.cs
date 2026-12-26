@@ -2608,26 +2608,34 @@ internal static class CaliperToolCore
             if (subPixelModel == CaliperToolSubPixelModel.GradientMoment &&
                 TryComputeWindowGradientMoment(window, thresholdByte, out var momentOffset))
             {
-                var refinedSampleIdx = start + momentOffset + 1.0;
+                // 前向差分 window[i] = samples[start + i + 1] - samples[start + i] 的物理中心位于 start + i + 0.5
+                var refinedSampleIdx = start + momentOffset + 0.5;
                 return Math.Clamp(refinedSampleIdx / Math.Max(sampleCount - 1, 1), 0.0, 1.0);
             }
 
             if (TryComputeWindowCentroid(window, thresholdByte, out var centroidOffset))
             {
-                var refinedSampleIdx = start + centroidOffset + 1.0;
+                var refinedSampleIdx = start + centroidOffset + 0.5;
                 return Math.Clamp(refinedSampleIdx / Math.Max(sampleCount - 1, 1), 0.0, 1.0);
             }
         }
 
-        var g0 = samples[idx] - samples[idx - 1];
-        var g1 = samples[idx + 1] - samples[idx];
-        var denom = g0 - g1;
-        if (Math.Abs(denom) < 1e-6)
+        // 梯度幅值三点抛物线插值回退（禁止对单调原始灰度斜坡拐点直接套二次极值公式导致除零发散）
+        if (idx <= 1 || idx >= samples.Count - 2)
         {
             return fallbackT;
         }
 
-        var offset = 0.5 * (g0 + g1) / denom;
+        var gPrev = Math.Abs(samples[idx] - samples[idx - 2]) * 0.5;
+        var gCurr = Math.Abs(samples[idx + 1] - samples[idx - 1]) * 0.5;
+        var gNext = Math.Abs(samples[idx + 2] - samples[idx]) * 0.5;
+        var denom = gPrev - (2.0 * gCurr) + gNext;
+        if (!double.IsFinite(denom) || denom >= -1e-9 || gCurr < gPrev || gCurr < gNext)
+        {
+            return fallbackT;
+        }
+
+        var offset = Math.Clamp(0.5 * (gPrev - gNext) / denom, -0.5, 0.5);
         var refinedIndex = idx + offset;
         return Math.Clamp(refinedIndex / Math.Max(sampleCount - 1, 1), 0.0, 1.0);
     }

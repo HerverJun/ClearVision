@@ -524,4 +524,38 @@ public class CircleCaliperFitV2KernelTests
             (int)Math.Round(centerX + (Math.Cos(radians) * radius)),
             (int)Math.Round(centerY + (Math.Sin(radians) * radius)));
     }
+
+    [Fact]
+    public void GeometryRefinementKernel_WelschOnQuantizedLowNoisePoints_ShouldNotDegenerate()
+    {
+        // 95% 共线整数点 + 5% 1px 偏移噪点：旧居中 MAD 归零导致 Welsch 权重全下溢归零崩溃
+        var pts = new List<Point2d>();
+        for (var i = 0; i < 95; i++)
+        {
+            pts.Add(new Point2d(i * 2.0, 100.0));
+        }
+
+        for (var i = 95; i < 100; i++)
+        {
+            pts.Add(new Point2d(i * 2.0, 101.0));
+        }
+
+        var lineResult = GeometryRefinementKernel.RefineLine(pts, GeometryRefinementLoss.Welsch, maxIterations: 20);
+        lineResult.Success.Should().BeTrue(lineResult.FailureReason);
+        lineResult.Degenerate.Should().BeFalse();
+        Math.Abs(lineResult.AngleDegrees).Should().BeLessThan(0.5);
+
+        // 圆拟合 Welsch 同样不应在量化圆周点上崩溃，且末轮权重与协方差有效
+        var circlePts = new List<Point2d>();
+        for (var i = 0; i < 60; i++)
+        {
+            var a = i * (2.0 * Math.PI / 60.0);
+            var r = i < 57 ? 50.0 : 51.0;
+            circlePts.Add(new Point2d(100.0 + (r * Math.Cos(a)), 100.0 + (r * Math.Sin(a))));
+        }
+
+        var circleResult = GeometryRefinementKernel.RefineCircle(circlePts, 100.2, 99.8, 50.1, GeometryRefinementLoss.Welsch, maxIterations: 20);
+        circleResult.Success.Should().BeTrue(circleResult.FailureReason);
+        circleResult.Radius.Should().BeApproximately(50.0, 0.2);
+    }
 }

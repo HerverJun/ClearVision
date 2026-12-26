@@ -465,6 +465,25 @@ public static class CircleCaliperFitV2Kernel
 
         if (request.RefinementLoss != CircleCaliperFitV2RefinementLoss.Legacy)
         {
+            if (inliers.Count < 3)
+            {
+                return HypothesisEvaluation.FailWithEvidence(
+                    polarity,
+                    CircleCaliperFitV2FailureCode.InsufficientEdges,
+                    $"Inlier count {inliers.Count} is below minimum 3 required for orthogonal refinement.",
+                    currentFit,
+                    edgePoints,
+                    inliers,
+                    outliers,
+                    diagnostics,
+                    (double)inliers.Count / request.CaliperCount,
+                    ComputeAngularCoverageDegrees(inliers, currentFit),
+                    double.NaN,
+                    double.NaN,
+                    inliers.Count > 0 ? MeasurementStatisticsHelper.ComputeMedian(inliers.Select(static point => point.Strength).ToArray()) : double.NaN,
+                    profileEvidence);
+            }
+
             var refinementLoss = request.RefinementLoss == CircleCaliperFitV2RefinementLoss.Welsch
                 ? GeometryRefinementLoss.Welsch
                 : GeometryRefinementLoss.Huber;
@@ -493,7 +512,7 @@ public static class CircleCaliperFitV2Kernel
                     outliers,
                     diagnostics,
                     (double)inliers.Count / request.CaliperCount,
-                    ComputeAngularCoverageDegrees(inliers),
+                    ComputeAngularCoverageDegrees(inliers, currentFit),
                     double.NaN,
                     double.NaN,
                     inliers.Count > 0 ? MeasurementStatisticsHelper.ComputeMedian(inliers.Select(static point => point.Strength).ToArray()) : double.NaN,
@@ -511,7 +530,7 @@ public static class CircleCaliperFitV2Kernel
         }
         var (residualRmse, residualMax) = ComputeResidualStats(inliers, currentFit);
         var coverageRatio = (double)inliers.Count / request.CaliperCount;
-        var angularCoverage = ComputeAngularCoverageDegrees(inliers);
+        var angularCoverage = ComputeAngularCoverageDegrees(inliers, currentFit);
         var medianStrength = inliers.Count > 0
             ? MeasurementStatisticsHelper.ComputeMedian(inliers.Select(static point => point.Strength).ToArray())
             : double.NaN;
@@ -635,7 +654,7 @@ public static class CircleCaliperFitV2Kernel
         out double threshold)
     {
         var effectiveSigmaPx = double.IsFinite(gaussianSigma)
-            ? Math.Clamp(gaussianSigma, 0.5, 10.0)
+            ? Math.Clamp(gaussianSigma, 0.5, 12.0)
             : 1.2;
         threshold = edgeThreshold > 0.0
             ? edgeThreshold
@@ -1096,22 +1115,29 @@ public static class CircleCaliperFitV2Kernel
         return Math.Sqrt(Math.Pow(point.X - fit.CenterX, 2) + Math.Pow(point.Y - fit.CenterY, 2)) - fit.Radius;
     }
 
-    private static double ComputeAngularCoverageDegrees(IReadOnlyList<CircleCaliperFitV2Point> points)
+    private static double ComputeAngularCoverageDegrees(IReadOnlyList<CircleCaliperFitV2Point> points, CircleFit? fittedCircle = null)
     {
-        if (points.Count == 0)
+        if (points.Count <= 1)
         {
             return 0.0;
         }
 
-        if (points.Count == 1)
+        double[] angles;
+        if (fittedCircle is { IsValid: true } fit && double.IsFinite(fit.CenterX) && double.IsFinite(fit.CenterY))
         {
-            return 0.0;
+            angles = points
+                .Select(point => NormalizeDegrees(Math.Atan2(point.Y - fit.CenterY, point.X - fit.CenterX) * 180.0 / Math.PI))
+                .OrderBy(static angle => angle)
+                .ToArray();
+        }
+        else
+        {
+            angles = points
+                .Select(static point => NormalizeDegrees(point.AngleDegrees))
+                .OrderBy(static angle => angle)
+                .ToArray();
         }
 
-        var angles = points
-            .Select(static point => NormalizeDegrees(point.AngleDegrees))
-            .OrderBy(static angle => angle)
-            .ToArray();
         var maxGap = 0.0;
         for (var i = 0; i < angles.Length; i++)
         {
