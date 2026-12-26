@@ -2018,8 +2018,10 @@ public sealed class AgentV2CompletionAndValidationTests
             .Should().BeFalse();
         AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.FisheyeUndistort, "UndistortedImage", hasPrimaryImageOutput: true)
             .Should().BeTrue();
-        AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.ImageDiff, "DiffImage", hasPrimaryImageOutput: true)
+        AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.ImageDiff, "Image", hasPrimaryImageOutput: true)
             .Should().BeTrue();
+        AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.ImageDiff, "DiffImage", hasPrimaryImageOutput: true)
+            .Should().BeFalse();
         AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.SurfaceDefectDetection, "DefectMask", hasPrimaryImageOutput: true)
             .Should().BeFalse();
 
