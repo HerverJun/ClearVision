@@ -239,7 +239,7 @@ public class CannyEdgeOperator : OperatorBase
                     (threshold1, threshold2) = ComputeGradientPercentileThresholds8Bit(processedSrc, 0.50, 0.82);
                     break;
                 case EdgeDetectionAutoStrategy.OtsuGradient:
-                    (threshold1, threshold2) = ComputeOtsuGradientThresholds8Bit(processedSrc);
+                    (threshold1, threshold2) = ComputeOtsuGradientThresholds8Bit(processedSrc, settings.EffectiveApertureSize);
                     break;
                 default:
                     var median = ComputeMedianIntensity8Bit(processedSrc);
@@ -539,33 +539,48 @@ public class CannyEdgeOperator : OperatorBase
 
         if (high <= low)
         {
-            high = low * 1.5;
+            // 当所有正梯度近似等高（如清晰阶跃边），应压低 low 而不是把 high 抬高超过最大真实梯度导致 0 强边缘
+            high = Math.Max(2.0, high * 0.90);
+            low = Math.Max(1.0, Math.Min(high - 1.0, high * 0.50));
         }
-
-        low = Math.Max(1.0, low);
-        high = Math.Max(low + 1.0, high);
+        else
+        {
+            low = Math.Max(1.0, low);
+            high = Math.Max(low + 1.0, high);
+        }
         return (low, high);
     }
 
-    private static (double Low, double High) ComputeOtsuGradientThresholds8Bit(Mat gray)
+    private static (double Low, double High) ComputeOtsuGradientThresholds8Bit(Mat gray, int apertureSize = 3)
     {
         using var gradX = new Mat();
         using var gradY = new Mat();
         using var magnitude = new Mat();
         using var magnitudeByte = new Mat();
         using var otsuMask = new Mat();
-        Cv2.Sobel(gray, gradX, MatType.CV_32FC1, 1, 0, 3);
-        Cv2.Sobel(gray, gradY, MatType.CV_32FC1, 0, 1, 3);
+        Cv2.Sobel(gray, gradX, MatType.CV_32FC1, 1, 0, apertureSize);
+        Cv2.Sobel(gray, gradY, MatType.CV_32FC1, 0, 1, apertureSize);
         Cv2.Magnitude(gradX, gradY, magnitude);
-        Cv2.Normalize(magnitude, magnitudeByte, 0, 255, NormTypes.MinMax, MatType.CV_8UC1);
-        var otsu = Cv2.Threshold(magnitudeByte, otsuMask, 0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
-        if (otsu <= 0)
+        Cv2.MinMaxLoc(magnitude, out _, out double maxMag);
+        if (!double.IsFinite(maxMag) || maxMag <= 1e-6)
         {
             return ComputeGradientPercentileThresholds8Bit(gray, 0.55, 0.85);
         }
 
-        var low = Math.Clamp(otsu * 0.50, 1.0, 255.0);
-        var high = Math.Clamp(Math.Max(low + 1.0, otsu * 1.15), 1.0, 255.0);
+        Cv2.Normalize(magnitude, magnitudeByte, 0, 255, NormTypes.MinMax, MatType.CV_8UC1);
+        var otsu = Cv2.Threshold(magnitudeByte, otsuMask, 0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
+        if (otsu <= 0)
+        {
+            // 纯二值阶跃（仅 0 与 255 两峰）时 Otsu 返回 0，按真实梯度幅值 maxMag 给出稳健滞后阈值
+            var fallbackHigh = Math.Max(2.0, maxMag * 0.80);
+            var fallbackLow = Math.Max(1.0, Math.Min(fallbackHigh - 1.0, maxMag * 0.35));
+            return (fallbackLow, fallbackHigh);
+        }
+
+        // 反归一化回真实梯度幅值量纲，避免低对比度阶跃在 MinMax 拉伸后阈值虚高致 0 边缘
+        var otsuMag = (otsu / 255.0) * maxMag;
+        var low = Math.Max(1.0, otsuMag * 0.50);
+        var high = Math.Max(low + 1.0, Math.Min(otsuMag * 1.15, maxMag * 0.95));
         return (low, high);
     }
 
@@ -700,6 +715,8 @@ public class CannyEdgeOperator : OperatorBase
         var dimensions = output.Dimensions.ToArray();
         var (height, width) = ResolveOutputMapSize(dimensions, fallbackWidth, fallbackHeight);
         var map = new Mat(height, width, MatType.CV_32FC1);
+        try
+        {
         var minValue = float.PositiveInfinity;
         var maxValue = float.NegativeInfinity;
         var mapStep = (long)map.Step();
@@ -719,6 +736,11 @@ public class CannyEdgeOperator : OperatorBase
                         for (var x = 0; x < width; x++)
                         {
                             var value = denseSpan[srcRowOffset + x];
+                            if (!float.IsFinite(value))
+                            {
+                                dstRow[x] = 0f;
+                                continue;
+                            }
                             if (value < minValue) minValue = value;
                             if (value > maxValue) maxValue = value;
                             dstRow[x] = value;
@@ -734,6 +756,11 @@ public class CannyEdgeOperator : OperatorBase
                         for (var x = 0; x < width; x++)
                         {
                             var value = denseSpan[(srcRowOffset + x) * pixelStride];
+                            if (!float.IsFinite(value))
+                            {
+                                dstRow[x] = 0f;
+                                continue;
+                            }
                             if (value < minValue) minValue = value;
                             if (value > maxValue) maxValue = value;
                             dstRow[x] = value;
@@ -749,6 +776,11 @@ public class CannyEdgeOperator : OperatorBase
                     for (var x = 0; x < width; x++)
                     {
                         var value = ReadEdgeOutputValue(output, dimensions, y, x);
+                        if (!float.IsFinite(value))
+                        {
+                            dstRow[x] = 0f;
+                            continue;
+                        }
                         if (value < minValue) minValue = value;
                         if (value > maxValue) maxValue = value;
                         dstRow[x] = value;
@@ -776,6 +808,12 @@ public class CannyEdgeOperator : OperatorBase
         }
 
         return map;
+        }
+        catch
+        {
+            map.Dispose();
+            throw;
+        }
     }
 
     private static bool TryResolveDenseFastPath(

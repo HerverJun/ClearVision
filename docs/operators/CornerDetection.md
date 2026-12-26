@@ -103,7 +103,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`2418DC81809EADBB1593087A05DE48147A9934BABB3B2270747550AF659025E1`
+- 组合指纹 (Generation Fingerprint)：`9E771A778D9D41ACCF388340303E1CA745C03734BBCA9C8002E99115C06D3039`
 - `type:ClearVision.Product.Infrastructure.Operators.CornerDetectionCore`
 - `type:ClearVision.Product.Infrastructure.Operators.CornerDetectionImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
@@ -142,4 +142,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

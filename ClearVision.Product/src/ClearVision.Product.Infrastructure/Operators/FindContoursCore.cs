@@ -39,6 +39,11 @@ internal static class FindContoursCore
         ArgumentNullException.ThrowIfNull(@operator);
         parameters = null!;
 
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
+
         if (!TryReadStrictDoubleParam(@operator, "MinArea", DefaultMinArea, out var minArea) ||
             !TryReadStrictDoubleParam(@operator, "MaxArea", DefaultMaxArea, out var maxArea))
             return Fail("MinArea 与 MaxArea 必须为有限数值。", out error);
@@ -84,6 +89,23 @@ internal static class FindContoursCore
         parameters = new FindContoursParameters(
             mode, method, minArea, maxArea, drawContours, canonicalThresholdMode,
             thresholdMode, invertBinary, threshold, maxValue, adaptiveBlockSize, adaptiveC);
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in @operator.Parameters)
+        {
+            if (parameter is null || string.IsNullOrWhiteSpace(parameter.Name)) continue;
+            var trimmed = parameter.Name.Trim();
+            if (!seen.Add(trimmed))
+            {
+                error = $"Duplicate or case-conflicting parameter '{trimmed}' is not allowed.";
+                return false;
+            }
+        }
         error = string.Empty;
         return true;
     }

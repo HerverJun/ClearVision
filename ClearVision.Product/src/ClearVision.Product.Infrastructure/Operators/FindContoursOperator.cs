@@ -198,6 +198,13 @@ public class FindContoursOperator : OperatorBase
                 }
                 return 0.0;
             case ContourThresholdModeKind.Otsu:
+                Cv2.MinMaxLoc(gray8, out double otsuMin, out double otsuMax);
+                if (otsuMax <= otsuMin)
+                {
+                    binary.Create(gray8.Size(), MatType.CV_8UC1);
+                    binary.SetTo(parameters.InvertBinary ? Scalar.All(parameters.MaxValue) : Scalar.Black);
+                    return otsuMin;
+                }
                 return Cv2.Threshold(gray8, binary, 0, parameters.MaxValue, thresholdType | ThresholdTypes.Otsu);
             case ContourThresholdModeKind.AdaptiveMean:
             case ContourThresholdModeKind.AdaptiveGaussian:

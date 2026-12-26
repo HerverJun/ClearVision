@@ -91,6 +91,24 @@ internal static class CornerDetectionCore
     private const double MinCollapseTolerancePx = 1e-6;
     private const double MaxCollapseTolerancePx = 0.05;
 
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in @operator.Parameters)
+        {
+            if (parameter is null || string.IsNullOrWhiteSpace(parameter.Name)) continue;
+            var trimmed = parameter.Name.Trim();
+            if (!seen.Add(trimmed))
+            {
+                error = $"Duplicate or case-conflicting parameter '{trimmed}' is not allowed.";
+                return false;
+            }
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
     public static ValidationResult ValidateParameters(Operator @operator) =>
         TryResolveParameters(@operator, out _, out var error)
             ? ValidationResult.Valid()
@@ -103,6 +121,11 @@ internal static class CornerDetectionCore
     {
         ArgumentNullException.ThrowIfNull(@operator);
         parameters = default;
+
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
 
         if (!TryReadMethodParam(@operator, out var method, out error))
         {
