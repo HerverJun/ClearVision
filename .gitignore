@@ -160,7 +160,15 @@ __pycache__/
 # Local production/field datasets; repo stores only manifests, splits, and reports.
 /quality/production_datasets/
 /quality/field_datasets/
-.claude/settings.local.json
+
+# Local AI/agent tooling, SDK caches, and ad-hoc scratch directories
+.agent/
+.artifacts/
+.claude/
+.codex/
+.dotnet_cli_home/
+.sisyphus/
+/tmp/
 pyinstxtractor.py
 .tmp/inspect_pyc.py
 .tmp/inspection_report.txt
