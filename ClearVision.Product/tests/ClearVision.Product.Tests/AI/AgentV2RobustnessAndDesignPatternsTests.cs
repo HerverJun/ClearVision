@@ -864,7 +864,32 @@ public sealed class AgentV2RobustnessAndDesignPatternsTests
                         });
                     }
 
-                    var caliperOp = flow.Operators.First(o => o.Type == OperatorType.CaliperTool);
+                    var caliperOp = flow.Operators.FirstOrDefault(o => o.Type == OperatorType.CaliperTool);
+                    if (caliperOp != null)
+                    {
+                        return Task.FromResult(new FlowDebugExecutionResult
+                        {
+                            IsSuccess = true,
+                            DebugOperatorResults =
+                            [
+                                new OperatorDebugResult
+                                {
+                                    OperatorId = caliperOp.Id,
+                                    OperatorName = caliperOp.Name,
+                                    IsSuccess = true,
+                                    // 单边模式：Width=0、PairCount=0，实际测量为 EdgePosition
+                                    OutputData = new Dictionary<string, object>
+                                    {
+                                        ["Width"] = 0.0,
+                                        ["PairCount"] = 0,
+                                        ["EdgePosition"] = isPerturbed ? 260.0 : 200.0
+                                    }
+                                }
+                            ]
+                        });
+                    }
+
+                    var codeOp = flow.Operators.First(o => o.Type == OperatorType.CodeRecognition);
                     return Task.FromResult(new FlowDebugExecutionResult
                     {
                         IsSuccess = true,
@@ -872,15 +897,16 @@ public sealed class AgentV2RobustnessAndDesignPatternsTests
                         [
                             new OperatorDebugResult
                             {
-                                OperatorId = caliperOp.Id,
-                                OperatorName = caliperOp.Name,
+                                OperatorId = codeOp.Id,
+                                OperatorName = codeOp.Name,
                                 IsSuccess = true,
-                                // 单边模式：Width=0、PairCount=0，实际测量为 EdgePosition
+                                // 文本和计数完全一致，仅耗时字段 DecodeElapsedMs / ProcessingTimeMs 波动 3 倍，不应误报 drifted
                                 OutputData = new Dictionary<string, object>
                                 {
-                                    ["Width"] = 0.0,
-                                    ["PairCount"] = 0,
-                                    ["EdgePosition"] = isPerturbed ? 260.0 : 200.0
+                                    ["Text"] = "SN-2026-0001",
+                                    ["CodeCount"] = 1,
+                                    ["DecodeElapsedMs"] = isPerturbed ? 45.0 : 15.0,
+                                    ["ProcessingTimeMs"] = isPerturbed ? 30.0 : 10.0
                                 }
                             }
                         ]
@@ -937,6 +963,21 @@ public sealed class AgentV2RobustnessAndDesignPatternsTests
                 var c = calDoc.RootElement.GetProperty("cases")[0];
                 c.GetProperty("status").GetString().Should().Be("drifted");
                 c.GetProperty("maxRelativeDriftPct").GetDouble().Should().BeApproximately(30.0, 0.1);
+            }
+
+            // 4. CodeRecognition 文本与计数一致、仅耗时字段波动时必须判 stable/pass
+            tools.SetFlowDraft(
+                """[{"alias":"acq","operatorType":"ImageAcquisition"},{"alias":"code","operatorType":"CodeRecognition"}]""",
+                """[{"sourceNode":"acq","sourcePort":"Image","targetNode":"code","targetPort":"Image"}]""");
+            using (var codeDoc = JsonDocument.Parse(await tools.RunRobustnessCheck(
+                scenariosJson: """[{"name":"pose","steps":[{"type":"translate_rotate_scale","dx":5}]}]""",
+                sampleImageId: sample.ImageId,
+                targetNodeRef: "code")))
+            {
+                codeDoc.RootElement.GetProperty("overallVerdict").GetString().Should().Be("pass");
+                var c = codeDoc.RootElement.GetProperty("cases")[0];
+                c.GetProperty("status").GetString().Should().Be("stable");
+                c.GetProperty("textMatched").GetBoolean().Should().BeTrue();
             }
         }
         finally

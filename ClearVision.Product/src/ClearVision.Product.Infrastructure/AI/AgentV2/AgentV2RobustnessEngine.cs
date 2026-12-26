@@ -1102,7 +1102,7 @@ public sealed class AgentV2RobustnessEngine
         {
             if (seen.Contains(key) ||
                 comparedCountKeys.Contains(key) ||
-                NonMeasurementNumericKeys.Contains(key))
+                IsNonMeasurementNumericKey(key))
             {
                 continue;
             }
@@ -1121,6 +1121,18 @@ public sealed class AgentV2RobustnessEngine
 
         return ordered;
     }
+
+    private static bool IsNonMeasurementNumericKey(string key) =>
+        NonMeasurementNumericKeys.Contains(key) ||
+        key.EndsWith("Ms", StringComparison.OrdinalIgnoreCase) ||
+        key.EndsWith("Millis", StringComparison.OrdinalIgnoreCase) ||
+        key.EndsWith("Timestamp", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("Elapsed", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("Latency", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("Duration", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("ProcessingTime", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("InferenceTime", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("Cooldown", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsDiscreteDecisionValue(string key, object? value, OperatorType operatorType)
     {
