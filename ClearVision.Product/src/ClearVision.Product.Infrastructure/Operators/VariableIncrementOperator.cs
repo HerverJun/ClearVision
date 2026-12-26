@@ -101,7 +101,7 @@ public class VariableIncrementOperator : OperatorBase
                 delta,
                 increment.WasReset));
         }
-        catch (OverflowException ex)
+        catch (Exception ex) when (ex is OverflowException or InvalidOperationException)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(ex.Message));
         }

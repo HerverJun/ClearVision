@@ -353,13 +353,22 @@ public static class TypeConvertCore
                     return true;
                 }
 
-                if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedDouble) &&
-                    !double.IsFinite(parsedDouble))
+                if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedDouble))
                 {
-                    error = IsNonFiniteToken(text)
-                        ? $"Input string represents a non-finite numeric value ('{text}')."
-                        : $"Input string overflows Int32 range ('{text}').";
-                    return false;
+                    if (!double.IsFinite(parsedDouble))
+                    {
+                        error = IsNonFiniteToken(text)
+                            ? $"Input string represents a non-finite numeric value ('{text}')."
+                            : $"Input string overflows Int32 range ('{text}').";
+                        return false;
+                    }
+
+                    var truncatedDouble = Math.Truncate(parsedDouble);
+                    if (truncatedDouble < int.MinValue || truncatedDouble > int.MaxValue)
+                    {
+                        error = $"Input string overflows Int32 range ('{text}').";
+                        return false;
+                    }
                 }
 
                 result = 0;
