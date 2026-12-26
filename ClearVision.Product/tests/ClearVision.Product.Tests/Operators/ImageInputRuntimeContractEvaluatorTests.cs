@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -129,6 +130,48 @@ public sealed class ImageInputRuntimeContractEvaluatorTests
         allowed.Should().BeFalse();
         error.Should().StartWith("IMAGE_MODE_UNRESOLVED");
         error.Should().Contain("Channel must be Gray, B, G or R");
+    }
+
+    [Fact]
+    public void JsonNullModeParameters_ShouldFallbackToDefaultsAndRejectTwoChannelImagesWithChannelsError()
+    {
+        using var nullDoc = JsonDocument.Parse("null");
+        var jsonNull = nullDoc.RootElement.Clone();
+
+        AssertAllowed(
+            typeof(HistogramAnalysisOperator),
+            OperatorType.HistogramAnalysis,
+            new Mat(8, 8, MatType.CV_8UC1, Scalar.All(42)),
+            ("Channel", jsonNull));
+
+        AssertAllowed(
+            typeof(SharpnessEvaluationOperator),
+            OperatorType.SharpnessEvaluation,
+            new Mat(8, 8, MatType.CV_8UC1, Scalar.All(42)),
+            ("Method", jsonNull),
+            ("ThresholdMode", jsonNull),
+            ("OutputImagePolicy", jsonNull));
+
+        AssertRejected(
+            typeof(HistogramAnalysisOperator),
+            OperatorType.HistogramAnalysis,
+            new Mat(8, 8, MatType.CV_8UC2, Scalar.All(10)),
+            "IMAGE_CHANNELS_UNSUPPORTED",
+            "Mode=Channel=Gray");
+
+        AssertRejected(
+            typeof(SharpnessEvaluationOperator),
+            OperatorType.SharpnessEvaluation,
+            new Mat(8, 8, MatType.CV_8UC2, Scalar.All(10)),
+            "IMAGE_CHANNELS_UNSUPPORTED",
+            "Mode=Laplacian:PerMethodDefault:FullOverlay");
+
+        AssertRejected(
+            typeof(PixelStatisticsOperator),
+            OperatorType.PixelStatistics,
+            new Mat(8, 8, MatType.CV_8UC2, Scalar.All(10)),
+            "IMAGE_CHANNELS_UNSUPPORTED",
+            "Mode=Default");
     }
 
     private static void AssertRejected(

@@ -97,7 +97,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`01D5262BF4B2792277C2FAE60FA71974136AFAA6DE959B7117D143A02A802E9A`
+- 组合指纹 (Generation Fingerprint)：`E07FA52C597340FBFDE2DA088AFAAFFE6DED554EC92B17F093798918D610B537`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.PolarUnwrapCore`
 - `type:ClearVision.Product.Infrastructure.Operators.PolarUnwrapImageContractProvider`
@@ -138,4 +138,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

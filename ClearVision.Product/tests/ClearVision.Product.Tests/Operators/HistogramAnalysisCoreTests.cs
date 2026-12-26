@@ -401,6 +401,33 @@ public sealed class HistogramAnalysisCoreTests
             seg.Y2 >= 0 && seg.Y2 <= 219);
     }
 
+    [Fact]
+    public void TryFindValleyBetweenDominantPeaks_WithFlatTopPeaksAndFlankRipple_ShouldLocateTrueCenteredValley()
+    {
+        // 1. Flat-top primary peak [1..3] and second peak [6], valley at [4..5]
+        long[] flatTop = [0, 100, 100, 100, 15, 15, 80, 0];
+        HistogramAnalysisCore.TryFindValleyBetweenDominantPeaks(flatTop, out var flatValley).Should().BeTrue();
+        flatValley.Should().BeInRange(4, 5);
+
+        // 2. 1-bin quantization ripple near primary peak (1000 @ 10, 995 @ 11, 998 @ 12) plus true secondary peak (650 @ 30)
+        //    with wide zero valley [16..24] -> must ignore shallow flank ripple and center inside [16..24] at 20.
+        long[] rippledBimodal = new long[40];
+        rippledBimodal[10] = 1000;
+        rippledBimodal[11] = 995;
+        rippledBimodal[12] = 998;
+        rippledBimodal[13] = 500;
+        rippledBimodal[14] = 200;
+        rippledBimodal[15] = 40;
+        // [16..24] = 0 (midpoint 20)
+        rippledBimodal[25] = 40;
+        rippledBimodal[28] = 300;
+        rippledBimodal[30] = 650;
+        rippledBimodal[32] = 200;
+
+        HistogramAnalysisCore.TryFindValleyBetweenDominantPeaks(rippledBimodal, out var centeredValley).Should().BeTrue();
+        centeredValley.Should().Be(20);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object?>? parameters = null)
     {
         var op = new Operator("HistogramAnalysis", OperatorType.HistogramAnalysis, 0, 0);

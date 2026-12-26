@@ -66,7 +66,8 @@ public sealed class AgentV2SandboxRunner
         OperatorType.EdgePairDefect,
         OperatorType.SubpixelEdgeDetection,
         OperatorType.ContourDetection,
-        OperatorType.CornerDetection
+        OperatorType.CornerDetection,
+        OperatorType.SharpnessEvaluation
     ];
 
     private static readonly HashSet<OperatorType> PassthroughOriginalImageOperators =
@@ -845,7 +846,9 @@ public sealed class AgentV2SandboxRunner
             if (outDict != null)
             {
                 var hasPrimaryImageOutput =
-                    (resolvedOpType == OperatorType.EdgeDetection || resolvedOpType == OperatorType.FisheyeUndistort) &&
+                    (resolvedOpType == OperatorType.EdgeDetection ||
+                     resolvedOpType == OperatorType.FisheyeUndistort ||
+                     resolvedOpType == OperatorType.ImageDiff) &&
                     HasUsableImageOutput(outDict, "Image");
                 foreach (var (key, value) in outDict)
                 {
@@ -1596,7 +1599,8 @@ public sealed class AgentV2SandboxRunner
 
     private static bool IsDuplicatePrimaryImagePort(OperatorType resolvedOpType, string key) =>
         (resolvedOpType == OperatorType.EdgeDetection && string.Equals(key, "Edges", StringComparison.OrdinalIgnoreCase)) ||
-        (resolvedOpType == OperatorType.FisheyeUndistort && string.Equals(key, "UndistortedImage", StringComparison.OrdinalIgnoreCase));
+        (resolvedOpType == OperatorType.FisheyeUndistort && string.Equals(key, "UndistortedImage", StringComparison.OrdinalIgnoreCase)) ||
+        (resolvedOpType == OperatorType.ImageDiff && string.Equals(key, "DiffImage", StringComparison.OrdinalIgnoreCase));
 
     private static bool HasUsableImageOutput(Dictionary<string, object> outDict, string targetKey)
     {

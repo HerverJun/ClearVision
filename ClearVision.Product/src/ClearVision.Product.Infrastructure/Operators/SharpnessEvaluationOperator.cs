@@ -1,10 +1,12 @@
 using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Core.ValueObjects;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -105,6 +107,15 @@ public class SharpnessEvaluationOperator : OperatorBase
 
         using var roiSource = new Mat(src, roi);
         using var roiGray = OperatorImageDepthHelper.EnsureSingleChannelGray(roiSource);
+        if (roiGray.Depth() is MatType.CV_32F or MatType.CV_64F && !Cv2.CheckRange(roiGray, quiet: true))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(BuildFailure(
+                "IMAGE_NONFINITE_INPUT",
+                src,
+                contractMode,
+                "ROI grayscale image contains NaN or Infinity values.")));
+        }
+
         using var roiGray64 = new Mat();
         roiGray.ConvertTo(roiGray64, MatType.CV_64FC1);
 
@@ -113,6 +124,15 @@ public class SharpnessEvaluationOperator : OperatorBase
             ? MeasurementStatisticsHelper.ComputePopulationStdDev(tileScores, tileScores.Average())
             : 0.0;
         var tileStdError = MeasurementStatisticsHelper.ComputeStandardError(tileStdDev, tileScores.Count);
+        if (!double.IsFinite(score) || !double.IsFinite(tileStdDev) || !double.IsFinite(tileStdError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(BuildFailure(
+                "IMAGE_NONFINITE_OUTPUT",
+                src,
+                contractMode,
+                "Computed sharpness score overflowed to a non-finite value.")));
+        }
+
         var decision = SharpnessEvaluationCore.EvaluateDecision(
             score, p.Method, p.ThresholdMode, p.ThresholdUsed, roiGray.Depth() == MatType.CV_8U);
 
@@ -170,14 +190,24 @@ public class SharpnessEvaluationOperator : OperatorBase
     {
         parameters = default;
 
-        var method = SharpnessEvaluationCore.ResolveMethod(GetStringParam(@operator, "Method", "Laplacian"));
+        if (!TryReadStringParamCaseInsensitive(@operator, "Method", "Laplacian", out var rawMethod, out error))
+        {
+            return false;
+        }
+
+        var method = SharpnessEvaluationCore.ResolveMethod(rawMethod);
         if (method == null)
         {
             error = "Method must be Laplacian/Brenner/Tenengrad/SMD";
             return false;
         }
 
-        var thresholdMode = SharpnessEvaluationCore.ResolveThresholdMode(GetStringParam(@operator, "ThresholdMode", "PerMethodDefault"));
+        if (!TryReadStringParamCaseInsensitive(@operator, "ThresholdMode", "PerMethodDefault", out var rawThresholdMode, out error))
+        {
+            return false;
+        }
+
+        var thresholdMode = SharpnessEvaluationCore.ResolveThresholdMode(rawThresholdMode);
         if (thresholdMode == null)
         {
             error = "ThresholdMode must be PerMethodDefault or Manual";
@@ -187,9 +217,12 @@ public class SharpnessEvaluationOperator : OperatorBase
         double thresholdUsed;
         if (thresholdMode == "Manual")
         {
-            if (!TryReadStrictDoubleParam(@operator, "Threshold", 100.0, out thresholdUsed) || thresholdUsed < 0.0)
+            if (!TryReadStrictDoubleParam(@operator, "Threshold", 100.0, out thresholdUsed, out error) || thresholdUsed < 0.0)
             {
-                error = "Threshold must be finite and >= 0";
+                if (string.IsNullOrEmpty(error))
+                {
+                    error = "Threshold must be finite and >= 0";
+                }
                 return false;
             }
         }
@@ -199,19 +232,27 @@ public class SharpnessEvaluationOperator : OperatorBase
             return false;
         }
 
-        var outputImagePolicy = SharpnessEvaluationCore.ResolveOutputImagePolicy(GetStringParam(@operator, "OutputImagePolicy", "FullOverlay"));
+        if (!TryReadStringParamCaseInsensitive(@operator, "OutputImagePolicy", "FullOverlay", out var rawOutputPolicy, out error))
+        {
+            return false;
+        }
+
+        var outputImagePolicy = SharpnessEvaluationCore.ResolveOutputImagePolicy(rawOutputPolicy);
         if (outputImagePolicy == null)
         {
             error = "OutputImagePolicy must be FullOverlay, Passthrough, or None";
             return false;
         }
 
-        if (!TryReadStrictIntParam(@operator, "RoiX", 0, out var roiX) ||
-            !TryReadStrictIntParam(@operator, "RoiY", 0, out var roiY) ||
-            !TryReadStrictIntParam(@operator, "RoiW", 0, out var roiW) ||
-            !TryReadStrictIntParam(@operator, "RoiH", 0, out var roiH))
+        if (!TryReadStrictIntParam(@operator, "RoiX", 0, out var roiX, out error) ||
+            !TryReadStrictIntParam(@operator, "RoiY", 0, out var roiY, out error) ||
+            !TryReadStrictIntParam(@operator, "RoiW", 0, out var roiW, out error) ||
+            !TryReadStrictIntParam(@operator, "RoiH", 0, out var roiH, out error))
         {
-            error = "RoiX, RoiY, RoiW, and RoiH must be valid integers";
+            if (string.IsNullOrEmpty(error))
+            {
+                error = "RoiX, RoiY, RoiW, and RoiH must be valid integers";
+            }
             return false;
         }
 
@@ -224,24 +265,87 @@ public class SharpnessEvaluationOperator : OperatorBase
         return true;
     }
 
-    private static bool TryReadStrictDoubleParam(Operator @operator, string paramName, double defaultValue, out double value)
+    private static bool TryFindSingleParameterCaseInsensitive(
+        Operator @operator,
+        string paramName,
+        out Parameter? parameter,
+        out string error)
     {
-        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase));
-        if (param?.Value == null)
+        parameter = null;
+        error = string.Empty;
+        var matches = @operator.Parameters
+            .Where(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (matches.Count > 1)
         {
-            value = defaultValue;
+            error = $"Duplicate parameter '{paramName}' with differing casing is not allowed.";
+            return false;
+        }
+
+        parameter = matches.Count == 1 ? matches[0] : null;
+        return true;
+    }
+
+    private static bool TryReadStringParamCaseInsensitive(
+        Operator @operator,
+        string paramName,
+        string defaultValue,
+        out string value,
+        out string error)
+    {
+        value = defaultValue;
+        if (!TryFindSingleParameterCaseInsensitive(@operator, paramName, out var param, out error))
+        {
+            return false;
+        }
+
+        if (param?.Value is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
+        {
+            return true;
+        }
+
+        value = param.Value is JsonElement je && je.ValueKind == JsonValueKind.String
+            ? je.GetString() ?? defaultValue
+            : Convert.ToString(param.Value, CultureInfo.InvariantCulture) ?? defaultValue;
+        return true;
+    }
+
+    private static bool TryReadStrictDoubleParam(
+        Operator @operator,
+        string paramName,
+        double defaultValue,
+        out double value,
+        out string error)
+    {
+        value = defaultValue;
+        if (!TryFindSingleParameterCaseInsensitive(@operator, paramName, out var param, out error))
+        {
+            return false;
+        }
+
+        if (param?.Value is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
+        {
             return true;
         }
 
         return SharpnessEvaluationCore.TryParseStrictDouble(param.Value, out value);
     }
 
-    private static bool TryReadStrictIntParam(Operator @operator, string paramName, int defaultValue, out int value)
+    private static bool TryReadStrictIntParam(
+        Operator @operator,
+        string paramName,
+        int defaultValue,
+        out int value,
+        out string error)
     {
-        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase));
-        if (param?.Value == null)
+        value = defaultValue;
+        if (!TryFindSingleParameterCaseInsensitive(@operator, paramName, out var param, out error))
         {
-            value = defaultValue;
+            return false;
+        }
+
+        if (param?.Value is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
+        {
             return true;
         }
 

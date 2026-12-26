@@ -101,7 +101,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`4DB86343E9F5B85660CEB4B0629F312CFD0BA8E7FC20071F38FDD5F6488368D9`
+- 组合指纹 (Generation Fingerprint)：`89C8F8B14F2885B2C53E0C4EB8223728549F9F4BE512495193FD11F84C2D4DB8`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.GlcmTexture`
 - `type:ClearVision.Product.Infrastructure.Operators.GlcmTextureCore`
 - `type:ClearVision.Product.Infrastructure.Operators.GlcmTextureExactImageContractProvider`
@@ -139,4 +139,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

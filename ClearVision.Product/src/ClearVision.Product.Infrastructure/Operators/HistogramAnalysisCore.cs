@@ -620,59 +620,161 @@ internal static class HistogramAnalysisCore
     public static bool TryFindValleyBetweenDominantPeaks(ReadOnlySpan<long> counts, out int valleyIndex)
     {
         valleyIndex = -1;
-        if (counts.Length < 3) return false;
+        var length = counts.Length;
+        if (length < 3) return false;
 
-        Span<int> topPeaks = stackalloc int[4];
+        // 1. Merge equal-height plateaus into single strict local peaks (strictly higher than both neighbors).
+        //    This prevents flat-top peaks from collapsing into two adjacent indices and rejects monotonic shoulders.
+        Span<int> peakStarts = stackalloc int[Math.Min(length, 256)];
+        Span<int> peakEnds = stackalloc int[Math.Min(length, 256)];
         var peakCount = 0;
-        for (var i = 0; i < counts.Length; i++)
-        {
-            if (!IsLocalPeak(counts, i)) continue;
+        var primaryPeakIdx = -1;
+        long primaryPeakHeight = -1;
 
+        var i = 0;
+        while (i < length)
+        {
             var value = counts[i];
-            if (peakCount < 4)
+            var start = i;
+            while (i + 1 < length && counts[i + 1] == value)
             {
-                var pos = peakCount;
-                while (pos > 0 && value > counts[topPeaks[pos - 1]])
+                i++;
+            }
+            var end = i;
+            i++;
+
+            if (value <= 0) continue;
+
+            var left = start == 0 ? long.MinValue : counts[start - 1];
+            var right = end == length - 1 ? long.MinValue : counts[end + 1];
+            if (value <= left || value <= right) continue;
+
+            if (peakCount < peakStarts.Length)
+            {
+                peakStarts[peakCount] = start;
+                peakEnds[peakCount] = end;
+                if (value > primaryPeakHeight)
                 {
-                    topPeaks[pos] = topPeaks[pos - 1];
-                    pos--;
+                    primaryPeakHeight = value;
+                    primaryPeakIdx = peakCount;
                 }
-                topPeaks[pos] = i;
                 peakCount++;
             }
-            else if (value > counts[topPeaks[3]])
-            {
-                var pos = 3;
-                while (pos > 0 && value > counts[topPeaks[pos - 1]])
-                {
-                    topPeaks[pos] = topPeaks[pos - 1];
-                    pos--;
-                }
-                topPeaks[pos] = i;
-            }
         }
 
-        if (peakCount < 2) return false;
+        if (peakCount < 2 || primaryPeakIdx < 0) return false;
 
-        var leftPeak = Math.Min(topPeaks[0], topPeaks[1]);
-        var rightPeak = Math.Max(topPeaks[0], topPeaks[1]);
-        if (rightPeak - leftPeak < 2) return false;
+        // 2. Choose the secondary peak with maximum valley prominence relative to the primary peak,
+        //    making bimodal valley detection immune to 1-bin quantization ripples on the primary peak's flank.
+        var bestSecondaryIdx = -1;
+        long bestProminence = 0;
+        long bestSecondaryHeight = -1;
 
-        var candidateIndex = leftPeak + 1;
-        var bestValue = counts[candidateIndex];
-        for (var i = leftPeak + 2; i < rightPeak; i++)
+        var primaryStart = peakStarts[primaryPeakIdx];
+        var primaryEnd = peakEnds[primaryPeakIdx];
+
+        // Scan peaks to the left of primary
+        if (primaryPeakIdx > 0)
         {
-            if (counts[i] < bestValue)
+            var runningMin = long.MaxValue;
+            var cursor = primaryStart - 1;
+            for (var p = primaryPeakIdx - 1; p >= 0; p--)
             {
-                bestValue = counts[i];
-                candidateIndex = i;
+                while (cursor > peakEnds[p])
+                {
+                    if (counts[cursor] < runningMin) runningMin = counts[cursor];
+                    cursor--;
+                }
+
+                if (primaryStart - peakEnds[p] >= 2 && runningMin < long.MaxValue)
+                {
+                    var h = counts[peakStarts[p]];
+                    var prominence = Math.Min(primaryPeakHeight, h) - runningMin;
+                    if (prominence > bestProminence ||
+                        (prominence == bestProminence && prominence > 0 && h > bestSecondaryHeight))
+                    {
+                        bestProminence = prominence;
+                        bestSecondaryHeight = h;
+                        bestSecondaryIdx = p;
+                    }
+                }
             }
         }
 
-        if (bestValue >= Math.Min(counts[leftPeak], counts[rightPeak]))
-            return false;
+        // Scan peaks to the right of primary
+        if (primaryPeakIdx + 1 < peakCount)
+        {
+            var runningMin = long.MaxValue;
+            var cursor = primaryEnd + 1;
+            for (var p = primaryPeakIdx + 1; p < peakCount; p++)
+            {
+                while (cursor < peakStarts[p])
+                {
+                    if (counts[cursor] < runningMin) runningMin = counts[cursor];
+                    cursor++;
+                }
 
-        valleyIndex = candidateIndex;
+                if (peakStarts[p] - primaryEnd >= 2 && runningMin < long.MaxValue)
+                {
+                    var h = counts[peakStarts[p]];
+                    var prominence = Math.Min(primaryPeakHeight, h) - runningMin;
+                    if (prominence > bestProminence ||
+                        (prominence == bestProminence && prominence > 0 && h > bestSecondaryHeight))
+                    {
+                        bestProminence = prominence;
+                        bestSecondaryHeight = h;
+                        bestSecondaryIdx = p;
+                    }
+                }
+            }
+        }
+
+        if (bestSecondaryIdx < 0 || bestProminence <= 0) return false;
+
+        var leftIdx = Math.Min(primaryPeakIdx, bestSecondaryIdx);
+        var rightIdx = Math.Max(primaryPeakIdx, bestSecondaryIdx);
+        var valleyStart = peakEnds[leftIdx] + 1;
+        var valleyEnd = peakStarts[rightIdx] - 1;
+        if (valleyStart > valleyEnd) return false;
+
+        // 3. Find the minimum value inside (leftPeak.End, rightPeak.Start) and select the midpoint
+        //    of the widest contiguous minimum-value plateau so flat zero-valleys center cleanly.
+        var minVal = counts[valleyStart];
+        for (var idx = valleyStart + 1; idx <= valleyEnd; idx++)
+        {
+            if (counts[idx] < minVal) minVal = counts[idx];
+        }
+
+        var leftPeakHeight = counts[peakStarts[leftIdx]];
+        var rightPeakHeight = counts[peakStarts[rightIdx]];
+        if (minVal >= Math.Min(leftPeakHeight, rightPeakHeight)) return false;
+
+        var bestRunStart = valleyStart;
+        var bestRunLength = 0;
+        var scan = valleyStart;
+        while (scan <= valleyEnd)
+        {
+            if (counts[scan] != minVal)
+            {
+                scan++;
+                continue;
+            }
+
+            var runStart = scan;
+            while (scan + 1 <= valleyEnd && counts[scan + 1] == minVal)
+            {
+                scan++;
+            }
+            var runLen = scan - runStart + 1;
+            if (runLen > bestRunLength)
+            {
+                bestRunLength = runLen;
+                bestRunStart = runStart;
+            }
+            scan++;
+        }
+
+        valleyIndex = bestRunStart + ((bestRunLength - 1) / 2);
         return true;
     }
 
@@ -948,15 +1050,6 @@ internal static class HistogramAnalysisCore
 
     private static double FinalizeCompensatedPopulationStdDev(double sumSq, double sumDiff, int sampleCount) =>
         sampleCount <= 0 ? 0.0 : Math.Sqrt(Math.Max(0.0, (sumSq - ((sumDiff * sumDiff) / sampleCount)) / sampleCount));
-
-    private static bool IsLocalPeak(ReadOnlySpan<long> counts, int index)
-    {
-        var current = counts[index];
-        if (current <= 0) return false;
-        var left = index == 0 ? long.MinValue : counts[index - 1];
-        var right = index == counts.Length - 1 ? long.MinValue : counts[index + 1];
-        return current >= left && current >= right;
-    }
 
     private static int ComputeSafeChartY(long count, long maxCount, int maxSafeY, int drawableHeight) =>
         count <= 0 || maxCount <= 0 || drawableHeight <= 0
