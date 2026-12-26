@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-27 02:40:33 +08:00`
+> 生成时间 / Generated At: `2026-12-27 03:12:05 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -428,6 +428,7 @@
 ### OperatorType.BlobLabeling / Blob分类标注
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T03:12:05.6029746+08:00` | `0CCAFF957747` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-27T02:40:33.1970174+08:00` | `7BBEB15E64B7` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-16T16:44:03.2240360+00:00` | `3BDB41B83136` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `C30574219A88` | `operator-runtime-metadata-v2:image-contract-v2.1` |
