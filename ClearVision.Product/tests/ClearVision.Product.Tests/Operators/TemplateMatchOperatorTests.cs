@@ -1213,4 +1213,38 @@ public class TemplateMatchOperatorTests
         result.OutputData!["IsMatch"].Should().Be(true);
         Convert.ToDouble(result.OutputData["Score"]).Should().BeApproximately(1.0, 1e-6);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithAnticorrelatedCCoeffResponseMap_ShouldRejectMatch()
+    {
+        var op = new Operator("template_ccoeff_anticorrelated", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "CCoeff", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Domain", "Gray", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.8, "double"));
+
+        using var template = new Mat(16, 16, MatType.CV_8UC1);
+        using var search = new Mat(16, 17, MatType.CV_8UC1);
+        byte[] searchRow = { 255, 250, 245, 235, 225, 210, 195, 180, 160, 140, 120, 100, 80, 60, 40, 20, 0 };
+        for (var y = 0; y < 16; y++)
+        {
+            for (var x = 0; x < 16; x++)
+            {
+                template.Set(y, x, (byte)(x * 16));
+            }
+            for (var x = 0; x < 17; x++)
+            {
+                search.Set(y, x, searchRow[x]);
+            }
+        }
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = search.ToBytes(".png"),
+            ["Template"] = template.ToBytes(".png")
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["IsMatch"].Should().Be(false);
+        Convert.ToInt32(result.OutputData["MatchCount"]).Should().Be(0);
+    }
 }

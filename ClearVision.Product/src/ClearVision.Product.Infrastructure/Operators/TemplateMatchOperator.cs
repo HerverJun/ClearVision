@@ -1584,21 +1584,44 @@ public class TemplateMatchOperator : OperatorBase
             return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(0.0));
         }
 
+        if (!invert)
+        {
+            // Unnormalized correlation/coefficient responses <= 0 indicate no positive correlation (or anticorrelation)
+            // and must never be normalized into positive match scores.
+            if (maxVal <= 0.0)
+            {
+                return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(0.0));
+            }
+
+            var effectiveMin = Math.Max(0.0, minVal);
+            if (maxVal - effectiveMin <= 1e-12)
+            {
+                // When search image/ROI equals template size (1x1 response map), a positive unnormalized correlation
+                // response represents a valid single-position match rather than a degenerate flat multi-pixel response.
+                var constantFill = result.Rows == 1 && result.Cols == 1 ? 1.0 : 0.0;
+                return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(constantFill));
+            }
+
+            using var positiveOnly = minVal < 0.0 ? new Mat() : null;
+            var source = result;
+            if (positiveOnly != null)
+            {
+                Cv2.Max(result, Scalar.All(0.0), positiveOnly);
+                source = positiveOnly;
+            }
+
+            var normalizedPositive = new Mat();
+            Cv2.Normalize(source, normalizedPositive, 0, 1, NormTypes.MinMax, MatType.CV_32FC1);
+            return normalizedPositive;
+        }
+
         if (maxVal - minVal <= 1e-12)
         {
-            // When search image/ROI equals template size (1x1 response map), a positive unnormalized correlation
-            // response represents a valid single-position match rather than a degenerate flat multi-pixel response.
-            var constantFill = !invert && result.Rows == 1 && result.Cols == 1 && maxVal > 0.0 ? 1.0 : 0.0;
-            return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(constantFill));
+            return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(0.0));
         }
 
         var normalized = new Mat();
         Cv2.Normalize(result, normalized, 0, 1, NormTypes.MinMax, MatType.CV_32FC1);
-        if (!invert)
-        {
-            return normalized;
-        }
-
         var inverted = new Mat();
         Cv2.Subtract(Scalar.All(1.0), normalized, inverted);
         normalized.Dispose();
