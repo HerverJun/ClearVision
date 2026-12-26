@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-27T03:44:04.8776644+08:00",
-  "generationFingerprint": "F28AEECAAABCE96D7A4840E73FCCF65BD07EEADDE353CF5EDC3E476F221B19F6",
+  "generatedAt": "2026-12-27T04:07:11.8316748+08:00",
+  "generationFingerprint": "A5435C62289D89A217C6BF2869FDD760D69DFD220F3E50CCE9AE4D852B318006",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -40371,7 +40371,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.DetectionSequenceJudgeCore",
         "type:ClearVision.Product.Infrastructure.Services.DetectionOutputInspector"
       ],
-      "generationFingerprint": "E8A951F1F1B08D7D27F1FF758480D6B0739DB8DA7851E7AE151272D1CA210475",
+      "generationFingerprint": "AB35BB8920184E596F2D729B341FDF8B256FAE8E2468E53E4F9D852C99709BAB",
       "docPath": "docs/算子资料/算子名片/DetectionSequenceJudge.md"
     },
     {

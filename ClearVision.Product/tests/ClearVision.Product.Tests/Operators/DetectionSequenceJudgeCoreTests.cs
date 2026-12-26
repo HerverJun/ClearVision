@@ -544,5 +544,21 @@ public class DetectionSequenceJudgeCoreTests
         var slotRes = DetectionSequenceJudgeCore.Evaluate(slotOpts, misplacedInSlot0, slots, DetectionSequenceJudgeHomography.Empty);
         slotRes.IsMatch.Should().BeFalse();
         slotRes.Message.Should().Contain("Slot label mismatch");
+
+        // 3. Extra slot beyond ExpectedLabels occupied by an unexpected label must be rejected
+        var threeSlots = new[]
+        {
+            new DetectionSequenceJudgePoint2D(20, 20),
+            new DetectionSequenceJudgePoint2D(100, 20),
+            new DetectionSequenceJudgePoint2D(180, 20)
+        };
+        var extraSlotDetections = new[]
+        {
+            new DetectionResult("A", 0.95f, 15, 15, 10, 10),
+            new DetectionResult("X", 0.95f, 175, 15, 10, 10)
+        };
+        var extraSlotRes = DetectionSequenceJudgeCore.Evaluate(slotOpts, extraSlotDetections, threeSlots, DetectionSequenceJudgeHomography.Empty);
+        extraSlotRes.IsMatch.Should().BeFalse();
+        extraSlotRes.Message.Should().Contain("unexpected label");
     }
 }

@@ -475,13 +475,14 @@ public static class DetectionSequenceJudgeCore
                 var slotMismatchMessages = new List<string>();
                 foreach (var record in assignment)
                 {
-                    if (string.IsNullOrEmpty(record.ExpectedLabel))
+                    if (record.Detection == null)
                     {
                         continue;
                     }
 
-                    if (record.Detection == null)
+                    if (string.IsNullOrEmpty(record.ExpectedLabel))
                     {
+                        slotMismatchMessages.Add($"slot {record.SlotIndex} unexpected label '{record.Detection.Detection.Label}'");
                         continue;
                     }
 
