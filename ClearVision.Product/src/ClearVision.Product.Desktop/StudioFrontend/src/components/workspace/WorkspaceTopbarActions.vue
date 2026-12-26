@@ -75,8 +75,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 
 <template>
   <Teleport v-if="topbarActionsReady" :to="STUDIO_TOPBAR_ACTIONS_SELECTOR">
-    <!-- Panel Collapse Controls -->
-    <div class="hidden md:inline-flex items-center gap-0.5 rounded-md border border-border bg-toolbar p-0.5">
+    <!-- Panel Collapse Controls (Apple Capsule Segmented Control) -->
+    <div class="hidden md:inline-flex items-center gap-0.5 rounded-full bg-toolbar p-0.5">
       <UiTooltip :content="inspectorCollapsed ? '展开属性检查器' : '折叠属性检查器'">
         <button
           type="button"
@@ -84,11 +84,11 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           :aria-label="inspectorCollapsed ? '展开属性检查器' : '折叠属性检查器'"
           :aria-pressed="!inspectorCollapsed"
           data-testid="btn-toggle-inspector-panel"
-          class="inline-flex size-7 items-center justify-center rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
+          class="inline-flex size-7 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
           :class="!inspectorCollapsed ? 'bg-surface text-action cv-shadow-card' : 'text-fg-muted hover:text-fg'"
           @click="emit('toggle-inspector')"
         >
-          <PanelLeft class="size-4" />
+          <PanelLeft class="size-3.5" />
         </button>
       </UiTooltip>
       <UiTooltip :content="focusMode ? '退出专注模式（恢复侧栏）' : canToggleFocusMode ? '专注模式（收起两侧面板）' : '两侧面板已收起'">
@@ -99,11 +99,11 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           :aria-label="focusMode ? '退出专注模式' : '专注模式'"
           :aria-pressed="focusMode"
           data-testid="btn-toggle-focus-mode"
-          class="inline-flex size-7 items-center justify-center rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40 disabled:opacity-40 disabled:cursor-not-allowed"
+          class="inline-flex size-7 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40 disabled:opacity-40 disabled:cursor-not-allowed"
           :class="focusMode ? 'bg-surface text-action cv-shadow-card' : 'text-fg-muted hover:text-fg'"
           @click="emit('toggle-focus-mode')"
         >
-          <Focus class="size-4" />
+          <Focus class="size-3.5" />
         </button>
       </UiTooltip>
       <UiTooltip :content="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'">
@@ -113,23 +113,23 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           :aria-label="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'"
           :aria-pressed="!previewCollapsed"
           data-testid="btn-toggle-preview-panel"
-          class="inline-flex size-7 items-center justify-center rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
+          class="inline-flex size-7 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
           :class="!previewCollapsed ? 'bg-surface text-action cv-shadow-card' : 'text-fg-muted hover:text-fg'"
           @click="emit('toggle-preview')"
         >
-          <PanelRight class="size-4" />
+          <PanelRight class="size-3.5" />
         </button>
       </UiTooltip>
     </div>
 
-    <span class="hidden md:inline-block h-4 w-px bg-border shrink-0" aria-hidden="true" />
+    <span class="hidden md:inline-block h-4 w-px bg-border/80 shrink-0" aria-hidden="true" />
 
-    <!-- Primary Flow Configuration Entrypoints (clear labels in dedicated workspace context bar) -->
+    <!-- Primary Flow Configuration Entrypoints -->
     <UiTooltip content="打开流程模板库（套用模板或保存为模板）">
       <UiButton
         variant="ghost"
-        size="sm"
-        class="px-2 min-[1180px]:px-2.5"
+        size="xs"
+        class="rounded-full px-2 min-[1180px]:px-2.5"
         aria-label="流程模板库"
         title="打开流程模板库（套用模板或保存为模板）"
         :disabled="!hasProject"
@@ -144,8 +144,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
     <UiTooltip content="管理工程全局变量与算子绑定">
       <UiButton
         variant="ghost"
-        size="sm"
-        class="px-2 min-[1180px]:px-2.5"
+        size="xs"
+        class="rounded-full px-2 min-[1180px]:px-2.5"
         aria-label="全局变量"
         title="管理工程全局变量与算子绑定"
         :disabled="!hasProject"
@@ -167,8 +167,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
     <UiTooltip content="配置工程最终 OK/NG 判定来源">
       <UiButton
         variant="ghost"
-        size="sm"
-        class="px-2 min-[1180px]:px-2.5"
+        size="xs"
+        class="rounded-full px-2 min-[1180px]:px-2.5"
         aria-label="最终判定"
         title="配置工程最终 OK/NG 判定来源"
         :disabled="!hasProject"
@@ -186,8 +186,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         <DropdownMenuTrigger as-child>
           <UiButton
             variant="ghost"
-            size="sm"
-            class="px-2"
+            size="xs"
+            class="rounded-full px-2"
             aria-label="更多工程操作"
             title="更多工程与画布操作"
             data-testid="btn-workspace-more-actions"
@@ -254,8 +254,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
     <UiTooltip content="从服务端重新加载最新权威工程">
       <UiButton
         variant="secondary"
-        size="sm"
-        class="px-2 min-[1040px]:px-2.5"
+        size="xs"
+        class="rounded-full px-2.5"
         aria-label="重载工程"
         title="从服务端重新加载最新权威工程"
         :disabled="loadingProject"
@@ -270,8 +270,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
     <UiTooltip :content="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '预览当前选中节点'">
       <UiButton
         variant="secondary"
-        size="sm"
-        class="px-2 min-[1040px]:px-2.5"
+        size="xs"
+        class="rounded-full px-2.5"
         aria-label="预览选中节点"
         :title="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '预览当前选中节点'"
         :disabled="!canPreview || !hasSelectedNode || previewLoading"
@@ -286,7 +286,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
     <UiTooltip :content="isReadOnly ? '只读模式：保存工程需要工程师或管理员权限' : dirty ? '保存未提交的工程修改' : '当前工程已保存'" shortcut="Ctrl+S">
       <UiButton
         :variant="dirty ? 'primary' : 'secondary'"
-        size="sm"
+        size="xs"
+        class="rounded-full px-3"
         :disabled="isReadOnly || saving || !hasProject"
         data-testid="btn-save-project"
         @click="emit('save')"

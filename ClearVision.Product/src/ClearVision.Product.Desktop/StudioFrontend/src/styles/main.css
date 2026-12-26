@@ -3,6 +3,8 @@
 @import "@vue-flow/minimap/dist/style.css";
 @import "./fonts.css";
 @import "./tokens.css";
+@import "./macos-theme.css";
+@import "./macos-motion.css";
 
 @theme inline {
   --color-bg: var(--cv-bg);

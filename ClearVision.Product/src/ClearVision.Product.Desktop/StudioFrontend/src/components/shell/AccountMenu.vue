@@ -15,11 +15,20 @@ import {
   DialogTitle,
   DialogDescription,
 } from 'reka-ui';
-import { ChevronDown, KeyRound, LogOut, Shield, ShieldCheck, User, Eye } from 'lucide-vue-next';
+import { ChevronDown, ChevronsUpDown, KeyRound, LogOut, Shield, ShieldCheck, User, Eye } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
 import ChangePasswordDialog from '@/components/shell/ChangePasswordDialog.vue';
 import UiButton from '@/components/ui/UiButton.vue';
+
+withDefaults(
+  defineProps<{
+    variant?: 'topbar' | 'sidebar' | 'sidebar-compact';
+  }>(),
+  {
+    variant: 'topbar',
+  }
+);
 
 const router = useRouter();
 const auth = useAuthStore();
@@ -30,6 +39,10 @@ const logoutConfirmOpen = ref(false);
 const loggingOut = ref(false);
 
 const displayLabel = computed(() => auth.user?.displayName || auth.user?.username || '--');
+const avatarInitial = computed(() => {
+  const raw = displayLabel.value.trim();
+  return raw ? raw.charAt(0).toUpperCase() : 'U';
+});
 const permissionSummary = computed(() => {
   if (auth.isAdmin) return '管理员权限（工程编辑、调试与系统管理）';
   if (auth.canEditProject) return '工程编辑与节点预览权限';
@@ -60,6 +73,52 @@ function requestLogout(): void {
   <DropdownMenuRoot>
     <DropdownMenuTrigger as-child>
       <button
+        v-if="variant === 'sidebar'"
+        type="button"
+        class="flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left text-fg transition-colors hover:bg-surface-hover/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30"
+        :title="`${displayLabel}（${auth.roleLabel}）`"
+        data-testid="account-menu-trigger"
+      >
+        <span
+          class="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold"
+          :class="
+            auth.isReadOnlyRole
+              ? 'bg-info-soft text-info-soft-fg'
+              : 'bg-action-soft text-action-soft-fg'
+          "
+        >
+          {{ avatarInitial }}
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate text-[12.5px] font-semibold leading-tight text-fg">{{ displayLabel }}</span>
+          <span
+            class="mt-0.5 block truncate text-[11px] leading-tight text-fg-subtle"
+            data-testid="account-role-badge"
+          >
+            {{ auth.roleLabel }}
+          </span>
+        </span>
+        <ChevronsUpDown class="size-3.5 shrink-0 text-fg-subtle" />
+      </button>
+
+      <button
+        v-else-if="variant === 'sidebar-compact'"
+        type="button"
+        class="mx-auto grid size-9 place-items-center rounded-full text-xs font-semibold transition-colors hover:ring-2 hover:ring-action/30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35"
+        :class="
+          auth.isReadOnlyRole
+            ? 'bg-info-soft text-info-soft-fg'
+            : 'bg-action-soft text-action-soft-fg'
+        "
+        :title="`${displayLabel}（${auth.roleLabel}）`"
+        data-testid="account-menu-trigger"
+      >
+        <span>{{ avatarInitial }}</span>
+        <span class="sr-only" data-testid="account-role-badge">{{ auth.roleLabel }}</span>
+      </button>
+
+      <button
+        v-else
         type="button"
         class="inline-flex h-[30px] max-w-[136px] xl:max-w-[210px] items-center gap-1.5 rounded-md border border-border bg-surface/85 px-2 text-[12.5px] text-fg hover:border-border-strong hover:bg-surface transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/25"
         :title="`${displayLabel}（${auth.roleLabel}）`"
@@ -84,8 +143,9 @@ function requestLogout(): void {
 
     <DropdownMenuPortal>
       <DropdownMenuContent
-        align="end"
-        :side-offset="6"
+        :side="variant === 'topbar' ? 'bottom' : 'right'"
+        :align="variant === 'topbar' ? 'end' : 'end'"
+        :side-offset="8"
         class="cv-popover-anim cv-glass-popover z-[var(--cv-z-popover)] w-72 overflow-hidden rounded-xl border border-border-strong/75 p-1.5"
         data-testid="account-menu-content"
       >

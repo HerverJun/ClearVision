@@ -86,8 +86,8 @@ function handleUpdate(val: unknown): void {
       :data-testid="testId"
       :class="
         cn(
-          'group inline-flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-toolbar text-fg',
-          'hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15',
+          'group inline-flex w-full min-w-0 items-center justify-between gap-2 rounded-[var(--cv-radius-control)] border border-border bg-toolbar text-fg',
+          'hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/20',
           'disabled:opacity-55 disabled:cursor-not-allowed transition-colors cursor-pointer select-none',
           size === 'sm' ? 'h-8 px-2.5 text-xs' : 'h-9 px-3 text-[13px]',
           triggerClass
@@ -123,7 +123,7 @@ function handleUpdate(val: unknown): void {
             :key="opt.encodedValue"
             :value="opt.encodedValue"
             :disabled="opt.disabled"
-            class="relative flex min-h-8.5 cursor-pointer select-none items-center justify-between gap-2 rounded-md px-2.5 py-1.5 pr-8 text-[13px] text-fg outline-none data-[highlighted]:bg-action-soft data-[highlighted]:text-action-soft-fg data-[disabled]:opacity-45 data-[disabled]:pointer-events-none"
+            class="relative flex min-h-8.5 cursor-pointer select-none items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 pr-8 text-[13px] text-fg outline-none data-[highlighted]:bg-action-soft data-[highlighted]:text-action-soft-fg data-[disabled]:opacity-45 data-[disabled]:pointer-events-none"
           >
             <div class="min-w-0 flex-1">
               <SelectItemText class="block truncate">{{ opt.label }}</SelectItemText>

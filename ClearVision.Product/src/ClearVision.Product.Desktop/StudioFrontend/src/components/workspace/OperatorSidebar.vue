@@ -261,14 +261,16 @@ onUnmounted(() => {
       data-testid="operator-rail"
     >
       <!-- Top Scroll Edge Effect -->
-      <div
-        v-if="canScrollTop"
-        aria-hidden="true"
-        data-testid="operator-rail-scroll-top-hint"
-        class="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-6 items-start justify-center bg-gradient-to-b from-surface via-surface/90 to-transparent pt-0.5 text-fg-subtle"
-      >
-        <ChevronUp class="size-3" />
-      </div>
+      <Transition name="cv-fade-edge">
+        <div
+          v-if="canScrollTop"
+          aria-hidden="true"
+          data-testid="operator-rail-scroll-top-hint"
+          class="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-6 items-start justify-center bg-gradient-to-b from-surface via-surface/90 to-transparent pt-0.5 text-fg-subtle"
+        >
+          <ChevronUp class="size-3" />
+        </div>
+      </Transition>
 
       <div
         ref="railScrollRef"
@@ -361,14 +363,16 @@ onUnmounted(() => {
       </div>
 
       <!-- Bottom Scroll Edge Effect -->
-      <div
-        v-if="canScrollBottom"
-        aria-hidden="true"
-        data-testid="operator-rail-scroll-bottom-hint"
-        class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex h-6 items-end justify-center bg-gradient-to-t from-surface via-surface/90 to-transparent pb-0.5 text-fg-subtle"
-      >
-        <ChevronDown class="size-3" />
-      </div>
+      <Transition name="cv-fade-edge">
+        <div
+          v-if="canScrollBottom"
+          aria-hidden="true"
+          data-testid="operator-rail-scroll-bottom-hint"
+          class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex h-6 items-end justify-center bg-gradient-to-t from-surface via-surface/90 to-transparent pb-0.5 text-fg-subtle"
+        >
+          <ChevronDown class="size-3" />
+        </div>
+      </Transition>
     </aside>
 
     <!-- Floating Flyout Drawer (Overlays Without Compressing Canvas) -->

@@ -164,7 +164,7 @@ const inputCls =
 <template>
   <section class="space-y-2" data-testid="results-filter-bar">
     <!-- Single-row streamlined control bar -->
-    <div class="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface px-3 py-2 cv-shadow-card">
+    <div class="cv-mac-card flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border bg-surface px-3.5 py-2.5 cv-shadow-card">
       <div class="flex flex-wrap items-center gap-2 min-w-0">
         <UiTabs
           :model-value="filters.source"
@@ -203,7 +203,7 @@ const inputCls =
 
         <!-- Animated sliding time-window segmented pill -->
         <div
-          class="inline-flex h-8.5 items-center rounded-md border border-border bg-toolbar p-0.5"
+          class="inline-flex h-8.5 items-center rounded-full bg-toolbar p-0.5"
           role="group"
           aria-label="快捷时间窗"
         >
@@ -212,7 +212,7 @@ const inputCls =
             :key="preset.id"
             type="button"
             :data-testid="`preset-${preset.id}`"
-            class="relative inline-flex h-7 items-center rounded px-2.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+            class="relative inline-flex h-7 items-center rounded-full px-3 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
             :class="filters.timePreset === preset.id ? 'text-fg' : 'text-fg-muted hover:text-fg'"
             @click="emit('applyPreset', preset.id)"
           >

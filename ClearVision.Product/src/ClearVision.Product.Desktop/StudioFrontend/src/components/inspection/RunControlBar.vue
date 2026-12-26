@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { m } from 'motion-v';
+import { SPRING_MAC_FLUID } from '@/lib/motion';
 import {
   Play,
   Square,
@@ -175,8 +177,8 @@ function handleFileChange(event: Event): void {
 </script>
 
 <template>
-  <header class="shrink-0 border-b border-border bg-surface" data-testid="inspection-run-control-bar">
-    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+  <header class="cv-mac-card mx-3 mt-1 shrink-0 overflow-hidden rounded-2xl border border-border bg-surface" data-testid="inspection-run-control-bar">
+    <div class="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
       <!-- Leading: Project & Run Mode Context -->
       <div class="flex flex-wrap items-center gap-2 min-w-0">
         <div class="flex items-center gap-2">
@@ -196,27 +198,43 @@ function handleFileChange(event: Event): void {
 
         <span class="h-4 w-px bg-border shrink-0" aria-hidden="true" />
 
-        <!-- Run Mode Switch -->
-        <div class="inline-flex h-8.5 items-center rounded-md border border-border bg-toolbar p-0.5" role="group" aria-label="连续运行模式">
+        <!-- Run Mode Switch (Apple Capsule Segmented Control with Spring Pill) -->
+        <div class="inline-flex h-8.5 items-center rounded-full bg-toolbar p-0.5" role="group" aria-label="连续运行模式">
           <button
             type="button"
             :disabled="isRealtimeActive"
             data-testid="btn-mode-camera"
-            class="inline-flex h-full items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
-            :class="runMode === 'camera' ? 'bg-surface text-fg shadow-xs' : 'text-fg-muted hover:text-fg'"
+            class="relative inline-flex h-full items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+            :class="runMode === 'camera' ? 'text-fg' : 'text-fg-muted hover:text-fg'"
             @click="emit('update:runMode', 'camera')"
           >
-            <Camera class="size-3.5" /><span>相机驱动</span>
+            <m.span
+              v-if="runMode === 'camera'"
+              layout-id="inspection-run-mode-pill"
+              :transition="SPRING_MAC_FLUID"
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
+            />
+            <Camera class="relative z-10 size-3.5" />
+            <span class="relative z-10">相机驱动</span>
           </button>
           <button
             type="button"
             :disabled="isRealtimeActive"
             data-testid="btn-mode-flow"
-            class="inline-flex h-full items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
-            :class="runMode === 'flow' ? 'bg-surface text-fg shadow-xs' : 'text-fg-muted hover:text-fg'"
+            class="relative inline-flex h-full items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+            :class="runMode === 'flow' ? 'text-fg' : 'text-fg-muted hover:text-fg'"
             @click="emit('update:runMode', 'flow')"
           >
-            <Workflow class="size-3.5" /><span>流程驱动</span>
+            <m.span
+              v-if="runMode === 'flow'"
+              layout-id="inspection-run-mode-pill"
+              :transition="SPRING_MAC_FLUID"
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
+            />
+            <Workflow class="relative z-10 size-3.5" />
+            <span class="relative z-10">流程驱动</span>
           </button>
         </div>
 
@@ -319,6 +337,7 @@ function handleFileChange(event: Event): void {
         <UiButton
           variant="secondary"
           size="sm"
+          class="rounded-full px-3.5"
           :disabled="!canRunAction || isBusy"
           title="选择不超过 20 MB 的图片执行单次检测"
           data-testid="btn-run-single-image"
@@ -332,6 +351,7 @@ function handleFileChange(event: Event): void {
           v-if="!isRealtimeActive"
           variant="secondary"
           size="sm"
+          class="rounded-full px-3.5"
           :disabled="!canRunAction || isBusy"
           data-testid="btn-start-realtime"
           @click="emit('start-realtime')"
@@ -344,6 +364,7 @@ function handleFileChange(event: Event): void {
           v-else
           variant="danger"
           size="sm"
+          class="rounded-full px-3.5"
           :disabled="!canRunAction || stoppingRealtime"
           data-testid="btn-stop-realtime"
           @click="emit('stop-realtime')"
@@ -356,6 +377,7 @@ function handleFileChange(event: Event): void {
         <UiButton
           variant="primary"
           size="sm"
+          class="rounded-full px-4"
           :disabled="!canRunAction || isBusy"
           data-testid="btn-run-single"
           @click="emit('run-single')"

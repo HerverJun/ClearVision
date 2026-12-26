@@ -456,8 +456,8 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Four-Island Floating Workbench (8px breathing gap, zero edge-to-edge iron bars) -->
-    <div ref="workbenchContainerRef" class="flex flex-1 min-h-0 gap-2 p-2 overflow-hidden">
+    <!-- Four-Island Floating Pro App Workbench -->
+    <div ref="workbenchContainerRef" class="flex flex-1 min-h-0 gap-2.5 px-3 pt-1 pb-3 overflow-hidden">
       <!-- Island 1: Fixed 78px Operator Icon Rail + Floating Flyout -->
       <OperatorSidebar :operators="workspace.operators" :loading="workspace.loadingOperators" :read-only="isReadOnly" @add-operator="handleAddOperator" />
 

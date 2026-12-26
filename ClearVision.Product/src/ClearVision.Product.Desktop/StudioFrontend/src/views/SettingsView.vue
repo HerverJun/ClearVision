@@ -97,20 +97,20 @@ function selectCommSection(section: CommSectionId): void {
 
 <template>
   <div class="flex h-full overflow-hidden bg-bg" data-testid="settings-view">
-    <!-- Left Settings Navigation (Grouped compact single-row items; all 9 visible without scroll) -->
-    <aside class="flex w-56 shrink-0 flex-col border-r border-border bg-surface">
-      <div class="shrink-0 border-b border-border px-4 py-3">
-        <h1 class="text-[15px] font-semibold text-fg">系统设置</h1>
+    <!-- Left Settings Navigation (macOS System Settings Floating Source List) -->
+    <aside class="cv-mac-card m-3 mr-0 flex w-58 shrink-0 flex-col rounded-2xl border border-border bg-surface/90">
+      <div class="shrink-0 px-4 pt-4 pb-2">
+        <h1 class="text-[19px] font-semibold tracking-[-0.02em] text-fg">系统设置</h1>
       </div>
 
-      <nav class="flex flex-1 flex-col gap-3 overflow-y-auto p-2" aria-label="设置目录">
+      <nav class="flex flex-1 flex-col gap-3.5 overflow-y-auto px-2.5 pb-3" aria-label="设置目录">
         <div
           v-for="group in visibleGroups"
           :key="group.id"
           class="flex flex-col gap-0.5"
           :data-testid="`settings-nav-group-${group.id}`"
         >
-          <div class="px-3 pb-1 text-[11px] font-semibold tracking-wide text-fg-subtle">
+          <div class="px-2.5 pb-1 text-[11px] font-semibold tracking-wide text-fg-subtle">
             {{ group.label }}
           </div>
           <button
@@ -118,10 +118,10 @@ function selectCommSection(section: CommSectionId): void {
             :key="item.id"
             type="button"
             :title="item.description"
-            class="relative flex h-9 w-full items-center gap-2.5 rounded-md border border-transparent px-3 text-left transition-colors duration-100 cursor-pointer"
+            class="relative flex h-9 w-full items-center gap-2.5 rounded-[10px] border border-transparent px-2.5 text-left transition-colors duration-150 cursor-pointer"
             :class="
               activeTab === item.id
-                ? 'text-action-soft-fg'
+                ? 'text-action'
                 : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
             "
             :aria-current="activeTab === item.id ? 'page' : undefined"
@@ -134,9 +134,9 @@ function selectCommSection(section: CommSectionId): void {
               :transition="SPRING_SNAPPY"
               aria-hidden="true"
               data-testid="settings-active-pill"
-              class="pointer-events-none absolute -inset-px rounded-md border border-action/65 bg-action-soft"
+              class="pointer-events-none absolute inset-0 rounded-[10px] bg-action-soft"
             />
-            <component :is="item.icon" class="relative z-10 size-4 shrink-0" />
+            <component :is="item.icon" class="relative z-10 size-4 shrink-0" :stroke-width="1.9" />
             <span
               class="relative z-10 truncate text-[13.5px]"
               :class="activeTab === item.id ? 'font-semibold' : 'font-medium'"
@@ -149,7 +149,7 @@ function selectCommSection(section: CommSectionId): void {
     </aside>
 
     <!-- Right Content Pane (edge-aligned scrollbar + Apple-HIG readable width guide) -->
-    <section class="min-w-0 flex-1 overflow-y-auto bg-bg px-4 py-4 sm:px-5">
+    <section class="min-w-0 flex-1 overflow-y-auto bg-bg px-5 py-5 sm:px-7">
       <div
         v-if="!canAccessActiveTab"
         class="flex min-h-full items-center justify-center p-6"
