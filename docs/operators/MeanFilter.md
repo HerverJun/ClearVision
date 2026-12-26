@@ -84,7 +84,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`FEE25D774FF506EC93E151A3DE18E89B4F89D1CBCEA5C122E35161E3008E7DDA`
+- 组合指纹 (Generation Fingerprint)：`7B297B52619B114C525017A3C7AFCDE6659B13E31212E797D0566FAE996669AB`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterCore`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel`
@@ -127,4 +127,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

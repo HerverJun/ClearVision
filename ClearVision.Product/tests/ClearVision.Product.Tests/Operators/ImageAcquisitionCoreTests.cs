@@ -334,4 +334,16 @@ public class ImageAcquisitionCoreTests
 
         return op;
     }
+
+    [Fact]
+    public void TryParseParameters_WithDuplicateOrCaseCollidingNonAliasParams_ShouldFailClosed()
+    {
+        var dupExact = CreateOperator(("ExposureTime", 1000.0), ("ExposureTime", 2000.0));
+        ImageAcquisitionCore.TryParseParameters(dupExact, out _, out var err1).Should().BeFalse();
+        err1.Should().Contain("Duplicate parameter");
+
+        var dupCase = CreateOperator(("Gain", 1.0), ("gain", 2.0));
+        ImageAcquisitionCore.TryParseParameters(dupCase, out _, out var err2).Should().BeFalse();
+        err2.Should().Contain("Duplicate case-colliding");
+    }
 }

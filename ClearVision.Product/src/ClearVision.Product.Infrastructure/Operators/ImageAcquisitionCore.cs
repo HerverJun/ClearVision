@@ -116,6 +116,11 @@ internal static class ImageAcquisitionCore
             return Fail("Operator instance is required.", out error);
         }
 
+        if (!TryValidateUniqueParameters(@operator, out error))
+        {
+            return false;
+        }
+
         if (!TryResolveSourceType(@operator, out var sourceType, out error))
         {
             return false;
@@ -436,6 +441,43 @@ internal static class ImageAcquisitionCore
         }
 
         value = candidate == 0.0 ? 0.0 : candidate;
+        return true;
+    }
+
+    private static bool TryValidateUniqueParameters(Operator @operator, out string error)
+    {
+        error = string.Empty;
+        var seenExact = new HashSet<string>(StringComparer.Ordinal);
+        var seenNonAliasCaseInsensitive = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var param in @operator.Parameters)
+        {
+            if (param is null || string.IsNullOrEmpty(param.Name))
+            {
+                continue;
+            }
+
+            if (!seenExact.Add(param.Name))
+            {
+                error = $"Duplicate parameter '{param.Name}' is not allowed.";
+                return false;
+            }
+
+            // SourceType/sourceType、FilePath/filePath、CameraId/cameraId 走显式弃用别名冲突检测
+            if (param.Name is "SourceType" or "sourceType" or "FilePath" or "filePath" or "CameraId" or "cameraId" or "CameraBindingId")
+            {
+                continue;
+            }
+
+            if (seenNonAliasCaseInsensitive.TryGetValue(param.Name, out var existing))
+            {
+                error = $"Duplicate case-colliding parameters '{existing}' and '{param.Name}' are not allowed.";
+                return false;
+            }
+
+            seenNonAliasCaseInsensitive[param.Name] = param.Name;
+        }
+
         return true;
     }
 
