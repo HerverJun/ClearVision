@@ -474,4 +474,23 @@ public class FrequencyFilterCoreTests
         var dupInputs = new Dictionary<string, object> { ["CutoffLow"] = 0.1, ["cutofflow"] = 0.2 };
         FrequencyFilterCore.TryResolveRuntimeOptions(CreateOperator(), dupInputs, out _, out _).Should().BeFalse();
     }
+
+    [Fact]
+    public void LowFrequencyNarrowbandButterworth_NearMinCutoff_ShouldKeepHalfPowerCutoffEdges()
+    {
+        // Regression for PR #147 Codex finding: absolute 1e-15 center tolerance treated cutoff edge near MinCutoff as center.
+        const double low = 1e-6;
+        const double high = 1.0001e-6;
+        var center = Math.Sqrt(low * high);
+
+        var maskStop = FrequencyFilterCore.CreateFilterMask1D("bandstop", 1_000_000, low, high, 2);
+        maskStop[1].Should().BeApproximately(0.5, 1e-6);
+        FrequencyFilterCore.EvaluateFilter("bandstop", center, low, high, 2).Should().BeApproximately(0.0, 1e-9);
+        FrequencyFilterCore.EvaluateFilter("bandstop", high, low, high, 2).Should().BeApproximately(0.5, 1e-6);
+
+        var maskPass = FrequencyFilterCore.CreateFilterMask1D("bandpass", 1_000_000, low, high, 2);
+        maskPass[1].Should().BeApproximately(0.5, 1e-6);
+        FrequencyFilterCore.EvaluateFilter("bandpass", center, low, high, 2).Should().BeApproximately(1.0, 1e-9);
+        FrequencyFilterCore.EvaluateFilter("bandpass", high, low, high, 2).Should().BeApproximately(0.5, 1e-6);
+    }
 }

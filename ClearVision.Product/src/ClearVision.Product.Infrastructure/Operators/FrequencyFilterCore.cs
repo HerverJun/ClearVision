@@ -390,7 +390,7 @@ internal static class FrequencyFilterCore
 
         var effectiveOrder = Math.Clamp(order, MinOrder, MaxOrder);
         var width = bandHigh - bandLow;
-        if (width <= 1e-12)
+        if (width <= 0.0)
         {
             return 1.0 - (ButterworthHighpass(normalizedFrequency, bandLow, effectiveOrder) *
                           ButterworthLowpass(normalizedFrequency, bandHigh, effectiveOrder));
@@ -398,12 +398,17 @@ internal static class FrequencyFilterCore
 
         var d0Sq = bandLow * bandHigh;
         var denom = (normalizedFrequency * normalizedFrequency) - d0Sq;
-        if (Math.Abs(denom) <= 1e-15)
+        if (denom == 0.0)
         {
             return 0.0;
         }
 
         var ratio = Math.Abs((normalizedFrequency * width) / denom);
+        if (!double.IsFinite(ratio))
+        {
+            return 0.0;
+        }
+
         var power = Math.Pow(ratio, 2.0 * effectiveOrder);
         return double.IsPositiveInfinity(power) ? 0.0 : 1.0 / (1.0 + power);
     }
@@ -421,7 +426,7 @@ internal static class FrequencyFilterCore
 
         var effectiveOrder = Math.Clamp(order, MinOrder, MaxOrder);
         var width = bandHigh - bandLow;
-        if (width <= 1e-12)
+        if (width <= 0.0)
         {
             return ButterworthHighpass(normalizedFrequency, bandLow, effectiveOrder) *
                    ButterworthLowpass(normalizedFrequency, bandHigh, effectiveOrder);
@@ -429,12 +434,17 @@ internal static class FrequencyFilterCore
 
         var d0Sq = bandLow * bandHigh;
         var num = Math.Abs((normalizedFrequency * normalizedFrequency) - d0Sq);
-        if (num <= 1e-15)
+        if (num == 0.0)
         {
             return 1.0;
         }
 
         var ratio = num / (normalizedFrequency * width);
+        if (!double.IsFinite(ratio))
+        {
+            return 0.0;
+        }
+
         var power = Math.Pow(ratio, 2.0 * effectiveOrder);
         return double.IsPositiveInfinity(power) ? 0.0 : 1.0 / (1.0 + power);
     }
