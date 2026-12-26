@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 07:24:19 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -3108,6 +3108,7 @@
 ### OperatorType.ScriptOperator / 脚本算子
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T07:24:19.9471753+08:00` | `40E90848B6BB` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `718B92C736C3` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T20:36:30.7246518+08:00` | `B48437F8873D` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T09:45:31.4131337+00:00` | `2062292BFBF7` | `operator-runtime-metadata-v2` |

@@ -301,6 +301,64 @@ public class ScriptOperatorTests
         validation.Errors.Should().ContainSingle().Which.Should().StartWith(ScriptOperator.InvalidExpressionCode + ":");
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ShortCircuitLogicalOperatorsAndOutput1ContextWriteback_ShouldSucceed()
+    {
+        var sut = CreateSut();
+
+        var opAnd = CreateOperator(new Dictionary<string, object>
+        {
+            ["ScriptLanguage"] = "CSharpExpression",
+            ["Code"] = "Output1 = (Input1 != 0) && ((10 / Input1) > 1)",
+            ["Timeout"] = 1000
+        });
+        var resAnd = await sut.ExecuteAsync(opAnd, new Dictionary<string, object> { ["Input1"] = 0.0 });
+        resAnd.IsSuccess.Should().BeTrue(resAnd.ErrorMessage);
+        resAnd.OutputData!["Output1"].Should().Be(false);
+
+        var opOr = CreateOperator(new Dictionary<string, object>
+        {
+            ["ScriptLanguage"] = "CSharpExpression",
+            ["Code"] = "Output1 = (Input1 == 0) || ((10 / Input1) > 1)",
+            ["Timeout"] = 1000
+        });
+        var resOr = await sut.ExecuteAsync(opOr, new Dictionary<string, object> { ["Input1"] = 0.0 });
+        resOr.IsSuccess.Should().BeTrue(resOr.ErrorMessage);
+        resOr.OutputData!["Output1"].Should().Be(true);
+
+        var opChain = CreateOperator(new Dictionary<string, object>
+        {
+            ["ScriptLanguage"] = "CSharpExpression",
+            ["Code"] = "Output1 = Input1 * 2; Output2 = Output1 + 5",
+            ["Timeout"] = 1000
+        });
+        var resChain = await sut.ExecuteAsync(opChain, new Dictionary<string, object> { ["Input1"] = 7.0 });
+        resChain.IsSuccess.Should().BeTrue(resChain.ErrorMessage);
+        resChain.OutputData!["Output1"].Should().Be(14.0);
+        resChain.OutputData!["Output2"].Should().Be(19.0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PassthroughImageWrapper_ShouldPreserveReferenceCount()
+    {
+        var sut = CreateSut();
+        using var wrapper = new ImageWrapper(new OpenCvSharp.Mat(8, 8, OpenCvSharp.MatType.CV_8UC1, OpenCvSharp.Scalar.All(42)));
+        wrapper.AddRef(); // ExecuteWithLifecycleAsync will release one input reference
+
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["ScriptLanguage"] = "CSharpExpression",
+            ["Code"] = "Output1 = Input1; Output2 = Input1",
+            ["Timeout"] = 1000
+        });
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["Input1"] = wrapper });
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var outImg = result.OutputData!["Output1"].Should().BeOfType<ImageWrapper>().Subject;
+        outImg.MatReadOnly.Empty().Should().BeFalse();
+        outImg.Release(); // release output ownership
+        wrapper.RefCount.Should().Be(1);
+    }
+
     private static ScriptOperator CreateSut()
     {
         return new ScriptOperator(Substitute.For<ILogger<ScriptOperator>>());
