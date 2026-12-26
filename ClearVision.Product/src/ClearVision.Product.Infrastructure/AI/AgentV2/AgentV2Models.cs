@@ -85,7 +85,8 @@ public sealed record AgentV2NodeRunSummary(
     bool IsSuccess,
     long ExecutionTimeMs,
     string? ErrorMessage,
-    Dictionary<string, object?> Outputs);
+    Dictionary<string, object?> Outputs,
+    [property: JsonIgnore] IReadOnlyDictionary<string, string>? FullTextDigests = null);
 
 /// <summary>
 /// 供前端或演示程序实时订阅的轻量进度事件。
@@ -830,6 +831,39 @@ public sealed record AgentV2FlowRollbackSnapshot(
     int RunHistoryCount);
 
 /// <summary>
+/// 最终判定绑定配置输入（用于 SetFlowDraft / EditFlowTopology 显式绑定 OK/NG 判定来源）。
+/// </summary>
+public sealed class DraftFinalDecisionInput
+{
+    [JsonPropertyName("clear")]
+    public bool Clear { get; set; }
+
+    [JsonPropertyName("sourceNode")]
+    public string? SourceNode { get; set; }
+
+    [JsonPropertyName("sourcePort")]
+    public string? SourcePort { get; set; }
+
+    [JsonPropertyName("trueMeansOk")]
+    public bool? TrueMeansOk { get; set; }
+
+    [JsonPropertyName("okValue")]
+    public string? OkValue { get; set; }
+
+    [JsonPropertyName("ngValue")]
+    public string? NgValue { get; set; }
+
+    [JsonPropertyName("comparator")]
+    public string? Comparator { get; set; }
+
+    [JsonPropertyName("threshold")]
+    public double? Threshold { get; set; }
+
+    [JsonPropertyName("missingDecisionPolicy")]
+    public string? MissingDecisionPolicy { get; set; }
+}
+
+/// <summary>
 /// 原子化增量拓扑编辑请求（支持 camelCase JSON 反序列化）。
 /// </summary>
 public sealed class FlowTopologyEditInput
@@ -848,6 +882,9 @@ public sealed class FlowTopologyEditInput
 
     [JsonPropertyName("updateParameters")]
     public Dictionary<string, Dictionary<string, JsonElement>>? UpdateParameters { get; set; }
+
+    [JsonPropertyName("finalDecision")]
+    public DraftFinalDecisionInput? FinalDecision { get; set; }
 }
 
 /// <summary>

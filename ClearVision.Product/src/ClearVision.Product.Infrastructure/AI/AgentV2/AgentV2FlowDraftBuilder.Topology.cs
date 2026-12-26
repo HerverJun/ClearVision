@@ -41,14 +41,15 @@ public sealed partial class AgentV2FlowDraftBuilder
              (edit.RemoveNodes is { Count: > 0 }) ||
              (edit.AddConnections is { Count: > 0 }) ||
              (edit.RemoveConnections is { Count: > 0 }) ||
-             (edit.UpdateParameters is { Count: > 0 }));
+             (edit.UpdateParameters is { Count: > 0 }) ||
+             edit.FinalDecision != null);
 
         if (!hasOperations)
         {
             return new FlowTopologyEditResult(
                 false,
                 null,
-                ["增量拓扑编辑请求为空，请至少提供 addNodes、removeNodes、addConnections、removeConnections 或 updateParameters 之一。"],
+                ["增量拓扑编辑请求为空，请至少提供 addNodes、removeNodes、addConnections、removeConnections、updateParameters 或 finalDecision 之一。"],
                 warnings,
                 [],
                 [],
@@ -307,12 +308,21 @@ public sealed partial class AgentV2FlowDraftBuilder
             return new FlowTopologyEditResult(false, null, errors, warnings, [], [], []);
         }
 
-        // 7. 静态 Lint 门禁（STRUCT_* 与具备 NetworkWrite 副作用的 SAFETY_001）
+        // 6.5 显式或自动更新最终判定绑定（FinalDecisionBinding）
+        ApplyOrAutoBindDecisionConfiguration(workingFlow, workingAliasToId, workingIdToAlias, edit.FinalDecision, errors, warnings);
+        if (errors.Count > 0)
+        {
+            return new FlowTopologyEditResult(false, null, errors, warnings, [], [], []);
+        }
+
+        // 7. 静态 Lint 门禁（STRUCT_* 与具备 NetworkWrite 副作用的 SAFETY_001）与鲁棒性软提示
         RunFlowLint(workingFlow, workingIdToAlias, errors, warnings, blockOnStructuralErrors: true);
         if (errors.Count > 0)
         {
             return new FlowTopologyEditResult(false, null, errors, warnings, [], [], []);
         }
+
+        AppendRobustnessWarnings(workingFlow, workingIdToAlias, warnings);
 
         // 8. 保真布局：绝不改动原有节点坐标，仅给本次 AddNodes 的新节点分配合理坐标
         PositionAddedNodes(workingFlow, addedOperators);

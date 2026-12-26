@@ -992,7 +992,7 @@ public sealed class AgentV2SessionManager
     private static string BuildFinalSummaryPrompt(AgentV2SessionState state, string userMessageText, bool includeUserPromptContext)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("[系统收口指令：本轮工具调用已结束，禁止再调用或宣布后续工具操作。请基于下方当前实际生效的流程与最近一次真实试跑结果，立即向用户输出完整、诚实的最终三段式总结（【实测结果】【最终流程与生效参数】【验证状态与说明】）：]");
+        sb.AppendLine("[系统收口指令：本轮工具调用已结束，禁止再调用或宣布后续工具操作。请基于下方当前实际生效的流程与最近一次真实试跑结果，立即向用户输出完整、诚实的最终四段式总结（【实测结果】【最终流程与生效参数】【鲁棒性压测与边界假设】【验证状态与说明】）：]");
         if (includeUserPromptContext && !string.IsNullOrWhiteSpace(userMessageText))
         {
             sb.AppendLine($"- 用户本轮目标：{userMessageText.Trim()}");
@@ -1003,6 +1003,11 @@ public sealed class AgentV2SessionManager
             var nodeDesc = string.Join(" -> ", state.CurrentFlow.GetExecutionOrder()
                 .Select(op => $"{op.Name}({state.GetNodeAlias(op.Id)}:{op.Type})"));
             sb.AppendLine($"- 当前生效流程（v{state.DraftBuildRevision}）：{nodeDesc}");
+            if (state.CurrentFlow.DecisionConfiguration?.FinalDecisionBinding is { } finalBinding &&
+                finalBinding.SourceOperatorId != Guid.Empty)
+            {
+                sb.AppendLine($"- 最终判定绑定：{state.GetNodeAlias(finalBinding.SourceOperatorId)}.{finalBinding.SourceOutputName} ({finalBinding.Rule})");
+            }
 
             var effectiveParams = AgentV2FlowDraftBuilder.BuildEffectiveNonDefaultParameters(state.CurrentFlow, state);
             if (effectiveParams.Count > 0)

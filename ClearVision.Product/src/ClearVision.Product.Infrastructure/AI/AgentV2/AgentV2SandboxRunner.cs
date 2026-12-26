@@ -1,10 +1,13 @@
 using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Operators;
@@ -96,6 +99,8 @@ public sealed class AgentV2SandboxRunner
     private readonly AgentV2CommunicationDryRunner _dryRunner;
     private readonly Dictionary<OperatorType, IOperatorExecutor> _executorsByType;
 
+    internal IFlowExecutionService ExecutionService => _executionService;
+
     public AgentV2SandboxRunner(
         IFlowExecutionService executionService,
         IExecutionResourceProfileResolver? profileResolver = null,
@@ -148,7 +153,8 @@ public sealed class AgentV2SandboxRunner
         bool enqueueVisualObservation = true,
         CancellationToken cancellationToken = default,
         IReadOnlyDictionary<string, JsonElement>? mockIoInputs = null,
-        bool liveTestVirtualDevices = false)
+        bool liveTestVirtualDevices = false,
+        bool recordInSessionHistory = true)
     {
         var runIndex = sessionState.NextRunIndex();
         var activeBindings = nodeImageBindings ?? [];
@@ -221,6 +227,8 @@ public sealed class AgentV2SandboxRunner
             .ToDictionary(g => g.Key, g => g.ToList());
 
         // 2. 深拷贝流程并净化副作用（不污染原草稿；被接管的通讯/触发节点交由阶段 A/C 执行，不再计入 skippedSideEffectNodes）
+        //    注意：FlowExecutionService 对 SandboxDraft 已开启独立 AsyncLocal VariableContextScope，
+        //    因此 Run 作用域的 VariableWrite/VariableIncrement 与 CycleCounter 可在内存态安全执行，仅屏蔽 Project 作用域全局变量写入。
         var clonedFlow = ExecutionFlowIdentity.CloneFlow(flow);
         var skippedSideEffectNodes = new List<string>();
         const ExecutionSideEffect SandboxBlockedCapabilities =
@@ -229,8 +237,7 @@ public sealed class AgentV2SandboxRunner
             ExecutionSideEffect.NetworkWrite |
             ExecutionSideEffect.DeviceRead |
             ExecutionSideEffect.DeviceWrite |
-            ExecutionSideEffect.FileRead |
-            ExecutionSideEffect.StateWrite;
+            ExecutionSideEffect.FileRead;
 
         foreach (var op in clonedFlow.Operators)
         {
@@ -275,12 +282,26 @@ public sealed class AgentV2SandboxRunner
                     continue;
                 }
 
-                List<(Operator SubOp, ExecutionSideEffect Blocked)> nestedBlocked;
+                List<string> nestedBlocked;
                 try
                 {
                     nestedBlocked = NestedExecutionFlowCatalog.EnumerateEnabledOperators(subGraph)
-                        .Select(subOp => (SubOp: subOp, Blocked: ExecutionSideEffectCatalog.GetCapabilities(subOp) & SandboxBlockedCapabilities))
-                        .Where(item => item.Blocked != ExecutionSideEffect.None)
+                        .Select(subOp =>
+                        {
+                            var b = ExecutionSideEffectCatalog.GetCapabilities(subOp) & SandboxBlockedCapabilities;
+                            if (b != ExecutionSideEffect.None)
+                            {
+                                return $"{subOp.Type}:{b}";
+                            }
+                            if (IsBlockedProjectScopeStateWrite(subOp))
+                            {
+                                return $"{subOp.Type}:ProjectScopeStateWrite";
+                            }
+                            return null;
+                        })
+                        .Where(item => item != null)
+                        .Cast<string>()
+                        .Distinct()
                         .ToList();
                 }
                 catch (InvalidOperationException)
@@ -292,9 +313,16 @@ public sealed class AgentV2SandboxRunner
                 if (nestedBlocked.Count > 0)
                 {
                     op.Disable();
-                    var detail = string.Join(",", nestedBlocked.Select(item => $"{item.SubOp.Type}:{item.Blocked}").Distinct());
+                    var detail = string.Join(",", nestedBlocked);
                     skippedSideEffectNodes.Add($"{sessionState.GetNodeAlias(op.Id)}(ForEach->[{detail}])");
                 }
+                continue;
+            }
+
+            if (IsBlockedProjectScopeStateWrite(op))
+            {
+                op.Disable();
+                skippedSideEffectNodes.Add($"{sessionState.GetNodeAlias(op.Id)}({op.Type}:ProjectScopeStateWrite)");
                 continue;
             }
 
@@ -401,6 +429,12 @@ public sealed class AgentV2SandboxRunner
         var remainingCommIds = new HashSet<Guid>(
             managedCommOriginalOps.Keys.Where(activeScopeIds.Contains));
 
+        // 整轮沙盒执行（含被托管通讯节点拆分的多波次）复用同一个隔离 DebugSessionId，
+        // 使 Run 作用域变量与 CycleCount 跨波次自然延续，并在整个 RunAsync 结束的 finally 中统一清理。
+        var sandboxDebugSessionId = Guid.NewGuid();
+        var executedAnyMainWave = false;
+        try
+        {
         while (remainingCommIds.Count > 0 || remainingNormalIds.Count > 0)
         {
             // 4a. 执行当前全部依赖已就绪的被接管通讯/触发节点（含静态 SendAndReceive / 读触发 / 依赖前序普通节点的通讯）
@@ -502,7 +536,10 @@ public sealed class AgentV2SandboxRunner
                                 [],
                                 recordedNodeSampleIds.Count > 0 ? recordedNodeSampleIds : null,
                                 communicationSimulations);
-                            sessionState.RecordRun(failedRecord);
+                            if (recordInSessionHistory)
+                            {
+                                sessionState.RecordRun(failedRecord);
+                            }
                             return failedRecord;
                         }
 
@@ -617,7 +654,7 @@ public sealed class AgentV2SandboxRunner
                 : null;
             var debugOptions = new DebugOptions
             {
-                DebugSessionId = Guid.NewGuid(),
+                DebugSessionId = sandboxDebugSessionId,
                 EnableIntermediateCache = false,
                 BreakAtOperatorId = waveStopAtId,
                 ImageFormat = ".png",
@@ -625,26 +662,33 @@ public sealed class AgentV2SandboxRunner
             };
 
             var snapshot = new ExecutionSnapshot(
-                projectId: waveFlow.Id != Guid.Empty ? waveFlow.Id : debugOptions.DebugSessionId,
+                projectId: waveFlow.Id != Guid.Empty ? waveFlow.Id : sandboxDebugSessionId,
                 flow: waveFlow,
                 persistenceRevision: 0,
                 source: ExecutionSnapshotSource.SandboxDraft,
                 runMode: ExecutionRunMode.Debug,
-                sessionId: debugOptions.DebugSessionId);
+                sessionId: sandboxDebugSessionId);
 
-            FlowDebugExecutionResult waveDebugResult;
-            try
-            {
-                waveDebugResult = await _executionService.ExecuteDebugWithSnapshotAsync(
-                    snapshot,
-                    debugOptions,
-                    inputData,
-                    cancellationToken: cancellationToken);
-            }
-            finally
-            {
-                await _executionService.ClearDebugCacheAsync(debugOptions.DebugSessionId);
-            }
+            var hasStateWrite = NestedExecutionFlowCatalog.EnumerateEnabledOperators(waveFlow).Any(op =>
+                ExecutionSideEffectCatalog.GetCapabilities(op).HasFlag(ExecutionSideEffect.StateWrite));
+            using var isolatedPreviewSession = hasStateWrite
+                ? new ProjectVariableSession(new ProjectGlobalVariableSchema())
+                : null;
+            var previewVariableContext = isolatedPreviewSession != null
+                ? new ProjectVariableExecutionContext(
+                    isolatedPreviewSession,
+                    ProjectVariableBindingIndex.Build(new ProjectGlobalVariableSchema()),
+                    snapshot.RunId,
+                    isPreview: true)
+                : null;
+
+            executedAnyMainWave = true;
+            var waveDebugResult = await _executionService.ExecuteDebugWithSnapshotAsync(
+                snapshot,
+                debugOptions,
+                inputData,
+                projectVariables: previewVariableContext,
+                cancellationToken: cancellationToken);
 
             mainWaveIndex++;
             totalMainElapsedMs += waveDebugResult.ExecutionTimeMs;
@@ -720,6 +764,14 @@ public sealed class AgentV2SandboxRunner
                 remainingNormalIds.Clear();
             }
         }
+        }
+        finally
+        {
+            if (executedAnyMainWave)
+            {
+                await _executionService.ClearDebugCacheAsync(sandboxDebugSessionId);
+            }
+        }
 
         // 7. 收集每节点摘要（按拓扑/执行序整合全部波次与通讯仿真结果）与精确分类的三类图像
         var nodeSummaries = new List<AgentV2NodeRunSummary>();
@@ -752,8 +804,10 @@ public sealed class AgentV2SandboxRunner
                 continue;
             }
 
-            // 提取结构化非图像输出
-            var sanitizedOutputs = SanitizeOutputs(nodeDebug.OutputSnapshot ?? nodeDebug.OutputData);
+            // 提取结构化非图像输出（并保留超长文本的完整 SHA-256 摘要，避免压测漏检 300 字符之后的文本变化）
+            var rawOutDict = nodeDebug.OutputSnapshot ?? nodeDebug.OutputData;
+            var sanitizedOutputs = SanitizeOutputs(rawOutDict);
+            var fullTextDigests = ExtractFullTextDigests(rawOutDict);
             nodeSummaries.Add(new AgentV2NodeRunSummary(
                 alias,
                 nodeDebug.OperatorId,
@@ -762,7 +816,8 @@ public sealed class AgentV2SandboxRunner
                 nodeDebug.IsSuccess,
                 nodeDebug.ExecutionTimeMs,
                 nodeDebug.ErrorMessage,
-                sanitizedOutputs));
+                sanitizedOutputs,
+                fullTextDigests));
 
             // 提取所有显式图像输入端口（支持 Image、BaseImage、CompareImage、Image1/2、Template、Reference 等；排除首节点 ImageAcquisition 避免与输出重复）
             if (opType != OperatorType.ImageAcquisition && nodeDebug.InputSnapshot != null)
@@ -866,12 +921,29 @@ public sealed class AgentV2SandboxRunner
             recordedNodeSampleIds.Count > 0 ? recordedNodeSampleIds : null,
             communicationSimulations.Count > 0 ? communicationSimulations : null);
 
-        sessionState.RecordRun(record);
-        if (stopAtNodeId == null && record.IsSuccess)
+        if (recordInSessionHistory)
         {
-            sessionState.MarkSandboxRunVerified();
+            sessionState.RecordRun(record);
+            if (stopAtNodeId == null && record.IsSuccess)
+            {
+                sessionState.MarkSandboxRunVerified();
+            }
         }
         return record;
+    }
+
+    private static bool IsBlockedProjectScopeStateWrite(Operator op)
+    {
+        var resolved = OperatorTypeAliasResolver.Resolve(op.Type);
+        if (resolved is not (OperatorType.VariableWrite or OperatorType.VariableIncrement))
+        {
+            return false;
+        }
+
+        var rawScope = GetStringParam(op, "Scope", "Run").Trim();
+        var sep = rawScope.IndexOf('|', StringComparison.Ordinal);
+        var normalized = sep > 0 ? rawScope[..sep].Trim() : rawScope;
+        return string.Equals(normalized, "Project", StringComparison.OrdinalIgnoreCase);
     }
 
     private enum PostCommUpstreamStatus
@@ -1609,6 +1681,9 @@ public sealed class AgentV2SandboxRunner
         p?.SetValue(value);
     }
 
+    internal static bool TryExtractImageBytes(object? value, out byte[]? bytes)
+        => TryConvertToImageBytes(value, out bytes);
+
     private static bool TryConvertToImageBytes(object? value, out byte[]? bytes)
     {
         bytes = null;
@@ -1632,6 +1707,34 @@ public sealed class AgentV2SandboxRunner
             default:
                 return false;
         }
+    }
+
+    private static Dictionary<string, string>? ExtractFullTextDigests(Dictionary<string, object>? raw)
+    {
+        if (raw == null || raw.Count == 0)
+        {
+            return null;
+        }
+
+        Dictionary<string, string>? digests = null;
+        foreach (var (key, value) in raw)
+        {
+            string? fullText = value switch
+            {
+                string s => s,
+                JsonElement { ValueKind: JsonValueKind.String } je => je.GetString(),
+                _ => null
+            };
+            if (string.IsNullOrEmpty(fullText) || fullText.Length <= 300)
+            {
+                continue;
+            }
+
+            digests ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            digests[key] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fullText)));
+        }
+
+        return digests;
     }
 
     private static Dictionary<string, object?> SanitizeOutputs(Dictionary<string, object>? raw)
