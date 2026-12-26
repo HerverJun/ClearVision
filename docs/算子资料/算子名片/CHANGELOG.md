@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 07:48:01 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -775,6 +775,7 @@
 ### OperatorType.ConditionalBranch / 条件分支
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T07:48:01.0936092+08:00` | `0E7059C9E840` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `F4327365A28E` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-23T21:31:42.7935371+08:00` | `B0BF6328C50B` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `DA68D34B50CD` | `operator-runtime-metadata-v2` |
@@ -908,6 +909,7 @@
 ### OperatorType.CycleCounter / 循环计数器
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-27T07:48:01.0936092+08:00` | `A18BE9A0CE95` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-23T21:31:42.7935371+08:00` | `2B862AEFF82C` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `943950080617` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `A2754CE732F5` | `operator-runtime-metadata-v2` |
@@ -1254,6 +1256,7 @@
 ### OperatorType.ForEach / ForEach 循环
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.2` | `2026-12-27T07:48:01.0936092+08:00` | `CF33D392C15B` | `operator-runtime-metadata-v2` |
 | `1.0.2` | `2026-12-26T17:24:34.4431692+08:00` | `DD708B6BE7FE` | `operator-runtime-metadata-v2` |
 | `1.0.2` | `2026-12-26T12:56:35.1982015+08:00` | `62C4B4F8D393` | `operator-runtime-metadata-v2` |
 | `1.0.2` | `2026-12-23T21:31:42.7935371+08:00` | `6B3EECC3068B` | `operator-runtime-metadata-v2` |
@@ -3009,6 +3012,7 @@
 ### OperatorType.ResultJudgment / 结果判定
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T07:48:01.0936092+08:00` | `EFC9368FDA99` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-21T03:50:43.8946699+00:00` | `234C55F33097` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `F67C7A2D183C` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-03T20:18:34.8665094+08:00` | `AA6A6E2B1635` | `operator-runtime-metadata-v2` |
@@ -3600,6 +3604,7 @@
 ### OperatorType.TriggerModule / 触发模块
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.2` | `2026-12-27T07:48:01.0936092+08:00` | `B0AE6A55F9FE` | `operator-runtime-metadata-v2` |
 | `1.0.2` | `2026-12-26T17:24:34.4431692+08:00` | `F5F67BCC938C` | `operator-runtime-metadata-v2` |
 | `1.0.2` | `2026-12-23T21:31:42.7935371+08:00` | `BFA035D3A0F3` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `48D6E0D65672` | `operator-runtime-metadata-v2` |

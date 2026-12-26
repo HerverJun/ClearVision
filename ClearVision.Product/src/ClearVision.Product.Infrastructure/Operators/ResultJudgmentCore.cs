@@ -339,12 +339,13 @@ public static class ResultJudgmentCore
         object? actualValue,
         ResultJudgmentParameters parameters)
     {
+        actualValue = NormalizeInputValue(actualValue);
         if (actualValue == null)
         {
             return (false, "Actual value is missing.");
         }
 
-        if (IsNonFiniteFloatingPoint(actualValue))
+        if (IsNonFiniteFloatingPoint(actualValue) || IsNonFiniteNumericText(actualValue))
         {
             return (false, "Actual value must be finite.");
         }
@@ -483,6 +484,43 @@ public static class ResultJudgmentCore
 
     public static object? NormalizeInputValue(object? raw)
     {
+        if (raw is System.Text.Json.Nodes.JsonValue jsonValue)
+        {
+            if (jsonValue.TryGetValue<bool>(out var b))
+            {
+                return b;
+            }
+
+            if (jsonValue.TryGetValue<long>(out var l))
+            {
+                return l;
+            }
+
+            if (jsonValue.TryGetValue<ulong>(out var ul))
+            {
+                return ul;
+            }
+
+            if (jsonValue.TryGetValue<double>(out var d))
+            {
+                return d;
+            }
+
+            if (jsonValue.TryGetValue<string>(out var s))
+            {
+                return s;
+            }
+
+            if (jsonValue.TryGetValue<JsonElement>(out var innerElement))
+            {
+                raw = innerElement;
+            }
+            else
+            {
+                return jsonValue.ToJsonString();
+            }
+        }
+
         if (raw is not JsonElement element)
         {
             return raw;
@@ -495,7 +533,9 @@ public static class ResultJudgmentCore
             JsonValueKind.String => element.GetString(),
             JsonValueKind.Number => element.TryGetInt64(out var l)
                 ? l
-                : (element.TryGetDouble(out var d) ? d : element.GetRawText()),
+                : (element.TryGetUInt64(out var ul)
+                    ? ul
+                    : (element.TryGetDouble(out var d) ? d : element.GetRawText())),
             JsonValueKind.Null => null,
             JsonValueKind.Undefined => null,
             _ => element.GetRawText()

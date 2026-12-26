@@ -75,27 +75,33 @@ public class ConditionalBranchOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure(normalizeError));
         }
 
-        if (inputs == null || !inputs.TryGetValue(ConditionalBranchCore.ValuePortName, out var value) || value == null)
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("未提供判断值"));
-        }
-
         if (!ConditionalBranchCore.TryValidateAndParseParameters(@operator, out var config, out var validationError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
         }
 
-        // 获取参数
+        // 获取参数（与 ConditionalBranchCore 保持一致的大小写不敏感匹配）
         var condition = config.Condition;
-        var compareValueStr = GetStringParam(@operator, "CompareValue", "0");
+        var normalizedCondition = ConditionalBranchCore.NormalizeCondition(condition);
+        if (inputs == null || !inputs.TryGetValue(ConditionalBranchCore.ValuePortName, out var value))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure("未提供判断值"));
+        }
+
+        if (value == null && normalizedCondition is not ("isempty" or "isnotempty"))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure("未提供判断值"));
+        }
+
+        var compareValueStr = GetCaseInsensitiveStringParam(@operator, "CompareValue", "0");
         var compareListDelimiter = config.CompareListDelimiter;
         var compareListDelimiters = config.CompareListDelimiters;
-        var fieldName = GetStringParam(@operator, "FieldName", "");
-        var compareFieldName = GetStringParam(@operator, "CompareFieldName", "");
-        var failOnMissingField = GetBoolParam(@operator, "FailOnMissingField", false);
-        var failOnEvaluationError = GetBoolParam(@operator, "FailOnEvaluationError", false);
+        var fieldName = GetCaseInsensitiveStringParam(@operator, "FieldName", "");
+        var compareFieldName = GetCaseInsensitiveStringParam(@operator, "CompareFieldName", "");
+        var failOnMissingField = GetCaseInsensitiveBoolParam(@operator, "FailOnMissingField", false);
+        var failOnEvaluationError = GetCaseInsensitiveBoolParam(@operator, "FailOnEvaluationError", false);
         var numericTolerance = config.NumericTolerance;
-        var ignoreCase = GetBoolParam(@operator, "IgnoreCase", false);
+        var ignoreCase = GetCaseInsensitiveBoolParam(@operator, "IgnoreCase", false);
         var rangeMin = config.RangeMin;
         var rangeMax = config.RangeMax;
 
@@ -197,19 +203,19 @@ public class ConditionalBranchOperator : OperatorBase
         // False端口：条件不成立时的输出
         if (result)
         {
-            outputData["True"] = PreserveOutputValue(value);
+            outputData["True"] = PreserveOutputValue(value)!;
             outputData["False"] = null!;
         }
         else
         {
             outputData["True"] = null!;
-            outputData["False"] = PreserveOutputValue(value);
+            outputData["False"] = PreserveOutputValue(value)!;
         }
 
         return Task.FromResult(OperatorExecutionOutput.Success(outputData));
     }
 
-    private static object PreserveOutputValue(object value)
+    private static object? PreserveOutputValue(object? value)
     {
         if (value is ImageWrapper wrapper)
             return wrapper.AddRef();
@@ -545,9 +551,12 @@ public class ConditionalBranchOperator : OperatorBase
             return true;
         }
 
-        var property = source.GetType().GetProperty(
-            memberName,
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
+        var property = source.GetType()
+            .GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(p =>
+                p.GetIndexParameters().Length == 0 &&
+                p.CanRead &&
+                string.Equals(p.Name, memberName, StringComparison.OrdinalIgnoreCase));
         if (property == null)
         {
             return false;
@@ -555,6 +564,37 @@ public class ConditionalBranchOperator : OperatorBase
 
         value = property.GetValue(source);
         return true;
+    }
+
+    private static string GetCaseInsensitiveStringParam(Operator @operator, string name, string defaultValue)
+    {
+        var param = @operator.Parameters.FirstOrDefault(
+            p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (param?.Value is null)
+        {
+            return defaultValue;
+        }
+
+        var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(param.Value);
+        return unwrapped?.ToString() ?? defaultValue;
+    }
+
+    private static bool GetCaseInsensitiveBoolParam(Operator @operator, string name, bool defaultValue)
+    {
+        var param = @operator.Parameters.FirstOrDefault(
+            p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (param?.Value is null)
+        {
+            return defaultValue;
+        }
+
+        var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(param.Value);
+        if (unwrapped is bool b)
+        {
+            return b;
+        }
+
+        return bool.TryParse(unwrapped?.ToString()?.Trim(), out var parsed) ? parsed : defaultValue;
     }
 
     private static bool TryGetIndexedValue(object source, int index, out object? value)

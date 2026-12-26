@@ -926,4 +926,31 @@ public class ConditionalBranchOperatorTests
             .ToArray();
         deps.Should().Contain(d => d.DependencyType == typeof(ConditionalBranchCore));
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNullValueIsEmptyIndexerFieldAndDuplicateParams_ShouldHandleSafely()
+    {
+        // 1. IsEmpty with explicit null Value routes to True
+        var opEmpty = new Operator("branch-empty", OperatorType.ConditionalBranch, 0, 0);
+        opEmpty.AddParameter(TestHelpers.CreateParameter("Condition", "IsEmpty", "string"));
+        var emptyRes = await _operator.ExecuteAsync(opEmpty, new Dictionary<string, object> { ["Value"] = null! });
+        emptyRes.IsSuccess.Should().BeTrue(emptyRes.ErrorMessage);
+        emptyRes.OutputData!["Result"].Should().Be(true);
+
+        // 2. Reflection lookup on indexed property "Item" must not throw TargetParameterCountException
+        var opIdx = new Operator("branch-idx", OperatorType.ConditionalBranch, 0, 0);
+        opIdx.AddParameter(TestHelpers.CreateParameter("Condition", "IsEmpty", "string"));
+        opIdx.AddParameter(TestHelpers.CreateParameter("FieldName", "Item", "string"));
+        opIdx.AddParameter(TestHelpers.CreateParameter("FailOnMissingField", true, "bool"));
+        var idxRes = await _operator.ExecuteAsync(opIdx, new Dictionary<string, object> { ["Value"] = new List<string> { "a" } });
+        idxRes.IsSuccess.Should().BeFalse();
+        idxRes.ErrorMessage.Should().Contain("was not found");
+
+        // 3. Duplicate case-insensitive parameters must fail closed
+        var opDup = new Operator("branch-dup", OperatorType.ConditionalBranch, 0, 0);
+        opDup.AddParameter(TestHelpers.CreateParameter("Condition", "Equal", "string"));
+        opDup.AddParameter(TestHelpers.CreateParameter("condition", "NotEqual", "string"));
+        _operator.ValidateParameters(opDup).IsValid.Should().BeFalse();
+        (await _operator.ExecuteAsync(opDup, new Dictionary<string, object> { ["Value"] = 1 })).IsSuccess.Should().BeFalse();
+    }
 }

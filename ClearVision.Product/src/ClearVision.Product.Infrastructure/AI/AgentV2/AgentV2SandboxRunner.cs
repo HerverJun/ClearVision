@@ -73,7 +73,10 @@ public sealed class AgentV2SandboxRunner
     [
         OperatorType.ImageAcquisition,
         OperatorType.FrameChangeTrigger,
-        OperatorType.ColorMeasurement
+        OperatorType.ColorMeasurement,
+        OperatorType.ConditionalBranch,
+        OperatorType.Delay,
+        OperatorType.TryCatch
     ];
 
     private static readonly HashSet<string> KnownOverlayKeys = new(StringComparer.OrdinalIgnoreCase)

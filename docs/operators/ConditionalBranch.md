@@ -39,8 +39,8 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `TryResolveFieldPath 点号/下标寻址 + EvaluateCondition 19 类谓词求值 + True/False 互斥输出`
-- `OperatorBase.Get*Param(...)`
 - `JsonDocument.Parse`
+- `OperatorScalarInputHelper.UnwrapJsonScalar`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -89,7 +89,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F4327365A28E885B202104ABC86654097B836B0274E04E5D2CAEB4F034CF498B`
+- 组合指纹 (Generation Fingerprint)：`0E7059C9E840A5D34CEC4D92F6EDFC1985DE47B36F02871DBCE46B8FA8AA3572`
 - `type:ClearVision.Product.Infrastructure.Operators.ConditionalBranchCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -111,7 +111,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 9 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：依据上游 OK/NG 结果、尺寸范围、类别白名单或通信状态码将工作流路由至合格或异常处理分支。
@@ -129,4 +129,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
