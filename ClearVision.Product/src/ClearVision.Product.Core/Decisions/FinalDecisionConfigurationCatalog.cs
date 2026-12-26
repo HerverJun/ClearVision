@@ -141,6 +141,12 @@ public static class FinalDecisionConfigurationCatalog
         AddBoolean(contracts, OperatorType.AnomalyDetection, false, "IsAnomaly");
         Add(contracts, OperatorType.AnomalyDetection, PortDataType.Float, "AnomalyScore");
         Add(contracts, OperatorType.AnomalyDetection, PortDataType.Integer, "PatchCount");
+        AddBoolean(contracts, OperatorType.VariationModel, false, "IsAnomaly");
+        Add(contracts, OperatorType.VariationModel, PortDataType.Float, "AnomalyScore");
+        Add(contracts, OperatorType.VariationModel, PortDataType.Integer, "DefectCount");
+        AddBoolean(contracts, OperatorType.ColorAnomaly, false, "IsAnomaly");
+        Add(contracts, OperatorType.ColorAnomaly, PortDataType.Float, "AnomalyScore", "AbnormalAreaRatio");
+        Add(contracts, OperatorType.ColorAnomaly, PortDataType.Integer, "DefectCount");
         AddBoolean(contracts, OperatorType.GeometricTolerance, true, "Accepted");
         Add(contracts, OperatorType.GeometricTolerance, PortDataType.Float, "Tolerance", "ZoneDeviation", "AngularDeviationDeg", "LinearBand");
         AddBoolean(contracts, OperatorType.SharpnessEvaluation, true, "IsSharp");

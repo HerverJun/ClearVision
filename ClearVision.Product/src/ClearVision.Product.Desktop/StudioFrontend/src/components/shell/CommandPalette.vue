@@ -14,6 +14,7 @@ import {
   CornerDownLeft,
   FolderKanban,
   History,
+  Layers,
   Maximize2,
   Moon,
   Play,
@@ -173,6 +174,15 @@ const baseEntries = computed<CommandEntry[]>(() => {
       keywords: 'stations monitor jiankong 监控',
       icon: Server,
       run: () => void router.push({ name: 'stations' }),
+    },
+    {
+      id: 'nav-unsupervised',
+      group: '页面导航',
+      label: '全局无监督模型库',
+      subtitle: '免标注 OK 样本建库（黄金模板 / PatchCore / 颜色分布）与一键上画布',
+      keywords: 'unsupervised model variation patchcore color 模型 无监督 建库 模板',
+      icon: Layers,
+      run: () => void router.push({ name: 'unsupervised' }),
     },
     {
       id: 'nav-ai',

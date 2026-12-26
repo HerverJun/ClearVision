@@ -1,20 +1,23 @@
 {
-  "generatedAt": "2026-12-25T15:18:24.7881571+08:00",
-  "generationFingerprint": "CEE17E2CE436A3634F124C8DA2BE567DE3488558E4E2F86D76948ABBA1A5E150",
-  "totalCount": 157,
+  "generatedAt": "2026-12-26T11:12:04.8943437+08:00",
+  "generationFingerprint": "2167E86417167A1675026E8354B733543E81CA36DC176D228D67C1DBBBCD0558",
+  "totalCount": 159,
   "population": {
-    "enumTotal": 162,
-    "formalTotal": 157,
-    "packagePublic": 156,
+    "enumTotal": 164,
+    "formalTotal": 159,
+    "packagePublic": 158,
     "packageInternal": 1,
     "legacyAlias": 3,
     "disabled": 2,
-    "fingerprint": "sha256:6ac15fb0b95e5821521ad82e76510da447f66327051b6044447cb91f9a1ef484"
+    "fingerprint": "sha256:e1f72cc7a4ee9ef2e85e5da69c3b15d62e65816f6acdedb5eb5376cec2808a51"
   },
   "populationDelta": {
     "baselinePath": "quality/evals/baselines/operator-exposure-approved-baseline.json",
     "baselineFingerprint": "sha256:6ac15fb0b95e5821521ad82e76510da447f66327051b6044447cb91f9a1ef484",
-    "added": [],
+    "added": [
+      "ColorAnomaly",
+      "VariationModel"
+    ],
     "removed": [],
     "reclassified": [],
     "evidenceDelta": [
@@ -298,12 +301,14 @@
       "categoryId": "DefectDetection",
       "displayName": "缺陷检测",
       "order": 6,
-      "count": 4,
+      "count": 6,
       "operators": [
+        "ColorAnomaly",
         "DetectionSequenceJudge",
         "DualModalVoting",
         "EdgePairDefect",
-        "SurfaceDefectDetection"
+        "SurfaceDefectDetection",
+        "VariationModel"
       ]
     },
     "测量": {
@@ -39474,6 +39479,256 @@
       "docPath": "算子资料/算子名片/TemplateMatching.md"
     },
     {
+      "id": "ColorAnomaly",
+      "type": 256,
+      "exposureClassification": "package-public",
+      "exposureReason": "Supported package-public operator.",
+      "displayName": "颜色分布异常检测",
+      "description": "基于正常品（OK）在 CIE Lab 空间建立 6 维颜色与纹理多元高斯正常包络，通过马氏距离检出色差、混料、污渍、泛黄与涂胶异常。",
+      "categoryId": "DefectDetection",
+      "categoryOrder": 6,
+      "category": "缺陷检测",
+      "lifecycle": "Stable",
+      "lifecycleNote": null,
+      "defaultHidden": false,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
+      "qualityState": {
+        "execution": "Implemented",
+        "algorithmQuality": "Unknown",
+        "productionReadiness": "Unknown",
+        "fieldValidation": "NotValidated",
+        "evidenceRefs": [],
+        "evidenceScope": "Operator",
+        "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
+        "modeEvidence": []
+      },
+      "version": "1.0.0",
+      "keywords": [
+        "color anomaly",
+        "lab",
+        "mahalanobis",
+        "均匀材质",
+        "无监督",
+        "涂胶",
+        "色差",
+        "颜色分布"
+      ],
+      "tags": [
+        "AlgorithmQuality:Unknown",
+        "Execution:Implemented",
+        "FieldValidation:NotValidated",
+        "ProductionReadiness:Unknown",
+        "color-anomaly",
+        "defect-detection",
+        "unsupervised",
+        "分类:DefectDetection",
+        "分类显示:缺陷检测",
+        "生命周期:Stable",
+        "算法类型:基于OpenCV"
+      ],
+      "algorithm": "CIE Lab 6 维色彩与局部纹理多元高斯马氏距离无监督异常检测",
+      "inputPorts": [
+        {
+          "name": "Image",
+          "displayName": "输入图像",
+          "dataType": "Image",
+          "isRequired": true,
+          "description": "待检测的 8 位 3 通道 BGR 彩色图像。"
+        }
+      ],
+      "outputPorts": [
+        {
+          "name": "Image",
+          "displayName": "结果图像",
+          "dataType": "Image",
+          "isRequired": false,
+          "description": "在输入图像上绘制异常色块外接框、得分与异常面积占比的可视化结果图像。"
+        },
+        {
+          "name": "AnomalyMap",
+          "displayName": "异常热力图",
+          "dataType": "Image",
+          "isRequired": false,
+          "description": "基于马氏距离归一化响应生成的 Turbo 伪彩色热力图像。"
+        },
+        {
+          "name": "AnomalyMask",
+          "displayName": "异常掩码",
+          "dataType": "Image",
+          "isRequired": false,
+          "description": "经最小面积过滤后的 8 位单通道异常区域二值掩码。"
+        },
+        {
+          "name": "AnomalyScore",
+          "displayName": "异常分数",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "图像级最高归一化颜色偏离分数（0.0~1.0）。"
+        },
+        {
+          "name": "AbnormalAreaRatio",
+          "displayName": "异常面积占比",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "有效异常区域像素占检测区域总像素的比例（0.0~1.0）。"
+        },
+        {
+          "name": "IsAnomaly",
+          "displayName": "是否异常",
+          "dataType": "Boolean",
+          "isRequired": false,
+          "description": "当有效异常得分达到 ScoreThreshold 且异常面积占比达到 MinAbnormalAreaRatio 时输出 true。"
+        },
+        {
+          "name": "DefectCount",
+          "displayName": "异常区域数",
+          "dataType": "Integer",
+          "isRequired": false,
+          "description": "通过最小面积过滤的异常色块连通域数量。"
+        },
+        {
+          "name": "Diagnostics",
+          "displayName": "诊断信息",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "包含模型来源、训练块数、生效阈值及面积占比的结构化诊断字典。"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "ModelPath",
+          "displayName": "颜色模型路径",
+          "dataType": "file",
+          "description": "通过无监督模型工作台生成的颜色正常分布模型文件（.cvcolor.json）。",
+          "defaultValue": "",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "ScoreThreshold",
+          "displayName": "异常判定阈值",
+          "dataType": "double",
+          "description": "判定局部像素块色偏异常的归一化得分阈值（0.01~1.0）。",
+          "defaultValue": "0.35",
+          "min": "0.01",
+          "max": "1",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "MinAbnormalAreaRatio",
+          "displayName": "最小异常面积占比",
+          "dataType": "double",
+          "description": "触发图像级 NG（IsAnomaly=true）所需的最低异常面积比例（默认 0.005 即 0.5%）。",
+          "defaultValue": "0.005",
+          "min": "0",
+          "max": "1",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "MinDefectArea",
+          "displayName": "最小缺陷面积",
+          "dataType": "int",
+          "description": "保留为有效异常色块的最小连通域像素面积（px²，默认 25）。",
+          "defaultValue": "25",
+          "min": "1",
+          "max": "10000000",
+          "isRequired": true,
+          "options": null
+        }
+      ],
+      "parameterConditions": [
+        {
+          "parameter": "ModelPath",
+          "requiredPolicy": "required",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": "model_resource",
+          "reasonCode": "COLOR_ANOMALY_MODEL_PATH_REQUIRED",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        }
+      ],
+      "outputConditions": [],
+      "imageInputContracts": [
+        {
+          "inputPort": "Image",
+          "contractVersion": "2.1",
+          "allowedVariantCount": 1,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 0,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 3,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
+          "exactVariantGroups": [
+            {
+              "mode": "Default",
+              "condition": "ColorAnomaly requires an 8-bit 3-channel BGR image.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_8UC2",
+                "CV_8UC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E1_UNIT_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupervised Lab color distribution anomaly detection requires 8-bit 3-channel BGR images.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC3"
+              ],
+              "conversionPolicy": "BGR input is converted into CIE Lab color space for patch Mahalanobis distance evaluation.",
+              "outputDepthPolicy": "Outputs 8-bit anomaly mask, Turbo heatmap, and annotated BGR visualization.",
+              "dynamicRangePolicy": "Legacy 0..255 BGR color domain.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E1_UNIT_TESTS"
+            }
+          ]
+        }
+      ],
+      "resourceRequirements": [
+        {
+          "parameter": "ModelPath",
+          "resourceKind": "model_resource",
+          "reasonCode": "COLOR_ANOMALY_MODEL_PATH_REQUIRED",
+          "atLeastOneGroup": null,
+          "requiredWhen": null,
+          "satisfiedByInputPorts": []
+        }
+      ],
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.AI.Unsupervised.ColorAnomalyCore",
+        "type:ClearVision.Product.Infrastructure.Operators.ColorAnomalyImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
+      ],
+      "generationFingerprint": "05DB8E4BAB1307DAFAC0235380FEBC3B2A74A3A90C88651C8F6EB49F7251AEEC",
+      "docPath": "算子资料/算子名片/ColorAnomaly.md"
+    },
+    {
       "id": "DetectionSequenceJudge",
       "type": 61,
       "exposureClassification": "package-public",
@@ -42348,6 +42603,299 @@
       ],
       "generationFingerprint": "EB7FD2F7F1D1359172335774E95C79EA8D6EEB395BF5F4AB69232BCE198D1477",
       "docPath": "算子资料/算子名片/SurfaceDefectDetection.md"
+    },
+    {
+      "id": "VariationModel",
+      "type": 255,
+      "exposureClassification": "package-public",
+      "exposureReason": "Supported package-public operator.",
+      "displayName": "统计黄金模板比对",
+      "description": "基于多张正常品（OK）图像统计均值与标准差容差包络（Variation Model），自动放宽边界抖动区并高速检出表面缺失、异物、丝印缺陷与错装。",
+      "categoryId": "DefectDetection",
+      "categoryOrder": 6,
+      "category": "缺陷检测",
+      "lifecycle": "Stable",
+      "lifecycleNote": null,
+      "defaultHidden": false,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
+      "qualityState": {
+        "execution": "Implemented",
+        "algorithmQuality": "Unknown",
+        "productionReadiness": "Unknown",
+        "fieldValidation": "NotValidated",
+        "evidenceRefs": [],
+        "evidenceScope": "Operator",
+        "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
+        "modeEvidence": []
+      },
+      "version": "1.0.0",
+      "keywords": [
+        "golden template",
+        "variation model",
+        "丝印",
+        "无监督",
+        "模板比对",
+        "统计黄金模板",
+        "缺陷检测"
+      ],
+      "tags": [
+        "AlgorithmQuality:Unknown",
+        "Execution:Implemented",
+        "FieldValidation:NotValidated",
+        "ProductionReadiness:Unknown",
+        "defect-detection",
+        "unsupervised",
+        "variation-model",
+        "分类:DefectDetection",
+        "分类显示:缺陷检测",
+        "生命周期:Stable",
+        "算法类型:基于OpenCV"
+      ],
+      "algorithm": "统计黄金模板（Variation Model）逐像素自适应容差比对",
+      "inputPorts": [
+        {
+          "name": "Image",
+          "displayName": "输入图像",
+          "dataType": "Image",
+          "isRequired": true,
+          "description": "待比对的 8 位灰度或 BGR 彩色检测图像。"
+        }
+      ],
+      "outputPorts": [
+        {
+          "name": "Image",
+          "displayName": "结果图像",
+          "dataType": "Image",
+          "isRequired": false,
+          "description": "在输入图像上叠加红色缺陷轮廓框、异常分与缺陷计数的可视化结果图像。"
+        },
+        {
+          "name": "DiffMap",
+          "displayName": "差异热力图",
+          "dataType": "Image",
+          "isRequired": false,
+          "description": "像素级超限偏差响应渲染的 Turbo 伪彩色热力图。"
+        },
+        {
+          "name": "DefectMask",
+          "displayName": "缺陷掩码",
+          "dataType": "Image",
+          "isRequired": false,
+          "description": "经形态学清理与最小面积过滤后的 8 位单通道二值缺陷掩码。"
+        },
+        {
+          "name": "AnomalyScore",
+          "displayName": "异常分数",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "图像级归一化异常得分（0.0~1.0），超过 ScoreThreshold 或存在有效缺陷时判定为异常。"
+        },
+        {
+          "name": "IsAnomaly",
+          "displayName": "是否异常",
+          "dataType": "Boolean",
+          "isRequired": false,
+          "description": "异常判定结果：检出有效缺陷连通域且得分达到阈值时返回 true。"
+        },
+        {
+          "name": "DefectCount",
+          "displayName": "缺陷数量",
+          "dataType": "Integer",
+          "isRequired": false,
+          "description": "通过最小面积过滤的有效缺陷连通域数量。"
+        },
+        {
+          "name": "DefectArea",
+          "displayName": "缺陷总面积",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "所有有效缺陷连通域的累计像素面积（px²）。"
+        },
+        {
+          "name": "Diagnostics",
+          "displayName": "诊断信息",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "包含模板尺寸、统计模式、平移配准偏移量与生效阈值的结构化诊断字典。"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "ModelPath",
+          "displayName": "模板模型路径",
+          "dataType": "file",
+          "description": "通过无监督模型工作台生成的统计黄金模板文件路径（.cvvar）。",
+          "defaultValue": "",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "AbsThreshold",
+          "displayName": "绝对灰度容差",
+          "dataType": "double",
+          "description": "像素允许偏离均值的保底绝对灰度差（1~255，默认 15.0）。",
+          "defaultValue": "15",
+          "min": "1",
+          "max": "255",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "VarThreshold",
+          "displayName": "标准差倍率",
+          "dataType": "double",
+          "description": "允许偏离标准差（或 MAD）的倍率系数（0.5~20.0，默认 3.0）；调大可进一步降低边界抖动误报。",
+          "defaultValue": "3",
+          "min": "0.5",
+          "max": "20",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "ScoreThreshold",
+          "displayName": "异常判定阈值",
+          "dataType": "double",
+          "description": "判定为异常（IsAnomaly=true）的归一化分数门限（0.01~1.0）。",
+          "defaultValue": "0.35",
+          "min": "0.01",
+          "max": "1",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "MinDefectArea",
+          "displayName": "最小缺陷面积",
+          "dataType": "int",
+          "description": "保留为有效缺陷的最小连通域像素面积（px²，默认 20）。",
+          "defaultValue": "20",
+          "min": "1",
+          "max": "10000000",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "MorphOpenSize",
+          "displayName": "形态学去噪核",
+          "dataType": "int",
+          "description": "二值掩膜开运算去孤立噪点的核边长（0 表示关闭，奇数生效，默认 3）。",
+          "defaultValue": "3",
+          "min": "0",
+          "max": "31",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "EnablePhaseAlignment",
+          "displayName": "启用平移微配准",
+          "dataType": "bool",
+          "description": "推理前是否使用相位相关自动补偿小幅平移偏移（建议开启以抵抗治具微抖动）。",
+          "defaultValue": "true",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "MaxAlignmentShift",
+          "displayName": "最大配准偏移(px)",
+          "dataType": "double",
+          "description": "相位相关配准允许补偿的最大平移像素数，超限时放弃偏移并记录诊断。",
+          "defaultValue": "24",
+          "min": "1",
+          "max": "200",
+          "isRequired": true,
+          "options": null
+        }
+      ],
+      "parameterConditions": [
+        {
+          "parameter": "ModelPath",
+          "requiredPolicy": "required",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": "model_resource",
+          "reasonCode": "VARIATION_MODEL_PATH_REQUIRED",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        }
+      ],
+      "outputConditions": [],
+      "imageInputContracts": [
+        {
+          "inputPort": "Image",
+          "contractVersion": "2.1",
+          "allowedVariantCount": 2,
+          "verifiedSupportVariantCount": 2,
+          "verifiedConversionVariantCount": 0,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 2,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
+          "exactVariantGroups": [
+            {
+              "mode": "Default",
+              "condition": "Statistical golden-template variation model supports 8-bit grayscale and BGR images.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_8UC3"
+              ],
+              "conversionPolicy": "Input image is converted to match the trained template channel layout (1-channel gray or 3-channel BGR).",
+              "outputDepthPolicy": "Outputs 8-bit defect mask, Turbo heatmap DiffMap, and annotated BGR visualization.",
+              "dynamicRangePolicy": "Legacy 0..255 8-bit intensity domain.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E1_UNIT_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "VariationModel requires an 8-bit grayscale or 3-channel BGR image.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_8UC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E1_UNIT_TESTS"
+            }
+          ]
+        }
+      ],
+      "resourceRequirements": [
+        {
+          "parameter": "ModelPath",
+          "resourceKind": "model_resource",
+          "reasonCode": "VARIATION_MODEL_PATH_REQUIRED",
+          "atLeastOneGroup": null,
+          "requiredWhen": null,
+          "satisfiedByInputPorts": []
+        }
+      ],
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.AI.Unsupervised.VariationModelCore",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.VariationModelImageContractProvider"
+      ],
+      "generationFingerprint": "2FA7CE194B4C9012557C3E8900D9682E52453F42F9A3CF1040111BACEED09A2C",
+      "docPath": "算子资料/算子名片/VariationModel.md"
     },
     {
       "id": "AngleMeasurement",
@@ -57153,7 +57701,7 @@
           }
         ]
       },
-      "version": "1.3.0",
+      "version": "1.4.0",
       "keywords": [
         "anomaly",
         "feature bank",
@@ -57328,7 +57876,7 @@
           "name": "FeatureExtractorId",
           "displayName": "特征提取器 ID",
           "dataType": "string",
-          "description": "图块特征提取器类型：lab_gradient_stats 使用免模型 Lab 色彩与梯度统计；onnx_embedding 使用外部 ONNX 深度特征模型。",
+          "description": "图块特征提取器类型：lab_gradient_stats 使用免模型 Lab 色彩与梯度统计；onnx_embedding 逐块提取 ONNX 深度向量；onnx_feature_map 整图一次前向输出多尺度空间特征图。",
           "defaultValue": "lab_gradient_stats",
           "min": null,
           "max": null,
@@ -57469,14 +58017,19 @@
           "parameter": "EmbeddingManifestPath",
           "requiredPolicy": "required",
           "requiredWhen": {
-            "all": [
+            "all": null,
+            "any": [
               {
                 "parameter": "FeatureExtractorId",
                 "comparison": "equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "equals",
+                "value": "onnx_feature_map"
               }
-            ],
-            "any": null
+            ]
           },
           "enabledWhen": null,
           "disabledWhen": {
@@ -57485,6 +58038,11 @@
                 "parameter": "FeatureExtractorId",
                 "comparison": "not-equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "not-equals",
+                "value": "onnx_feature_map"
               }
             ],
             "any": null
@@ -57502,6 +58060,11 @@
                 "parameter": "FeatureExtractorId",
                 "comparison": "not-equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "not-equals",
+                "value": "onnx_feature_map"
               }
             ],
             "any": null
@@ -57512,6 +58075,11 @@
                 "parameter": "FeatureExtractorId",
                 "comparison": "not-equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "not-equals",
+                "value": "onnx_feature_map"
               }
             ],
             "any": null
@@ -57527,14 +58095,20 @@
                 "parameter": "Mode",
                 "comparison": "equals",
                 "value": "train"
-              },
+              }
+            ],
+            "any": [
               {
                 "parameter": "FeatureExtractorId",
                 "comparison": "equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "equals",
+                "value": "onnx_feature_map"
               }
-            ],
-            "any": null
+            ]
           },
           "enabledWhen": null,
           "disabledWhen": {
@@ -57543,6 +58117,11 @@
                 "parameter": "FeatureExtractorId",
                 "comparison": "not-equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "not-equals",
+                "value": "onnx_feature_map"
               }
             ],
             "any": null
@@ -57560,6 +58139,11 @@
                 "parameter": "FeatureExtractorId",
                 "comparison": "not-equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "not-equals",
+                "value": "onnx_feature_map"
               }
             ],
             "any": null
@@ -57570,6 +58154,11 @@
                 "parameter": "FeatureExtractorId",
                 "comparison": "not-equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "not-equals",
+                "value": "onnx_feature_map"
               }
             ],
             "any": null
@@ -57585,14 +58174,20 @@
                 "parameter": "Mode",
                 "comparison": "equals",
                 "value": "train"
-              },
+              }
+            ],
+            "any": [
               {
                 "parameter": "FeatureExtractorId",
                 "comparison": "equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "equals",
+                "value": "onnx_feature_map"
               }
-            ],
-            "any": null
+            ]
           },
           "enabledWhen": null,
           "disabledWhen": {
@@ -57601,6 +58196,11 @@
                 "parameter": "FeatureExtractorId",
                 "comparison": "not-equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "not-equals",
+                "value": "onnx_feature_map"
               }
             ],
             "any": null
@@ -57618,6 +58218,11 @@
                 "parameter": "FeatureExtractorId",
                 "comparison": "not-equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "not-equals",
+                "value": "onnx_feature_map"
               }
             ],
             "any": null
@@ -57628,6 +58233,11 @@
                 "parameter": "FeatureExtractorId",
                 "comparison": "not-equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "not-equals",
+                "value": "onnx_feature_map"
               }
             ],
             "any": null
@@ -57819,14 +58429,19 @@
           "reasonCode": "ANOMALY_EMBEDDING_MANIFEST_REQUIRED",
           "atLeastOneGroup": null,
           "requiredWhen": {
-            "all": [
+            "all": null,
+            "any": [
               {
                 "parameter": "FeatureExtractorId",
                 "comparison": "equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "equals",
+                "value": "onnx_feature_map"
               }
-            ],
-            "any": null
+            ]
           },
           "satisfiedByInputPorts": []
         },
@@ -57841,14 +58456,20 @@
                 "parameter": "Mode",
                 "comparison": "equals",
                 "value": "train"
-              },
+              }
+            ],
+            "any": [
               {
                 "parameter": "FeatureExtractorId",
                 "comparison": "equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "equals",
+                "value": "onnx_feature_map"
               }
-            ],
-            "any": null
+            ]
           },
           "satisfiedByInputPorts": []
         },
@@ -57863,14 +58484,20 @@
                 "parameter": "Mode",
                 "comparison": "equals",
                 "value": "train"
-              },
+              }
+            ],
+            "any": [
               {
                 "parameter": "FeatureExtractorId",
                 "comparison": "equals",
                 "value": "onnx_embedding"
+              },
+              {
+                "parameter": "FeatureExtractorId",
+                "comparison": "equals",
+                "value": "onnx_feature_map"
               }
-            ],
-            "any": null
+            ]
           },
           "satisfiedByInputPorts": []
         },
@@ -57932,7 +58559,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "0129155C97C970F480A9C2849916306A07A24465527492B5E99D2569B93EFDBC",
+      "generationFingerprint": "C247C4C7612783A43731A59C64219E613E911A0D28D271A2A074BBAEB1F0AB01",
       "docPath": "算子资料/算子名片/AnomalyDetection.md"
     },
     {

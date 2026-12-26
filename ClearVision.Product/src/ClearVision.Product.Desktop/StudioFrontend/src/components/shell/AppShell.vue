@@ -19,6 +19,7 @@ import {
   Play,
   History,
   Server,
+  Layers,
   Bot,
   Settings,
   User,
@@ -75,6 +76,7 @@ const trailingNavItems = [
   { name: 'inspection', label: '检测', icon: Play, testId: 'nav-inspection' },
   { name: 'results', label: '追溯', icon: History, testId: 'nav-results' },
   { name: 'stations', label: '监控', icon: Server, testId: 'nav-stations' },
+  { name: 'unsupervised', label: '模型', icon: Layers, testId: 'nav-unsupervised' },
   { name: 'ai', label: 'AI', icon: Bot, testId: 'nav-ai' },
   { name: 'settings', label: '设置', icon: Settings, testId: 'nav-settings' },
 ] as const;
