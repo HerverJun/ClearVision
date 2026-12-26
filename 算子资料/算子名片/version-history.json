@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T11:12:04.8943437\u002B08:00",
+  "generatedAt": "2026-12-26T12:56:35.1982015\u002B08:00",
   "operators": [
     {
       "id": "AdaptiveThreshold",
@@ -5731,6 +5731,12 @@
           "sourceHash": "6B3EECC3068B37D88F1F849D3DBD56F8F9C34A76EE4DF6054B22B6C7721F2BB0",
           "fingerprintVersion": "operator-runtime-metadata-v2",
           "recordedAt": "2026-12-23T21:31:42.7935371\u002B08:00"
+        },
+        {
+          "version": "1.0.2",
+          "sourceHash": "62C4B4F8D3939E4E042278B2413E1A88A1BFD59D035D15A882BC27F1C2EBEFC2",
+          "fingerprintVersion": "operator-runtime-metadata-v2",
+          "recordedAt": "2026-12-26T12:56:35.1982015\u002B08:00"
         }
       ]
     },
@@ -9829,6 +9835,12 @@
           "sourceHash": "3292114B8DC30F442D05EDBD59B0394E781334D8BE40A4108AF33CAC285A474A",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-24T14:37:37.3729521\u002B08:00"
+        },
+        {
+          "version": "1.2.0",
+          "sourceHash": "1482BE6C54B6D5DCF89BDA03D05BDE6A13EF81CE89970B681D6BC681979A901F",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-26T12:56:35.1982015\u002B08:00"
         }
       ]
     },
@@ -12034,6 +12046,12 @@
           "sourceHash": "F8A3E94CD1DF93A43ADA60B26F096EF07C875490FC79CFE090D275E6B16ECF28",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-24T14:37:37.3729521\u002B08:00"
+        },
+        {
+          "version": "1.0.1",
+          "sourceHash": "7C5BE8E14866AEDBD8F8FB8EFD5B57A578DC6F2A317B0D9B54DF4D6BBD6B21B6",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-26T12:56:35.1982015\u002B08:00"
         }
       ]
     },
@@ -18556,6 +18574,12 @@
           "sourceHash": "0E83AA5D37C84F689D084514C32531B45D99257A32A2F8BA03655F04208B560D",
           "fingerprintVersion": "operator-runtime-metadata-v2",
           "recordedAt": "2026-12-23T21:31:42.7935371\u002B08:00"
+        },
+        {
+          "version": "1.1.0",
+          "sourceHash": "AC4DE5FA03E22E71BAE76B7C2F1D840A9ABB72C549D7E30101CD7D01870485C6",
+          "fingerprintVersion": "operator-runtime-metadata-v2",
+          "recordedAt": "2026-12-26T12:56:35.1982015\u002B08:00"
         }
       ]
     },

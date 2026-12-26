@@ -30,6 +30,26 @@ public static class ForEachCore
     public const int MinTimeoutMs = 1000;
     public const int MaxTimeoutMs = 300000;
 
+    /// <summary>
+    /// CancellationTokenSource.CancelAfter(TimeSpan) 在 .NET 8 中允许的最大正毫秒数（uint.MaxValue - 1，约 49.7 天）。
+    /// </summary>
+    public const long MaxCancellationDelayMs = uint.MaxValue - 1L;
+
+    /// <summary>
+    /// 计算 Parallel 模式批次总超时，避免 int * int 溢出成负数以及超过 CancelAfter 上限抛 ArgumentOutOfRangeException。
+    /// </summary>
+    public static TimeSpan ComputeParallelBatchTimeout(int timeoutMs, int itemCount)
+    {
+        if (timeoutMs <= 0 || itemCount <= 0)
+        {
+            return TimeSpan.FromMilliseconds(Math.Max(1, timeoutMs));
+        }
+
+        var totalMs = (long)timeoutMs * itemCount;
+        var clampedMs = Math.Min(totalMs, MaxCancellationDelayMs);
+        return TimeSpan.FromMilliseconds(clampedMs);
+    }
+
     public const bool DefaultFailFast = true;
     public const bool DefaultOrderResults = true;
 

@@ -455,4 +455,153 @@ public sealed class VariableOperatorsRemediationTests
         result.OutputData["ValueType"].Should().Be("Int");
         context.GetValue<long>("count").Should().Be(42L);
     }
+
+    [Theory]
+    [InlineData(long.MaxValue, 1L)]
+    [InlineData(long.MinValue, -1L)]
+    public async Task VariableIncrement_RunScope_WhenInt64Overflows_ShouldFailWithoutWrappingOrMutating(
+        long initialValue,
+        long delta)
+    {
+        var context = new VariableContext();
+        context.SetValue("counter", initialValue);
+
+        var sut = new VariableIncrementOperator(NullLogger<VariableIncrementOperator>.Instance, context);
+        var op = new Operator("inc-overflow", OperatorType.VariableIncrement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("VariableName", "counter", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Delta", delta, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("ResetCondition", "None", "enum"));
+
+        var result = await sut.ExecuteAsync(op);
+
+        result.IsSuccess.Should().BeFalse();
+        context.GetValue<long>("counter").Should().Be(initialValue);
+    }
+
+    [Fact]
+    public async Task VariableIncrement_RunScope_ConcurrentIncrements_ShouldBeAtomicWithoutLostUpdates()
+    {
+        var context = new VariableContext();
+        var sut = new VariableIncrementOperator(NullLogger<VariableIncrementOperator>.Instance, context);
+        var op = new Operator("inc-concurrent", OperatorType.VariableIncrement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("VariableName", "shared_counter", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Delta", 1L, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("ResetCondition", "None", "enum"));
+
+        const int workerCount = 16;
+        const int incrementsPerWorker = 100;
+        const int totalIncrements = workerCount * incrementsPerWorker;
+
+        var results = new System.Collections.Concurrent.ConcurrentBag<(long Prev, long Next)>();
+        var tasks = Enumerable.Range(0, workerCount)
+            .Select(_ => Task.Run(async () =>
+            {
+                for (var i = 0; i < incrementsPerWorker; i++)
+                {
+                    var output = await sut.ExecuteAsync(op);
+                    output.IsSuccess.Should().BeTrue(output.ErrorMessage);
+                    results.Add((
+                        Convert.ToInt64(output.OutputData!["PreviousValue"]),
+                        Convert.ToInt64(output.OutputData["NewValue"])));
+                }
+            }))
+            .ToArray();
+
+        await Task.WhenAll(tasks);
+
+        context.GetValue<long>("shared_counter").Should().Be(totalIncrements);
+        results.Should().HaveCount(totalIncrements);
+        results.Select(r => r.Prev).Distinct().Should().HaveCount(totalIncrements);
+        results.Select(r => r.Next).Distinct().Should().HaveCount(totalIncrements);
+        results.Should().OnlyContain(r => r.Next == r.Prev + 1L);
+    }
+
+    [Fact]
+    public async Task VariableIncrement_RunScope_ConcurrentConditionalReset_ShouldNeverLoseTransitions()
+    {
+        var context = new VariableContext();
+        var sut = new VariableIncrementOperator(NullLogger<VariableIncrementOperator>.Instance, context);
+        var op = new Operator("inc-reset-concurrent", OperatorType.VariableIncrement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("VariableName", "cycle_counter", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Delta", 1L, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("ResetCondition", "GreaterThan", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("ResetThreshold", 9L, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("ResetValue", 0L, "int"));
+
+        var resets = 0;
+        var tasks = Enumerable.Range(0, 10)
+            .Select(_ => Task.Run(async () =>
+            {
+                for (var i = 0; i < 10; i++)
+                {
+                    var output = await sut.ExecuteAsync(op);
+                    output.IsSuccess.Should().BeTrue(output.ErrorMessage);
+                    var prev = Convert.ToInt64(output.OutputData!["PreviousValue"]);
+                    var next = Convert.ToInt64(output.OutputData["NewValue"]);
+                    var wasReset = Convert.ToBoolean(output.OutputData["WasReset"]);
+                    if (wasReset)
+                    {
+                        prev.Should().Be(10L);
+                        next.Should().Be(1L);
+                        Interlocked.Increment(ref resets);
+                    }
+                    else
+                    {
+                        next.Should().Be(prev + 1L);
+                    }
+                }
+            }))
+            .ToArray();
+
+        await Task.WhenAll(tasks);
+
+        // 0->1..10 (10 calls), then 9 cycles of 10->1..10 (90 calls) => exactly 9 resets and final value 10
+        resets.Should().Be(9);
+        context.GetValue<long>("cycle_counter").Should().Be(10L);
+    }
+
+    [Fact]
+    public async Task VariableIncrement_RunScope_WhenStoredAsNumericString_ShouldConvertForResetAndIncrement()
+    {
+        var context = new VariableContext();
+        var writeSut = new VariableWriteOperator(NullLogger<VariableWriteOperator>.Instance, context);
+        var writeOp = new Operator("write-str", OperatorType.VariableWrite, 0, 0);
+        writeOp.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        writeOp.AddParameter(TestHelpers.CreateParameter("VariableName", "counter", "string"));
+        writeOp.AddParameter(TestHelpers.CreateParameter("DataType", "String", "enum"));
+        (await writeSut.ExecuteAsync(writeOp, new Dictionary<string, object> { ["Value"] = "10" })).IsSuccess.Should().BeTrue();
+
+        var incSut = new VariableIncrementOperator(NullLogger<VariableIncrementOperator>.Instance, context);
+        var resetOp = new Operator("inc-reset-str", OperatorType.VariableIncrement, 0, 0);
+        resetOp.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        resetOp.AddParameter(TestHelpers.CreateParameter("VariableName", "counter", "string"));
+        resetOp.AddParameter(TestHelpers.CreateParameter("Delta", 1L, "int"));
+        resetOp.AddParameter(TestHelpers.CreateParameter("ResetCondition", "GreaterThan", "enum"));
+        resetOp.AddParameter(TestHelpers.CreateParameter("ResetThreshold", 5L, "int"));
+        resetOp.AddParameter(TestHelpers.CreateParameter("ResetValue", 100L, "int"));
+
+        var resetResult = await incSut.ExecuteAsync(resetOp);
+        resetResult.IsSuccess.Should().BeTrue(resetResult.ErrorMessage);
+        resetResult.OutputData!["PreviousValue"].Should().Be(10L);
+        resetResult.OutputData["WasReset"].Should().Be(true);
+        resetResult.OutputData["NewValue"].Should().Be(101L);
+        context.GetValue<long>("counter").Should().Be(101L);
+
+        // Non-numeric string still falls back safely to 0 without throwing
+        context.SetValue("bad_counter", "not-a-number");
+        var plainOp = new Operator("inc-bad-str", OperatorType.VariableIncrement, 0, 0);
+        plainOp.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        plainOp.AddParameter(TestHelpers.CreateParameter("VariableName", "bad_counter", "string"));
+        plainOp.AddParameter(TestHelpers.CreateParameter("Delta", 2L, "int"));
+        plainOp.AddParameter(TestHelpers.CreateParameter("ResetCondition", "None", "enum"));
+
+        var plainResult = await incSut.ExecuteAsync(plainOp);
+        plainResult.IsSuccess.Should().BeTrue(plainResult.ErrorMessage);
+        plainResult.OutputData!["PreviousValue"].Should().Be(0L);
+        plainResult.OutputData["WasReset"].Should().Be(false);
+        plainResult.OutputData["NewValue"].Should().Be(2L);
+    }
 }

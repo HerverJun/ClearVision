@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T11:12:04.8943437+08:00",
-  "generationFingerprint": "2167E86417167A1675026E8354B733543E81CA36DC176D228D67C1DBBBCD0558",
+  "generatedAt": "2026-12-26T12:56:35.1982015+08:00",
+  "generationFingerprint": "24B08490EF98EF8A2BAC1C1185A9B062C2A56D37CC9F0399ED6CB326A5AB5DFC",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -32166,7 +32166,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.LocalDeformableMovingLeastSquaresHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "3292114B8DC30F442D05EDBD59B0394E781334D8BE40A4108AF33CAC285A474A",
+      "generationFingerprint": "1482BE6C54B6D5DCF89BDA03D05BDE6A13EF81CE89970B681D6BC681979A901F",
       "docPath": "算子资料/算子名片/LocalDeformableMatching.md"
     },
     {
@@ -51984,7 +51984,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PhaseClosureCore",
         "type:ClearVision.Product.Infrastructure.Operators.PhaseClosureImageContractProvider"
       ],
-      "generationFingerprint": "F8A3E94CD1DF93A43ADA60B26F096EF07C875490FC79CFE090D275E6B16ECF28",
+      "generationFingerprint": "7C5BE8E14866AEDBD8F8FB8EFD5B57A578DC6F2A317B0D9B54DF4D6BBD6B21B6",
       "docPath": "算子资料/算子名片/PhaseClosure.md"
     },
     {
@@ -66159,7 +66159,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.VariableOperatorCore"
       ],
-      "generationFingerprint": "0E83AA5D37C84F689D084514C32531B45D99257A32A2F8BA03655F04208B560D",
+      "generationFingerprint": "AC4DE5FA03E22E71BAE76B7C2F1D840A9ABB72C549D7E30101CD7D01870485C6",
       "docPath": "算子资料/算子名片/VariableIncrement.md"
     },
     {
@@ -67442,7 +67442,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.ForEachCore"
       ],
-      "generationFingerprint": "6B3EECC3068B37D88F1F849D3DBD56F8F9C34A76EE4DF6054B22B6C7721F2BB0",
+      "generationFingerprint": "62C4B4F8D3939E4E042278B2413E1A88A1BFD59D035D15A882BC27F1C2EBEFC2",
       "docPath": "算子资料/算子名片/ForEach.md"
     },
     {

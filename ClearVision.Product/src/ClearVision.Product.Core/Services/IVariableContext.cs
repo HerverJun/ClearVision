@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Threading;
 
 namespace ClearVision.Product.Core.Services;
@@ -15,6 +16,13 @@ public interface IVariableContext
 
     long Increment(string variableName, long delta = 1);
 
+    VariableIncrementResult IncrementAtomic(
+        string variableName,
+        long delta,
+        string resetCondition,
+        long resetThreshold,
+        long resetValue);
+
     bool Remove(string variableName);
 
     bool Contains(string variableName);
@@ -29,6 +37,11 @@ public interface IVariableContext
 
     void ResetCycleCount();
 }
+
+public readonly record struct VariableIncrementResult(
+    long PreviousValue,
+    long NewValue,
+    bool WasReset);
 
 public sealed record VariableContextScope(
     Guid FlowId,
@@ -89,14 +102,8 @@ public class VariableContext : IVariableContext
     {
         return Current.Variables.AddOrUpdate(variableName, delta, (_, existingValue) =>
         {
-            var current = existingValue switch
-            {
-                long value => value,
-                int value => value,
-                double value => (long)value,
-                _ => 0L
-            };
-            return current + delta;
+            var current = ConvertToInt64(existingValue);
+            return checked(current + delta);
         }) switch
         {
             long value => value,
@@ -104,6 +111,90 @@ public class VariableContext : IVariableContext
             _ => 0L
         };
     }
+
+    public VariableIncrementResult IncrementAtomic(
+        string variableName,
+        long delta,
+        string resetCondition,
+        long resetThreshold,
+        long resetValue)
+    {
+        var variables = Current.Variables;
+        var normalizedCondition = (resetCondition ?? string.Empty).Trim().ToLowerInvariant();
+
+        while (true)
+        {
+            if (variables.TryGetValue(variableName, out var existingObj))
+            {
+                var previousValue = ConvertToInt64(existingObj);
+                var wasReset = ShouldReset(previousValue, normalizedCondition, resetThreshold);
+                var newValue = wasReset
+                    ? checked(resetValue + delta)
+                    : checked(previousValue + delta);
+
+                if (variables.TryUpdate(variableName, newValue, existingObj))
+                {
+                    return new VariableIncrementResult(previousValue, newValue, wasReset);
+                }
+            }
+            else
+            {
+                const long previousValue = 0L;
+                var wasReset = ShouldReset(previousValue, normalizedCondition, resetThreshold);
+                var newValue = wasReset
+                    ? checked(resetValue + delta)
+                    : checked(previousValue + delta);
+
+                if (variables.TryAdd(variableName, newValue))
+                {
+                    return new VariableIncrementResult(previousValue, newValue, wasReset);
+                }
+            }
+        }
+    }
+
+    private static long ConvertToInt64(object? existingValue)
+    {
+        if (existingValue is null)
+        {
+            return 0L;
+        }
+
+        if (existingValue is long longValue)
+        {
+            return longValue;
+        }
+
+        if (existingValue is int intValue)
+        {
+            return intValue;
+        }
+
+        try
+        {
+            return (long)Convert.ChangeType(existingValue, typeof(long), CultureInfo.InvariantCulture);
+        }
+        catch
+        {
+            try
+            {
+                return (long)Convert.ChangeType(existingValue, typeof(long));
+            }
+            catch
+            {
+                return 0L;
+            }
+        }
+    }
+
+    private static bool ShouldReset(long currentValue, string normalizedResetCondition, long resetThreshold) =>
+        normalizedResetCondition switch
+        {
+            "greaterthan" => currentValue > resetThreshold,
+            "lessthan" => currentValue < resetThreshold,
+            "equal" => currentValue == resetThreshold,
+            _ => false
+        };
 
     public bool Remove(string variableName)
     {
