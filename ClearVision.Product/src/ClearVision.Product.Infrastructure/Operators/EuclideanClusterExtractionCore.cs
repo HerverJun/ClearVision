@@ -283,9 +283,35 @@ public static class EuclideanClusterExtractionCore
         }
 
         double cellSize = tol * GridCellMarginFactor;
-        var clusters = (double.IsFinite(cellSize) && cellSize > 0.0)
-            ? ExtractWithHybridSpatialHash(points, n, cellSize, tol2, minClusterSize, maxClusterSize, cancellationToken)
-            : ExtractWithExactPairwiseBfs(points, n, tol2, minClusterSize, maxClusterSize, cancellationToken);
+        List<int[]> clusters;
+        if (double.IsFinite(cellSize) && cellSize > 0.0)
+        {
+            double spanX = (maxX - minX) / cellSize;
+            double spanY = (maxY - minY) / cellSize;
+            double spanZ = (maxZ - minZ) / cellSize;
+            bool isBoundedSpan =
+                double.IsFinite(spanX) && spanX <= MaxSafeGridSpan &&
+                double.IsFinite(spanY) && spanY <= MaxSafeGridSpan &&
+                double.IsFinite(spanZ) && spanZ <= MaxSafeGridSpan;
+
+            double originX, originY, originZ;
+            if (isBoundedSpan)
+            {
+                originX = minX;
+                originY = minY;
+                originZ = minZ;
+            }
+            else
+            {
+                (originX, originY, originZ) = SelectRobustOrigin(points, n);
+            }
+
+            clusters = ExtractWithHybridSpatialHash(points, n, originX, originY, originZ, cellSize, tol2, minClusterSize, maxClusterSize, cancellationToken);
+        }
+        else
+        {
+            clusters = ExtractWithExactPairwiseBfs(points, n, tol2, minClusterSize, maxClusterSize, cancellationToken);
+        }
 
         // Sort deterministically: largest cluster first, tie-break by smallest original point index.
         if (clusters.Count > 1)
@@ -310,6 +336,9 @@ public static class EuclideanClusterExtractionCore
     private static List<int[]> ExtractWithHybridSpatialHash(
         ReadOnlySpan<Vector3> points,
         int n,
+        double originX,
+        double originY,
+        double originZ,
         double tol,
         double tol2,
         int minClusterSize,
@@ -335,7 +364,7 @@ public static class EuclideanClusterExtractionCore
                 continue;
             }
 
-            if (TryComputeSafeCellKey(p, tol, out var key))
+            if (TryComputeSafeCellKey(p, originX, originY, originZ, tol, out var key))
             {
                 isHashable[i] = true;
                 ref var list = ref CollectionsMarshal.GetValueRefOrAddDefault(grid, key, out bool exists);
@@ -383,7 +412,7 @@ public static class EuclideanClusterExtractionCore
                 }
 
                 var cp = points[current];
-                if (isHashable[current] && TryComputeSafeCellKey(cp, tol, out var cKey))
+                if (isHashable[current] && TryComputeSafeCellKey(cp, originX, originY, originZ, tol, out var cKey))
                 {
                     for (long dz = -1; dz <= 1; dz++)
                     {
@@ -484,12 +513,60 @@ public static class EuclideanClusterExtractionCore
         return clusters;
     }
 
-    private static bool TryComputeSafeCellKey(Vector3 p, double cellSize, out CellKey key)
+    private static (double X, double Y, double Z) SelectRobustOrigin(ReadOnlySpan<Vector3> points, int n)
     {
-        const double maxSafeCoord = MaxSafeGridSpan; // 与既有安全网格跨度保持一致，防止超远点引入双精度舍入误差
-        double gx = Math.Floor(p.X / cellSize);
-        double gy = Math.Floor(p.Y / cellSize);
-        double gz = Math.Floor(p.Z / cellSize);
+        const int maxSamples = 256;
+        int step = Math.Max(1, n / maxSamples);
+        var xs = new List<double>(Math.Min(n, maxSamples + 1));
+        var ys = new List<double>(Math.Min(n, maxSamples + 1));
+        var zs = new List<double>(Math.Min(n, maxSamples + 1));
+
+        for (int i = 0; i < n; i += step)
+        {
+            var p = points[i];
+            if (!IsFinite(p))
+            {
+                continue;
+            }
+
+            xs.Add(p.X);
+            ys.Add(p.Y);
+            zs.Add(p.Z);
+        }
+
+        if (xs.Count == 0)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var p = points[i];
+                if (IsFinite(p))
+                {
+                    return (p.X, p.Y, p.Z);
+                }
+            }
+
+            return (0.0, 0.0, 0.0);
+        }
+
+        xs.Sort();
+        ys.Sort();
+        zs.Sort();
+        int mid = xs.Count / 2;
+        return (xs[mid], ys[mid], zs[mid]);
+    }
+
+    private static bool TryComputeSafeCellKey(
+        Vector3 p,
+        double originX,
+        double originY,
+        double originZ,
+        double cellSize,
+        out CellKey key)
+    {
+        const double maxSafeCoord = MaxSafeGridSpan;
+        double gx = Math.Floor((p.X - originX) / cellSize);
+        double gy = Math.Floor((p.Y - originY) / cellSize);
+        double gz = Math.Floor((p.Z - originZ) / cellSize);
         if (!double.IsFinite(gx) || !double.IsFinite(gy) || !double.IsFinite(gz) ||
             Math.Abs(gx) > maxSafeCoord || Math.Abs(gy) > maxSafeCoord || Math.Abs(gz) > maxSafeCoord)
         {

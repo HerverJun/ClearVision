@@ -74,7 +74,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`2D45C384EE7F350D6D0FB697B82B841D71F189B8B406124BC9177B3DC4817382`
+- 组合指纹 (Generation Fingerprint)：`7D034289E03D0DCBA61F0270389EC6FC5BDAC465AC663475B965657510271E55`
 - `type:ClearVision.Product.Infrastructure.Operators.EuclideanClusterExtractionCore`
 - `type:ClearVision.Product.Infrastructure.PointCloud.Segmentation.EuclideanClusterExtraction`
 

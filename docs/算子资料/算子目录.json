@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-27T05:46:55.0607860+08:00",
-  "generationFingerprint": "6A489FF1FD8589E252092294B1B6881064FF212AC0129D36DCC03F449CDA13C8",
+  "generatedAt": "2026-12-27T05:58:55.4691688+08:00",
+  "generationFingerprint": "CA7C3C92E6C4AD1CB9C430947FF25351AB027F9137EB4AA001B9EF6891864DDF",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -61743,7 +61743,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.EuclideanClusterExtractionCore",
         "type:ClearVision.Product.Infrastructure.PointCloud.Segmentation.EuclideanClusterExtraction"
       ],
-      "generationFingerprint": "2D45C384EE7F350D6D0FB697B82B841D71F189B8B406124BC9177B3DC4817382",
+      "generationFingerprint": "7D034289E03D0DCBA61F0270389EC6FC5BDAC465AC663475B965657510271E55",
       "docPath": "docs/算子资料/算子名片/EuclideanClusterExtraction.md"
     },
     {

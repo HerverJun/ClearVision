@@ -260,6 +260,25 @@ public sealed class EuclideanClusterExtractionCoreTests
         clusters[1].Length.Should().Be(1000);
     }
 
+    [Fact]
+    public void Extract_LargeOffsetCompactCloudWithTinyTolerance_ShouldStayFastViaShiftedHash()
+    {
+        // Codex P2 回归：整片 10,000 点紧凑云平移到 X=10000 且容差 1e-6 时，须保留偏移原点空间哈希，绝不退化为 O(N^2)
+        const int count = 10_000;
+        var pts = new Vector3[count];
+        for (int i = 0; i < count; i++)
+        {
+            pts[i] = new Vector3(10_000f, i * 2e-6f, 0f);
+        }
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var clusters = EuclideanClusterExtractionCore.Extract(pts, clusterTolerance: 1e-6f, minClusterSize: 2, maxClusterSize: count);
+        sw.Stop();
+
+        clusters.Should().BeEmpty();
+        sw.ElapsedMilliseconds.Should().BeLessThan(2000, "shifted spatial hash must stay O(N) for large-offset compact clouds");
+    }
+
     [Theory]
     [InlineData("ClusterTolerance", -0.1)]
     [InlineData("ClusterTolerance", "NaN")]

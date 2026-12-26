@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-27 05:46:55 +08:00`
+> 生成时间 / Generated At: `2026-12-27 05:58:55 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -1147,6 +1147,7 @@
 ### OperatorType.EuclideanClusterExtraction / 欧氏聚类分割
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-27T05:58:55.4691688+08:00` | `7D034289E03D` | `operator-runtime-metadata-v2` |
 | `1.2.0` | `2026-12-27T05:46:55.0607860+08:00` | `2D45C384EE7F` | `operator-runtime-metadata-v2` |
 | `1.2.0` | `2026-12-23T15:17:34.7413648+08:00` | `100407DD4EF7` | `operator-runtime-metadata-v2` |
 | `1.2.0` | `2026-12-23T06:23:04.0975698+00:00` | `C5173BD5EFE8` | `operator-runtime-metadata-v2` |
