@@ -213,7 +213,7 @@ onBeforeUnmount(() => {
             <span>还原修改</span>
           </UiButton>
           <UiButton
-            variant="primary"
+            :variant="generalStore.dirty ? 'primary' : 'secondary'"
             size="sm"
             :disabled="!canSave"
             :title="isReadOnly ? '当前账号没有修改常规设置的权限（需要管理员）' : '保存常规设置'"
@@ -252,17 +252,20 @@ onBeforeUnmount(() => {
               class="cv-mac-tactile flex cursor-pointer items-start gap-3 rounded-xl p-3 text-left transition-all"
               :class="
                 currentUiStyle === 'macos'
-                  ? 'bg-action-soft text-action-soft-fg ring-2 ring-action/50'
-                  : 'bg-toolbar text-fg hover:bg-surface-2'
+                  ? 'bg-surface text-fg ring-2 ring-action/75 shadow-sm'
+                  : 'bg-toolbar text-fg-muted hover:bg-surface-2 hover:text-fg'
               "
               @click="handleUiStyleSelect('macos', $event)"
             >
-              <span class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-action text-action-fg">
+              <span
+                class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg transition-colors"
+                :class="currentUiStyle === 'macos' ? 'bg-action text-action-fg' : 'bg-surface text-fg-muted shadow-xs'"
+              >
                 <Sparkles class="size-4" />
               </span>
               <span class="min-w-0">
                 <span class="block text-[13px] font-semibold">Apple macOS 风格</span>
-                <span class="mt-0.5 block text-[11.5px] opacity-80">毛玻璃侧栏、一体化悬浮顶栏与 Apple 系统蓝</span>
+                <span class="mt-0.5 block text-[11.5px] text-fg-muted">毛玻璃侧栏、一体化悬浮顶栏与 Apple 系统蓝</span>
               </span>
             </button>
 
@@ -273,17 +276,20 @@ onBeforeUnmount(() => {
               class="cv-mac-tactile flex cursor-pointer items-start gap-3 rounded-xl p-3 text-left transition-all"
               :class="
                 currentUiStyle === 'classic'
-                  ? 'bg-action-soft text-action-soft-fg ring-2 ring-action/50'
-                  : 'bg-toolbar text-fg hover:bg-surface-2'
+                  ? 'bg-surface text-fg ring-2 ring-action/75 shadow-sm'
+                  : 'bg-toolbar text-fg-muted hover:bg-surface-2 hover:text-fg'
               "
               @click="handleUiStyleSelect('classic', $event)"
             >
-              <span class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-surface text-fg-muted shadow-xs">
+              <span
+                class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg transition-colors"
+                :class="currentUiStyle === 'classic' ? 'bg-action text-action-fg' : 'bg-surface text-fg-muted shadow-xs'"
+              >
                 <SlidersHorizontal class="size-4" />
               </span>
               <span class="min-w-0">
                 <span class="block text-[13px] font-semibold">经典工作台（稳定回归）</span>
-                <span class="mt-0.5 block text-[11.5px] opacity-80">保留原双层顶栏与朱砂工业界面布局</span>
+                <span class="mt-0.5 block text-[11.5px] text-fg-muted">保留原双层顶栏与朱砂工业界面布局</span>
               </span>
             </button>
           </div>

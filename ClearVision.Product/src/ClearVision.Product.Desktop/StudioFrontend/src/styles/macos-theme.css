@@ -86,8 +86,8 @@
   --cv-border-strong: rgba(255, 255, 255, 0.16);
 
   --cv-fg: #f5f5f7;
-  --cv-fg-muted: #a1a1a6;
-  --cv-fg-subtle: #6e6e73;
+  --cv-fg-muted: #aeaeb2;
+  --cv-fg-subtle: #8e8e93;
 
   --cv-brand: #0a84ff;
   --cv-brand-soft: rgba(10, 132, 255, 0.18);
@@ -493,12 +493,75 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--cv-action) 18%, transparent);
 }
 
-/* macOS Table & KPI Surfaces — Hairline Clarity Without Box Clutter */
+/* macOS Table, KPI, Inspection Stage & Sub-navigation Surfaces */
 :root[data-ui-style="macos"] [data-testid="stations-view"] section,
 :root[data-ui-style="macos"] [data-testid="results-view"] section:not([data-testid="results-filter-bar"]) {
   border-color: transparent;
   border-radius: 18px;
   box-shadow: var(--cv-shadow-card);
+}
+
+/* Inspection Canvas & Analysis Panel: unified floating rounded islands matching RunControlBar */
+:root[data-ui-style="macos"] [data-testid="inspection-canvas-panel"] {
+  border-radius: 18px;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 12px 32px -12px rgba(0, 0, 0, 0.28),
+    0 0 0 0.5px rgba(0, 0, 0, 0.14);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] [data-testid="inspection-canvas-panel"],
+:root[data-ui-style="macos"].dark [data-testid="inspection-canvas-panel"] {
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.08),
+    0 14px 36px -12px rgba(0, 0, 0, 0.56);
+}
+
+:root[data-ui-style="macos"] [data-testid="analysis-cards-list"] {
+  border-radius: 18px;
+  border-color: transparent;
+  box-shadow: var(--cv-shadow-card);
+}
+
+/* Secondary Settings Sub-rail: lighter tonal plane to create clear hierarchy next to primary glass sidebar */
+:root[data-ui-style="macos"] .cv-mac-settings-rail {
+  background-color: rgba(255, 255, 255, 0.58);
+  border-color: rgba(0, 0, 0, 0.055);
+  box-shadow: none;
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-mac-settings-rail,
+:root[data-ui-style="macos"].dark .cv-mac-settings-rail {
+  background-color: rgba(255, 255, 255, 0.028);
+  border-color: rgba(255, 255, 255, 0.065);
+  box-shadow: none;
+}
+
+/* Workspace Operator Rail: recessed lightweight tool strip distinct from primary app navigation */
+:root[data-ui-style="macos"] .cv-operator-rail {
+  background-color: rgba(255, 255, 255, 0.62);
+  border-color: rgba(0, 0, 0, 0.055);
+  box-shadow: none;
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-operator-rail,
+:root[data-ui-style="macos"].dark .cv-operator-rail {
+  background-color: rgba(255, 255, 255, 0.032);
+  border-color: rgba(255, 255, 255, 0.065);
+  box-shadow: none;
+}
+
+/* Results Filter Bar & Trend Charts: cohesive capsule rhythm and hairline dividers */
+:root[data-ui-style="macos"] [data-testid="results-filter-bar"] [data-testid="btn-results-filters"],
+:root[data-ui-style="macos"] [data-testid="results-filter-bar"] [data-testid="btn-results-query"],
+:root[data-ui-style="macos"] [data-testid="results-filter-bar"] [data-testid="btn-export-menu"] {
+  border-radius: 999px;
+}
+
+:root[data-ui-style="macos"] [data-testid="results-trend-charts"] .divide-border\/70,
+:root[data-ui-style="macos"] [data-testid="results-trend-charts"] .border-border\/70 {
+  border-color: var(--cv-hairline);
 }
 
 /* Accessibility: honor prefers-reduced-transparency on all macOS floating chrome */

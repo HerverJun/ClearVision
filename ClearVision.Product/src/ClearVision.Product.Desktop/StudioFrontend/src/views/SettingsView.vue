@@ -97,8 +97,8 @@ function selectCommSection(section: CommSectionId): void {
 
 <template>
   <div class="flex h-full overflow-hidden bg-bg" data-testid="settings-view">
-    <!-- Left Settings Navigation (macOS System Settings Floating Source List) -->
-    <aside class="cv-mac-card m-3 mr-0 flex w-58 shrink-0 flex-col rounded-2xl border border-border bg-surface/90">
+    <!-- Left Settings Navigation (macOS System Settings Secondary Sub-rail aligned with primary sidebar) -->
+    <aside class="cv-mac-settings-rail my-2 ml-2 flex w-56 shrink-0 flex-col rounded-2xl border border-border bg-surface/90">
       <div class="shrink-0 px-4 pt-4 pb-2">
         <h1 class="text-[19px] font-semibold tracking-[-0.02em] text-fg">系统设置</h1>
       </div>
