@@ -51,12 +51,12 @@ const boundSerials = computed(() => cameraStore.bindings.map((b) => b.serialNumb
 
 function getStatusBadge(binding: CameraBindingConfig): { label: string; cls: string } {
   if (cameraStore.previewRunning && cameraStore.previewSession?.cameraBindingId === binding.id) {
-    return { label: '预览中', cls: 'border-ok/35 bg-ok-soft text-ok-soft-fg' };
+    return { label: '预览中', cls: 'bg-ok-soft text-ok-soft-fg' };
   }
   const raw = String(binding.connectionStatus ?? '').trim();
   const low = raw.toLowerCase();
   if (['connected', 'online', 'ready', 'active'].includes(low)) {
-    return { label: raw === 'Online' ? '在线' : '已连接', cls: 'border-ok/30 bg-ok-soft text-ok-soft-fg' };
+    return { label: raw === 'Online' ? '在线' : '已连接', cls: 'bg-ok-soft text-ok-soft-fg' };
   }
   if (['disconnected', 'offline', 'error', 'disabled', 'unbound'].includes(low)) {
     const labelMap: Record<string, string> = {
@@ -66,9 +66,9 @@ function getStatusBadge(binding: CameraBindingConfig): { label: string; cls: str
       unbound: '未绑定',
       error: '异常',
     };
-    return { label: labelMap[low] ?? raw, cls: 'border-ng/30 bg-ng-soft text-ng-soft-fg' };
+    return { label: labelMap[low] ?? raw, cls: 'bg-ng-soft text-ng-soft-fg' };
   }
-  return { label: raw || '未知', cls: 'border-border bg-toolbar text-fg-muted' };
+  return { label: raw || '未知', cls: 'bg-toolbar text-fg-muted' };
 }
 
 async function refreshBindings(): Promise<void> {
@@ -240,12 +240,21 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex flex-1 flex-col gap-3" data-testid="camera-settings-tab">
+  <div class="flex flex-1 flex-col gap-4" data-testid="camera-settings-tab">
     <!-- 顶部栏 -->
-    <header class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
-      <div>
-        <h2 class="text-base font-semibold text-fg">相机管理</h2>
-        <p class="mt-0.5 text-xs text-fg-muted">
+    <header class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-5 py-4 cv-shadow-card">
+      <div class="min-w-0 space-y-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <Camera class="size-4 shrink-0 text-action" />
+          <h2 class="text-[16px] font-semibold tracking-[-0.015em] text-fg">相机管理</h2>
+          <span
+            v-if="cameraStore.configRevision !== null"
+            class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted"
+          >
+            rev #{{ cameraStore.configRevision }}
+          </span>
+        </div>
+        <p class="text-xs text-fg-muted">
           管理已绑定工业相机、发现新设备，配置曝光增益与光电触发，并进行画面预览校验。
         </p>
       </div>
@@ -280,7 +289,7 @@ onBeforeUnmount(() => {
           <span>海康搜索</span>
         </UiButton>
         <UiButton
-          variant="ghost"
+          variant="secondary"
           size="sm"
           :disabled="cameraStore.loadingBindings"
           data-testid="btn-refresh-camera-bindings"
@@ -294,80 +303,81 @@ onBeforeUnmount(() => {
 
     <div
       v-if="loadError"
-      class="rounded-md border border-ng/30 bg-ng-soft px-3.5 py-2 text-xs text-ng-soft-fg"
+      class="rounded-xl border border-transparent bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg"
     >
       {{ loadError }}
     </div>
 
     <!-- 已绑定相机列表 -->
-    <section class="rounded-lg border border-border bg-surface cv-shadow-card" data-testid="camera-bindings-card">
-      <div class="flex items-center justify-between border-b border-border px-4 py-2.5">
-        <div class="flex items-center gap-2 text-xs font-semibold text-fg">
-          <Camera class="size-3.5 text-action" />
-          <span>已绑定相机列表</span>
-          <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted">
+    <section class="overflow-hidden rounded-lg border border-border bg-surface cv-shadow-card" data-testid="camera-bindings-card">
+      <div class="flex items-center justify-between border-b border-[var(--cv-hairline)] px-5 py-3.5">
+        <div class="flex items-center gap-2">
+          <Camera class="size-4 shrink-0 text-action" />
+          <h3 class="text-[14px] font-semibold text-fg">已绑定相机列表</h3>
+          <span class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted">
             {{ cameraStore.bindings.length }} 台
           </span>
         </div>
-        <span v-if="cameraStore.configRevision !== null" class="font-mono text-xs text-fg-subtle">
-          rev #{{ cameraStore.configRevision }}
-        </span>
       </div>
 
       <div v-if="cameraStore.loadingBindings && cameraStore.bindings.length === 0" class="py-10 text-center text-xs text-fg-subtle">
         正在加载相机绑定配置...
       </div>
-      <div v-else-if="cameraStore.bindings.length === 0" class="py-10 text-center text-xs text-fg-subtle">
-        暂无已绑定相机，请点击上方“搜索全部 / 华睿搜索 / 海康搜索”发现并绑定设备。
+      <div v-else-if="cameraStore.bindings.length === 0" class="flex flex-col items-center justify-center px-5 py-10 text-center">
+        <span class="mb-2.5 grid size-10 place-items-center rounded-full bg-toolbar text-fg-subtle">
+          <Camera class="size-5" />
+        </span>
+        <p class="text-[13px] font-medium text-fg">暂无已绑定相机</p>
+        <p class="mt-1 text-xs text-fg-subtle">请点击上方「搜索全部 / 华睿搜索 / 海康搜索」发现并绑定在线工业相机。</p>
       </div>
       <div v-else class="overflow-x-auto">
         <table class="w-full min-w-[680px] border-collapse text-left text-[13px]">
           <thead>
-            <tr class="border-b border-border bg-toolbar text-xs text-fg-muted">
-              <th class="px-3.5 py-2 font-medium">逻辑名称 / 序列号</th>
-              <th class="px-3.5 py-2 font-medium">IP 地址</th>
-              <th class="px-3.5 py-2 font-medium">厂商 / 型号</th>
-              <th class="px-3.5 py-2 font-medium">像素 / 触发</th>
-              <th class="px-3.5 py-2 font-medium">状态</th>
-              <th class="w-16 px-3.5 py-2 text-right font-medium">操作</th>
+            <tr class="border-b border-[var(--cv-hairline)] text-[11.5px] text-fg-subtle">
+              <th class="py-2.5 pl-5 pr-3.5 font-medium">逻辑名称 / 序列号</th>
+              <th class="px-3.5 py-2.5 font-medium">IP 地址</th>
+              <th class="px-3.5 py-2.5 font-medium">厂商 / 型号</th>
+              <th class="px-3.5 py-2.5 font-medium">像素 / 触发</th>
+              <th class="px-3.5 py-2.5 font-medium">状态</th>
+              <th class="w-16 py-2.5 pl-3.5 pr-5 text-right font-medium">操作</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-border/70">
+          <tbody class="divide-y divide-[var(--cv-hairline)]">
             <tr
               v-for="binding in cameraStore.bindings"
               :key="binding.id"
               :data-camera-id="binding.id"
               class="cursor-pointer transition-colors"
-              :class="cameraStore.selectedBindingId === binding.id ? 'bg-action-soft/60' : 'hover:bg-toolbar/70'"
+              :class="cameraStore.selectedBindingId === binding.id ? 'bg-action-soft/60' : 'hover:bg-toolbar/60'"
               @click="cameraStore.selectBinding(binding.id)"
             >
-              <td class="px-3.5 py-2.5">
+              <td class="py-3 pl-5 pr-3.5">
                 <div class="font-medium text-fg">{{ binding.displayName }}</div>
                 <div class="font-mono text-xs text-fg-subtle">{{ binding.serialNumber || '未绑定序列号' }}</div>
               </td>
-              <td class="px-3.5 py-2.5 font-mono text-fg-muted">{{ binding.ipAddress || '—' }}</td>
-              <td class="px-3.5 py-2.5 text-fg-muted">
+              <td class="px-3.5 py-3 font-mono text-fg-muted">{{ binding.ipAddress || '—' }}</td>
+              <td class="px-3.5 py-3 text-fg-muted">
                 <div>{{ binding.manufacturer || '—' }}</div>
                 <div class="text-xs text-fg-subtle">{{ binding.modelName || '—' }}</div>
               </td>
-              <td class="px-3.5 py-2.5">
+              <td class="px-3.5 py-3">
                 <div class="font-mono text-fg">{{ binding.pixelFormat }}</div>
                 <div class="text-xs text-fg-subtle">{{ getCameraTriggerSummary(binding) }}</div>
               </td>
-              <td class="px-3.5 py-2.5">
+              <td class="px-3.5 py-3">
                 <span
-                  class="inline-flex items-center rounded border px-1.5 py-0.5 text-xs font-medium"
+                  class="inline-flex items-center rounded-full border border-transparent px-2.5 py-0.5 text-[11.5px] font-medium"
                   :class="getStatusBadge(binding).cls"
                 >
                   {{ getStatusBadge(binding).label }}
                 </span>
               </td>
-              <td class="px-3.5 py-2.5 text-right" @click.stop>
+              <td class="py-3 pl-3.5 pr-5 text-right" @click.stop>
                 <button
                   type="button"
                   :disabled="!canEditBindings || cameraStore.savingBindings"
                   :title="canEditBindings ? '删除相机绑定' : '当前账号没有修改相机绑定的权限'"
-                  class="inline-flex size-7 items-center justify-center rounded border border-transparent text-fg-muted hover:border-ng/30 hover:bg-ng-soft hover:text-ng cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                  class="inline-flex size-7 items-center justify-center rounded-lg border border-transparent text-fg-muted transition-colors hover:bg-ng-soft hover:text-ng cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                   @click="handleRemoveBinding(binding)"
                 >
                   <Trash2 class="size-3.5" />
@@ -394,7 +404,7 @@ onBeforeUnmount(() => {
     />
 
     <!-- 参数配置与实时预览 -->
-    <div class="grid grid-cols-1 gap-3 xl:grid-cols-12">
+    <div class="grid grid-cols-1 gap-5 xl:grid-cols-12">
       <CameraParametersPanel
         ref="paramsPanelRef"
         class="xl:col-span-7"

@@ -26,7 +26,7 @@ const ICON_TONE_MAP: Record<AgentV2QuickPromptIcon, string> = {
   count: 'bg-info-soft text-info-soft-fg',
   circle: 'bg-ok-soft text-ok-soft-fg',
   compare: 'bg-action-soft text-action-soft-fg',
-  tune: 'bg-surface-2 text-fg-muted',
+  tune: 'bg-warn-soft text-warn',
 };
 </script>
 
@@ -35,27 +35,27 @@ const ICON_TONE_MAP: Record<AgentV2QuickPromptIcon, string> = {
     <!-- Apple Intelligence Inspired Optical Emblem + Large Editorial Headline -->
     <div class="mb-8 flex flex-col items-center text-center select-none">
       <div
-        class="cv-mac-stagger mb-5 grid size-14 place-items-center rounded-[20px] bg-surface cv-shadow-card"
+        class="cv-mac-stagger mb-5 grid size-14 place-items-center rounded-[18px] bg-surface cv-shadow-card"
         style="--cv-stagger-i: 0"
       >
         <ClearVisionLogo class="size-8" />
       </div>
 
       <h1
-        class="cv-ai-hero-title cv-mac-stagger text-[32px] tracking-[-0.03em] text-fg sm:text-[38px] lg:text-[42px]"
+        class="cv-ai-hero-title cv-mac-stagger text-[28px] tracking-[-0.03em] text-fg sm:text-[32px]"
         style="--cv-stagger-i: 1"
       >
         需要设计什么方案？
       </h1>
 
       <p
-        class="cv-mac-stagger mt-3 flex flex-wrap items-center justify-center gap-2 text-[12.5px] font-medium text-fg-muted"
+        class="cv-mac-stagger mt-3 flex flex-wrap items-center justify-center gap-2 text-[12px] font-medium text-fg-muted"
         style="--cv-stagger-i: 2"
       >
-        <span class="rounded-full bg-surface/75 px-3 py-1 cv-shadow-card">多图审阅</span>
-        <span class="rounded-full bg-surface/75 px-3 py-1 cv-shadow-card">沙盒试跑</span>
-        <span class="rounded-full bg-surface/75 px-3 py-1 cv-shadow-card">自动调参</span>
-        <span class="rounded-full bg-surface/75 px-3 py-1 cv-shadow-card">一键应用可撤销</span>
+        <span class="rounded-full bg-toolbar/75 px-3 py-1">多图审阅</span>
+        <span class="rounded-full bg-toolbar/75 px-3 py-1">沙盒试跑</span>
+        <span class="rounded-full bg-toolbar/75 px-3 py-1">自动调参</span>
+        <span class="rounded-full bg-toolbar/75 px-3 py-1">一键应用可撤销</span>
       </p>
     </div>
 
@@ -78,7 +78,7 @@ const ICON_TONE_MAP: Record<AgentV2QuickPromptIcon, string> = {
         @click="emit('select-prompt', prompt.text)"
       >
         <span
-          class="mt-0.5 grid size-10 shrink-0 place-items-center rounded-2xl transition-transform duration-200 ease-out group-hover:scale-[1.06]"
+          class="mt-0.5 grid size-10 shrink-0 place-items-center rounded-[12px] transition-transform duration-200 ease-out group-hover:scale-[1.06]"
           :class="ICON_TONE_MAP[prompt.icon]"
         >
           <component :is="ICON_MAP[prompt.icon]" class="size-[18px]" :stroke-width="1.9" />

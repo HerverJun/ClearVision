@@ -5,7 +5,7 @@
 }
 
 .cv-aiv2-markdown .cv-aiv2-md-p {
-  margin: 0 0 0.45rem;
+  margin: 0 0 0.7rem;
   overflow-wrap: anywhere;
 }
 
@@ -14,8 +14,9 @@
 }
 
 .cv-aiv2-markdown .cv-aiv2-md-heading {
-  margin: 0.65rem 0 0.3rem;
+  margin: 1rem 0 0.45rem;
   font-weight: 600;
+  letter-spacing: -0.01em;
   line-height: 1.4;
   color: var(--cv-fg);
   overflow-wrap: anywhere;
@@ -35,8 +36,8 @@
 }
 
 .cv-aiv2-markdown .cv-aiv2-md-list {
-  margin: 0.25rem 0 0.5rem;
-  padding-left: 1.25rem;
+  margin: 0.4rem 0 0.75rem;
+  padding-left: 1.35rem;
   overflow-wrap: anywhere;
 }
 
@@ -49,26 +50,26 @@
 }
 
 .cv-aiv2-markdown .cv-aiv2-md-list .cv-aiv2-md-list {
-  margin: 0.15rem 0;
+  margin: 0.25rem 0;
 }
 
 .cv-aiv2-markdown .cv-aiv2-md-list li + li {
-  margin-top: 0.15rem;
+  margin-top: 0.3rem;
 }
 
 .cv-aiv2-markdown .cv-aiv2-md-quote {
-  margin: 0.45rem 0;
-  border-left: 2px solid var(--cv-border-strong);
+  margin: 0.65rem 0;
+  border-left: 2.5px solid var(--cv-action);
   background: var(--cv-toolbar);
-  border-radius: 0 4px 4px 0;
-  padding: 0.35rem 0.7rem;
+  border-radius: 0 10px 10px 0;
+  padding: 0.5rem 0.85rem;
   color: var(--cv-fg-muted);
 }
 
 .cv-aiv2-markdown .cv-aiv2-md-hr {
-  margin: 0.65rem 0;
+  margin: 0.85rem 0;
   border: 0;
-  border-top: 1px solid var(--cv-border);
+  border-top: 1px solid var(--cv-hairline, var(--cv-border));
 }
 
 .cv-aiv2-markdown .cv-aiv2-md-link {
@@ -80,30 +81,31 @@
 
 .cv-aiv2-markdown .cv-aiv2-md-img-alt {
   display: inline-block;
-  border-radius: 4px;
-  border: 1px solid var(--cv-border);
+  border-radius: 6px;
+  border: 0.5px solid var(--cv-border);
   background: var(--cv-toolbar);
-  padding: 0 0.35rem;
+  padding: 0 0.4rem;
   font-size: 0.88em;
   color: var(--cv-fg-muted);
 }
 
 .cv-aiv2-markdown .cv-aiv2-inline-code {
-  border-radius: 4px;
+  border-radius: 6px;
+  border: 0.5px solid var(--cv-border);
   background: var(--cv-surface-2);
-  padding: 0.08rem 0.35rem;
+  padding: 0.1rem 0.4rem;
   font-family: var(--cv-font-mono);
-  font-size: 0.9em;
+  font-size: 0.88em;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
 .cv-aiv2-markdown .cv-aiv2-code-wrap {
-  margin: 0.5rem 0;
+  margin: 0.7rem 0;
   max-width: 100%;
   overflow: hidden;
-  border-radius: 6px;
-  border: 1px solid var(--cv-border);
+  border-radius: 12px;
+  border: 1px solid var(--cv-hairline, var(--cv-border));
   background: var(--cv-toolbar);
 }
 
@@ -112,9 +114,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  border-bottom: 1px solid var(--cv-border);
+  border-bottom: 1px solid var(--cv-hairline, var(--cv-border));
   background: var(--cv-surface-2);
-  padding: 0.25rem 0.65rem;
+  padding: 0.35rem 0.8rem;
 }
 
 .cv-aiv2-markdown .cv-aiv2-code-lang {
@@ -127,9 +129,9 @@
 
 .cv-aiv2-markdown .cv-aiv2-code-copy {
   border: 1px solid var(--cv-border);
-  border-radius: 4px;
+  border-radius: 999px;
   background: var(--cv-surface);
-  padding: 0.1rem 0.45rem;
+  padding: 0.15rem 0.6rem;
   font-size: 11px;
   color: var(--cv-fg-muted);
   cursor: pointer;
@@ -150,19 +152,19 @@
   margin: 0;
   max-width: 100%;
   overflow-x: auto;
-  padding: 0.65rem 0.85rem;
+  padding: 0.75rem 0.95rem;
   font-family: var(--cv-font-mono);
   font-size: 12.5px;
-  line-height: 1.55;
+  line-height: 1.6;
   color: var(--cv-fg);
 }
 
 .cv-aiv2-markdown .cv-aiv2-md-table-wrap {
-  margin: 0.5rem 0;
+  margin: 0.7rem 0;
   max-width: 100%;
   overflow-x: auto;
-  border-radius: 6px;
-  border: 1px solid var(--cv-border);
+  border-radius: 12px;
+  border: 1px solid var(--cv-hairline, var(--cv-border));
 }
 
 .cv-aiv2-markdown .cv-aiv2-md-table {
@@ -174,17 +176,17 @@
 }
 
 .cv-aiv2-markdown .cv-aiv2-md-table th {
-  border-bottom: 1px solid var(--cv-border);
+  border-bottom: 1px solid var(--cv-hairline, var(--cv-border));
   background: var(--cv-toolbar);
-  padding: 0.4rem 0.65rem;
+  padding: 0.45rem 0.75rem;
   font-weight: 600;
   color: var(--cv-fg-muted);
   white-space: nowrap;
 }
 
 .cv-aiv2-markdown .cv-aiv2-md-table td {
-  border-top: 1px solid var(--cv-border);
-  padding: 0.35rem 0.65rem;
+  border-top: 1px solid var(--cv-hairline, var(--cv-border));
+  padding: 0.45rem 0.75rem;
   color: var(--cv-fg);
 }
 

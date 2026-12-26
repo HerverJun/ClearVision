@@ -155,11 +155,11 @@ function selectCommSection(section: CommSectionId): void {
         class="flex min-h-full items-center justify-center p-6"
         data-testid="settings-access-denied"
       >
-        <div class="max-w-md rounded-lg border border-border bg-surface p-6 text-center cv-shadow-card">
-          <div class="mx-auto mb-3 grid size-10 place-items-center rounded-lg border border-info/30 bg-info-soft text-info">
+        <div class="max-w-md rounded-[18px] border border-transparent bg-surface p-6 text-center cv-shadow-card">
+          <div class="mx-auto mb-3 grid size-11 place-items-center rounded-full bg-info-soft text-info">
             <Lock class="size-5" />
           </div>
-          <h2 class="text-sm font-semibold text-fg">当前账号无权访问「{{ activeTabMeta.label }}」</h2>
+          <h2 class="text-[15px] font-semibold text-fg">当前账号无权访问「{{ activeTabMeta.label }}」</h2>
           <p class="mt-1.5 text-xs leading-relaxed text-fg-muted">
             {{ activeTabMeta.deniedHint || '当前账号缺少该设置模块的访问权限，请切换具备相应权限的账号。' }}
           </p>

@@ -190,13 +190,13 @@ function handleOpenManager(): void {
         type="button"
         :data-testid="`param-gv-trigger-${param.name}`"
         :title="binding ? `已绑定全局变量：${binding.displayName}（点击切换或解绑）` : '绑定工程全局变量'"
-        class="inline-flex size-5.5 shrink-0 items-center justify-center rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30"
+        class="inline-flex size-5.5 shrink-0 items-center justify-center rounded-md transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30"
         :class="
           binding
             ? binding.missing
               ? 'border border-ng/35 bg-ng-soft text-ng-soft-fg'
               : 'border border-action/35 bg-action-soft text-action-soft-fg'
-            : 'text-fg-subtle hover:bg-surface-2 hover:text-action'
+            : 'opacity-45 text-fg-subtle hover:opacity-100 hover:bg-surface-2 hover:text-action focus-visible:opacity-100'
         "
       >
         <Variable class="size-3.5 shrink-0" />
@@ -211,7 +211,7 @@ function handleOpenManager(): void {
         :data-testid="`param-gv-popover-${param.name}`"
       >
         <!-- Header -->
-        <div class="flex items-center justify-between gap-2 border-b border-border bg-toolbar/60 px-3 py-2">
+        <div class="flex items-center justify-between gap-2 border-b border-[var(--cv-hairline)] bg-toolbar/50 px-3 py-2">
           <div class="min-w-0">
             <div class="text-xs font-semibold text-fg">绑定全局变量</div>
             <div class="truncate font-mono text-[11px] text-fg-subtle">
@@ -230,7 +230,7 @@ function handleOpenManager(): void {
         </div>
 
         <!-- Active Binding Banner -->
-        <div v-if="binding" class="space-y-2 border-b border-border bg-toolbar/30 px-3 py-2.5">
+        <div v-if="binding" class="space-y-2 border-b border-[var(--cv-hairline)] bg-toolbar/30 px-3 py-2.5">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 min-w-0">
               <span
@@ -285,7 +285,7 @@ function handleOpenManager(): void {
               type="text"
               placeholder="搜索兼容变量..."
               data-testid="param-gv-search"
-              class="h-7.5 w-full rounded-md border border-border bg-toolbar pl-8 pr-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none"
+              class="h-7.5 w-full rounded-[10px] border border-transparent bg-toolbar pl-8 pr-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors"
             />
           </div>
 
@@ -329,7 +329,7 @@ function handleOpenManager(): void {
         </div>
 
         <!-- Footer: Quick Create & Bind -->
-        <div v-if="!readOnly" class="border-t border-border bg-toolbar/40 p-2">
+        <div v-if="!readOnly" class="border-t border-[var(--cv-hairline)] bg-toolbar/40 p-2">
           <button
             type="button"
             :data-testid="`param-gv-create-bind-${param.name}`"

@@ -126,15 +126,15 @@ const avgMsDisplay = computed(() => {
 const streamBadge = computed(() => {
   switch (stationsStore.streamStatus) {
     case 'streaming':
-      return { label: '实时同步', cls: 'text-ok-soft-fg', dot: 'bg-ok' };
+      return { label: '实时同步', cls: 'bg-ok-soft text-ok-soft-fg', dot: 'bg-ok' };
     case 'connecting':
-      return { label: '连接中', cls: 'text-fg-subtle', dot: 'bg-info animate-pulse' };
+      return { label: '连接中', cls: 'bg-action-soft text-action-soft-fg', dot: 'bg-action animate-pulse' };
     case 'reconnecting':
-      return { label: '重连中', cls: 'text-warn-soft-fg', dot: 'bg-warn animate-pulse' };
+      return { label: '重连中', cls: 'bg-warn-soft text-warn-soft-fg', dot: 'bg-warn animate-pulse' };
     case 'error':
-      return { label: '通道异常', cls: 'text-ng-soft-fg', dot: 'bg-ng' };
+      return { label: '通道异常', cls: 'bg-ng-soft text-ng-soft-fg', dot: 'bg-ng' };
     default:
-      return { label: '未连接', cls: 'text-fg-subtle', dot: 'bg-fg-subtle/60' };
+      return { label: '未连接', cls: 'bg-toolbar text-fg-subtle', dot: 'bg-fg-subtle/60' };
   }
 });
 
@@ -262,7 +262,7 @@ onBeforeUnmount(() => {
             <div class="flex items-center gap-3">
               <h1 class="text-[28px] font-semibold tracking-[-0.03em] text-fg leading-tight">工位监控</h1>
               <span
-                class="inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 text-xs font-medium cv-shadow-card shrink-0"
+                class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium shrink-0"
                 :class="streamBadge.cls"
                 :title="stationsStore.lastStreamError || `离线判定阈值 ${stationsStore.offlineThresholdSeconds}s`"
                 data-testid="stations-stream-status"
@@ -302,7 +302,7 @@ onBeforeUnmount(() => {
 
           <!-- Apple Capsule Segmented Status Filter -->
           <div
-            class="inline-flex h-9 items-center rounded-full bg-toolbar p-1"
+            class="cv-mac-segment-track inline-flex h-9 items-center rounded-full bg-toolbar p-1"
             role="group"
             aria-label="工位状态筛选"
           >
@@ -320,7 +320,7 @@ onBeforeUnmount(() => {
                 layout-id="stations-filter-pill"
                 :transition="SPRING_SNAPPY"
                 aria-hidden="true"
-                class="pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
+                class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
               />
               <span class="relative z-10">{{ tab.label }}</span>
               <span class="relative z-10 font-mono text-[11px] tabular-nums opacity-70">{{ tab.count }}</span>
@@ -335,16 +335,16 @@ onBeforeUnmount(() => {
         >
           <div class="grid grid-cols-2 divide-y divide-border/70 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
             <!-- 在线工位 -->
-            <div class="px-4 py-3">
+            <div class="flex flex-col justify-between px-5 py-4">
               <div class="flex items-center justify-between text-xs text-fg-muted">
                 <span>在线工位</span>
                 <span class="font-mono text-[11px] text-fg-subtle tabular-nums">阈值 {{ stationsStore.offlineThresholdSeconds }}s</span>
               </div>
-              <div class="mt-1 flex items-baseline gap-1 font-mono text-2xl font-semibold tracking-tight tabular-nums text-fg">
+              <div class="mt-2 flex items-baseline gap-1 font-sans text-[28px] leading-none font-semibold tracking-[-0.03em] tabular-nums text-fg">
                 <span>{{ Math.round(animatedOnline) }}</span>
                 <span class="text-sm font-normal text-fg-subtle">/ {{ summaryKpis.total }}</span>
               </div>
-              <div class="mt-2 h-[3px] w-full overflow-hidden rounded-full bg-surface-2">
+              <div class="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                 <div
                   class="h-full rounded-full bg-ok transition-all duration-500 ease-out"
                   :style="{ width: `${summaryKpis.onlineRatio}%` }"
@@ -353,69 +353,73 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- 告警 / 故障 -->
-            <div class="px-4 py-3">
+            <div class="flex flex-col justify-between px-5 py-4">
               <div class="flex items-center justify-between text-xs text-fg-muted">
                 <span>告警 / 故障</span>
                 <span
                   v-if="summaryKpis.alertCount > 0"
-                  class="text-[11px] font-medium text-warn-soft-fg"
+                  class="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn-soft-fg"
                 >需关注</span>
               </div>
               <div
-                class="mt-1 font-mono text-2xl font-semibold tracking-tight tabular-nums"
+                class="mt-2 font-sans text-[28px] leading-none font-semibold tracking-[-0.03em] tabular-nums"
                 :class="summaryKpis.alertCount > 0 ? 'text-warn-soft-fg' : 'text-fg'"
                 data-testid="stations-kpi-alerts"
               >
                 {{ Math.round(animatedAlert) }}
               </div>
-              <div class="mt-1.5 text-xs text-fg-subtle">
+              <div class="mt-2.5 text-[11px] text-fg-subtle">
                 {{ summaryKpis.offline }} 离线 · 含告警与故障工位
               </div>
             </div>
 
             <!-- 集群良率 -->
-            <div class="px-4 py-3">
+            <div class="flex flex-col justify-between px-5 py-4">
               <div class="flex items-center justify-between text-xs text-fg-muted">
                 <span>集群良率</span>
                 <span class="font-mono text-[11px] text-fg-subtle tabular-nums">
                   {{ summaryKpis.ok }} OK / {{ summaryKpis.ng }} NG
                 </span>
               </div>
-              <div class="mt-1 flex items-baseline justify-between gap-2">
+              <div class="mt-2 flex items-baseline justify-between gap-2">
                 <span
-                  class="font-mono text-2xl font-semibold tracking-tight tabular-nums"
+                  class="font-sans text-[28px] leading-none font-semibold tracking-[-0.03em] tabular-nums"
                   :class="summaryKpis.yieldRate === null ? 'text-fg-subtle' : summaryKpis.yieldRate >= 95 ? 'text-ok-soft-fg' : 'text-warn-soft-fg'"
                 >
                   {{ yieldDisplay }}
                 </span>
-                <span v-if="summaryKpis.failures > 0" class="font-mono text-xs text-ng-soft-fg tabular-nums">
+                <span
+                  v-if="summaryKpis.failures > 0"
+                  class="rounded-full bg-ng-soft px-2 py-0.5 font-mono text-[11px] font-medium text-ng-soft-fg tabular-nums"
+                >
                   {{ summaryKpis.failures }} 异常
                 </span>
               </div>
-              <div class="mt-2 flex h-[3px] w-full overflow-hidden rounded-full bg-surface-2">
+              <div class="mt-2.5 flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-surface-2">
                 <div
-                  class="h-full bg-ok transition-all duration-500 ease-out"
+                  v-if="summaryKpis.ok > 0"
+                  class="h-full rounded-full bg-ok transition-all duration-500 ease-out"
                   :style="{ width: `${summaryKpis.okRatio}%` }"
                 />
                 <div
-                  v-if="summaryKpis.valid > 0"
-                  class="h-full bg-ng transition-all duration-500 ease-out"
+                  v-if="summaryKpis.ng > 0"
+                  class="h-full min-w-[4px] rounded-full bg-ng transition-all duration-500 ease-out"
                   :style="{ width: `${Math.max(0, 100 - summaryKpis.okRatio)}%` }"
                 />
               </div>
             </div>
 
             <!-- 平均节拍 -->
-            <div class="px-4 py-3">
+            <div class="flex flex-col justify-between px-5 py-4">
               <div class="flex items-center justify-between text-xs text-fg-muted">
                 <span>平均节拍</span>
                 <span class="text-[11px] text-fg-subtle">近期均值</span>
               </div>
-              <div class="mt-1 flex items-baseline gap-1 font-mono text-2xl font-semibold tracking-tight tabular-nums text-fg">
+              <div class="mt-2 flex items-baseline gap-1 font-sans text-[28px] leading-none font-semibold tracking-[-0.03em] tabular-nums text-fg">
                 <span>{{ avgMsDisplay.num }}</span>
-                <span v-if="avgMsDisplay.unit" class="text-xs font-normal text-fg-subtle">{{ avgMsDisplay.unit }}</span>
+                <span v-if="avgMsDisplay.unit" class="text-sm font-normal text-fg-subtle">{{ avgMsDisplay.unit }}</span>
               </div>
-              <div class="mt-1.5 text-xs text-fg-subtle" data-testid="stations-kpi-avg-ms-subtitle">
+              <div class="mt-2.5 text-[11px] text-fg-subtle" data-testid="stations-kpi-avg-ms-subtitle">
                 {{ summaryKpis.avgMsSubtitle }}
               </div>
             </div>

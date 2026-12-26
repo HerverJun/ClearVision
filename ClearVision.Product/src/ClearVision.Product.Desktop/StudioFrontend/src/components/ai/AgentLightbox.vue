@@ -47,12 +47,12 @@ function handleWheel(event: WheelEvent): void {
     <DialogPortal>
       <DialogOverlay class="cv-overlay-anim cv-modal-backdrop-dark fixed inset-0 z-[var(--cv-z-modal-nested)]" />
       <DialogContent
-        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal-popover)] flex h-[min(90vh,920px)] w-[min(94vw,1220px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border focus:outline-none"
+        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal-popover)] flex h-[min(90vh,920px)] w-[min(94vw,1220px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--cv-radius-sheet)] border focus:outline-none"
         data-testid="agent-lightbox"
       >
-        <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-toolbar px-4 py-2.5">
+        <div class="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--cv-hairline)] bg-toolbar/70 px-5 py-3">
           <div class="min-w-0">
-            <DialogTitle class="truncate text-sm font-semibold text-fg" data-testid="agent-lightbox-title">
+            <DialogTitle class="truncate text-sm font-semibold tracking-[-0.01em] text-fg" data-testid="agent-lightbox-title">
               {{ image?.title || '试跑标注图像预览' }}
             </DialogTitle>
             <DialogDescription class="truncate text-xs text-fg-subtle" data-testid="agent-lightbox-meta">
@@ -60,21 +60,21 @@ function handleWheel(event: WheelEvent): void {
             </DialogDescription>
           </div>
           <div class="flex shrink-0 items-center gap-1.5">
-            <UiButton variant="ghost" size="xs" title="缩小" @click="setScale(scale - 0.25)">
+            <UiButton variant="ghost" size="xs" class="rounded-full" title="缩小" @click="setScale(scale - 0.25)">
               <ZoomOut class="size-3.5" />
             </UiButton>
-            <UiButton variant="ghost" size="xs" title="重置缩放" @click="setScale(1)">
+            <UiButton variant="ghost" size="xs" class="rounded-full" title="重置缩放" @click="setScale(1)">
               <RotateCcw class="size-3" />
               <span class="font-mono tabular-nums">{{ Math.round(scale * 100) }}%</span>
             </UiButton>
-            <UiButton variant="ghost" size="xs" title="放大" @click="setScale(scale + 0.25)">
+            <UiButton variant="ghost" size="xs" class="rounded-full" title="放大" @click="setScale(scale + 0.25)">
               <ZoomIn class="size-3.5" />
             </UiButton>
             <button
               type="button"
               aria-label="关闭"
               data-testid="btn-close-lightbox"
-              class="ml-1 grid size-7 cursor-pointer place-items-center rounded-md text-fg-subtle transition-colors hover:bg-surface-hover hover:text-fg"
+              class="cv-modal-close-btn ml-1 grid size-7 cursor-pointer place-items-center rounded-full text-fg-subtle transition-colors hover:bg-surface-hover hover:text-fg"
               @click="emit('update:open', false)"
             >
               <X class="size-4" />
@@ -90,7 +90,7 @@ function handleWheel(event: WheelEvent): void {
             v-if="image?.src"
             :src="image.src"
             :alt="image.title || '试跑标注图像'"
-            class="max-h-full max-w-full origin-center select-none rounded object-contain transition-transform duration-100 ease-out"
+            class="max-h-full max-w-full origin-center select-none rounded-xl object-contain transition-transform duration-100 ease-out"
             :style="{ transform: `scale(${scale})` }"
             data-testid="agent-lightbox-img"
           />

@@ -139,17 +139,17 @@ async function handleSubmit(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)]" />
       <DialogContent
-        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] flex max-h-[85vh] w-[min(560px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border p-0 focus:outline-none"
+        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] flex max-h-[85vh] w-[min(570px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--cv-radius-sheet)] border p-0 focus:outline-none"
         data-testid="export-runtime-package-dialog"
       >
-        <div class="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-4">
-          <div class="flex min-w-0 items-center gap-2.5">
-            <div class="grid size-8 shrink-0 place-items-center rounded-md border border-action/25 bg-action-soft text-action">
-              <Package class="size-4" />
+        <div class="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--cv-hairline)] px-6 pt-6 pb-4">
+          <div class="flex min-w-0 items-center gap-3">
+            <div class="grid size-10 shrink-0 place-items-center rounded-[12px] bg-action-soft text-action">
+              <Package class="size-5" />
             </div>
             <div class="min-w-0">
-              <DialogTitle class="text-sm font-semibold text-fg">导出工站运行包</DialogTitle>
-              <DialogDescription class="truncate text-xs text-fg-subtle" :title="projectName || undefined">
+              <DialogTitle class="text-[16px] font-semibold tracking-[-0.015em] text-fg">导出工站运行包</DialogTitle>
+              <DialogDescription class="mt-0.5 truncate text-[12.5px] text-fg-muted" :title="projectName || undefined">
                 {{ projectName ? `目标工程：${projectName}` : '打包可执行流程与资源，供工站端部署运行' }}
               </DialogDescription>
             </div>
@@ -158,7 +158,7 @@ async function handleSubmit(): Promise<void> {
             type="button"
             aria-label="关闭"
             :disabled="submitting"
-            class="grid size-7 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
+            class="cv-modal-close-btn grid size-7 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
             @click="handleOpenChange(false)"
           >
             <X class="size-4" />
@@ -167,9 +167,9 @@ async function handleSubmit(): Promise<void> {
 
         <!-- Export Success Report -->
         <div v-if="exportResult" class="flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="runtime-export-result">
-          <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          <div class="grid gap-3">
-          <div class="flex items-center gap-2 rounded-md border border-ok/35 bg-ok-soft px-3 py-2.5 text-xs text-ok-soft-fg">
+          <div class="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+          <div class="grid gap-3.5">
+          <div class="flex items-center gap-2.5 rounded-xl border border-transparent bg-ok-soft px-3.5 py-3 text-xs text-ok-soft-fg">
             <CheckCircle2 class="size-4 shrink-0 text-ok" />
             <div class="min-w-0">
               <div class="font-semibold">运行包导出成功</div>
@@ -179,12 +179,12 @@ async function handleSubmit(): Promise<void> {
             </div>
           </div>
 
-          <div class="grid gap-2 rounded-md border border-border bg-toolbar/60 p-3 text-xs">
+          <div class="grid gap-2.5 rounded-[14px] bg-toolbar/65 p-3.5 text-xs">
             <div class="grid gap-1">
               <span class="text-xs text-fg-subtle">导出路径（packageRootPath）</span>
               <div class="flex items-center gap-1.5">
                 <code
-                  class="flex-1 break-all rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
+                  class="flex-1 break-all rounded-[10px] border border-[var(--cv-hairline)] bg-surface px-2.5 py-1.5 font-mono text-xs text-fg"
                   data-testid="runtime-export-root-path"
                 >
                   {{ exportResult.packageRootPath }}
@@ -193,6 +193,7 @@ async function handleSubmit(): Promise<void> {
                   type="button"
                   variant="secondary"
                   size="xs"
+                  class="shrink-0 rounded-full px-3"
                   data-testid="runtime-export-copy-root-btn"
                   @click="copyText('root', exportResult.packageRootPath)"
                 >
@@ -207,7 +208,7 @@ async function handleSubmit(): Promise<void> {
               <div class="grid min-w-0 gap-0.5">
                 <span class="text-xs text-fg-subtle">流程哈希（flowHash）</span>
                 <code
-                  class="truncate rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
+                  class="truncate rounded-[10px] border border-[var(--cv-hairline)] bg-surface px-2.5 py-1.5 font-mono text-xs text-fg"
                   :title="exportResult.flowHash"
                   data-testid="runtime-export-flow-hash"
                 >
@@ -217,7 +218,7 @@ async function handleSubmit(): Promise<void> {
               <div class="grid min-w-0 gap-0.5">
                 <span class="text-xs text-fg-subtle">工站部署注册</span>
                 <div
-                  class="min-w-0 truncate rounded border border-border bg-surface px-2 py-1 text-xs text-fg"
+                  class="min-w-0 truncate rounded-[10px] border border-[var(--cv-hairline)] bg-surface px-2.5 py-1.5 text-xs text-fg"
                   data-testid="runtime-export-station-status"
                 >
                   <template v-if="exportResult.registeredForStationDeployment">
@@ -231,7 +232,7 @@ async function handleSubmit(): Promise<void> {
             <div v-if="exportResult.stationUiPreset" class="grid gap-0.5">
               <span class="text-xs text-fg-subtle">工站界面预设（stationUiPreset）</span>
               <div
-                class="rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
+                class="rounded-[10px] border border-[var(--cv-hairline)] bg-surface px-2.5 py-1.5 font-mono text-xs text-fg"
                 data-testid="runtime-export-station-ui-preset"
               >
                 {{ exportResult.stationUiPreset }}
@@ -242,7 +243,7 @@ async function handleSubmit(): Promise<void> {
               <span class="text-xs text-fg-subtle">说明文档（readmePath）</span>
               <div class="flex items-center gap-1.5">
                 <code
-                  class="flex-1 break-all rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
+                  class="flex-1 break-all rounded-[10px] border border-[var(--cv-hairline)] bg-surface px-2.5 py-1.5 font-mono text-xs text-fg"
                   data-testid="runtime-export-readme-path"
                 >
                   {{ exportResult.readmePath }}
@@ -251,6 +252,7 @@ async function handleSubmit(): Promise<void> {
                   type="button"
                   variant="ghost"
                   size="xs"
+                  class="rounded-full"
                   @click="copyText('readme', exportResult.readmePath)"
                 >
                   <Check v-if="copiedField === 'readme'" class="size-3 text-ok" />
@@ -261,7 +263,7 @@ async function handleSubmit(): Promise<void> {
 
             <div
               v-if="exportResult.validationReport"
-              class="grid gap-1 border-t border-border/70 pt-2"
+              class="grid gap-1.5 border-t border-[var(--cv-hairline)] pt-2.5"
               data-testid="runtime-export-validation-report"
             >
               <div class="flex items-center justify-between text-xs">
@@ -277,7 +279,7 @@ async function handleSubmit(): Promise<void> {
                 <li
                   v-for="note in exportResult.validationReport.notes"
                   :key="note"
-                  class="rounded border border-border bg-surface px-1.5 py-0.5"
+                  class="rounded-full border border-[var(--cv-hairline)] bg-surface px-2 py-0.5"
                 >
                   {{ note }}
                 </li>
@@ -291,14 +293,15 @@ async function handleSubmit(): Promise<void> {
           </div>
           </div>
 
-          <div class="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-toolbar/40 px-5 py-3.5" data-testid="runtime-export-footer">
-            <UiButton type="button" variant="secondary" size="sm" @click="exportResult = null">
+          <div class="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--cv-hairline)] bg-toolbar/35 px-6 py-4" data-testid="runtime-export-footer">
+            <UiButton type="button" variant="secondary" size="sm" class="rounded-full px-4" @click="exportResult = null">
               重新导出
             </UiButton>
             <UiButton
               type="button"
               variant="primary"
               size="sm"
+              class="rounded-full px-4"
               data-testid="runtime-export-done-btn"
               @click="handleOpenChange(false)"
             >
@@ -315,9 +318,9 @@ async function handleSubmit(): Promise<void> {
           data-testid="export-runtime-package-form"
           @submit.prevent="handleSubmit"
         >
-          <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          <div class="grid gap-3.5">
-          <div class="grid gap-1">
+          <div class="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+          <div class="grid gap-4">
+          <div class="grid gap-1.5">
             <label for="runtime-target-root" class="text-xs font-medium text-fg-muted">
               目标导出根目录（选填）
             </label>
@@ -328,11 +331,11 @@ async function handleSubmit(): Promise<void> {
               autocomplete="off"
               placeholder="留空则写入系统默认受控导出目录"
               data-testid="runtime-target-root-input"
-              class="h-9 w-full rounded-md border border-border bg-surface px-3 font-mono text-xs text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="h-9.5 w-full rounded-[10px] border border-border bg-surface px-3 font-mono text-[13px] text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
             />
           </div>
 
-          <label class="inline-flex items-center gap-2 text-xs text-fg-muted select-none cursor-pointer">
+          <label class="inline-flex items-center gap-2 text-[12.5px] text-fg-muted select-none cursor-pointer">
             <input
               v-model="registerForStationDeployment"
               type="checkbox"
@@ -346,7 +349,7 @@ async function handleSubmit(): Promise<void> {
 
           <div
             v-if="errorMessage"
-            class="grid gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2.5 text-xs text-ng-soft-fg"
+            class="grid gap-2 rounded-xl border border-transparent bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
             role="alert"
             data-testid="runtime-export-error"
           >
@@ -368,7 +371,7 @@ async function handleSubmit(): Promise<void> {
                 <li
                   v-for="(issue, idx) in validationIssues"
                   :key="`${issue.code}-${idx}`"
-                  class="rounded border border-ng/20 bg-surface/80 px-2 py-1 text-fg"
+                  class="rounded-lg border border-ng/20 bg-surface/80 px-2.5 py-1.5 text-fg"
                 >
                   <span class="font-mono font-semibold text-ng">[{{ issue.severity }}] {{ issue.code }}</span>
                   <span class="ml-1">{{ issue.message }}</span>
@@ -383,14 +386,15 @@ async function handleSubmit(): Promise<void> {
           </div>
           </div>
 
-          <div class="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-toolbar/40 px-5 py-3.5" data-testid="runtime-export-footer">
-            <UiButton type="button" variant="secondary" size="sm" :disabled="submitting" @click="handleOpenChange(false)">
+          <div class="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--cv-hairline)] bg-toolbar/35 px-6 py-4" data-testid="runtime-export-footer">
+            <UiButton type="button" variant="secondary" size="sm" class="rounded-full px-4" :disabled="submitting" @click="handleOpenChange(false)">
               取消
             </UiButton>
             <UiButton
               type="submit"
               variant="primary"
               size="sm"
+              class="rounded-full px-4"
               :disabled="!projectId || submitting"
               data-testid="runtime-export-submit-btn"
             >

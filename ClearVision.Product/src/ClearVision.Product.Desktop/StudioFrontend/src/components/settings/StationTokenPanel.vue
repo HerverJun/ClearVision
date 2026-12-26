@@ -121,19 +121,19 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card" data-testid="station-token-section">
-    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+  <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card" data-testid="station-token-section">
+    <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <KeyRound class="size-4 text-action" />
-        <h3 class="text-[13px] font-semibold text-fg">共享 Token 分发</h3>
+        <h3 class="text-[14px] font-semibold text-fg">共享 Token 分发</h3>
         <span
-          class="rounded border px-2 py-0.5 text-xs font-medium"
+          class="rounded-full border border-transparent px-2.5 py-0.5 text-[11.5px] font-medium"
           :class="
             store.hasRevealedToken
-              ? 'border-warn/35 bg-warn-soft text-warn-soft-fg'
+              ? 'bg-warn-soft text-warn-soft-fg'
               : store.settings.token.hasToken
-                ? 'border-ok/30 bg-ok-soft text-ok-soft-fg'
-                : 'border-border bg-toolbar text-fg-subtle'
+                ? 'bg-ok-soft text-ok-soft-fg'
+                : 'bg-toolbar text-fg-subtle'
           "
         >
           {{ store.hasRevealedToken ? '明文可见（60s 后自动隐藏）' : store.settings.token.hasToken ? '已生成（默认掩码）' : '未生成' }}
@@ -148,11 +148,12 @@ onBeforeUnmount(() => {
         readonly
         :value="tokenDisplayValue"
         data-testid="station-token-display"
-        class="h-9 min-w-[220px] flex-1 rounded-md border border-border bg-toolbar px-2.5 font-mono text-[13px] text-fg"
+        class="h-9 min-w-[220px] flex-1 rounded-md border border-border bg-toolbar px-3 font-mono text-[13px] text-fg"
       />
       <UiButton
         variant="secondary"
         size="sm"
+        class="h-9"
         :disabled="!canManageToken || store.tokenLoading || !store.loaded"
         :title="canManageToken ? '显示或隐藏共享 Token 明文' : '当前账号缺少 Token 管理权限（需要管理员）'"
         data-testid="btn-toggle-station-token"
@@ -165,6 +166,7 @@ onBeforeUnmount(() => {
       <UiButton
         variant="secondary"
         size="sm"
+        class="h-9"
         :disabled="!canManageToken || store.tokenLoading || !store.loaded"
         data-testid="btn-copy-station-token"
         @click="handleCopyToken"
@@ -175,6 +177,7 @@ onBeforeUnmount(() => {
       <UiButton
         variant="danger"
         size="sm"
+        class="h-9"
         :disabled="!canManageToken || store.tokenLoading || !store.loaded"
         data-testid="btn-regenerate-station-token"
         @click="regenerateError = ''; regenerateDialogOpen = true"
@@ -196,7 +199,7 @@ onBeforeUnmount(() => {
         >
           <div class="flex items-start justify-between gap-3">
             <div class="flex items-center gap-2.5">
-              <div class="grid size-8 place-items-center rounded-md border border-ng/30 bg-ng-soft text-ng">
+              <div class="grid size-8 place-items-center rounded-full bg-ng-soft text-ng">
                 <ShieldAlert class="size-4" />
               </div>
               <div>
@@ -208,21 +211,21 @@ onBeforeUnmount(() => {
               type="button"
               aria-label="关闭"
               :disabled="store.tokenLoading"
-              class="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg cursor-pointer disabled:opacity-40"
+              class="cv-modal-close-btn grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg cursor-pointer disabled:opacity-40"
               @click="regenerateDialogOpen = false"
             >
               <X class="size-4" />
             </button>
           </div>
 
-          <div class="mt-4 flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2.5 text-xs leading-relaxed text-warn-soft-fg">
+          <div class="mt-4 flex items-start gap-2 rounded-xl bg-warn-soft/85 px-3.5 py-2.5 text-xs leading-relaxed text-warn-soft-fg">
             <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
             <span>重新生成后当前共享 Token 将立即失效，远端 Station 需同步更新新 Token 并重启，本机 Studio 也需重启生效。</span>
           </div>
 
           <div
             v-if="regenerateError"
-            class="mt-3 flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
+            class="mt-3 flex items-start gap-2 rounded-xl bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
             role="alert"
           >
             <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-ng" />

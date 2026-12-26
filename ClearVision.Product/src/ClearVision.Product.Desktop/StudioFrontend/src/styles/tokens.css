@@ -51,6 +51,7 @@
   --cv-hairline: rgba(15, 23, 42, 0.08);
 
   /* Concentric corner radius scale (R_inner = R_outer - Padding) */
+  --cv-radius-sheet: 12px;
   --cv-radius-panel: 12px;
   --cv-radius-control: 8px;
   --cv-radius-chip: 6px;

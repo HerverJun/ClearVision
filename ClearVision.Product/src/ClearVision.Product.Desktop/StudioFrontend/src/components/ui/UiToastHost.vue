@@ -15,7 +15,7 @@ const { items, dismissToast } = useToasts();
     <div
       v-for="item in items"
       :key="item.id"
-      class="cv-glass-popover pointer-events-auto flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-[13px]"
+      class="cv-toast-item cv-glass-popover pointer-events-auto flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-[13px]"
       :class="{
         'border-border-strong text-fg': item.tone === 'info',
         'border-ok/50 text-fg': item.tone === 'success',
@@ -30,7 +30,7 @@ const { items, dismissToast } = useToasts();
       <span class="min-w-0 flex-1 leading-relaxed break-words">{{ item.message }}</span>
       <button
         type="button"
-        class="text-fg-subtle hover:text-fg p-0.5 cursor-pointer"
+        class="rounded-full p-1 text-fg-subtle hover:bg-surface-hover hover:text-fg transition-colors cursor-pointer"
         aria-label="关闭通知"
         @click="dismissToast(item.id)"
       >

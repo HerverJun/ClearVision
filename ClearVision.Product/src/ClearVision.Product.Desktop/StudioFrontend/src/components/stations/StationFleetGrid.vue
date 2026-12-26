@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { AlertTriangle, Clock, Cpu, MonitorOff, Package, Radio } from 'lucide-vue-next';
+import { AlertTriangle, Clock, Gauge, MonitorOff, Package, Radio } from 'lucide-vue-next';
 import {
   computeStationOnline,
   formatRelativeTime,
@@ -60,22 +60,22 @@ function dotClass(severity: StationCardSeverity): string {
   if (severity === 'critical') return 'bg-ng';
   if (severity === 'warning') return 'bg-warn';
   if (severity === 'running') return 'bg-ok';
-  if (severity === 'idle') return 'bg-info';
+  if (severity === 'idle') return 'bg-action';
   return 'bg-fg-subtle/50';
 }
 
-function accentBarClass(severity: StationCardSeverity): string {
-  if (severity === 'critical') return 'bg-ng';
-  if (severity === 'warning') return 'bg-warn';
+function cardSeverityRingClass(severity: StationCardSeverity): string {
+  if (severity === 'critical') return 'ring-1 ring-ng/25 outline-1 -outline-offset-1 outline-ng/25';
+  if (severity === 'warning') return 'ring-1 ring-warn/25 outline-1 -outline-offset-1 outline-warn/25';
   return '';
 }
 
 function badgeClass(severity: StationCardSeverity): string {
-  if (severity === 'critical') return 'border-ng/30 bg-ng-soft text-ng-soft-fg';
-  if (severity === 'warning') return 'border-warn/35 bg-warn-soft text-warn-soft-fg';
-  if (severity === 'running') return 'border-ok/30 bg-ok-soft text-ok-soft-fg';
-  if (severity === 'idle') return 'border-info/30 bg-info-soft text-info-soft-fg';
-  return 'border-border bg-toolbar text-fg-subtle';
+  if (severity === 'critical') return 'border-transparent bg-ng-soft text-ng-soft-fg';
+  if (severity === 'warning') return 'border-transparent bg-warn-soft text-warn-soft-fg';
+  if (severity === 'running') return 'border-transparent bg-ok-soft text-ok-soft-fg';
+  if (severity === 'idle') return 'border-transparent bg-action-soft text-action-soft-fg';
+  return 'border-transparent bg-toolbar text-fg-subtle';
 }
 
 function badgeLabel(station: StationStatus, online: boolean, severity: StationCardSeverity): string {
@@ -143,55 +143,49 @@ function formatMs(ms: number): string {
       :key="station.stationId"
       type="button"
       :data-testid="`station-card-${station.stationId}`"
-      class="group relative flex flex-col justify-between overflow-hidden rounded-xl border bg-surface p-4 text-left cv-shadow-card transition-colors duration-150 hover:border-border-strong cursor-pointer"
+      class="group relative flex flex-col justify-between overflow-hidden rounded-xl border bg-surface p-4 text-left cv-shadow-card transition-all duration-150 hover:border-border-strong cursor-pointer"
       :class="[
         selectedStationId === station.stationId
-          ? 'border-action/65 ring-2 ring-action/12'
-          : 'border-border',
-        !online && 'opacity-85',
+          ? 'border-action/65 ring-2 ring-action/15 outline-2 -outline-offset-2 outline-action/60'
+          : ['border-border', cardSeverityRingClass(severity)],
       ]"
       @click="emit('select', station.stationId)"
     >
-      <!-- Left semantic emphasis strip for faulted/warning stations -->
-      <span
-        v-if="accentBarClass(severity)"
-        class="pointer-events-none absolute top-0 bottom-0 left-0 w-[3px]"
-        :class="accentBarClass(severity)"
-        aria-hidden="true"
-      />
-
       <div>
         <div class="flex items-start justify-between gap-2.5">
           <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <span
-                class="size-2 shrink-0 rounded-full"
-                :class="[dotClass(severity), severity === 'running' && 'animate-pulse']"
-              />
-              <h3 class="truncate text-sm font-semibold text-fg" :title="station.stationName || station.stationId">
-                {{ station.stationName || station.stationId }}
-              </h3>
-            </div>
-            <p class="mt-0.5 truncate pl-4 font-mono text-[11px] text-fg-subtle">
+            <h3
+              class="truncate text-[14.5px] font-semibold tracking-[-0.01em]"
+              :class="online ? 'text-fg' : 'text-fg-muted'"
+              :title="station.stationName || station.stationId"
+            >
+              {{ station.stationName || station.stationId }}
+            </h3>
+            <p class="mt-0.5 truncate font-mono text-[11px] text-fg-subtle">
               {{ station.stationId }}
               <span v-if="station.lineName"> · {{ station.lineName }}</span>
             </p>
           </div>
 
           <span
-            class="shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-semibold"
+            class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-transparent px-2.5 py-0.5 text-[11px] font-semibold"
             :class="badgeClass(severity)"
             :data-testid="`station-state-${station.stationId}`"
           >
+            <span
+              class="size-1.5 shrink-0 rounded-full"
+              :class="[dotClass(severity), severity === 'running' && 'animate-pulse']"
+              aria-hidden="true"
+            />
             {{ badgeLabel(station, online, severity) }}
           </span>
         </div>
 
-        <!-- Inline alert reason when warning or critical -->
+        <!-- Inline alert reason pill when warning or critical -->
         <div
           v-if="alertHint"
-          class="mt-2.5 flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium"
-          :class="severity === 'critical' ? 'bg-ng-soft/80 text-ng-soft-fg' : 'bg-warn-soft/80 text-warn-soft-fg'"
+          class="mt-2.5 inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
+          :class="severity === 'critical' ? 'bg-ng-soft/85 text-ng-soft-fg' : 'bg-warn-soft/85 text-warn-soft-fg'"
           :data-testid="`station-alert-${station.stationId}`"
         >
           <AlertTriangle class="size-3 shrink-0" />
@@ -199,19 +193,21 @@ function formatMs(ms: number): string {
         </div>
 
         <!-- 会话良率条 -->
-        <div class="mt-3">
-          <div class="mb-1 flex items-center justify-between text-xs tabular-nums">
+        <div class="mt-3.5">
+          <div class="mb-1.5 flex items-baseline justify-between text-xs tabular-nums">
             <span class="text-fg-muted">会话良率</span>
             <span
-              class="font-mono font-semibold"
+              class="font-sans text-[15px] font-semibold tracking-[-0.015em] tabular-nums"
               :class="
                 yieldPct === null
                   ? 'text-fg-subtle'
-                  : yieldPct < 90
-                    ? 'text-ng-soft-fg'
-                    : yieldPct < 95
-                      ? 'text-warn-soft-fg'
-                      : 'text-ok-soft-fg'
+                  : !online
+                    ? 'text-fg-muted'
+                    : yieldPct < 90
+                      ? 'text-ng-soft-fg'
+                      : yieldPct < 95
+                        ? 'text-warn-soft-fg'
+                        : 'text-ok-soft-fg'
               "
             >
               {{ yieldPct === null ? '--' : `${yieldPct.toFixed(1)}%` }}
@@ -226,29 +222,39 @@ function formatMs(ms: number): string {
           </div>
         </div>
 
-        <!-- Unified divider stats (no nested boxes) -->
-        <div class="mt-3 grid grid-cols-3 divide-x divide-border/70 text-center font-mono text-xs tabular-nums">
-          <div class="pr-2">
-            <span class="font-semibold text-ok-soft-fg">{{ stats.ok }}</span>
-            <span class="ml-1 text-[11px] text-fg-subtle">OK</span>
+        <!-- Recessed inset metric bar (frameless, no harsh vertical dividers) -->
+        <div class="mt-3.5 grid grid-cols-3 gap-1 rounded-xl bg-toolbar/55 px-3 py-2 text-center tabular-nums">
+          <div>
+            <div class="text-[14px] font-semibold leading-tight" :class="online ? 'text-ok-soft-fg' : 'text-fg-muted'">
+              {{ stats.ok }}
+            </div>
+            <div class="mt-0.5 text-[11px] text-fg-subtle">OK</div>
           </div>
-          <div class="px-2">
-            <span class="font-semibold text-ng-soft-fg">{{ stats.ng }}</span>
-            <span class="ml-1 text-[11px] text-fg-subtle">NG</span>
+          <div>
+            <div class="text-[14px] font-semibold leading-tight" :class="online ? 'text-ng-soft-fg' : 'text-fg-muted'">
+              {{ stats.ng }}
+            </div>
+            <div class="mt-0.5 text-[11px] text-fg-subtle">NG</div>
           </div>
-          <div class="pl-2">
-            <span class="font-semibold" :class="stats.executionFailures > 0 ? 'text-warn-soft-fg' : 'text-fg-muted'">
+          <div>
+            <div
+              class="text-[14px] font-semibold leading-tight"
+              :class="stats.executionFailures > 0 ? (online ? 'text-warn-soft-fg' : 'text-fg-muted') : 'text-fg-muted'"
+            >
               {{ stats.executionFailures }}
-            </span>
-            <span class="ml-1 text-[11px] text-fg-subtle">异常</span>
+            </div>
+            <div class="mt-0.5 text-[11px] text-fg-subtle">异常</div>
           </div>
         </div>
       </div>
 
-      <div class="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-[11px] text-fg-subtle">
+      <div class="mt-3.5 flex items-center justify-between gap-2 border-t border-[var(--cv-hairline)] pt-2.5 text-[11px] text-fg-subtle">
         <div class="flex min-w-0 items-center gap-3">
-          <span class="inline-flex shrink-0 items-center gap-1 font-mono tabular-nums">
-            <Cpu class="size-3 shrink-0" />
+          <span
+            class="inline-flex shrink-0 items-center gap-1 font-mono text-xs font-medium tabular-nums"
+            :class="online ? 'text-fg-muted' : 'text-fg-subtle'"
+          >
+            <Gauge class="size-3.5 shrink-0" />
             {{ formatMs(station.averageExecutionTimeMs) }}
           </span>
           <span v-if="station.packageName" class="inline-flex min-w-0 items-center gap-1 truncate">

@@ -67,11 +67,11 @@ const widthClass = computed(() => {
         "
       >
         <header
-          :class="cn('flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-3.5', headerClass)"
+          :class="cn('flex shrink-0 items-start justify-between gap-3 border-b border-[var(--cv-hairline)] px-5 py-3.5', headerClass)"
         >
           <div class="min-w-0 flex-1">
             <slot name="header">
-              <DialogTitle class="text-base font-semibold text-fg">{{ title }}</DialogTitle>
+              <DialogTitle class="text-[16px] font-semibold tracking-[-0.015em] text-fg">{{ title }}</DialogTitle>
               <DialogDescription v-if="description" class="mt-0.5 text-xs text-fg-muted">
                 {{ description }}
               </DialogDescription>
@@ -84,7 +84,7 @@ const widthClass = computed(() => {
               type="button"
               aria-label="关闭抽屉"
               :data-testid="closeTestId"
-              class="inline-flex size-8 items-center justify-center rounded-md border border-border bg-surface text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+              class="cv-modal-close-btn inline-flex size-8 items-center justify-center rounded-md border border-border bg-surface text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
               @click="emit('update:open', false)"
             >
               <X class="size-4" />
@@ -100,7 +100,7 @@ const widthClass = computed(() => {
 
         <footer
           v-if="$slots.footer"
-          class="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-toolbar/50 px-5 py-3.5"
+          class="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--cv-hairline)] bg-toolbar/35 px-5 py-3.5"
         >
           <slot name="footer" />
         </footer>

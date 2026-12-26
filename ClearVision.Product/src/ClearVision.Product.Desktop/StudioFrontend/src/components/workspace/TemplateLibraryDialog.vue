@@ -338,10 +338,10 @@ async function handleSaveTemplate(): Promise<void> {
         class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] flex max-h-[86vh] w-[min(760px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border focus:outline-none"
         data-testid="template-library-dialog"
       >
-        <div class="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-3.5">
-          <div class="flex items-center gap-2.5">
-            <div class="grid size-8 place-items-center rounded-md border border-action/25 bg-action-soft text-action">
-              <LayoutTemplate class="size-4" />
+        <div class="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--cv-hairline)] px-5 py-3.5">
+          <div class="flex items-center gap-3">
+            <div class="grid size-9 shrink-0 place-items-center rounded-xl border-0 bg-action-soft text-action">
+              <LayoutTemplate class="size-4.5" />
             </div>
             <div>
               <DialogTitle class="text-sm font-semibold text-fg">
@@ -354,12 +354,12 @@ async function handleSaveTemplate(): Promise<void> {
           </div>
 
           <div class="flex items-center gap-2">
-            <div v-if="!isCreateMode" class="inline-flex h-8 items-center rounded-md border border-border bg-toolbar p-0.5 text-xs">
+            <div v-if="!isCreateMode" class="inline-flex h-8 items-center rounded-full bg-toolbar p-0.5 text-xs">
               <button
                 type="button"
                 data-testid="template-tab-browse"
-                class="rounded px-2.5 py-1 transition-colors cursor-pointer"
-                :class="activeTab === 'browse' ? 'bg-surface font-medium text-action cv-shadow-card' : 'text-fg-muted hover:text-fg'"
+                class="rounded-full px-2.5 py-1 transition-colors cursor-pointer"
+                :class="activeTab === 'browse' ? 'bg-surface font-medium text-action cv-shadow-card dark:bg-white/14 dark:text-fg' : 'text-fg-muted hover:text-fg'"
                 @click="activeTab = 'browse'"
               >选择模板</button>
               <button
@@ -367,8 +367,8 @@ async function handleSaveTemplate(): Promise<void> {
                 :disabled="!canEdit"
                 :title="canEdit ? '将当前画布保存或更新为模板' : '只读模式：保存模板需要工程师或管理员权限'"
                 data-testid="template-tab-save"
-                class="rounded px-2.5 py-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                :class="activeTab === 'save' ? 'bg-surface font-medium text-action cv-shadow-card' : 'text-fg-muted hover:text-fg'"
+                class="rounded-full px-2.5 py-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                :class="activeTab === 'save' ? 'bg-surface font-medium text-action cv-shadow-card dark:bg-white/14 dark:text-fg' : 'text-fg-muted hover:text-fg'"
                 @click="switchToSaveTab"
               >保存/更新模板</button>
             </div>
@@ -376,7 +376,7 @@ async function handleSaveTemplate(): Promise<void> {
               type="button"
               aria-label="关闭"
               :disabled="submitting"
-              class="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
+              class="cv-modal-close-btn grid size-7 shrink-0 place-items-center rounded-full text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
               @click="handleOpenChange(false)"
             ><X class="size-4" /></button>
           </div>
@@ -384,7 +384,7 @@ async function handleSaveTemplate(): Promise<void> {
 
         <div
           v-if="errorMessage"
-          class="mx-5 mt-3 flex shrink-0 items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
+          class="mx-5 mt-3 flex shrink-0 items-start gap-2 rounded-xl border border-ng/30 bg-ng-soft px-3.5 py-2 text-xs text-ng-soft-fg"
           role="alert"
           data-testid="template-dialog-error"
         >
@@ -392,7 +392,7 @@ async function handleSaveTemplate(): Promise<void> {
         </div>
 
         <template v-if="activeTab === 'browse'">
-          <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-toolbar/50 px-5 py-2.5">
+          <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--cv-hairline)] bg-toolbar/40 px-5 py-2.5">
             <div class="relative flex-1 min-w-[180px]">
               <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
               <input
@@ -400,14 +400,14 @@ async function handleSaveTemplate(): Promise<void> {
                 type="text"
                 placeholder="搜索模板名称、描述或标签..."
                 data-testid="template-search-input"
-                class="h-8 w-full rounded-md border border-border bg-surface pl-8 pr-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+                class="h-8 w-full rounded-[10px] border border-transparent bg-surface pl-8 pr-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors"
               />
             </div>
             <select
               v-model="selectedIndustry"
               aria-label="行业筛选"
               data-testid="template-industry-select"
-              class="cv-native-select appearance-none h-8 rounded-md border border-border bg-surface pl-2.5 pr-8 text-xs text-fg focus:border-action focus:outline-none"
+              class="cv-native-select appearance-none h-8 rounded-[10px] border border-transparent bg-surface pl-2.5 pr-8 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors"
             >
               <option value="">全部行业</option>
               <option v-for="ind in industries" :key="ind" :value="ind">{{ ind }}</option>
@@ -416,19 +416,19 @@ async function handleSaveTemplate(): Promise<void> {
               <RefreshCw class="size-3" :class="loading && 'animate-spin'" />
               <span>刷新</span>
             </UiButton>
-            <div v-if="allTags.length > 0" class="flex w-full flex-wrap items-center gap-1 pt-0.5">
+            <div v-if="allTags.length > 0" class="flex w-full flex-wrap items-center gap-1.5 pt-0.5">
               <button
                 type="button"
-                class="rounded border px-2 py-0.5 text-xs transition-colors cursor-pointer"
-                :class="!selectedTag ? 'border-action/50 bg-action-soft text-action-soft-fg' : 'border-border bg-surface text-fg-muted hover:text-fg'"
+                class="rounded-full border-0 px-2.5 py-0.5 text-xs font-medium transition-colors cursor-pointer"
+                :class="!selectedTag ? 'bg-action-soft text-action-soft-fg' : 'bg-surface-2/75 text-fg-muted hover:bg-surface-2 hover:text-fg'"
                 @click="selectedTag = ''"
               >全部标签</button>
               <button
                 v-for="tag in allTags"
                 :key="tag"
                 type="button"
-                class="rounded border px-2 py-0.5 text-xs transition-colors cursor-pointer"
-                :class="selectedTag === tag ? 'border-action/50 bg-action-soft text-action-soft-fg' : 'border-border bg-surface text-fg-muted hover:text-fg'"
+                class="rounded-full border-0 px-2.5 py-0.5 text-xs font-medium transition-colors cursor-pointer"
+                :class="selectedTag === tag ? 'bg-action-soft text-action-soft-fg' : 'bg-surface-2/75 text-fg-muted hover:bg-surface-2 hover:text-fg'"
                 @click="selectedTag = selectedTag === tag ? '' : tag"
               >{{ tag }}</button>
             </div>
@@ -449,24 +449,24 @@ async function handleSaveTemplate(): Promise<void> {
                 :key="tpl.id"
                 type="button"
                 :data-testid="`template-card-${tpl.id}`"
-                class="flex min-w-0 flex-col justify-between overflow-hidden rounded-lg border p-3 text-left transition-colors cursor-pointer"
-                :class="selectedTemplateId === tpl.id ? 'border-action/70 bg-action-soft/45 ring-2 ring-action/15' : 'border-border bg-surface hover:border-border-strong'"
+                class="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border p-3.5 text-left transition-all cursor-pointer"
+                :class="selectedTemplateId === tpl.id ? 'border-action/65 bg-action-soft/45 ring-2 ring-action/15' : 'border-[var(--cv-hairline)] bg-surface hover:border-border-strong/70 hover:cv-shadow-card'"
                 @click="selectTemplate(tpl)"
               >
                 <div class="min-w-0">
                   <div class="flex min-w-0 items-start justify-between gap-2">
                     <span class="min-w-0 truncate text-xs font-semibold text-fg" :title="tpl.name">{{ tpl.name }}</span>
                     <div class="flex shrink-0 items-center gap-1">
-                      <span v-if="isCustomTemplate(tpl)" class="rounded border border-action/30 bg-action-soft px-1.5 py-0.25 text-xs text-action-soft-fg">自定义</span>
-                      <span class="rounded border border-border bg-toolbar px-1.5 py-0.25 text-xs text-fg-muted">{{ tpl.industry || '通用' }}</span>
+                      <span v-if="isCustomTemplate(tpl)" class="rounded-full border-0 bg-action-soft px-2 py-0.25 text-[11px] font-medium text-action-soft-fg">自定义</span>
+                      <span class="rounded-full border-0 bg-toolbar px-2 py-0.25 text-[11px] text-fg-muted">{{ tpl.industry || '通用' }}</span>
                     </div>
                   </div>
                   <p class="mt-1 line-clamp-2 text-xs leading-relaxed text-fg-muted">{{ tpl.description || '暂无模板描述' }}</p>
                 </div>
-                <div class="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-2 text-xs text-fg-subtle">
+                <div class="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--cv-hairline)] pt-2 text-xs text-fg-subtle">
                   <span class="font-mono">{{ estimateTemplateOperatorCount(tpl.flowJson) }} 个算子</span>
                   <div class="flex flex-wrap gap-1">
-                    <span v-for="tag in (tpl.tags ?? []).slice(0, 3)" :key="tag" class="rounded bg-toolbar px-1.5 py-0.25 text-fg-muted">{{ tag }}</span>
+                    <span v-for="tag in (tpl.tags ?? []).slice(0, 3)" :key="tag" class="rounded-full bg-toolbar px-2 py-0.25 text-[11px] text-fg-muted">{{ tag }}</span>
                   </div>
                 </div>
               </button>
@@ -475,7 +475,7 @@ async function handleSaveTemplate(): Promise<void> {
 
           <form
             v-if="isCreateMode"
-            class="shrink-0 grid gap-2.5 border-t border-border bg-toolbar/40 px-5 py-3.5"
+            class="shrink-0 grid gap-2.5 border-t border-[var(--cv-hairline)] bg-toolbar/40 px-5 py-3.5"
             novalidate
             data-testid="template-create-project-form"
             @submit.prevent="handleCreateProjectFromTemplate"
@@ -490,7 +490,7 @@ async function handleSaveTemplate(): Promise<void> {
                   maxlength="200"
                   placeholder="请输入新工程名称"
                   data-testid="template-project-name-input"
-                  class="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+                  class="h-8 w-full rounded-[10px] border border-transparent bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors"
                   @input="projectNameTouched = true"
                 />
               </div>
@@ -503,7 +503,7 @@ async function handleSaveTemplate(): Promise<void> {
                   maxlength="1000"
                   placeholder="可选描述"
                   data-testid="template-project-desc-input"
-                  class="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+                  class="h-8 w-full rounded-[10px] border border-transparent bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors"
                 />
               </div>
             </div>
@@ -517,7 +517,7 @@ async function handleSaveTemplate(): Promise<void> {
             </div>
           </form>
 
-          <div v-else class="shrink-0 flex items-center justify-between gap-2 border-t border-border bg-toolbar/40 px-5 py-3.5">
+          <div v-else class="shrink-0 flex items-center justify-between gap-2 border-t border-[var(--cv-hairline)] bg-toolbar/40 px-5 py-3.5">
             <span class="truncate text-xs text-fg-subtle">{{ selectedTemplate ? `已选：${selectedTemplate.name}` : '请选择要套用的模板' }}</span>
             <div class="flex items-center gap-2">
               <UiButton type="button" variant="secondary" size="sm" :disabled="submitting" @click="handleOpenChange(false)">取消</UiButton>
@@ -531,11 +531,11 @@ async function handleSaveTemplate(): Promise<void> {
 
         <form v-else class="flex-1 overflow-y-auto grid gap-3 px-5 py-4" novalidate data-testid="template-save-form" @submit.prevent="handleSaveTemplate">
           <div class="flex flex-wrap gap-2">
-            <label class="flex flex-1 min-w-[180px] items-center gap-2 rounded-md border px-3 py-2 text-xs cursor-pointer" :class="saveMode === 'create' ? 'border-action/65 bg-action-soft/50 text-fg' : 'border-border bg-toolbar/50 text-fg-muted'">
+            <label class="flex flex-1 min-w-[180px] items-center gap-2 rounded-xl border px-3 py-2 text-xs cursor-pointer transition-colors" :class="saveMode === 'create' ? 'border-action/65 bg-action-soft/50 text-fg' : 'border-[var(--cv-hairline)] bg-toolbar/50 text-fg-muted'">
               <input v-model="saveMode" type="radio" value="create" data-testid="template-save-mode-create" class="accent-action" />
               <span>另存为新模板</span>
             </label>
-            <label class="flex flex-1 min-w-[180px] items-center gap-2 rounded-md border px-3 py-2 text-xs cursor-pointer" :class="saveMode === 'update' ? 'border-action/65 bg-action-soft/50 text-fg' : 'border-border bg-toolbar/50 text-fg-muted'">
+            <label class="flex flex-1 min-w-[180px] items-center gap-2 rounded-xl border px-3 py-2 text-xs cursor-pointer transition-colors" :class="saveMode === 'update' ? 'border-action/65 bg-action-soft/50 text-fg' : 'border-[var(--cv-hairline)] bg-toolbar/50 text-fg-muted'">
               <input v-model="saveMode" type="radio" value="update" :disabled="customTemplates.length === 0" data-testid="template-save-mode-update" class="accent-action" />
               <span>更新已有自定义模板 ({{ customTemplates.length }})</span>
             </label>
@@ -543,33 +543,33 @@ async function handleSaveTemplate(): Promise<void> {
 
           <div v-if="saveMode === 'update'" class="grid gap-1">
             <label for="tpl-update-target" class="text-xs font-medium text-fg-muted">选择要更新的自定义模板</label>
-            <select id="tpl-update-target" v-model="updateTargetId" data-testid="template-update-target-select" class="cv-native-select appearance-none h-9 rounded-md border border-border bg-surface pl-3 pr-8 text-xs text-fg focus:border-action focus:outline-none">
+            <select id="tpl-update-target" v-model="updateTargetId" data-testid="template-update-target-select" class="cv-native-select appearance-none h-9 rounded-[10px] border border-transparent bg-toolbar pl-3 pr-8 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors">
               <option v-for="tpl in customTemplates" :key="tpl.id" :value="tpl.id">{{ tpl.name }}{{ tpl.industry ? ` (${tpl.industry})` : '' }}</option>
             </select>
           </div>
 
           <div class="grid gap-1">
             <label for="tpl-save-name" class="text-xs font-medium text-fg-muted">模板名称 <span class="text-ng">*</span></label>
-            <input id="tpl-save-name" v-model="tplName" type="text" maxlength="120" placeholder="例如：表面划痕检测标准流程" data-testid="template-save-name-input" class="h-9 rounded-md border border-border bg-surface px-3 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15" />
+            <input id="tpl-save-name" v-model="tplName" type="text" maxlength="120" placeholder="例如：表面划痕检测标准流程" data-testid="template-save-name-input" class="h-9 rounded-[10px] border border-transparent bg-toolbar px-3 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors" />
           </div>
 
           <div class="grid gap-3 sm:grid-cols-2">
             <div class="grid gap-1">
               <label for="tpl-save-industry" class="text-xs font-medium text-fg-muted">行业</label>
-              <input id="tpl-save-industry" v-model="tplIndustry" type="text" maxlength="60" placeholder="例如：3C电子、线束装配" data-testid="template-save-industry-input" class="h-9 rounded-md border border-border bg-surface px-3 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15" />
+              <input id="tpl-save-industry" v-model="tplIndustry" type="text" maxlength="60" placeholder="例如：3C电子、线束装配" data-testid="template-save-industry-input" class="h-9 rounded-[10px] border border-transparent bg-toolbar px-3 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors" />
             </div>
             <div class="grid gap-1">
               <label for="tpl-save-tags" class="text-xs font-medium text-fg-muted">标签（逗号分隔）</label>
-              <input id="tpl-save-tags" v-model="tplTagsInput" type="text" placeholder="例如：缺陷检测, 定位" data-testid="template-save-tags-input" class="h-9 rounded-md border border-border bg-surface px-3 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15" />
+              <input id="tpl-save-tags" v-model="tplTagsInput" type="text" placeholder="例如：缺陷检测, 定位" data-testid="template-save-tags-input" class="h-9 rounded-[10px] border border-transparent bg-toolbar px-3 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors" />
             </div>
           </div>
 
           <div class="grid gap-1">
             <label for="tpl-save-desc" class="text-xs font-medium text-fg-muted">模板描述</label>
-            <textarea id="tpl-save-desc" v-model="tplDescription" rows="2" maxlength="500" placeholder="可选：说明适用工位、输入条件或关键参数" data-testid="template-save-desc-input" class="w-full resize-none rounded-md border border-border bg-surface px-3 py-2 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15" />
+            <textarea id="tpl-save-desc" v-model="tplDescription" rows="2" maxlength="500" placeholder="可选：说明适用工位、输入条件或关键参数" data-testid="template-save-desc-input" class="w-full resize-none rounded-[10px] border border-transparent bg-toolbar px-3 py-2 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors" />
           </div>
 
-          <div class="flex items-center justify-end gap-2 border-t border-border pt-3">
+          <div class="flex items-center justify-end gap-2 border-t border-[var(--cv-hairline)] pt-3">
             <UiButton type="button" variant="secondary" size="sm" :disabled="submitting" @click="activeTab = 'browse'">返回模板列表</UiButton>
             <UiButton type="submit" variant="primary" size="sm" :disabled="!canEdit || submitting" data-testid="template-save-submit-btn">
               <Loader2 v-if="submitting" class="size-3.5 animate-spin" />

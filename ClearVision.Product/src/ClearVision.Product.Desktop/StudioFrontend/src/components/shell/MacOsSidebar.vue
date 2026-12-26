@@ -157,7 +157,7 @@ function sidebarItemClass(active: boolean): string {
         >
           <button
             type="button"
-            class="relative flex h-9 w-full items-center rounded-[10px] text-[13.5px] font-medium transition-colors cursor-pointer disabled:opacity-38 disabled:cursor-not-allowed"
+            class="relative flex h-9 w-full items-center rounded-[10px] text-[13.5px] font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             :disabled="!workspace.currentProject"
             :class="[
               sidebarItemClass(isWorkspaceActive),
@@ -300,18 +300,17 @@ function sidebarItemClass(active: boolean): string {
     </nav>
 
     <!-- Sidebar Footer: Quick Theme / Classic Rollback & Account -->
-    <div class="shrink-0 space-y-1.5 border-t border-border/70 p-2">
+    <div class="shrink-0 space-y-1.5 border-t border-[var(--cv-hairline)] p-2">
       <div
         class="flex items-center gap-1"
-        :class="isSidebarCollapsed ? 'flex-col' : 'justify-between px-0.5'"
+        :class="isSidebarCollapsed ? 'flex-col' : 'justify-between'"
       >
         <UiTooltip content="一键回归经典稳定工作台 UI" side="right">
           <button
             type="button"
-            class="cv-mac-tactile inline-flex h-8 items-center justify-center gap-1.5 rounded-lg text-xs font-medium text-fg-muted transition-colors hover:bg-surface-hover/80 hover:text-fg cursor-pointer"
-            :class="isSidebarCollapsed ? 'w-9 px-0' : 'flex-1 px-2.5'"
+            class="cv-mac-tactile inline-flex items-center gap-2 rounded-[10px] text-xs font-medium text-fg-muted transition-colors hover:bg-surface-hover/80 hover:text-fg cursor-pointer"
+            :class="isSidebarCollapsed ? 'size-9 justify-center px-0' : 'h-8.5 flex-1 justify-start px-2.5'"
             aria-label="回归经典稳定工作台"
-            title="回归经典稳定工作台 UI"
             data-testid="btn-shell-toggle-ui-style"
             @click="emit('toggle-ui-style', $event)"
           >
@@ -320,19 +319,18 @@ function sidebarItemClass(active: boolean): string {
           </button>
         </UiTooltip>
 
-        <UiTooltip :content="theme === 'dark' ? '切换浅色主题' : '切换深色主题'" side="right">
-          <button
-            type="button"
-            :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
-            :aria-label="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
-            class="cv-mac-tactile inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-hover/80 hover:text-fg cursor-pointer"
-            data-testid="btn-toggle-theme"
-            @click="emit('toggle-theme', $event)"
-          >
-            <Sun v-if="theme === 'dark'" class="size-4" />
-            <Moon v-else class="size-4" />
-          </button>
-        </UiTooltip>
+        <button
+          type="button"
+          :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
+          :aria-label="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
+          class="cv-mac-tactile inline-flex shrink-0 items-center justify-center rounded-[10px] text-fg-muted transition-colors hover:bg-surface-hover/80 hover:text-fg cursor-pointer"
+          :class="isSidebarCollapsed ? 'size-9' : 'size-8.5'"
+          data-testid="btn-toggle-theme"
+          @click="emit('toggle-theme', $event)"
+        >
+          <Sun v-if="theme === 'dark'" class="size-4" />
+          <Moon v-else class="size-4" />
+        </button>
       </div>
 
       <AccountMenu :variant="isSidebarCollapsed ? 'sidebar-compact' : 'sidebar'" />

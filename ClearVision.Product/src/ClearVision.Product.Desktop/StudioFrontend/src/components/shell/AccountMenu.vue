@@ -146,23 +146,23 @@ function requestLogout(): void {
         :side="variant === 'topbar' ? 'bottom' : 'right'"
         :align="variant === 'topbar' ? 'end' : 'end'"
         :side-offset="8"
-        class="cv-popover-anim cv-glass-popover z-[var(--cv-z-popover)] w-72 overflow-hidden rounded-xl border border-border-strong/75 p-1.5"
+        class="cv-popover-anim cv-glass-popover z-[var(--cv-z-popover)] w-72 overflow-hidden rounded-[var(--cv-radius-panel)] border border-border-strong/75 p-1.5"
         data-testid="account-menu-content"
       >
         <!-- Account & Role Summary -->
-        <div class="rounded-md bg-toolbar px-3 py-2.5">
+        <div class="rounded-[10px] bg-toolbar px-3 py-2.5">
           <div class="flex items-center justify-between gap-2">
             <span class="truncate text-sm font-semibold text-fg" data-testid="account-menu-username">
               {{ displayLabel }}
             </span>
             <span
-              class="inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-xs font-semibold"
+              class="inline-flex shrink-0 items-center gap-1 rounded-full border border-transparent px-2 py-0.5 text-[11.5px] font-semibold"
               :class="
                 auth.isAdmin
-                  ? 'border-action/30 bg-action-soft text-action-soft-fg'
+                  ? 'bg-action-soft text-action-soft-fg'
                   : auth.canEditProject
-                    ? 'border-ok/30 bg-ok-soft text-ok-soft-fg'
-                    : 'border-info/30 bg-info-soft text-info-soft-fg'
+                    ? 'bg-ok-soft text-ok-soft-fg'
+                    : 'bg-info-soft text-info-soft-fg'
               "
               data-testid="account-menu-role"
             >
@@ -180,10 +180,10 @@ function requestLogout(): void {
           </p>
         </div>
 
-        <DropdownMenuSeparator class="my-1.5 h-px bg-border" />
+        <DropdownMenuSeparator class="my-1.5 h-px bg-[var(--cv-hairline)]" />
 
         <DropdownMenuItem
-          class="flex h-9 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-surface-2"
+          class="flex h-9 cursor-pointer select-none items-center gap-2 rounded-[8px] px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-surface-2"
           data-testid="account-menu-change-password"
           @select="changePasswordOpen = true"
         >
@@ -191,10 +191,10 @@ function requestLogout(): void {
           <span>修改密码</span>
         </DropdownMenuItem>
 
-        <DropdownMenuSeparator class="my-1.5 h-px bg-border" />
+        <DropdownMenuSeparator class="my-1.5 h-px bg-[var(--cv-hairline)]" />
 
         <DropdownMenuItem
-          class="flex h-9 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-[13px] text-ng-soft-fg outline-none data-[highlighted]:bg-ng-soft"
+          class="flex h-9 cursor-pointer select-none items-center gap-2 rounded-[8px] px-2.5 text-[13px] text-ng-soft-fg outline-none data-[highlighted]:bg-ng-soft"
           data-testid="account-menu-logout"
           @select="requestLogout"
         >
@@ -213,7 +213,7 @@ function requestLogout(): void {
     <DialogPortal>
       <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)]" />
       <DialogContent
-        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-xl border p-6 focus:outline-none"
+        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[var(--cv-radius-sheet)] border p-6 focus:outline-none"
         data-testid="logout-dirty-confirm-dialog"
       >
         <DialogTitle class="text-base font-semibold text-fg">当前工程有未保存修改</DialogTitle>

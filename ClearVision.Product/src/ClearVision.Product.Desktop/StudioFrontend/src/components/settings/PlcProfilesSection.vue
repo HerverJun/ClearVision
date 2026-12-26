@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckCircle2, FlaskConical, Loader2, PlugZap, Plus, Trash2, XCircle } from 'lucide-vue-next';
+import { CheckCircle2, Cpu, FlaskConical, Loader2, PlugZap, Plus, Trash2, XCircle } from 'lucide-vue-next';
 import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import { useCommunicationProfilesStore } from '@/stores/communicationProfiles';
@@ -84,15 +84,15 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
 </script>
 
 <template>
-  <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card" data-testid="plc-profiles-section">
-    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <div>
-        <h3 class="text-sm font-semibold text-fg">PLC / Modbus TCP Profile</h3>
+  <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card" data-testid="plc-profiles-section">
+    <div class="mb-4 flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
+      <div class="min-w-0 flex-1 space-y-0.5">
+        <h3 class="text-[14px] font-semibold text-fg">PLC / Modbus TCP Profile</h3>
         <p class="text-xs text-fg-muted">
-          统一维护 S7 / MC / FINS / Modbus TCP 连接参数、字节序、心跳与地址白名单，算子按 ProfileId 下拉引用。
+          统一维护 S7 / MC / FINS / Modbus TCP 连接参数、心跳与地址白名单，供算子下拉引用。
         </p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex shrink-0 flex-wrap items-center gap-2">
         <UiButton
           variant="ghost"
           size="sm"
@@ -117,39 +117,43 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
       </div>
     </div>
 
-    <p
+    <div
       v-if="store.draft.plcProfiles.length === 0"
-      class="rounded border border-dashed border-border p-6 text-center text-xs text-fg-muted"
+      class="flex flex-col items-center justify-center rounded-xl bg-toolbar/40 px-4 py-10 text-center"
       data-testid="plc-empty-list"
     >
-      暂无 PLC / Modbus Profile，点击右上角「新增 PLC Profile」创建。
-    </p>
+      <span class="mb-2.5 grid size-10 place-items-center rounded-full bg-toolbar text-fg-subtle">
+        <Cpu class="size-5" />
+      </span>
+      <p class="text-[13px] font-medium text-fg">暂无 PLC / Modbus Profile</p>
+      <p class="mt-1 text-xs text-fg-subtle">点击右上角「新增 PLC Profile」或加载虚拟联调预设开始配置。</p>
+    </div>
 
     <div v-else class="flex flex-col gap-4">
       <article
         v-for="(profile, pIdx) in store.draft.plcProfiles"
         :key="pIdx"
-        class="rounded-md border border-border bg-bg p-3.5"
+        class="rounded-xl bg-toolbar/45 p-4"
         :data-testid="`plc-profile-card-${pIdx}`"
       >
         <!-- Profile Header & Actions -->
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2.5">
+        <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cv-hairline)] pb-3">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="rounded border border-info/30 bg-info-soft px-1.5 py-0.5 font-mono text-xs font-medium text-info-soft-fg">
+            <span class="rounded-full border border-transparent bg-info-soft px-2.5 py-0.5 font-mono text-[11.5px] font-medium text-info-soft-fg">
               {{ profile.protocol }}
             </span>
-            <span class="text-xs font-semibold text-fg">{{ profile.name || profile.id || '未命名 PLC' }}</span>
-            <span v-if="!profile.enabled" class="rounded border border-border bg-toolbar px-1.5 py-0.5 text-xs text-fg-subtle">
+            <span class="text-[13px] font-semibold text-fg">{{ profile.name || profile.id || '未命名 PLC' }}</span>
+            <span v-if="!profile.enabled" class="rounded-full border border-transparent bg-surface-2 px-2.5 py-0.5 text-[11.5px] text-fg-subtle">
               已禁用
             </span>
           </div>
 
-          <div class="flex flex-wrap items-center gap-2">
-            <label class="inline-flex items-center gap-1.5 text-xs text-fg cursor-pointer select-none">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <label class="inline-flex items-center gap-2 text-xs text-fg cursor-pointer select-none">
               <input
                 v-model="profile.enabled"
                 type="checkbox"
-                class="accent-action cursor-pointer"
+                class="cv-mac-switch cv-mac-switch-sm accent-action cursor-pointer"
                 :disabled="!canEdit"
                 @change="store.markChanged()"
               />
@@ -183,11 +187,12 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
             <UiButton
               variant="ghost"
               size="xs"
+              class="text-fg-muted hover:bg-ng-soft hover:text-ng"
               :disabled="!canEdit"
               :data-testid="`btn-remove-plc-${pIdx}`"
               @click="store.removePlcProfile(pIdx)"
             >
-              <Trash2 class="size-3.5 text-ng" />
+              <Trash2 class="size-3.5" />
             </UiButton>
           </div>
         </div>
@@ -195,11 +200,11 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
         <!-- Inline Test Result -->
         <div
           v-if="profile.id && store.plcTestResultById[profile.id]"
-          class="mb-3 flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs"
+          class="mb-3 flex items-center gap-2 rounded-xl border border-transparent px-3.5 py-2 text-xs"
           :class="
             store.plcTestResultById[profile.id]!.success
-              ? 'border-ok/35 bg-ok-soft text-ok-soft-fg'
-              : 'border-ng/35 bg-ng-soft text-ng-soft-fg'
+              ? 'bg-ok-soft text-ok-soft-fg'
+              : 'bg-ng-soft text-ng-soft-fg'
           "
           :data-testid="`plc-test-result-${profile.id}`"
         >
@@ -218,7 +223,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
             <input
               v-model.trim="profile.id"
               type="text"
-              class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="h-9 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               @input="store.markChanged()"
             />
@@ -229,7 +234,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
               v-model.trim="profile.name"
               type="text"
               placeholder="例如：主线西门子 PLC"
-              class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="h-9 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               @input="store.markChanged()"
             />
@@ -238,7 +243,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
             <span class="text-fg-muted">协议</span>
             <select
               v-model="profile.protocol"
-              class="cv-native-select appearance-none h-8.5 w-full min-w-0 rounded-md border border-border bg-surface pl-2.5 pr-8 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="cv-native-select appearance-none h-9 w-full min-w-0 rounded-md border border-border bg-surface pl-2.5 pr-8 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               :data-testid="`select-plc-protocol-${pIdx}`"
               @change="handleProtocolChange(profile)"
@@ -250,7 +255,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
             <span class="text-fg-muted">字节序 (ByteOrder)</span>
             <select
               v-model="profile.byteOrder"
-              class="cv-native-select appearance-none h-8.5 w-full min-w-0 rounded-md border border-border bg-surface pl-2.5 pr-8 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="cv-native-select appearance-none h-9 w-full min-w-0 rounded-md border border-border bg-surface pl-2.5 pr-8 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               :data-testid="`select-plc-byteorder-${pIdx}`"
               @change="store.markChanged()"
@@ -264,7 +269,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
               v-model.trim="profile.host"
               type="text"
               placeholder="192.168.1.10"
-              class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="h-9 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               :data-testid="`input-plc-host-${pIdx}`"
               @input="handleHostInput(profile)"
@@ -277,7 +282,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
               type="number"
               min="1"
               max="65535"
-              class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="h-9 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               @input="store.markChanged()"
             />
@@ -291,7 +296,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
               type="number"
               min="0"
               max="255"
-              class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="h-9 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               @input="store.markChanged()"
             />
@@ -303,7 +308,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
               <span class="text-fg-muted">S7 CPU 型号</span>
               <select
                 v-model="profile.cpuType"
-                class="cv-native-select appearance-none h-8.5 w-full min-w-0 rounded-md border border-border bg-surface pl-2.5 pr-8 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+                class="cv-native-select appearance-none h-9 w-full min-w-0 rounded-md border border-border bg-surface pl-2.5 pr-8 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
                 :disabled="!canEdit"
                 @change="store.markChanged()"
               >
@@ -318,7 +323,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
                   type="number"
                   min="0"
                   max="15"
-                  class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+                  class="h-9 w-full min-w-0 rounded-md border border-border bg-surface px-2 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
                   :disabled="!canEdit"
                   @input="store.markChanged()"
                 />
@@ -330,7 +335,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
                   type="number"
                   min="0"
                   max="31"
-                  class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+                  class="h-9 w-full min-w-0 rounded-md border border-border bg-surface px-2 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
                   :disabled="!canEdit"
                   @input="store.markChanged()"
                 />
@@ -345,7 +350,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
               v-model.trim="profile.heartbeatAddress"
               type="text"
               placeholder="如 DB1.DBW0 / D100"
-              class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="h-9 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               @input="store.markChanged()"
             />
@@ -357,7 +362,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
               type="number"
               min="0"
               max="600000"
-              class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="h-9 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               @input="store.markChanged()"
             />
@@ -368,7 +373,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
               v-model="profile.description"
               type="text"
               placeholder="如：工位1上下料主控 PLC"
-              class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="h-9 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               :data-testid="`input-plc-description-${pIdx}`"
               @input="store.markChanged()"
@@ -376,7 +381,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
           </label>
           <div class="flex items-end pb-1.5 sm:col-span-2">
             <label
-              class="inline-flex items-center gap-1.5 text-xs select-none"
+              class="inline-flex items-center gap-2 text-xs select-none"
               :class="!canEdit || !isLoopbackHost(profile.host) ? 'cursor-not-allowed text-fg-subtle' : 'cursor-pointer text-fg'"
               :title="
                 isLoopbackHost(profile.host)
@@ -398,8 +403,8 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
         </div>
 
         <!-- Authorized Address Bindings -->
-        <div class="mt-3.5 border-t border-border/80 pt-3">
-          <div class="mb-2 flex items-center justify-between">
+        <div class="mt-4 border-t border-[var(--cv-hairline)] pt-3.5">
+          <div class="mb-2.5 flex items-center justify-between">
             <span class="text-xs font-medium text-fg-muted">授权地址白名单 ({{ profile.bindings.length }})</span>
             <UiButton
               variant="ghost"
@@ -417,14 +422,14 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
             <div
               v-for="(binding, bIdx) in profile.bindings"
               :key="bIdx"
-              class="flex flex-col gap-1.5 rounded border border-border bg-surface px-2.5 py-2 text-xs"
+              class="flex flex-col gap-2 rounded-xl bg-surface/85 p-3 text-xs"
             >
               <div class="flex flex-wrap items-center gap-2">
                 <input
                   v-model.trim="binding.address"
                   type="text"
                   :placeholder="profile.protocol === 'MODBUS_TCP' ? '寄存器号(0-65535)' : '地址（如 DB1.DBW0 / D100）'"
-                  class="w-32 shrink-0 rounded border border-border bg-bg px-2 py-1 font-mono text-fg"
+                  class="h-8.5 w-32 shrink-0 rounded-md border border-border bg-bg px-2.5 font-mono text-fg"
                   :disabled="!canEdit"
                   :data-testid="`input-plc-binding-address-${pIdx}-${bIdx}`"
                   @input="store.markChanged()"
@@ -434,7 +439,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
                   type="text"
                   placeholder="如：检测总结果"
                   aria-label="点位名称"
-                  class="w-32 shrink-0 rounded border border-border bg-bg px-2 py-1 text-fg"
+                  class="h-8.5 w-32 shrink-0 rounded-md border border-border bg-bg px-2.5 text-fg"
                   :disabled="!canEdit"
                   :data-testid="`input-plc-binding-name-${pIdx}-${bIdx}`"
                   @input="store.markChanged()"
@@ -444,7 +449,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
                   type="text"
                   placeholder="如：1=OK, 2=NG"
                   aria-label="说明或值约定"
-                  class="min-w-[160px] flex-1 rounded border border-border bg-bg px-2 py-1 text-fg"
+                  class="h-8.5 min-w-[160px] flex-1 rounded-md border border-border bg-bg px-2.5 text-fg"
                   :disabled="!canEdit"
                   :data-testid="`input-plc-binding-desc-${pIdx}-${bIdx}`"
                   @input="store.markChanged()"
@@ -452,18 +457,18 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
                 <UiButton
                   variant="ghost"
                   size="xs"
-                  class="ml-auto shrink-0"
+                  class="ml-auto shrink-0 text-fg-muted hover:bg-ng-soft hover:text-ng"
                   :disabled="!canEdit"
                   @click="store.removePlcBinding(pIdx, bIdx)"
                 >
-                  <Trash2 class="size-3.5 text-ng" />
+                  <Trash2 class="size-3.5" />
                 </UiButton>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <select
                   v-model="binding.dataType"
                   aria-label="数据类型"
-                  class="cv-native-select appearance-none w-28 rounded border border-border bg-bg pl-2 pr-7 py-1 text-fg"
+                  class="cv-native-select appearance-none h-8.5 w-28 rounded-md border border-border bg-bg pl-2.5 pr-7 text-fg"
                   :disabled="!canEdit"
                   :data-testid="`select-plc-datatype-${pIdx}-${bIdx}`"
                   @change="store.markChanged()"
@@ -476,7 +481,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
                   min="1"
                   :max="profile.protocol === 'MODBUS_TCP' ? 2000 : 999"
                   title="最大读写元素数"
-                  class="w-20 rounded border border-border bg-bg px-2 py-1 font-mono text-fg"
+                  class="h-8.5 w-20 rounded-md border border-border bg-bg px-2.5 font-mono text-fg"
                   :disabled="!canEdit"
                   @input="store.markChanged()"
                 />
@@ -503,7 +508,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
 
                 <div
                   v-if="profile.protocol === 'MODBUS_TCP'"
-                  class="flex flex-wrap items-center gap-2 border-l border-border/70 pl-2"
+                  class="flex flex-wrap items-center gap-2 border-l border-[var(--cv-hairline)] pl-2"
                   :data-testid="`modbus-fc-group-${pIdx}-${bIdx}`"
                 >
                   <label

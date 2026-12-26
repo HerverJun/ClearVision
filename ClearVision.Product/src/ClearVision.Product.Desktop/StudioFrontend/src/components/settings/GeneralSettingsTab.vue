@@ -123,23 +123,23 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex flex-1 flex-col gap-4" data-testid="general-settings-tab">
     <!-- 顶部概览与当前修订号 -->
-    <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">
+    <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0 space-y-1">
           <div class="flex flex-wrap items-center gap-2">
             <SlidersHorizontal class="size-4 shrink-0 text-action" />
-            <h2 class="text-base font-semibold text-fg">常规设置</h2>
-            <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted" data-testid="general-revision-badge">
+            <h2 class="text-[16px] font-semibold tracking-[-0.015em] text-fg">常规设置</h2>
+            <span class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted" data-testid="general-revision-badge">
               rev #{{ generalStore.revision ?? '--' }}
             </span>
-            <span v-if="generalStore.dirty" class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg" data-testid="general-dirty-badge">
+            <span v-if="generalStore.dirty" class="rounded-full border border-transparent bg-warn-soft px-2.5 py-0.5 text-[11.5px] font-medium text-warn-soft-fg" data-testid="general-dirty-badge">
               未保存修改
             </span>
           </div>
           <p class="text-xs text-fg-muted">配置系统顶部展示的软件标题与当前终端的外观主题偏好。</p>
         </div>
 
-        <UiButton variant="ghost" size="xs" :disabled="busy" data-testid="btn-general-reload" @click="handleLoadSettings()">
+        <UiButton variant="secondary" size="sm" :disabled="busy" data-testid="btn-general-reload" @click="handleLoadSettings()">
           <RefreshCw class="size-3.5" :class="generalStore.loading && 'animate-spin'" />
           <span>刷新</span>
         </UiButton>
@@ -147,7 +147,7 @@ onBeforeUnmount(() => {
     </section>
 
     <!-- 只读 / 非管理员安全子集提示 -->
-    <div v-if="isReadOnly" class="flex items-start gap-2 rounded-lg border border-info/30 bg-info-soft px-3.5 py-2.5 text-xs text-info-soft-fg" role="status" data-testid="general-readonly-banner">
+    <div v-if="isReadOnly" class="flex items-start gap-2 rounded-xl border border-transparent bg-info-soft px-4 py-3 text-xs text-info-soft-fg" role="status" data-testid="general-readonly-banner">
       <Lock class="mt-0.5 size-3.5 shrink-0 text-info" />
       <div>
         <p class="font-semibold">{{ generalStore.safeSubset ? '非管理员安全子集（只读模式）' : '只读模式（需要管理员权限）' }}</p>
@@ -162,7 +162,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 409 版本冲突横幅（保留用户输入） -->
-    <div v-if="generalStore.conflictRevision !== null" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ng/35 bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg" role="alert" data-testid="general-conflict-banner">
+    <div v-if="generalStore.conflictRevision !== null" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-transparent bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg" role="alert" data-testid="general-conflict-banner">
       <div class="flex min-w-0 items-start gap-2">
         <AlertTriangle class="mt-0.5 size-4 shrink-0 text-ng" />
         <div>
@@ -177,16 +177,16 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 统一错误提示横幅 -->
-    <div v-if="errorBanner" class="flex items-start gap-2 rounded-lg border border-ng/30 bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg" role="alert" data-testid="general-error-banner">
+    <div v-if="errorBanner" class="flex items-start gap-2 rounded-xl border border-transparent bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg" role="alert" data-testid="general-error-banner">
       <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-ng" />
       <span>{{ errorBanner }}</span>
     </div>
 
     <!-- 基础配置：软件标题（服务端持久化） -->
-    <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">
-      <h3 class="mb-3 text-[13px] font-semibold text-fg">站点标识</h3>
+    <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card">
+      <h3 class="mb-3.5 text-[14px] font-semibold text-fg">站点标识</h3>
 
-      <div class="grid max-w-xl gap-1">
+      <div class="grid max-w-2xl gap-1.5">
         <div class="flex items-baseline justify-between gap-2">
           <label for="general-software-title" class="text-xs font-medium text-fg-muted">软件标题</label>
           <span class="font-mono text-xs tabular-nums text-fg-subtle">{{ titleLength }} / {{ MAX_SOFTWARE_TITLE_LENGTH }}</span>
@@ -199,13 +199,13 @@ onBeforeUnmount(() => {
           :disabled="formDisabled"
           placeholder="ClearVision 检测站"
           data-testid="general-software-title-input"
-          class="h-9 rounded-md border border-border bg-surface px-2.5 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+          class="h-9 rounded-md border border-border bg-surface px-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
           @input="generalStore.updateDraft({ softwareTitle: ($event.target as HTMLInputElement).value })"
         />
         <p class="text-xs text-fg-subtle">允许 1 - {{ MAX_SOFTWARE_TITLE_LENGTH }} 个字符，将显示在系统顶部全局标题栏与浏览器标签页。</p>
       </div>
 
-      <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
+      <div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--cv-hairline)] pt-3.5">
         <p class="text-xs text-fg-subtle">仅保存常规设置，不会覆盖其他系统配置。</p>
         <div class="flex flex-wrap items-center gap-2">
           <UiButton variant="secondary" size="sm" :disabled="formDisabled || !generalStore.dirty" data-testid="btn-general-discard" @click="generalStore.discardChanges()">
@@ -213,7 +213,7 @@ onBeforeUnmount(() => {
             <span>还原修改</span>
           </UiButton>
           <UiButton
-            :variant="generalStore.dirty ? 'primary' : 'secondary'"
+            variant="primary"
             size="sm"
             :disabled="!canSave"
             :title="isReadOnly ? '当前账号没有修改常规设置的权限（需要管理员）' : '保存常规设置'"
@@ -234,26 +234,26 @@ onBeforeUnmount(() => {
         <Sun v-if="currentTheme === 'light'" class="size-4 text-action" />
         <Moon v-else class="size-4 text-action" />
         <h3 class="text-[14px] font-semibold text-fg">本机外观与界面风格</h3>
-        <span class="rounded-full bg-toolbar px-2 py-0.5 text-[11px] font-medium text-fg-muted">即时生效</span>
+        <span class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 text-[11.5px] font-medium text-fg-muted">即时生效</span>
       </div>
 
-      <div class="grid gap-5">
+      <div class="grid max-w-2xl gap-5">
         <!-- 界面风格一键切换（macOS 原生美学 / 回归稳定经典 UI） -->
         <div class="grid gap-2">
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs font-medium text-fg-muted">界面风格</span>
-            <span class="text-[11px] text-fg-subtle">支持随时一键回归稳定经典工作台</span>
+            <span class="text-[11.5px] text-fg-subtle">支持随时一键回归稳定经典工作台</span>
           </div>
-          <div class="grid max-w-xl grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <button
               type="button"
               data-testid="btn-ui-style-macos"
               :aria-pressed="currentUiStyle === 'macos'"
-              class="cv-mac-tactile flex cursor-pointer items-start gap-3 rounded-xl p-3 text-left transition-all"
+              class="cv-mac-tactile flex cursor-pointer items-start gap-3 rounded-xl p-3.5 text-left transition-all"
               :class="
                 currentUiStyle === 'macos'
                   ? 'bg-surface text-fg ring-2 ring-action/75 shadow-sm'
-                  : 'bg-toolbar text-fg-muted hover:bg-surface-2 hover:text-fg'
+                  : 'bg-toolbar/75 text-fg-muted hover:bg-surface-2 hover:text-fg'
               "
               @click="handleUiStyleSelect('macos', $event)"
             >
@@ -265,7 +265,7 @@ onBeforeUnmount(() => {
               </span>
               <span class="min-w-0">
                 <span class="block text-[13px] font-semibold">Apple macOS 风格</span>
-                <span class="mt-0.5 block text-[11.5px] text-fg-muted">毛玻璃侧栏、一体化悬浮顶栏与 Apple 系统蓝</span>
+                <span class="mt-0.5 block text-[11.5px] leading-snug text-fg-muted">毛玻璃侧栏、一体化悬浮顶栏与 Apple 系统蓝</span>
               </span>
             </button>
 
@@ -273,11 +273,11 @@ onBeforeUnmount(() => {
               type="button"
               data-testid="btn-ui-style-classic"
               :aria-pressed="currentUiStyle === 'classic'"
-              class="cv-mac-tactile flex cursor-pointer items-start gap-3 rounded-xl p-3 text-left transition-all"
+              class="cv-mac-tactile flex cursor-pointer items-start gap-3 rounded-xl p-3.5 text-left transition-all"
               :class="
                 currentUiStyle === 'classic'
                   ? 'bg-surface text-fg ring-2 ring-action/75 shadow-sm'
-                  : 'bg-toolbar text-fg-muted hover:bg-surface-2 hover:text-fg'
+                  : 'bg-toolbar/75 text-fg-muted hover:bg-surface-2 hover:text-fg'
               "
               @click="handleUiStyleSelect('classic', $event)"
             >
@@ -289,20 +289,19 @@ onBeforeUnmount(() => {
               </span>
               <span class="min-w-0">
                 <span class="block text-[13px] font-semibold">经典工作台（稳定回归）</span>
-                <span class="mt-0.5 block text-[11.5px] text-fg-muted">保留原双层顶栏与朱砂工业界面布局</span>
+                <span class="mt-0.5 block text-[11.5px] leading-snug text-fg-muted">保留原双层顶栏与朱砂工业界面布局</span>
               </span>
             </button>
           </div>
         </div>
 
-        <div class="grid max-w-xl gap-1.5">
+        <div class="grid gap-1.5">
           <span class="text-xs font-medium text-fg-muted">明暗主题</span>
           <UiSelect
             :model-value="currentTheme"
             :options="THEME_OPTIONS"
             aria-label="界面主题"
             test-id="general-theme-select"
-            trigger-class="bg-surface"
             @update:model-value="handleThemeSelect"
           />
           <p class="text-xs text-fg-subtle">仅保存在当前浏览器本地偏好中，与全局明暗按钮及命令面板实时同步，不影响其他配置版本。</p>

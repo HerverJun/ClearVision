@@ -219,12 +219,12 @@ function handlePickTarget(key: string | null): void {
 </script>
 
 <template>
-  <section class="grid gap-3.5 rounded-lg border border-border bg-surface p-4">
+  <section class="grid gap-3 rounded-xl border-0 bg-toolbar/55 p-3.5">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <Link2 class="size-3.5 text-action" />
         <span class="text-xs font-semibold text-fg">数据流向与绑定</span>
-        <span class="hidden sm:inline-flex items-center gap-1 rounded bg-toolbar px-1.5 py-0.5 text-[11px] text-fg-subtle">
+        <span class="hidden sm:inline-flex items-center gap-1 rounded-full bg-surface/80 px-2 py-0.5 text-[11px] text-fg-subtle">
           <span>算子输出</span><ArrowRight class="size-2.5" /><span>变量</span><ArrowRight class="size-2.5" /><span>目标参数</span>
         </span>
       </div>
@@ -241,7 +241,7 @@ function handlePickTarget(key: string | null): void {
     </div>
 
     <!-- Write Source -->
-    <div class="grid gap-2 rounded-md border border-border/80 bg-toolbar/35 p-3">
+    <div class="grid gap-2 rounded-xl border-0 bg-surface/75 p-3">
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs font-medium text-fg-muted">写入来源（算子输出端口）</span>
         <UiButton
@@ -275,7 +275,7 @@ function handlePickTarget(key: string | null): void {
       <div v-if="sourceBinding && showSourceConversion" class="grid gap-1 pt-0.5">
         <span class="text-[11px] text-fg-subtle">数值转换模式</span>
         <div
-          class="grid grid-cols-5 gap-1 rounded-md border border-border bg-surface p-0.5"
+          class="grid grid-cols-5 gap-1 rounded-lg border-0 bg-toolbar p-0.5"
           data-testid="gvar-source-conversion-group"
         >
           <button
@@ -315,11 +315,11 @@ function handlePickTarget(key: string | null): void {
     </div>
 
     <!-- Target Parameter Bindings -->
-    <div class="grid gap-2 rounded-md border border-border/80 bg-toolbar/35 p-3">
+    <div class="grid gap-2 rounded-xl border-0 bg-surface/75 p-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5">
           <span class="text-xs font-medium text-fg-muted">驱动目标参数</span>
-          <span class="rounded-full bg-surface px-1.5 py-0.25 font-mono text-[11px] tabular-nums text-fg-subtle">
+          <span class="rounded-full bg-toolbar px-1.5 py-0.25 font-mono text-[11px] tabular-nums text-fg-subtle">
             {{ targetBindings.length }}
           </span>
         </div>
@@ -338,7 +338,7 @@ function handlePickTarget(key: string | null): void {
 
       <div
         v-if="targetItems.length === 0"
-        class="rounded-md border border-dashed border-border bg-surface/60 px-3 py-2.5 text-xs text-fg-subtle"
+        class="rounded-[10px] border border-dashed border-border/70 bg-toolbar/35 px-3 py-2.5 text-xs text-fg-subtle"
       >
         暂无目标参数绑定；可点击右上角“添加目标参数”，或在属性检查器参数旁就地绑定。
       </div>
@@ -347,8 +347,8 @@ function handlePickTarget(key: string | null): void {
         <li
           v-for="{ binding, needsRounding, issue } in targetItems"
           :key="binding.id"
-          class="flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs"
-          :class="issue ? 'border-warn/45 bg-warn-soft/55' : 'border-border bg-surface'"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-2.5 py-1.5 text-xs"
+          :class="issue ? 'border-warn/40 bg-warn-soft/50' : 'border-[var(--cv-hairline)] bg-surface'"
         >
           <div class="flex min-w-0 flex-1 items-center gap-1.5">
             <span class="truncate font-medium text-fg">{{ binding.operatorName || binding.operatorId }}</span>
@@ -394,7 +394,7 @@ function handlePickTarget(key: string | null): void {
     </div>
 
     <!-- Flow Operator References (Read-only Overview) -->
-    <div class="grid gap-1.5 rounded-md border border-border/80 bg-toolbar/25 px-3 py-2.5" data-testid="gvar-operator-refs">
+    <div class="grid gap-1.5 rounded-xl border-0 bg-surface/75 px-3 py-2.5" data-testid="gvar-operator-refs">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5 text-xs font-medium text-fg-muted">
           <Cpu class="size-3.5 text-fg-subtle" />

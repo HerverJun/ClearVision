@@ -33,15 +33,15 @@ const emit = defineEmits<{
 
     <div
       v-if="loadError"
-      class="relative z-10 mx-auto mb-4 w-full max-w-[680px] rounded-lg border border-ng/30 bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
+      class="relative z-10 mx-auto mb-4 w-full max-w-[680px] rounded-xl border border-transparent bg-ng-soft px-4 py-2.5 text-xs text-ng-soft-fg"
       data-testid="projects-load-error"
     >
       {{ loadError }}
     </div>
 
     <div class="cv-ai-step-enter relative z-10 mx-auto my-auto flex w-full max-w-[700px] flex-col items-center py-8 text-center">
-      <div class="mb-5 grid size-15 place-items-center rounded-[20px] bg-surface cv-shadow-card">
-        <ClearVisionLogo class="size-8.5" />
+      <div class="mb-5 grid size-14 place-items-center rounded-[18px] bg-surface cv-shadow-card">
+        <ClearVisionLogo class="size-8" />
       </div>
 
       <h1 class="cv-ai-hero-title text-[30px] tracking-[-0.03em] text-fg sm:text-[36px]">

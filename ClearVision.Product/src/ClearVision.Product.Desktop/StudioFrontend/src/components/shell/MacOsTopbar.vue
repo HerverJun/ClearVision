@@ -62,7 +62,7 @@ const currentRouteTitle = computed(() => {
 
 <template>
   <header
-    class="cv-mac-topbar relative z-10 flex h-[50px] shrink-0 items-center justify-between gap-3 pl-3 select-none transition-opacity duration-150"
+    class="cv-mac-topbar relative z-10 flex h-[58px] shrink-0 items-center justify-between gap-3 pt-2 pl-4 select-none transition-opacity duration-150"
     :class="[
       desktop.isDesktopHost ? 'cv-window-drag pr-0' : 'pr-4',
       desktop.isDesktopHost && !desktop.isActive && 'text-fg-muted',
@@ -170,7 +170,6 @@ const currentRouteTitle = computed(() => {
           <button
             type="button"
             aria-label="全局命令与算子快搜"
-            title="全局命令与算子快搜（Ctrl+K）"
             class="cv-mac-glass-pill inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs text-fg-muted hover:text-fg transition-colors cursor-pointer shrink-0"
             data-testid="btn-command-palette"
             @click="emit('open-command-palette')"
@@ -192,7 +191,7 @@ const currentRouteTitle = computed(() => {
         </span>
       </div>
 
-      <DesktopWindowControls v-if="desktop.isDesktopHost" variant="overlay" />
+      <DesktopWindowControls v-if="desktop.isDesktopHost" variant="overlay" class="-mt-2" />
     </div>
   </header>
 </template>

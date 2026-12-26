@@ -200,17 +200,17 @@ async function handleSubmit(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)]" />
       <DialogContent
-        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-xl border p-5 focus:outline-none"
+        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] w-[min(450px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[var(--cv-radius-sheet)] border p-6 focus:outline-none"
         data-testid="rename-project-dialog"
       >
         <div class="flex items-start justify-between gap-3">
-          <div class="flex items-center gap-2.5">
-            <div class="grid size-8 place-items-center rounded-md border border-action/25 bg-action-soft text-action">
-              <PencilLine class="size-4" />
+          <div class="flex items-center gap-3">
+            <div class="grid size-10 shrink-0 place-items-center rounded-[12px] bg-action-soft text-action">
+              <PencilLine class="size-5" />
             </div>
             <div>
-              <DialogTitle class="text-sm font-semibold text-fg">重命名工程</DialogTitle>
-              <DialogDescription class="text-xs text-fg-subtle">
+              <DialogTitle class="text-[16px] font-semibold tracking-[-0.015em] text-fg">重命名工程</DialogTitle>
+              <DialogDescription class="mt-0.5 text-[12.5px] text-fg-muted">
                 仅更新工程名称，不修改流程与参数 · 当前基线
                 <span class="font-mono" data-testid="rename-revision-label">
                   rev #{{ expectedRevision ?? '--' }}
@@ -222,19 +222,19 @@ async function handleSubmit(): Promise<void> {
             type="button"
             aria-label="关闭"
             :disabled="submitting || refreshing"
-            class="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
+            class="cv-modal-close-btn grid size-7 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
             @click="handleOpenChange(false)"
           >
             <X class="size-4" />
           </button>
         </div>
 
-        <form class="mt-4 grid grid-cols-1 gap-3.5" novalidate data-testid="rename-project-form" @submit.prevent="handleSubmit">
-          <div class="min-w-0 break-all rounded-md border border-border bg-toolbar px-3 py-2 text-xs text-fg-muted">
+        <form class="mt-5 grid grid-cols-1 gap-4" novalidate data-testid="rename-project-form" @submit.prevent="handleSubmit">
+          <div class="min-w-0 break-all rounded-xl bg-toolbar/70 px-3.5 py-2.5 text-[12.5px] text-fg-muted">
             服务端当前名称：<span class="font-medium text-fg" data-testid="rename-server-name">{{ serverName || '--' }}</span>
           </div>
 
-          <div class="group grid gap-1">
+          <div class="group grid gap-1.5">
             <div class="flex items-baseline justify-between gap-2">
               <label for="rename-project-input" class="text-xs font-medium text-fg-muted group-focus-within:text-action">
                 新工程名称 <span class="text-ng">*</span>
@@ -250,14 +250,14 @@ async function handleSubmit(): Promise<void> {
               :disabled="targetNotFound || submitting"
               placeholder="请输入新的工程名称"
               data-testid="rename-project-input"
-              class="h-9 w-full rounded-md border border-border bg-surface px-3 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors disabled:opacity-60"
+              class="h-9.5 w-full rounded-[10px] border border-border bg-surface px-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors disabled:opacity-60"
             />
           </div>
 
           <!-- Refresh Info / Already Matched Notice -->
           <div
             v-if="infoMessage"
-            class="flex items-start gap-2 rounded-md border border-ok/30 bg-ok-soft px-3 py-2 text-xs leading-relaxed text-ok-soft-fg"
+            class="flex items-start gap-2 rounded-xl border border-transparent bg-ok-soft px-3.5 py-2.5 text-xs leading-relaxed text-ok-soft-fg"
             data-testid="rename-info-banner"
           >
             <CheckCircle2 class="mt-0.5 size-3.5 shrink-0 text-ok" />
@@ -267,7 +267,7 @@ async function handleSubmit(): Promise<void> {
           <!-- Conflict / Error Alert -->
           <div
             v-if="errorMessage"
-            class="grid gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2.5 text-xs text-ng-soft-fg"
+            class="grid gap-2.5 rounded-xl border border-transparent bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
             role="alert"
             data-testid="rename-error-alert"
           >
@@ -280,6 +280,7 @@ async function handleSubmit(): Promise<void> {
                 type="button"
                 variant="danger"
                 size="xs"
+                class="rounded-full px-3"
                 :disabled="refreshing"
                 data-testid="rename-refresh-latest-btn"
                 @click="handleRefreshLatest"
@@ -290,11 +291,12 @@ async function handleSubmit(): Promise<void> {
             </div>
           </div>
 
-          <div class="mt-1 flex items-center justify-end gap-2">
+          <div class="flex items-center justify-end gap-2 border-t border-[var(--cv-hairline)] pt-4">
             <UiButton
               type="button"
               variant="secondary"
               size="sm"
+              class="rounded-full px-4"
               :disabled="submitting || refreshing"
               data-testid="rename-cancel-btn"
               @click="handleOpenChange(false)"
@@ -306,6 +308,7 @@ async function handleSubmit(): Promise<void> {
               type="submit"
               variant="primary"
               size="sm"
+              class="rounded-full px-4"
               :disabled="submitting || refreshing || targetNotFound"
               data-testid="rename-submit-btn"
             >

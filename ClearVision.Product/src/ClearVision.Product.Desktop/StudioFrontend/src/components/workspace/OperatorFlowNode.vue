@@ -182,22 +182,22 @@ function handleCardMouseDown(event: MouseEvent): void {
 
 const cardStateClass = computed(() => {
   if (props.selected) {
-    return 'border-action ring-2 ring-action/25 cv-shadow-float';
+    return 'border-action/85 ring-[3px] ring-action/20 cv-shadow-float';
   }
   if (runtimeStatus.value?.state === 'running') {
-    return 'border-info ring-2 ring-info/25 cv-shadow-float';
+    return 'border-info ring-[3px] ring-info/20 cv-shadow-float';
   }
   if (runtimeStatus.value?.state === 'error') {
-    return 'border-ng/80 ring-1 ring-ng/25 cv-shadow-card';
+    return 'border-ng/80 ring-2 ring-ng/20 cv-shadow-card';
   }
-  return 'border-border-strong/75 hover:border-border-strong cv-shadow-card';
+  return 'border-border/85 hover:border-border-strong/90 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_6px_18px_-6px_rgba(0,0,0,0.09)] dark:border-white/10 dark:hover:border-white/18 dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.1),0_12px_28px_-8px_rgba(0,0,0,0.62)]';
 });
 </script>
 
 <template>
   <!-- Keep cv-vf-node class as mainline E2E smoke selector hook -->
   <div
-    class="cv-vf-node group relative w-[212px] rounded-[10px] border bg-surface text-fg transition-[border-color,box-shadow,opacity] duration-150 select-none"
+    class="cv-vf-node group relative w-[212px] rounded-xl border bg-surface text-fg transition-[border-color,box-shadow,opacity] duration-150 select-none"
     :class="[
       cardStateClass,
       data.disabled && 'opacity-60 border-dashed',
@@ -214,7 +214,7 @@ const cardStateClass = computed(() => {
   >
     <!-- n8n 风格悬停/选中快捷操作浮条（底部留透明热区，防鼠标移动闪烁） -->
     <div
-      class="nodrag nopan absolute -top-9 left-1/2 z-30 -translate-x-1/2 pb-2 transition-all duration-150"
+      class="nodrag nopan absolute -top-10 left-1/2 z-30 -translate-x-1/2 pb-2.5 transition-all duration-150"
       :class="
         selected
           ? 'opacity-100 translate-y-0 pointer-events-auto'
@@ -224,13 +224,13 @@ const cardStateClass = computed(() => {
       @mousedown.stop
       @click.stop
     >
-      <div class="inline-flex items-center gap-0.5 rounded-lg border border-border bg-surface/95 p-0.5 cv-shadow-float backdrop-blur-xs">
+      <div class="cv-glass-popover inline-flex items-center gap-0.5 rounded-full border border-border/75 px-1 py-0.5">
         <button
           v-if="!isReadOnly"
           type="button"
           title="单步预览运行"
           :data-testid="`node-action-run-${id}`"
-          class="inline-flex size-6 items-center justify-center rounded-md text-ok hover:bg-ok-soft transition-colors cursor-pointer"
+          class="inline-flex size-6 items-center justify-center rounded-full text-ok hover:bg-ok-soft transition-colors cursor-pointer"
           @click="overlay?.onRunNode(id)"
         >
           <Play class="size-3.5" />
@@ -240,7 +240,7 @@ const cardStateClass = computed(() => {
           type="button"
           :title="data.disabled ? '启用算子' : '禁用算子'"
           :data-testid="`node-action-toggle-${id}`"
-          class="inline-flex size-6 items-center justify-center rounded-md text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+          class="inline-flex size-6 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
           @click="overlay?.onToggleDisabled(id)"
         >
           <Power class="size-3.5" />
@@ -250,7 +250,7 @@ const cardStateClass = computed(() => {
           type="button"
           title="创建副本 (Ctrl+D)"
           :data-testid="`node-action-duplicate-${id}`"
-          class="inline-flex size-6 items-center justify-center rounded-md text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+          class="inline-flex size-6 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
           @click="overlay?.onDuplicateNode(id)"
         >
           <Copy class="size-3.5" />
@@ -259,17 +259,22 @@ const cardStateClass = computed(() => {
           type="button"
           title="查看算子说明"
           :data-testid="`node-action-help-${id}`"
-          class="inline-flex size-6 items-center justify-center rounded-md text-fg-muted hover:bg-surface-2 hover:text-info transition-colors cursor-pointer"
+          class="inline-flex size-6 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-info transition-colors cursor-pointer"
           @click="overlay?.onOpenHelp(id)"
         >
           <HelpCircle class="size-3.5" />
         </button>
+        <span
+          v-if="!isReadOnly && !data.systemNode"
+          class="mx-0.5 h-3.5 w-px bg-[var(--cv-hairline)]"
+          aria-hidden="true"
+        />
         <button
           v-if="!isReadOnly && !data.systemNode"
           type="button"
           title="删除节点 (Del)"
           :data-testid="`node-action-delete-${id}`"
-          class="inline-flex size-6 items-center justify-center rounded-md text-fg-muted hover:bg-ng-soft hover:text-ng transition-colors cursor-pointer"
+          class="inline-flex size-6 items-center justify-center rounded-full text-fg-muted hover:bg-ng-soft hover:text-ng transition-colors cursor-pointer"
           @click="overlay?.onDeleteNode(id)"
         >
           <Trash2 class="size-3.5" />
@@ -280,7 +285,7 @@ const cardStateClass = computed(() => {
     <!-- 节点头部：精致线性图标徽章 + 标题 + 摘要 + 运行状态 -->
     <header
       class="flex items-center gap-2 px-2.5 py-2"
-      :class="(portRows.length > 0 || canToggleExpand) && 'border-b border-border/70'"
+      :class="(portRows.length > 0 || canToggleExpand) && 'border-b border-[var(--cv-hairline)]'"
     >
       <OperatorIcon
         :type="data.operatorType"
@@ -375,7 +380,7 @@ const cardStateClass = computed(() => {
     <!-- 端口行区（Handle 精准锚定卡片左右边线） -->
     <div
       v-if="isExpanded && baselineCollapsedPorts.totalHiddenCount > 0"
-      class="nodrag nopan flex items-center justify-between border-b border-border/55 bg-toolbar/55 px-2.5 py-1 text-[10.5px] text-fg-muted"
+      class="nodrag nopan flex items-center justify-between border-b border-[var(--cv-hairline)] bg-toolbar/40 px-3 py-1 text-[10.5px] text-fg-muted"
       @mousedown.stop
       @click.stop
     >
@@ -395,7 +400,7 @@ const cardStateClass = computed(() => {
       <div
         v-for="row in portRows"
         :key="row.idx"
-        class="relative flex h-6 items-center justify-between gap-2 px-3 text-xs"
+        class="relative flex h-6 items-center justify-between gap-2 px-3.5 text-xs"
       >
         <!-- 输入端口 -->
         <div
@@ -485,14 +490,14 @@ const cardStateClass = computed(() => {
     <!-- 次级端口折叠/展开底栏（状态仅保留在前端内存，不污染工程文件） -->
     <div
       v-if="canToggleExpand"
-      class="nodrag nopan border-t border-border/65 px-2 py-1"
+      class="nodrag nopan rounded-b-xl border-t border-[var(--cv-hairline)] bg-toolbar/30 px-2 py-1"
       @mousedown.stop
       @click.stop
     >
       <button
         type="button"
         :data-testid="`node-ports-expand-${id}`"
-        class="flex w-full items-center justify-center gap-1 rounded-md py-0.5 text-[11px] font-medium text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+        class="flex w-full items-center justify-center gap-1 rounded-lg py-0.5 text-[11px] font-medium text-fg-muted hover:bg-surface-2/80 hover:text-fg transition-colors cursor-pointer"
         @click="overlay?.onToggleExpand(id)"
       >
         <template v-if="isExpanded">

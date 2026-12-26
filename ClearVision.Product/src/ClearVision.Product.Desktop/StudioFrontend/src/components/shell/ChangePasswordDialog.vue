@@ -109,16 +109,16 @@ async function handleSubmit(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)]" />
       <DialogContent
-        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] max-h-[88vh] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border p-6 focus:outline-none"
+        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] max-h-[88vh] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[var(--cv-radius-sheet)] border p-6 focus:outline-none"
         data-testid="change-password-dialog"
       >
         <div class="flex items-start justify-between gap-3">
-          <div class="flex items-center gap-2.5">
-            <span class="grid size-9 shrink-0 place-items-center rounded-lg border border-action/25 bg-action-soft text-action">
-              <KeyRound class="size-4" />
+          <div class="flex items-center gap-3">
+            <span class="grid size-10 shrink-0 place-items-center rounded-[12px] bg-action-soft text-action">
+              <KeyRound class="size-4.5" />
             </span>
             <div>
-              <DialogTitle class="text-sm font-semibold text-fg">修改密码</DialogTitle>
+              <DialogTitle class="text-[16px] font-semibold tracking-[-0.015em] text-fg">修改密码</DialogTitle>
               <DialogDescription class="mt-0.5 text-xs text-fg-muted">
                 当前账号：{{ auth.user?.username || '--' }}（{{ auth.roleLabel }}）
               </DialogDescription>
@@ -129,7 +129,7 @@ async function handleSubmit(): Promise<void> {
               type="button"
               :disabled="submitting"
               aria-label="关闭"
-              class="inline-flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-surface-2 hover:text-fg disabled:opacity-40 cursor-pointer transition-colors"
+              class="cv-modal-close-btn inline-flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-surface-2 hover:text-fg disabled:opacity-40 cursor-pointer transition-colors"
             >
               <X class="size-4" />
             </button>
@@ -139,7 +139,7 @@ async function handleSubmit(): Promise<void> {
         <!-- Session Revocation Warning -->
         <div
           v-if="hasUnsavedWork"
-          class="mt-4 flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-xs leading-relaxed text-warn-soft-fg"
+          class="mt-4 flex items-start gap-2 rounded-xl bg-warn-soft px-3.5 py-2.5 text-xs leading-relaxed text-warn-soft-fg"
           data-testid="change-password-dirty-warning"
         >
           <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
@@ -147,7 +147,7 @@ async function handleSubmit(): Promise<void> {
         </div>
         <div
           v-else
-          class="mt-4 rounded-md border border-border bg-toolbar px-3 py-2 text-xs leading-relaxed text-fg-muted"
+          class="mt-4 rounded-xl bg-toolbar px-3.5 py-2.5 text-xs leading-relaxed text-fg-muted"
         >
           修改密码成功后，服务端会立即吊销当前账号的所有在线会话，请使用新密码重新登录。
         </div>
@@ -166,13 +166,13 @@ async function handleSubmit(): Promise<void> {
                 autocomplete="current-password"
                 placeholder="请输入当前密码"
                 data-testid="cp-old-password"
-                class="cv-password-input h-9 w-full rounded-md border border-border bg-surface pl-3 pr-9 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+                class="cv-password-input h-9.5 w-full rounded-[var(--cv-radius-control)] border border-border bg-surface pl-3 pr-9 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
               />
               <button
                 type="button"
                 tabindex="-1"
                 :aria-label="showOld ? '隐藏当前密码' : '显示当前密码'"
-                class="absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded text-fg-subtle hover:bg-toolbar hover:text-fg cursor-pointer"
+                class="absolute top-1/2 right-1.5 grid size-6.5 -translate-y-1/2 place-items-center rounded-lg text-fg-subtle hover:bg-surface-hover hover:text-fg cursor-pointer transition-colors"
                 @click="showOld = !showOld"
               >
                 <EyeOff v-if="showOld" class="size-3.5" />
@@ -199,13 +199,13 @@ async function handleSubmit(): Promise<void> {
                 autocomplete="new-password"
                 placeholder="请输入新密码"
                 data-testid="cp-new-password"
-                class="cv-password-input h-9 w-full rounded-md border border-border bg-surface pl-3 pr-9 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+                class="cv-password-input h-9.5 w-full rounded-[var(--cv-radius-control)] border border-border bg-surface pl-3 pr-9 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
               />
               <button
                 type="button"
                 tabindex="-1"
                 :aria-label="showNew ? '隐藏新密码' : '显示新密码'"
-                class="absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded text-fg-subtle hover:bg-toolbar hover:text-fg cursor-pointer"
+                class="absolute top-1/2 right-1.5 grid size-6.5 -translate-y-1/2 place-items-center rounded-lg text-fg-subtle hover:bg-surface-hover hover:text-fg cursor-pointer transition-colors"
                 @click="showNew = !showNew"
               >
                 <EyeOff v-if="showNew" class="size-3.5" />
@@ -227,13 +227,13 @@ async function handleSubmit(): Promise<void> {
                 autocomplete="new-password"
                 placeholder="请再次输入新密码"
                 data-testid="cp-confirm-password"
-                class="cv-password-input h-9 w-full rounded-md border border-border bg-surface pl-3 pr-9 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+                class="cv-password-input h-9.5 w-full rounded-[var(--cv-radius-control)] border border-border bg-surface pl-3 pr-9 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
               />
               <button
                 type="button"
                 tabindex="-1"
                 :aria-label="showConfirm ? '隐藏确认密码' : '显示确认密码'"
-                class="absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded text-fg-subtle hover:bg-toolbar hover:text-fg cursor-pointer"
+                class="absolute top-1/2 right-1.5 grid size-6.5 -translate-y-1/2 place-items-center rounded-lg text-fg-subtle hover:bg-surface-hover hover:text-fg cursor-pointer transition-colors"
                 @click="showConfirm = !showConfirm"
               >
                 <EyeOff v-if="showConfirm" class="size-3.5" />
@@ -244,14 +244,14 @@ async function handleSubmit(): Promise<void> {
 
           <div
             v-if="errorMessage"
-            class="rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
+            class="rounded-xl bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
             role="alert"
             data-testid="cp-error-alert"
           >
             {{ errorMessage }}
           </div>
 
-          <div class="mt-1 flex items-center justify-end gap-2">
+          <div class="mt-2 flex items-center justify-end gap-2 border-t border-[var(--cv-hairline)] pt-4">
             <UiButton
               type="button"
               variant="secondary"

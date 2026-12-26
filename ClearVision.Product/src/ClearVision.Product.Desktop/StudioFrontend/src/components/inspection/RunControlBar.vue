@@ -101,18 +101,18 @@ const isBusy = computed(
 const runtimeBadge = computed(() => {
   const s = props.runtimeState.status.toLowerCase();
   if (s === 'running' || s === 'starting') {
-    return { label: s === 'starting' ? '启动中' : '连续运行中', cls: 'border-ok/35 bg-ok-soft text-ok-soft-fg' };
+    return { label: s === 'starting' ? '启动中' : '连续运行中', cls: 'border-transparent bg-ok-soft text-ok-soft-fg' };
   }
   if (s === 'stopping') {
-    return { label: '停止中', cls: 'border-warn/35 bg-warn-soft text-warn-soft-fg' };
+    return { label: '停止中', cls: 'border-transparent bg-warn-soft text-warn-soft-fg' };
   }
   if (s === 'faulted' || s === 'error') {
-    return { label: '运行故障', cls: 'border-ng/35 bg-ng-soft text-ng-soft-fg' };
+    return { label: '运行故障', cls: 'border-transparent bg-ng-soft text-ng-soft-fg' };
   }
   if (s === 'stopped') {
-    return { label: '已停止', cls: 'border-border bg-surface-2 text-fg-muted' };
+    return { label: '已停止', cls: 'border-transparent bg-toolbar text-fg-muted' };
   }
-  return { label: '空闲', cls: 'border-border bg-surface-2 text-fg-muted' };
+  return { label: '空闲', cls: 'border-transparent bg-toolbar text-fg-muted' };
 });
 
 const streamBadge = computed(() => {
@@ -177,7 +177,7 @@ function handleFileChange(event: Event): void {
 </script>
 
 <template>
-  <header class="cv-mac-card mx-3 mt-1 shrink-0 overflow-hidden rounded-2xl border border-border bg-surface" data-testid="inspection-run-control-bar">
+  <header class="cv-mac-card mx-3 mt-1 shrink-0 overflow-hidden rounded-[18px]! border border-border bg-surface" data-testid="inspection-run-control-bar">
     <div class="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
       <!-- Leading: Project & Run Mode Context -->
       <div class="flex flex-wrap items-center gap-2 min-w-0">
@@ -199,7 +199,7 @@ function handleFileChange(event: Event): void {
         <span class="h-4 w-px bg-border shrink-0" aria-hidden="true" />
 
         <!-- Run Mode Switch (Apple Capsule Segmented Control with Spring Pill) -->
-        <div class="inline-flex h-8.5 items-center rounded-full bg-toolbar p-0.5" role="group" aria-label="连续运行模式">
+        <div class="cv-mac-segment-track inline-flex h-8.5 items-center rounded-full bg-toolbar p-0.5" role="group" aria-label="连续运行模式">
           <button
             type="button"
             :disabled="isRealtimeActive"
@@ -213,7 +213,7 @@ function handleFileChange(event: Event): void {
               layout-id="inspection-run-mode-pill"
               :transition="SPRING_MAC_FLUID"
               aria-hidden="true"
-              class="pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
+              class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
             />
             <Camera class="relative z-10 size-3.5" />
             <span class="relative z-10">相机驱动</span>
@@ -231,7 +231,7 @@ function handleFileChange(event: Event): void {
               layout-id="inspection-run-mode-pill"
               :transition="SPRING_MAC_FLUID"
               aria-hidden="true"
-              class="pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
+              class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
             />
             <Workflow class="relative z-10 size-3.5" />
             <span class="relative z-10">流程驱动</span>
@@ -288,7 +288,7 @@ function handleFileChange(event: Event): void {
           <UiButton
             variant="secondary"
             size="sm"
-            class="px-2 xl:px-3"
+            class="rounded-full px-2.5 xl:px-3.5"
             :disabled="!canRunAction"
             aria-label="运行态变量"
             data-testid="btn-open-runtime-variables"
@@ -298,7 +298,7 @@ function handleFileChange(event: Event): void {
             <span class="hidden xl:inline">运行态变量</span>
             <span
               v-if="runtimeVariableCount > 0"
-              class="rounded bg-surface-2 px-1 font-mono text-xs text-fg-muted"
+              class="rounded-full bg-surface-2 px-1.5 font-mono text-xs text-fg-muted tabular-nums"
             >
               {{ runtimeVariableCount }}
             </span>
@@ -311,11 +311,11 @@ function handleFileChange(event: Event): void {
             :aria-pressed="!analysisCollapsed"
             aria-label="切换分析结果面板"
             data-testid="btn-toggle-analysis-panel"
-            class="inline-flex size-8.5 items-center justify-center rounded-md border transition-colors cursor-pointer"
+            class="inline-flex size-8.5 items-center justify-center rounded-full border border-transparent transition-colors cursor-pointer"
             :class="
               !analysisCollapsed
-                ? 'border-action/45 bg-action-soft text-action-soft-fg'
-                : 'border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg'
+                ? 'bg-action-soft text-action-soft-fg'
+                : 'bg-toolbar text-fg-muted hover:bg-surface-2 hover:text-fg'
             "
             @click="emit('toggle-analysis')"
           >

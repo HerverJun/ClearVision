@@ -182,7 +182,7 @@ const inputCls =
           :value="filters.projectId"
           aria-label="目标工程"
           data-testid="filter-project-select"
-          class="cv-native-select appearance-none h-8.5 min-w-[180px] max-w-[260px] rounded-md border border-border bg-toolbar pl-2.5 pr-8 text-[13px] text-fg hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer"
+          class="cv-native-select appearance-none h-8.5 min-w-[180px] max-w-[260px] rounded-full! border border-transparent bg-toolbar pl-3.5 pr-8 text-[13px] text-fg transition-colors hover:bg-surface-2 focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/20 cursor-pointer"
           @change="emit('update:projectId', ($event.target as HTMLSelectElement).value)"
         >
           <option value="" disabled>请选择工程</option>
@@ -196,14 +196,14 @@ const inputCls =
             size="sm"
             aria-label="目标工站"
             test-id="filter-station-select"
-            trigger-class="bg-toolbar"
+            trigger-class="h-8.5 rounded-full border-transparent bg-toolbar pl-3.5 pr-3 text-[13px] hover:bg-surface-2 focus:border-action focus:bg-surface focus:ring-2 focus:ring-action/20"
             @update:model-value="(v) => emit('update:stationId', v)"
           />
         </div>
 
         <!-- Animated sliding time-window segmented pill -->
         <div
-          class="inline-flex h-8.5 items-center rounded-full bg-toolbar p-0.5"
+          class="cv-mac-segment-track inline-flex h-8.5 items-center rounded-full bg-toolbar p-0.5"
           role="group"
           aria-label="快捷时间窗"
         >
@@ -221,7 +221,7 @@ const inputCls =
               layout-id="results-time-pill"
               :transition="SPRING_SNAPPY"
               aria-hidden="true"
-              class="pointer-events-none absolute inset-0 rounded bg-surface cv-shadow-card"
+              class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
             />
             <span class="relative z-10">{{ preset.label }}</span>
           </button>

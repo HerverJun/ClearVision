@@ -81,29 +81,29 @@ async function copyProfileId(): Promise<void> {
     class="rounded-lg border border-border bg-surface cv-shadow-card"
     data-testid="tcp-config-section"
   >
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cv-hairline)] px-5 py-3.5">
       <div class="flex min-w-0 items-center gap-2">
-        <h3 class="truncate text-[13px] font-semibold text-fg">
+        <h3 class="truncate text-[14px] font-semibold text-fg">
           配置参数 · {{ profile.name || '未命名 Profile' }}
         </h3>
         <span
-          class="rounded border px-1.5 py-0.5 text-xs font-medium"
+          class="rounded-full border border-transparent px-2.5 py-0.5 text-[11.5px] font-medium"
           :class="
             isServer
-              ? 'border-action/30 bg-action-soft text-action-soft-fg'
-              : 'border-info/30 bg-info-soft text-info-soft-fg'
+              ? 'bg-action-soft text-action-soft-fg'
+              : 'bg-info-soft text-info-soft-fg'
           "
         >
           {{ isServer ? 'Server 服务端监听' : 'Client 客户端连接' }}
         </span>
       </div>
 
-      <label class="inline-flex items-center gap-1.5 text-xs text-fg select-none cursor-pointer">
+      <label class="inline-flex items-center gap-2 text-xs text-fg select-none cursor-pointer">
         <input
           type="checkbox"
           :checked="profile.enabled"
           :disabled="!canUpdateProfiles"
-          class="size-3.5 accent-action"
+          class="cv-mac-switch cv-mac-switch-sm accent-action cursor-pointer"
           data-testid="input-tcp-enabled"
           @change="emit('update', { enabled: ($event.target as HTMLInputElement).checked })"
         />
@@ -111,12 +111,12 @@ async function copyProfileId(): Promise<void> {
       </label>
     </div>
 
-    <div class="space-y-4 p-4">
+    <div class="space-y-4 p-5">
       <!-- Basic Identity & Role -->
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label class="space-y-1">
           <span class="block text-xs font-medium text-fg-muted">ProfileId</span>
-          <div class="flex items-center gap-1">
+          <div class="flex items-center gap-1.5">
             <input
               type="text"
               :value="profile.id"
@@ -130,7 +130,7 @@ async function copyProfileId(): Promise<void> {
               title="复制 ProfileId"
               aria-label="复制 ProfileId"
               data-testid="btn-copy-tcp-id"
-              class="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-toolbar text-fg-muted hover:bg-surface-2 hover:text-fg cursor-pointer"
+              class="inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-transparent bg-toolbar text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg cursor-pointer"
               @click="copyProfileId"
             >
               <Copy class="size-3.5" />
@@ -152,12 +152,12 @@ async function copyProfileId(): Promise<void> {
 
         <div class="space-y-1">
           <span class="block text-xs font-medium text-fg-muted">通讯角色</span>
-          <div class="grid h-9 grid-cols-2 rounded-md border border-border bg-toolbar p-0.5 text-xs">
+          <div class="cv-mac-segment-track grid h-9 grid-cols-2 rounded-[10px] border border-border bg-toolbar p-1 text-xs">
             <button
               type="button"
               :disabled="!canUpdateProfiles"
-              class="rounded font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
-              :class="!isServer ? 'bg-surface text-fg cv-shadow-card' : 'text-fg-muted hover:text-fg'"
+              class="rounded-[7px] transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+              :class="!isServer ? 'cv-mac-segment-thumb bg-surface font-semibold text-fg shadow-xs' : 'font-medium text-fg-muted hover:text-fg'"
               data-testid="btn-tcp-mode-client"
               @click="onModeChange('Client')"
             >
@@ -166,8 +166,8 @@ async function copyProfileId(): Promise<void> {
             <button
               type="button"
               :disabled="!canUpdateProfiles"
-              class="rounded font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
-              :class="isServer ? 'bg-surface text-fg cv-shadow-card' : 'text-fg-muted hover:text-fg'"
+              class="rounded-[7px] transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+              :class="isServer ? 'cv-mac-segment-thumb bg-surface font-semibold text-fg shadow-xs' : 'font-medium text-fg-muted hover:text-fg'"
               data-testid="btn-tcp-mode-server"
               @click="onModeChange('Server')"
             >
@@ -192,7 +192,7 @@ async function copyProfileId(): Promise<void> {
       </div>
 
       <!-- Role-Specific Endpoint Config -->
-      <div class="rounded-md border border-border bg-toolbar/60 p-3">
+      <div class="rounded-xl bg-toolbar/45 p-4">
         <div class="mb-2.5 flex items-center justify-between gap-2">
           <span class="text-xs font-medium text-fg">
             {{ isServer ? '服务端监听地址与选项' : '客户端目标主机与连接选项' }}
@@ -377,7 +377,7 @@ async function copyProfileId(): Promise<void> {
       </div>
 
       <!-- Permissions & AI Sandbox Controls -->
-      <div class="space-y-3 rounded-md border border-border bg-toolbar/40 p-3">
+      <div class="space-y-3 rounded-xl bg-toolbar/45 p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-3 text-xs">
             <span class="font-medium text-fg-muted">允许操作权限</span>
@@ -399,7 +399,7 @@ async function copyProfileId(): Promise<void> {
             </label>
           </div>
           <span
-            class="rounded border border-border bg-surface px-1.5 py-0.5 text-[11px] text-fg-muted"
+            class="rounded-full border border-transparent bg-surface px-2.5 py-0.5 text-[11px] text-fg-muted"
             data-testid="tcp-allowed-ops-badge"
           >
             {{ isAllOperationsAllowed ? '全部允许（全不选或全选等效）' : `仅允许 ${profile.allowedOperations.length} 项` }}
@@ -457,7 +457,7 @@ async function copyProfileId(): Promise<void> {
       </label>
     </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-toolbar/50 px-4 py-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--cv-hairline)] px-5 py-3">
       <UiButton
         variant="danger"
         size="xs"

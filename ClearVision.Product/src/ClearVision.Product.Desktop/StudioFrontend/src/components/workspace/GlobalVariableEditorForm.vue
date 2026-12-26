@@ -73,16 +73,16 @@ const advancedSummaryTags = computed(() => {
 });
 
 const inputCls =
-  'h-8.5 w-full min-w-0 rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg placeholder:text-fg-subtle disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors';
+  'h-8.5 w-full min-w-0 rounded-[10px] border border-transparent bg-surface px-2.5 text-xs text-fg placeholder:text-fg-subtle disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors';
 </script>
 
 <template>
   <div class="grid gap-3.5" data-testid="gvar-editor-form">
     <!-- Section 1: Core Definition -->
-    <section class="grid gap-3.5 rounded-lg border border-border bg-surface p-4">
+    <section class="grid gap-3.5 rounded-xl border-0 bg-toolbar/55 p-3.5">
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs font-semibold text-fg">核心定义</span>
-        <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-toolbar px-2 py-0.5 font-mono text-[11px] text-fg-muted">
+        <span class="inline-flex items-center gap-1.5 rounded-full border-0 bg-surface/80 px-2 py-0.5 font-mono text-[11px] text-fg-muted">
           <span
             class="size-1.5 rounded-full"
             :style="{ backgroundColor: getGlobalVariableTypeMeta(draft.valueType).color }"
@@ -120,7 +120,7 @@ const inputCls =
             role="radiogroup"
             aria-label="数据类型"
             data-testid="gvar-type-selector"
-            class="grid grid-cols-4 gap-1 rounded-lg border border-border bg-toolbar p-1"
+            class="grid grid-cols-4 gap-1 rounded-[10px] border-0 bg-surface-2/75 p-1"
           >
             <button
               v-for="t in GLOBAL_VARIABLE_TYPES"
@@ -130,11 +130,11 @@ const inputCls =
               :aria-checked="draft.valueType === t"
               :disabled="readOnly"
               :data-testid="`gvar-type-${t}`"
-              class="flex h-7 items-center justify-center gap-1.5 rounded-md px-1.5 text-xs font-medium transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+              class="flex h-7 items-center justify-center gap-1.5 rounded-[7px] px-1.5 text-xs font-medium transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
               :class="
                 draft.valueType === t
-                  ? 'border border-action/45 bg-surface text-fg cv-shadow-card'
-                  : 'border border-transparent text-fg-muted hover:text-fg'
+                  ? 'bg-surface text-fg cv-shadow-card dark:bg-white/14'
+                  : 'text-fg-muted hover:text-fg'
               "
               @click="emit('change-value-type', t)"
             >
@@ -152,7 +152,7 @@ const inputCls =
           <span class="text-xs font-medium text-fg-muted">初始值</span>
           <div
             v-if="draft.valueType === 'Boolean'"
-            class="flex h-9 items-center justify-between rounded-md border border-border bg-toolbar px-3"
+            class="flex h-8.5 items-center justify-between rounded-[10px] border-0 bg-surface px-3"
           >
             <SwitchRoot
               :model-value="draft.initialValueText === 'true'"
@@ -205,10 +205,10 @@ const inputCls =
     />
 
     <!-- Section 3: Advanced & Safety Policies (Collapsible) -->
-    <CollapsibleRoot v-model:open="advancedOpen" class="overflow-hidden rounded-lg border border-border bg-surface">
+    <CollapsibleRoot v-model:open="advancedOpen" class="overflow-hidden rounded-xl border-0 bg-toolbar/55">
       <CollapsibleTrigger
         data-testid="gvar-advanced-toggle"
-        class="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-toolbar/50 transition-colors cursor-pointer"
+        class="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-surface-2/60 transition-colors cursor-pointer"
       >
         <div class="flex items-center gap-2 min-w-0">
           <SlidersHorizontal class="size-3.5 shrink-0 text-fg-subtle" />
@@ -217,7 +217,7 @@ const inputCls =
             <span
               v-for="tag in advancedSummaryTags"
               :key="tag"
-              class="rounded bg-toolbar px-1.5 py-0.25 text-[11px] text-fg-muted"
+              class="rounded-full bg-surface/80 px-2 py-0.25 text-[11px] text-fg-muted"
             >
               {{ tag }}
             </span>
@@ -229,7 +229,7 @@ const inputCls =
         />
       </CollapsibleTrigger>
 
-      <CollapsibleContent class="grid gap-3.5 border-t border-border p-4">
+      <CollapsibleContent class="grid gap-3.5 border-t border-[var(--cv-hairline)] p-3.5">
         <div v-if="isNumeric" class="grid gap-3 sm:grid-cols-2">
           <label class="grid gap-1">
             <span class="text-xs font-medium text-fg-muted">最小值（可选）</span>
@@ -253,7 +253,7 @@ const inputCls =
         </div>
 
         <div class="grid gap-2.5 sm:grid-cols-2">
-          <div class="flex items-center justify-between gap-3 rounded-md border border-border/80 bg-toolbar/40 px-3 py-2">
+          <div class="flex items-center justify-between gap-3 rounded-[10px] border-0 bg-surface/75 px-3 py-2">
             <div class="min-w-0">
               <div class="text-xs font-medium text-fg">允许人工写入</div>
               <div class="text-[11px] text-fg-subtle">关闭后运行态禁止手动改写与重置</div>
@@ -269,7 +269,7 @@ const inputCls =
             </SwitchRoot>
           </div>
 
-          <div class="flex items-center justify-between gap-3 rounded-md border border-border/80 bg-toolbar/40 px-3 py-2">
+          <div class="flex items-center justify-between gap-3 rounded-[10px] border-0 bg-surface/75 px-3 py-2">
             <div class="min-w-0">
               <div class="text-xs font-medium text-fg">持久化到结果元数据</div>
               <div class="text-[11px] text-fg-subtle">检测完成时附带变量值快照</div>
@@ -291,7 +291,7 @@ const inputCls =
           <textarea
             rows="2" placeholder="可选：记录变量业务含义、单位或上下游用途"
             :value="draft.description" :disabled="readOnly" data-testid="gvar-input-description"
-            class="w-full resize-none rounded-md border border-border bg-toolbar px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-subtle disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+            class="w-full resize-none rounded-[10px] border border-transparent bg-surface px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-subtle disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors"
             @input="(e) => emit('update:draft', { description: (e.target as HTMLTextAreaElement).value })"
           />
         </label>

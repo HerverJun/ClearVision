@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { ChevronDown, ChevronRight, FolderOpen, Loader2, Play, Square, Trash2, Upload } from 'lucide-vue-next';
+import { ChevronDown, ChevronRight, FolderOpen, Info, Loader2, Play, Square, Trash2, Upload } from 'lucide-vue-next';
 import UiBadge from '@/components/ui/UiBadge.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import {
@@ -127,10 +127,10 @@ defineExpose({ appendSamples });
 </script>
 
 <template>
-  <div class="mx-auto max-w-4xl space-y-5 p-6" data-testid="unsupervised-train-wizard">
+  <div class="mx-auto max-w-4xl space-y-5 px-6 pt-2 pb-6" data-testid="unsupervised-train-wizard">
     <div>
-      <h1 class="text-lg font-semibold text-fg">新建无监督视觉模型</h1>
-      <p class="mt-1 text-xs text-fg-muted">
+      <h1 class="text-[26px] font-semibold tracking-[-0.03em] leading-tight text-fg">新建无监督视觉模型</h1>
+      <p class="mt-1.5 text-[13px] text-fg-muted">
         无需标注框与外部深度学习训练环境，仅导入合格品（OK）样本图即可快速建库并部署到画布与 Station 工位端。
       </p>
     </div>
@@ -144,28 +144,29 @@ defineExpose({ appendSamples });
           :key="item.id"
           type="button"
           :data-testid="`scenario-card-${item.id}`"
-          class="flex flex-col justify-between rounded-xl border p-3.5 text-left transition-colors cursor-pointer"
+          class="flex flex-col justify-between rounded-2xl border p-4 text-left cv-shadow-card transition-all cursor-pointer"
           :class="
             scenario === item.id
-              ? 'border-action bg-action-soft/45'
-              : 'border-border bg-surface hover:border-border-strong'
+              ? 'border-action bg-action-soft/35 ring-2 ring-action/25'
+              : 'border-transparent bg-surface hover:bg-surface/95'
           "
           @click="scenario = item.id"
         >
           <div>
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[13px] font-semibold text-fg">{{ item.title }}</span>
+              <span class="text-[13.5px] font-semibold text-fg">{{ item.title }}</span>
             </div>
             <p class="mt-1 text-xs text-fg-muted leading-relaxed">{{ item.subtitle }}</p>
           </div>
           <div class="mt-3 flex items-center justify-between text-[11px] text-fg-subtle">
-            <span>{{ item.operatorType }}</span>
-            <UiBadge tone="neutral">{{ item.typicalLatency }}</UiBadge>
+            <span class="font-mono">{{ item.operatorType }}</span>
+            <UiBadge tone="neutral" pill>{{ item.typicalLatency }}</UiBadge>
           </div>
         </button>
       </div>
-      <p class="rounded-lg border border-border/70 bg-toolbar/50 px-3 py-2 text-xs text-fg-muted">
-        {{ selectedMeta.suitableFor }}
+      <p class="flex items-start gap-2 px-1 py-0.5 text-xs text-fg-muted leading-relaxed">
+        <Info class="mt-0.5 size-3.5 shrink-0 text-action" />
+        <span>{{ selectedMeta.suitableFor }}</span>
       </p>
     </section>
 
@@ -197,7 +198,7 @@ defineExpose({ appendSamples });
         <div>
           <h3 class="text-xs font-semibold text-fg">
             2. 导入合格品（OK）训练样本
-            <UiBadge tone="ok" class="ml-1.5">{{ okSamples.length }} 张</UiBadge>
+            <UiBadge tone="ok" pill class="ml-1.5">{{ okSamples.length }} 张</UiBadge>
           </h3>
           <p class="mt-0.5 text-[11px] text-fg-subtle">
             至少需要 {{ selectedMeta.minOkSamples }} 张正常图（推荐 15~50 张）；仅索引本地路径，不复制原图。
@@ -270,12 +271,12 @@ defineExpose({ appendSamples });
         </UiButton>
       </div>
 
-      <div v-if="okSamples.length > 0" class="max-h-32 overflow-y-auto rounded-lg border border-border/70 bg-bg p-2">
+      <div v-if="okSamples.length > 0" class="max-h-32 overflow-y-auto rounded-xl bg-toolbar/45 p-2.5">
         <div class="flex flex-wrap gap-1.5">
           <span
             v-for="sample in okSamples.slice(0, 40)"
             :key="sample.filePath"
-            class="inline-flex items-center gap-1 rounded border border-border/70 bg-surface px-2 py-0.5 text-[11px] text-fg-muted"
+            class="inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-0.5 text-[11px] text-fg-muted"
             :title="sample.filePath"
           >
             {{ sample.fileName }}
@@ -286,10 +287,10 @@ defineExpose({ appendSamples });
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--cv-hairline)] pt-3">
         <div class="text-[11px] text-fg-muted">
           可选：附加缺陷（NG）样本用于建库后自动校准阈值
-          <UiBadge v-if="valNgSamples.length > 0" tone="warn" class="ml-1">{{ valNgSamples.length }} 张 NG</UiBadge>
+          <UiBadge v-if="valNgSamples.length > 0" tone="warn" pill class="ml-1">{{ valNgSamples.length }} 张 NG</UiBadge>
         </div>
         <div class="flex items-center gap-1.5">
           <UiButton
@@ -340,7 +341,7 @@ defineExpose({ appendSamples });
         <div v-if="scenario === 'variation_model'" class="grid gap-3 sm:grid-cols-3">
           <label class="space-y-1">
             <span class="text-fg-muted">统计估计方法</span>
-            <select v-model="estimationMode" class="h-8 w-full rounded-md border border-border bg-bg px-2 text-fg">
+            <select v-model="estimationMode" class="cv-native-select appearance-none h-8 w-full rounded-md border border-border bg-bg pl-2.5 pr-8 text-fg cursor-pointer">
               <option value="median_mad">稳健中位数 + MAD（抗脏样本）</option>
               <option value="mean_std">经典均值 + 标准差</option>
             </select>
@@ -370,7 +371,7 @@ defineExpose({ appendSamples });
         <div v-else-if="scenario === 'patchcore'" class="grid gap-3 sm:grid-cols-3">
           <label class="space-y-1 sm:col-span-3">
             <span class="text-fg-muted">特征提取器</span>
-            <select v-model="featureExtractorId" class="h-8 w-full rounded-md border border-border bg-bg px-2 text-fg">
+            <select v-model="featureExtractorId" class="cv-native-select appearance-none h-8 w-full rounded-md border border-border bg-bg pl-2.5 pr-8 text-fg cursor-pointer">
               <option value="lab_gradient_stats">lab_gradient_stats（免模型开箱即用，纯 CPU）</option>
               <option value="onnx_feature_map">onnx_feature_map（整图一次前向多尺度 CNN 特征图，推荐有 ONNX Backbone 时使用）</option>
               <option value="onnx_embedding">onnx_embedding（滑窗逐块 ONNX 向量嵌入）</option>
@@ -437,7 +438,7 @@ defineExpose({ appendSamples });
 
     <!-- Submit Bar -->
     <div class="flex items-center justify-end gap-2">
-      <UiButton v-if="isTraining" variant="danger" size="sm" @click="emit('cancel-train')">
+      <UiButton v-if="isTraining" variant="danger" size="sm" class="rounded-full px-4" @click="emit('cancel-train')">
         <Square class="size-3.5" />
         <span>取消建库</span>
       </UiButton>
@@ -445,6 +446,7 @@ defineExpose({ appendSamples });
         v-else
         variant="primary"
         size="sm"
+        class="rounded-full px-5"
         :disabled="!canSubmit"
         data-testid="btn-start-unsupervised-train"
         @click="handleSubmit"
