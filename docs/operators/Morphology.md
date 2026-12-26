@@ -33,12 +33,14 @@
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 6 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
+- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
 - `MorphologyExecutionHelper.Execute -> Cv2.GetStructuringElement -> Cv2.MorphologyEx`
 - `Cv2.GetStructuringElement`
 - `Cv2.MorphologyEx`
+- `Cv2.CheckRange`
 - `MorphologyExecutionHelper.Execute`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -50,8 +52,8 @@
 | `KernelSize` | 核大小 | `int` | 3 | [1, 51] | Yes | 方形结构元素的边长尺寸（1~51 px，水平与垂直方向均使用该尺寸）。 |
 | `KernelShape` | 核形状 | `string` | Rect | - | Yes | 结构元素形状字符串（支持 Rect/Rectangle、Cross/CrossShape、Ellipse，默认 Rect）。 |
 | `Iterations` | 迭代次数 | `int` | 1 | [1, 10] | Yes | 形态学基础操作的连续迭代执行次数（1~10 次）。 |
-| `AnchorX` | 锚点X | `int` | -1 | - | Yes | 结构元素锚点水平坐标（px，默认 -1 表示取几何中心；需与 AnchorY 同时非 -1 才生效）。 |
-| `AnchorY` | 锚点Y | `int` | -1 | - | Yes | 结构元素锚点垂直坐标（px，默认 -1 表示取几何中心；需与 AnchorX 同时非 -1 才生效）。 |
+| `AnchorX` | 锚点X | `int` | -1 | - | Yes | 结构元素锚点水平坐标（px，默认 -1 表示该轴自动取几何中心 KernelSize / 2；允许单轴独立指定非负坐标）。 |
+| `AnchorY` | 锚点Y | `int` | -1 | - | Yes | 结构元素锚点垂直坐标（px，默认 -1 表示该轴自动取几何中心 KernelSize / 2；允许单轴独立指定非负坐标）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -73,13 +75,15 @@
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:9, Rejected:19, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_32F | CV_8U, CV_16U, CV_32F | 1, 3, 4 | Exact per-channel native morphological filtering support is declared for CV_8U, CV_16U, and CV_32F across 1, 3, and 4 channels. | None; per-channel neighborhood extrema filtering runs directly in the native input bit depth without implicit depth rescaling. | Preserve admitted input depth and channel count. | Unsigned integer depths retain native intensity scale with saturating difference arithmetic; CV_32F retains IEEE-754 single-precision values with pre- and post-execution finite checks. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Image` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `Image` | Default | CV_8UC2, CV_8SC2, CV_16UC2, CV_16SC2, CV_32SC2, CV_32FC2, CV_64FC2 | 2-channel image layouts are not supported; MorphologicalOperation requires 1, 3, or 4 channels. | `Rejected` | `VerifiedRejection` | None | No output; rejected before morphological execution. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4 | OpenCV MorphologyEx natively executes per-channel morphological operations while preserving bit depth and channel layout. | `Allowed` | `VerifiedSupport` | None | Preserve admitted input depth and channel count. | Preserve native unsigned integer intensity domain with saturating difference arithmetic on Gradient, TopHat, and BlackHat. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4 | OpenCV MorphologyEx natively executes per-channel morphological operations while preserving bit depth and channel layout. | `Allowed` | `VerifiedSupport` | None | Preserve admitted input depth and channel count. | Preserve IEEE-754 single-precision floating-point values; pre-check rejects NaN/Infinity inputs and post-check rejects overflowed compound outputs. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8SC1, CV_8SC3, CV_8SC4, CV_16SC1, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC3, CV_32SC4, CV_64FC1, CV_64FC3, CV_64FC4 | Signed integer (CV_8S/CV_16S/CV_32S) and 64-bit floating-point (CV_64F) depths are not supported by OpenCV MorphologyEx. | `Rejected` | `VerifiedRejection` | None | No output; rejected before morphological execution. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -87,7 +91,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B01DF6E90980F508E7021E425C60F86E44180B88BB31BFA484F22AAC16526534`
+- 组合指纹 (Generation Fingerprint)：`B8E03379AA77FEBE3DF64CF48B181975226AEAF468F1081DDEBF8BD75A2C0B24`
+- `type:ClearVision.Product.Infrastructure.Operators.MorphologicalOperationCore`
+- `type:ClearVision.Product.Infrastructure.Operators.MorphologicalOperationImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.MorphologyCore`
 - `type:ClearVision.Product.Infrastructure.Operators.MorphologyExecutionHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
@@ -110,7 +116,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 9 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：存量历史视觉流程中旧版形态学节点的无缝向后兼容执行。
@@ -127,4 +133,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

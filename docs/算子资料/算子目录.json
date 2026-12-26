@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T04:25:00.1235448+08:00",
+  "generationFingerprint": "AA8B03B12216FA17A3F2A8644D588EFE7FB501CD6DD48B51B5569EAEE5DFC664",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -16638,7 +16638,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "3D7F90F75D456E830284F80CC8A0539D85BD4A80326A1B6C51B504756810B8B1",
+      "generationFingerprint": "9EBECE7EB03E2769BACF127609C74854EE97DE46E1EF13246233EF828007980E",
       "docPath": "docs/算子资料/算子名片/BinaryImageToRegion.md"
     },
     {
@@ -18801,7 +18801,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MorphologicalOperationImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.MorphologyExecutionHelper"
       ],
-      "generationFingerprint": "87D67FBFECEC7B3048737DDB71D06C809C42D9B2DC46337C6EC1F43CCAC7893E",
+      "generationFingerprint": "6845DCAD623243A469746BE514EA324C5663EB6F49E98BE7AD3ABCFC249E1D94",
       "docPath": "docs/算子资料/算子名片/MorphologicalOperation.md"
     },
     {
@@ -18922,7 +18922,7 @@
           "name": "AnchorX",
           "displayName": "锚点X",
           "dataType": "int",
-          "description": "结构元素锚点水平坐标（px，默认 -1 表示取几何中心；需与 AnchorY 同时非 -1 才生效）。",
+          "description": "结构元素锚点水平坐标（px，默认 -1 表示该轴自动取几何中心 KernelSize / 2；允许单轴独立指定非负坐标）。",
           "defaultValue": "-1",
           "min": null,
           "max": null,
@@ -18933,7 +18933,7 @@
           "name": "AnchorY",
           "displayName": "锚点Y",
           "dataType": "int",
-          "description": "结构元素锚点垂直坐标（px，默认 -1 表示取几何中心；需与 AnchorX 同时非 -1 才生效）。",
+          "description": "结构元素锚点垂直坐标（px，默认 -1 表示该轴自动取几何中心 KernelSize / 2；允许单轴独立指定非负坐标）。",
           "defaultValue": "-1",
           "min": null,
           "max": null,
@@ -18947,82 +18947,112 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 9,
+          "verifiedSupportVariantCount": 9,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 19,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
-              "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "condition": "2-channel image layouts are not supported; MorphologicalOperation requires 1, 3, or 4 channels.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC2",
+                "CV_8SC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32SC2",
+                "CV_32FC2",
+                "CV_64FC2"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "outputDepthPolicy": "No output; rejected before morphological execution.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "OpenCV MorphologyEx natively executes per-channel morphological operations while preserving bit depth and channel layout.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
-                "CV_8UC2",
+                "CV_8UC1",
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Preserve admitted input depth and channel count.",
+              "dynamicRangePolicy": "Preserve native unsigned integer intensity domain with saturating difference arithmetic on Gradient, TopHat, and BlackHat.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "OpenCV MorphologyEx natively executes per-channel morphological operations while preserving bit depth and channel layout.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Preserve admitted input depth and channel count.",
+              "dynamicRangePolicy": "Preserve IEEE-754 single-precision floating-point values; pre-check rejects NaN/Infinity inputs and post-check rejects overflowed compound outputs.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Signed integer (CV_8S/CV_16S/CV_32S) and 64-bit floating-point (CV_64F) depths are not supported by OpenCV MorphologyEx.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
-                "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
                 "CV_16SC1",
-                "CV_16SC2",
                 "CV_16SC3",
                 "CV_16SC4",
                 "CV_32SC1",
-                "CV_32SC2",
                 "CV_32SC3",
                 "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before morphological execution.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             }
           ]
         }
       ],
       "resourceRequirements": [],
       "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.MorphologicalOperationCore",
+        "type:ClearVision.Product.Infrastructure.Operators.MorphologicalOperationImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.MorphologyCore",
         "type:ClearVision.Product.Infrastructure.Operators.MorphologyExecutionHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
       ],
-      "generationFingerprint": "B01DF6E90980F508E7021E425C60F86E44180B88BB31BFA484F22AAC16526534",
+      "generationFingerprint": "B8E03379AA77FEBE3DF64CF48B181975226AEAF468F1081DDEBF8BD75A2C0B24",
       "docPath": "docs/算子资料/算子名片/Morphology.md"
     },
     {
@@ -19378,7 +19408,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionClosingCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionClosingImageContractProvider"
       ],
-      "generationFingerprint": "BEBCCA87F707099679EB0693BE017EF89850A8CD664814458F8B83290A66456F",
+      "generationFingerprint": "856FEF11EC423307A7E2BBC2827633F34F6075B3A9E39979EB1CBF80FF0168C7",
       "docPath": "docs/算子资料/算子名片/RegionClosing.md"
     },
     {
@@ -19590,7 +19620,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionComplementCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionComplementImageContractProvider"
       ],
-      "generationFingerprint": "3B803BF6B0C9C75EC3C65FC44AEBFDFDCAF19AF3723D57E0626406788B1A539B",
+      "generationFingerprint": "423EB04BA2810092242A01CA61384F56FAFF5392ABD54C31633855EE7B4B440B",
       "docPath": "docs/算子资料/算子名片/RegionComplement.md"
     },
     {
@@ -19684,7 +19714,7 @@
         "source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs",
         "type:ClearVision.Product.Infrastructure.Operators.RegionDifferenceCore"
       ],
-      "generationFingerprint": "56F6F9C56C9E55A69108A9E2D18F9E90D6C692BBC95AEA9BB71D4CB2147806F1",
+      "generationFingerprint": "CA5405C77D9ECAFAEB42110589F7777E8AF3C66ADC90DB8BEAB0C043A82AA267",
       "docPath": "docs/算子资料/算子名片/RegionDifference.md"
     },
     {
@@ -19942,7 +19972,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionDilationCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionDilationImageContractProvider"
       ],
-      "generationFingerprint": "CD4996A32784401AB94AC993BC5D5603CB992ED2BB862954A79264898FF26219",
+      "generationFingerprint": "B8397110141736EDD9B4778394AF5D204568180435B16BD69AF3C65D04558C8F",
       "docPath": "docs/算子资料/算子名片/RegionDilation.md"
     },
     {
@@ -20199,7 +20229,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionErosionCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionErosionImageContractProvider"
       ],
-      "generationFingerprint": "6BC3EE5B24D4251D324C7902D6600F091F59E1D8BE97D8DADE72CC963821DBC9",
+      "generationFingerprint": "C94131AE9EF62F60F53A88F955405C76FE156CAD0B38C157EEE0A8C7C36EE41D",
       "docPath": "docs/算子资料/算子名片/RegionErosion.md"
     },
     {
@@ -20293,7 +20323,7 @@
         "source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs",
         "type:ClearVision.Product.Infrastructure.Operators.RegionIntersectionCore"
       ],
-      "generationFingerprint": "6F456F0808839786113DF2439BA0604EE7AA6DB7C39B2A0CBC1B764CF2C1A864",
+      "generationFingerprint": "D6B20E749668EABFA101BFECDC784F9E1534F7260FF469739889660902602D7A",
       "docPath": "docs/算子资料/算子名片/RegionIntersection.md"
     },
     {
@@ -20539,7 +20569,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionOpeningCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionOpeningImageContractProvider"
       ],
-      "generationFingerprint": "55CDE482531766ABEF0BE16B665B2CE95F8C6EA3F4CB7B234FFE1A501560E9C8",
+      "generationFingerprint": "62E6371047BB2C967F46D5CA3EB185DEB204E144C2BDD7D56AE53321833817EF",
       "docPath": "docs/算子资料/算子名片/RegionOpening.md"
     },
     {
@@ -20789,7 +20819,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionSkeletonCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionSkeletonImageContractProvider"
       ],
-      "generationFingerprint": "8B88F9048104056A017D7C51D2215D1B1C0A743AFA522900F23BD0D117CC255B",
+      "generationFingerprint": "4924D33398C51E6909679ECC6DE6256AF98246861E64BFC04CC4D7FC111219D7",
       "docPath": "docs/算子资料/算子名片/RegionSkeleton.md"
     },
     {
@@ -20884,7 +20914,7 @@
         "source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs",
         "type:ClearVision.Product.Infrastructure.Operators.RegionUnionCore"
       ],
-      "generationFingerprint": "E0AD38465C80364A129BD5E4B2A079CEF783C8A3DEC8686D783D07D832945C71",
+      "generationFingerprint": "0BDCFF328656DE524BE8E32DEFE39CACE486E60CF07A1C38819DBD51EB3C461C",
       "docPath": "docs/算子资料/算子名片/RegionUnion.md"
     },
     {

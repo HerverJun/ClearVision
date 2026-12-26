@@ -602,7 +602,7 @@ internal static class MorphologicalOperationCore
         }
 
         var sourceArray = src.ToArray();
-        output = ExecuteByteMorphology(sourceArray, width, height, channels, parameters.Operation, parameters.Iterations, offsets);
+        output = ExecuteByteMorphology(sourceArray, width, height, channels, in parameters, offsets);
         return true;
     }
 
@@ -622,7 +622,7 @@ internal static class MorphologicalOperationCore
         }
 
         var sourceArray = src.ToArray();
-        output = ExecuteUInt16Morphology(sourceArray, width, height, channels, parameters.Operation, parameters.Iterations, offsets);
+        output = ExecuteUInt16Morphology(sourceArray, width, height, channels, in parameters, offsets);
         return true;
     }
 
@@ -651,7 +651,7 @@ internal static class MorphologicalOperationCore
         }
 
         var sourceArray = src.ToArray();
-        var candidate = ExecuteFloat32Morphology(sourceArray, width, height, channels, parameters.Operation, parameters.Iterations, offsets);
+        var candidate = ExecuteFloat32Morphology(sourceArray, width, height, channels, in parameters, offsets);
 
         for (var i = 0; i < candidate.Length; i++)
         {
@@ -759,15 +759,90 @@ internal static class MorphologicalOperationCore
         return true;
     }
 
+    private static MorphologicalOperationKernelOffset[] ReflectOffsets(MorphologicalOperationKernelOffset[] offsets)
+    {
+        var reflected = new MorphologicalOperationKernelOffset[offsets.Length];
+        for (var i = 0; i < offsets.Length; i++)
+        {
+            reflected[i] = new MorphologicalOperationKernelOffset(-offsets[i].Dx, -offsets[i].Dy);
+        }
+
+        return reflected;
+    }
+
+    private static (int PadLeft, int PadRight, int PadTop, int PadBottom) ComputeClosePadding(
+        in MorphologicalOperationParameters parameters)
+    {
+        int padLeft = (parameters.KernelWidth - 1 - parameters.EffectiveAnchorX) * parameters.Iterations;
+        int padRight = parameters.EffectiveAnchorX * parameters.Iterations;
+        int padTop = (parameters.KernelHeight - 1 - parameters.EffectiveAnchorY) * parameters.Iterations;
+        int padBottom = parameters.EffectiveAnchorY * parameters.Iterations;
+        return (padLeft, padRight, padTop, padBottom);
+    }
+
+    private static T[] PadBuffer<T>(
+        T[] src,
+        int width,
+        int height,
+        int channels,
+        int padLeft,
+        int padRight,
+        int padTop,
+        int padBottom,
+        T fillValue,
+        out int paddedWidth,
+        out int paddedHeight)
+    {
+        paddedWidth = width + padLeft + padRight;
+        paddedHeight = height + padTop + padBottom;
+        var dst = new T[paddedWidth * paddedHeight * channels];
+        if (!EqualityComparer<T>.Default.Equals(fillValue, default!))
+        {
+            Array.Fill(dst, fillValue);
+        }
+
+        int srcStride = width * channels;
+        int dstStride = paddedWidth * channels;
+        int leftOffset = padLeft * channels;
+        for (var y = 0; y < height; y++)
+        {
+            Array.Copy(src, y * srcStride, dst, ((y + padTop) * dstStride) + leftOffset, srcStride);
+        }
+
+        return dst;
+    }
+
+    private static T[] CropBuffer<T>(
+        T[] padded,
+        int paddedWidth,
+        int width,
+        int height,
+        int channels,
+        int padLeft,
+        int padTop)
+    {
+        var dst = new T[width * height * channels];
+        int srcStride = paddedWidth * channels;
+        int dstStride = width * channels;
+        int leftOffset = padLeft * channels;
+        for (var y = 0; y < height; y++)
+        {
+            Array.Copy(padded, ((y + padTop) * srcStride) + leftOffset, dst, y * dstStride, dstStride);
+        }
+
+        return dst;
+    }
+
     private static byte[] ExecuteByteMorphology(
         byte[] src,
         int width,
         int height,
         int channels,
-        MorphologicalOperationKind operation,
-        int iterations,
+        in MorphologicalOperationParameters parameters,
         MorphologicalOperationKernelOffset[] offsets)
     {
+        var operation = parameters.Operation;
+        var iterations = parameters.Iterations;
         switch (operation)
         {
             case MorphologicalOperationKind.Erode:
@@ -779,14 +854,11 @@ internal static class MorphologicalOperationCore
             case MorphologicalOperationKind.Open:
             {
                 var eroded = IterateByteFilter(src, width, height, channels, iterations, offsets, isDilate: false);
-                return IterateByteFilter(eroded, width, height, channels, iterations, offsets, isDilate: true);
+                return IterateByteFilter(eroded, width, height, channels, iterations, ReflectOffsets(offsets), isDilate: true);
             }
 
             case MorphologicalOperationKind.Close:
-            {
-                var dilated = IterateByteFilter(src, width, height, channels, iterations, offsets, isDilate: true);
-                return IterateByteFilter(dilated, width, height, channels, iterations, offsets, isDilate: false);
-            }
+                return ExecutePaddedByteClose(src, width, height, channels, in parameters, offsets);
 
             case MorphologicalOperationKind.Gradient:
             {
@@ -798,14 +870,13 @@ internal static class MorphologicalOperationCore
             case MorphologicalOperationKind.TopHat:
             {
                 var eroded = IterateByteFilter(src, width, height, channels, iterations, offsets, isDilate: false);
-                var opened = IterateByteFilter(eroded, width, height, channels, iterations, offsets, isDilate: true);
+                var opened = IterateByteFilter(eroded, width, height, channels, iterations, ReflectOffsets(offsets), isDilate: true);
                 return SubtractSaturatedByte(src, opened);
             }
 
             case MorphologicalOperationKind.BlackHat:
             {
-                var dilated = IterateByteFilter(src, width, height, channels, iterations, offsets, isDilate: true);
-                var closed = IterateByteFilter(dilated, width, height, channels, iterations, offsets, isDilate: false);
+                var closed = ExecutePaddedByteClose(src, width, height, channels, in parameters, offsets);
                 return SubtractSaturatedByte(closed, src);
             }
 
@@ -814,15 +885,38 @@ internal static class MorphologicalOperationCore
         }
     }
 
+    private static byte[] ExecutePaddedByteClose(
+        byte[] src,
+        int width,
+        int height,
+        int channels,
+        in MorphologicalOperationParameters parameters,
+        MorphologicalOperationKernelOffset[] offsets)
+    {
+        var (padLeft, padRight, padTop, padBottom) = ComputeClosePadding(in parameters);
+        var reflected = ReflectOffsets(offsets);
+        if (padLeft == 0 && padRight == 0 && padTop == 0 && padBottom == 0)
+        {
+            var d = IterateByteFilter(src, width, height, channels, parameters.Iterations, offsets, isDilate: true, borderValOverride: byte.MinValue);
+            return IterateByteFilter(d, width, height, channels, parameters.Iterations, reflected, isDilate: false, borderValOverride: byte.MinValue);
+        }
+
+        var padded = PadBuffer(src, width, height, channels, padLeft, padRight, padTop, padBottom, byte.MinValue, out var pw, out var ph);
+        var dilated = IterateByteFilter(padded, pw, ph, channels, parameters.Iterations, offsets, isDilate: true, borderValOverride: byte.MinValue);
+        var eroded = IterateByteFilter(dilated, pw, ph, channels, parameters.Iterations, reflected, isDilate: false, borderValOverride: byte.MinValue);
+        return CropBuffer(eroded, pw, width, height, channels, padLeft, padTop);
+    }
+
     private static ushort[] ExecuteUInt16Morphology(
         ushort[] src,
         int width,
         int height,
         int channels,
-        MorphologicalOperationKind operation,
-        int iterations,
+        in MorphologicalOperationParameters parameters,
         MorphologicalOperationKernelOffset[] offsets)
     {
+        var operation = parameters.Operation;
+        var iterations = parameters.Iterations;
         switch (operation)
         {
             case MorphologicalOperationKind.Erode:
@@ -834,14 +928,11 @@ internal static class MorphologicalOperationCore
             case MorphologicalOperationKind.Open:
             {
                 var eroded = IterateUInt16Filter(src, width, height, channels, iterations, offsets, isDilate: false);
-                return IterateUInt16Filter(eroded, width, height, channels, iterations, offsets, isDilate: true);
+                return IterateUInt16Filter(eroded, width, height, channels, iterations, ReflectOffsets(offsets), isDilate: true);
             }
 
             case MorphologicalOperationKind.Close:
-            {
-                var dilated = IterateUInt16Filter(src, width, height, channels, iterations, offsets, isDilate: true);
-                return IterateUInt16Filter(dilated, width, height, channels, iterations, offsets, isDilate: false);
-            }
+                return ExecutePaddedUInt16Close(src, width, height, channels, in parameters, offsets);
 
             case MorphologicalOperationKind.Gradient:
             {
@@ -853,14 +944,13 @@ internal static class MorphologicalOperationCore
             case MorphologicalOperationKind.TopHat:
             {
                 var eroded = IterateUInt16Filter(src, width, height, channels, iterations, offsets, isDilate: false);
-                var opened = IterateUInt16Filter(eroded, width, height, channels, iterations, offsets, isDilate: true);
+                var opened = IterateUInt16Filter(eroded, width, height, channels, iterations, ReflectOffsets(offsets), isDilate: true);
                 return SubtractSaturatedUInt16(src, opened);
             }
 
             case MorphologicalOperationKind.BlackHat:
             {
-                var dilated = IterateUInt16Filter(src, width, height, channels, iterations, offsets, isDilate: true);
-                var closed = IterateUInt16Filter(dilated, width, height, channels, iterations, offsets, isDilate: false);
+                var closed = ExecutePaddedUInt16Close(src, width, height, channels, in parameters, offsets);
                 return SubtractSaturatedUInt16(closed, src);
             }
 
@@ -869,15 +959,38 @@ internal static class MorphologicalOperationCore
         }
     }
 
+    private static ushort[] ExecutePaddedUInt16Close(
+        ushort[] src,
+        int width,
+        int height,
+        int channels,
+        in MorphologicalOperationParameters parameters,
+        MorphologicalOperationKernelOffset[] offsets)
+    {
+        var (padLeft, padRight, padTop, padBottom) = ComputeClosePadding(in parameters);
+        var reflected = ReflectOffsets(offsets);
+        if (padLeft == 0 && padRight == 0 && padTop == 0 && padBottom == 0)
+        {
+            var d = IterateUInt16Filter(src, width, height, channels, parameters.Iterations, offsets, isDilate: true, borderValOverride: ushort.MinValue);
+            return IterateUInt16Filter(d, width, height, channels, parameters.Iterations, reflected, isDilate: false, borderValOverride: ushort.MinValue);
+        }
+
+        var padded = PadBuffer(src, width, height, channels, padLeft, padRight, padTop, padBottom, ushort.MinValue, out var pw, out var ph);
+        var dilated = IterateUInt16Filter(padded, pw, ph, channels, parameters.Iterations, offsets, isDilate: true, borderValOverride: ushort.MinValue);
+        var eroded = IterateUInt16Filter(dilated, pw, ph, channels, parameters.Iterations, reflected, isDilate: false, borderValOverride: ushort.MinValue);
+        return CropBuffer(eroded, pw, width, height, channels, padLeft, padTop);
+    }
+
     private static float[] ExecuteFloat32Morphology(
         float[] src,
         int width,
         int height,
         int channels,
-        MorphologicalOperationKind operation,
-        int iterations,
+        in MorphologicalOperationParameters parameters,
         MorphologicalOperationKernelOffset[] offsets)
     {
+        var operation = parameters.Operation;
+        var iterations = parameters.Iterations;
         switch (operation)
         {
             case MorphologicalOperationKind.Erode:
@@ -889,14 +1002,11 @@ internal static class MorphologicalOperationCore
             case MorphologicalOperationKind.Open:
             {
                 var eroded = IterateFloat32Filter(src, width, height, channels, iterations, offsets, isDilate: false);
-                return IterateFloat32Filter(eroded, width, height, channels, iterations, offsets, isDilate: true);
+                return IterateFloat32Filter(eroded, width, height, channels, iterations, ReflectOffsets(offsets), isDilate: true);
             }
 
             case MorphologicalOperationKind.Close:
-            {
-                var dilated = IterateFloat32Filter(src, width, height, channels, iterations, offsets, isDilate: true);
-                return IterateFloat32Filter(dilated, width, height, channels, iterations, offsets, isDilate: false);
-            }
+                return ExecutePaddedFloat32Close(src, width, height, channels, in parameters, offsets);
 
             case MorphologicalOperationKind.Gradient:
             {
@@ -908,20 +1018,41 @@ internal static class MorphologicalOperationCore
             case MorphologicalOperationKind.TopHat:
             {
                 var eroded = IterateFloat32Filter(src, width, height, channels, iterations, offsets, isDilate: false);
-                var opened = IterateFloat32Filter(eroded, width, height, channels, iterations, offsets, isDilate: true);
+                var opened = IterateFloat32Filter(eroded, width, height, channels, iterations, ReflectOffsets(offsets), isDilate: true);
                 return SubtractFloat32(src, opened);
             }
 
             case MorphologicalOperationKind.BlackHat:
             {
-                var dilated = IterateFloat32Filter(src, width, height, channels, iterations, offsets, isDilate: true);
-                var closed = IterateFloat32Filter(dilated, width, height, channels, iterations, offsets, isDilate: false);
+                var closed = ExecutePaddedFloat32Close(src, width, height, channels, in parameters, offsets);
                 return SubtractFloat32(closed, src);
             }
 
             default:
                 throw new ArgumentOutOfRangeException(nameof(operation));
         }
+    }
+
+    private static float[] ExecutePaddedFloat32Close(
+        float[] src,
+        int width,
+        int height,
+        int channels,
+        in MorphologicalOperationParameters parameters,
+        MorphologicalOperationKernelOffset[] offsets)
+    {
+        var (padLeft, padRight, padTop, padBottom) = ComputeClosePadding(in parameters);
+        var reflected = ReflectOffsets(offsets);
+        if (padLeft == 0 && padRight == 0 && padTop == 0 && padBottom == 0)
+        {
+            var d = IterateFloat32Filter(src, width, height, channels, parameters.Iterations, offsets, isDilate: true, borderValOverride: float.MinValue);
+            return IterateFloat32Filter(d, width, height, channels, parameters.Iterations, reflected, isDilate: false, borderValOverride: float.MinValue);
+        }
+
+        var padded = PadBuffer(src, width, height, channels, padLeft, padRight, padTop, padBottom, float.MinValue, out var pw, out var ph);
+        var dilated = IterateFloat32Filter(padded, pw, ph, channels, parameters.Iterations, offsets, isDilate: true, borderValOverride: float.MinValue);
+        var eroded = IterateFloat32Filter(dilated, pw, ph, channels, parameters.Iterations, reflected, isDilate: false, borderValOverride: float.MinValue);
+        return CropBuffer(eroded, pw, width, height, channels, padLeft, padTop);
     }
 
     private static byte[] IterateByteFilter(
@@ -931,13 +1062,15 @@ internal static class MorphologicalOperationCore
         int channels,
         int iterations,
         MorphologicalOperationKernelOffset[] offsets,
-        bool isDilate)
+        bool isDilate,
+        byte? borderValOverride = null)
     {
         var current = initial;
         for (var iter = 0; iter < iterations; iter++)
         {
             var next = new byte[current.Length];
-            var borderVal = isDilate ? byte.MinValue : byte.MaxValue;
+            var initAcc = isDilate ? byte.MinValue : byte.MaxValue;
+            var borderVal = borderValOverride ?? initAcc;
             var stride = width * channels;
 
             for (var y = 0; y < height; y++)
@@ -948,7 +1081,7 @@ internal static class MorphologicalOperationCore
                     var dstPixelOffset = dstRowOffset + (x * channels);
                     for (var ch = 0; ch < channels; ch++)
                     {
-                        var acc = borderVal;
+                        var acc = initAcc;
                         for (var k = 0; k < offsets.Length; k++)
                         {
                             var sy = y + offsets[k].Dy;
@@ -984,13 +1117,15 @@ internal static class MorphologicalOperationCore
         int channels,
         int iterations,
         MorphologicalOperationKernelOffset[] offsets,
-        bool isDilate)
+        bool isDilate,
+        ushort? borderValOverride = null)
     {
         var current = initial;
         for (var iter = 0; iter < iterations; iter++)
         {
             var next = new ushort[current.Length];
-            var borderVal = isDilate ? ushort.MinValue : ushort.MaxValue;
+            var initAcc = isDilate ? ushort.MinValue : ushort.MaxValue;
+            var borderVal = borderValOverride ?? initAcc;
             var stride = width * channels;
 
             for (var y = 0; y < height; y++)
@@ -1001,7 +1136,7 @@ internal static class MorphologicalOperationCore
                     var dstPixelOffset = dstRowOffset + (x * channels);
                     for (var ch = 0; ch < channels; ch++)
                     {
-                        var acc = borderVal;
+                        var acc = initAcc;
                         for (var k = 0; k < offsets.Length; k++)
                         {
                             var sy = y + offsets[k].Dy;
@@ -1037,13 +1172,15 @@ internal static class MorphologicalOperationCore
         int channels,
         int iterations,
         MorphologicalOperationKernelOffset[] offsets,
-        bool isDilate)
+        bool isDilate,
+        float? borderValOverride = null)
     {
         var current = initial;
         for (var iter = 0; iter < iterations; iter++)
         {
             var next = new float[current.Length];
-            var borderVal = isDilate ? float.MinValue : float.MaxValue;
+            var initAcc = isDilate ? float.MinValue : float.MaxValue;
+            var borderVal = borderValOverride ?? initAcc;
             var stride = width * channels;
 
             for (var y = 0; y < height; y++)
@@ -1054,7 +1191,7 @@ internal static class MorphologicalOperationCore
                     var dstPixelOffset = dstRowOffset + (x * channels);
                     for (var ch = 0; ch < channels; ch++)
                     {
-                        var acc = borderVal;
+                        var acc = initAcc;
                         for (var k = 0; k < offsets.Length; k++)
                         {
                             var sy = y + offsets[k].Dy;

@@ -95,4 +95,49 @@ public class MorphologyOperatorTests
 
         result.IsSuccess.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithSingleAxisNegativeOneAnchor_ShouldRespectExplicitAxisInsteadOfResettingBoth()
+    {
+        var impulse = new OpenCvSharp.Mat(9, 9, OpenCvSharp.MatType.CV_8UC1, OpenCvSharp.Scalar.Black);
+        impulse.Set<byte>(4, 4, 220);
+        using var image = new ImageWrapper(impulse);
+
+        var op = new Operator("测试", OperatorType.Morphology, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Operation", "Dilate", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("KernelSize", 3, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("AnchorX", 0, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("AnchorY", -1, "int"));
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var outImg = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+
+        // X 锚点为 0 -> 向左扩展至 [2..4]（x=5 保持 0）；Y 锚点居中 1 -> 上下对称 [3..5]
+        outImg.MatReadOnly.At<byte>(4, 2).Should().Be(220);
+        outImg.MatReadOnly.At<byte>(4, 5).Should().Be(0);
+        outImg.MatReadOnly.At<byte>(3, 4).Should().Be(220);
+        outImg.MatReadOnly.At<byte>(5, 4).Should().Be(220);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithFloat32NaNOrUnsupportedDepth_ShouldFailClosed()
+    {
+        var op = new Operator("测试", OperatorType.Morphology, 0, 0);
+
+        var nanMat = new OpenCvSharp.Mat(5, 5, OpenCvSharp.MatType.CV_32FC1, new OpenCvSharp.Scalar(1.0));
+        nanMat.Set<float>(2, 2, float.NaN);
+        using var nanImg = new ImageWrapper(nanMat);
+        var nanRes = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(nanImg));
+        nanRes.IsSuccess.Should().BeFalse();
+
+        using var f64Img = new ImageWrapper(new OpenCvSharp.Mat(5, 5, OpenCvSharp.MatType.CV_64FC1, new OpenCvSharp.Scalar(1.0)));
+        var f64Res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(f64Img));
+        f64Res.IsSuccess.Should().BeFalse();
+
+        using var u16Img = new ImageWrapper(new OpenCvSharp.Mat(5, 5, OpenCvSharp.MatType.CV_16UC1, new OpenCvSharp.Scalar(1000)));
+        var u16Res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(u16Img));
+        u16Res.IsSuccess.Should().BeTrue(u16Res.ErrorMessage);
+        ((ImageWrapper)u16Res.OutputData!["Image"]).Dispose();
+    }
 }
