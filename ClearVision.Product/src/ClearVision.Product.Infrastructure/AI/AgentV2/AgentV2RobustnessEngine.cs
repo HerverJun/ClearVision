@@ -1006,7 +1006,7 @@ public sealed class AgentV2RobustnessEngine
 
         if (stepText.Contains("occlusion"))
         {
-            diagnostics.Add("局部遮挡扰动下输出异常：评估使用 TryCatch 或 ConditionalBranch 兜底空目标，并对特征筛选阈值留出工程裕量。");
+            diagnostics.Add("局部遮挡扰动下输出异常：评估结合 Comparator / LogicGate / ConditionalBranch 显式收口空目标与状态门控，并对特征筛选阈值留出工程裕量。");
         }
 
         if (diagnostics.Count == 0)

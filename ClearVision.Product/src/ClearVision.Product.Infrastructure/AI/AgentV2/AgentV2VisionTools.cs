@@ -204,7 +204,7 @@ public sealed class AgentV2VisionTools
         }, JsonOptions);
     }
 
-    [Description("按关键词或分类检索 ClearVision 全量可用视觉、数据处理与流程控制算子目录。支持 14 个分类：Acquisition、ImagePreprocessing、SegmentationAndRegion、FeatureExtraction、MatchingAndLocalization、Measurement、DefectDetection、AiInference、CalibrationAndCoordinates、PointCloud3D、DataProcessing（18个：数值比较/逻辑门/数值计算/候选框筛选抑制/点集/数组/聚合/统计/变量读写递增/单位换算/类型转换/格式化）、FlowControl（8个：结果判定/条件分支/TryCatch容错/循环计数/触发）、Communication、OutputAndAuxiliary。query 与 category 同时留空时返回全部 14 分类概览及高频算子，避免截断盲区。")]
+    [Description("按关键词或分类检索 ClearVision 全量可用视觉、数据处理与流程控制算子目录。支持 14 个分类：Acquisition、ImagePreprocessing、SegmentationAndRegion、FeatureExtraction、MatchingAndLocalization、Measurement、DefectDetection、AiInference、CalibrationAndCoordinates、PointCloud3D、DataProcessing（18个：数值比较/逻辑门/数值计算/候选框筛选抑制/点集/数组/聚合/统计/变量读写递增/单位换算/类型转换/格式化）、FlowControl（8个：结果判定/条件分支/循环计数/帧变化触发/触发模块/ForEach循环等）、Communication、OutputAndAuxiliary。query 与 category 同时留空时返回全部 14 分类概览及高频算子，避免截断盲区。")]
     public string SearchOperators(
         [Description("搜索关键词，例如 'Blob'、'光照'、'定位'、'Comparator'、'LogicGate'、'BoxFilter'、'ResultJudgment'、'ConditionalBranch'、'Statistics'；与 category 同时留空时返回 14 分类全览")]
         string? query = null,

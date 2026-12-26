@@ -1126,8 +1126,7 @@ public sealed partial class AgentV2FlowDraftBuilder
         OperatorType.ConditionalBranch,
         OperatorType.DetectionSequenceJudge,
         OperatorType.DualModalVoting,
-        OperatorType.GeometricTolerance,
-        OperatorType.TryCatch
+        OperatorType.GeometricTolerance
     ];
 
     private static readonly (OperatorType Type, string DefaultPort)[] AutoBindDecisionPriority =

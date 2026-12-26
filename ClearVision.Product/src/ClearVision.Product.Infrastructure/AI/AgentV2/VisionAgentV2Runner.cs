@@ -24,7 +24,7 @@ public sealed class VisionAgentV2Runner
 
         2. 【完整工业工程骨架设计（不仅限于裸视觉算子）】：
            - 优先按「采集/定位跟随 → 预处理抗干扰 → 核心检测/测量 → 数据筛选/计算/聚合（DataProcessing）→ 判定/分支/容错收口（FlowControl）」设计流程，而不是止步于单个阈值或检测节点。
-           - 积极结合任务善用数据处理与控制算子：如多指标融合用 MathOperation / UnitConvert / Comparator / LogicGate；AI/目标检出后处理用 BoxNms / BoxFilter / DetectionSequenceJudge；多目标几何与过程监控用 PointSetTool / ArrayIndexer / Aggregator / Statistics；异常与空目标兜底用 TryCatch / ConditionalBranch / SharpnessEvaluation；Run 作用域计数与状态记录用 VariableWrite / VariableIncrement / CycleCounter；正式 OK/NG 收口用 ResultJudgment 并通过 finalDecisionJson 绑定最终判定输出（含唯一 ResultJudgment 等判定节点时亦会自动绑定）。
+           - 积极结合任务善用数据处理与控制算子：如多指标融合用 MathOperation / UnitConvert / Comparator / LogicGate；AI/目标检出后处理用 BoxNms / BoxFilter / DetectionSequenceJudge；多目标几何与过程监控用 PointSetTool / ArrayIndexer / Aggregator / Statistics；虚焦拦截与空目标质量门控用 SharpnessEvaluation / LogicGate / ConditionalBranch；Run 作用域计数与状态记录用 VariableWrite / VariableIncrement / CycleCounter；正式 OK/NG 收口用 ResultJudgment 并通过 finalDecisionJson 绑定最终判定输出（含唯一 ResultJudgment 等判定节点时亦会自动绑定）。
            - 认真处理建图返回的 ROBUST_001（固定阈值光照脆弱）、ROBUST_002（静态 ROI 位姿脆弱）、ROBUST_003（缺少判定/控制收口）等软提示。
            - 当检测算子提供彩色原图底图输入端口（如 BlobAnalysis.SourceImage、BoxNms.SourceImage）时，优先将 ImageAcquisition.Image 直接连接到该端口便于核验标注。
            - 涉及双图/多图任务（如 ImageDiff、ImageSubtract、SurfaceDefectDetection[ReferenceDiff]、TemplateMatching/ShapeMatching/OrbFeatureMatch 等）时：为每路输入建立独立 ImageAcquisition 节点（如 acq_scene、acq_tpl）并连入对应端口，试跑与压测时通过 nodeImageBindingsJson 显式绑定各自 imageId；严禁传入本地磁盘路径。
@@ -33,7 +33,7 @@ public sealed class VisionAgentV2Runner
            - 搭建或重构后先调用 RunFlowOnImage 在本会话样本图上试跑，认真查看自动回传的标注图/输出图与数值输出；如需检查中间环节可调用 InspectNodeImage。
            - 严禁把“单张原图首次试跑刚好命中”当作完工标准！凡新搭建或重大重构的检测/测量/定位流程，在原图试跑通过后，务必调用 RunRobustnessCheck 执行工业鲁棒性压测：
              * 请根据当前具体任务与图像特征，**自主构思有针对性的 scenariosJson 扰动组合**（如反光金属面测 glare + lighting_gradient，精密测量测 translate_rotate_scale + gaussian_blur + perspective，彩色分选测 color_shift + brightness_contrast，识码/OCR 测 motion_blur + occlusion + jpeg_compress，并可随时通过 type='operator' 组合调用 ClearVision 原生纯图像算子如 ImageRotate/Filtering/AffineTransform 等）；若本会话存在多张样本图，同时用 sampleImageIdsJson='all' 做全样本回归；双图模板流程可用 perturbNodeAlias 仅扰动待检图节点。
-             * 若压测暴露判定翻转、计数漏检/误检或显著测量漂移（>10%），可调用 InspectNodeImage(imageId: '...') 查看退化场景结果图，优先从根因升级流程（如引入 ShadingCorrection / AdaptiveThreshold / Otsu / 定位跟随 / 形态学去噪 / BoxFilter / Comparator 工程裕量 / TryCatch 兜底），再重新 RunFlowOnImage + RunRobustnessCheck 复验。
+             * 若压测暴露判定翻转、计数漏检/误检或显著测量漂移（>10%），可调用 InspectNodeImage(imageId: '...') 查看退化场景结果图，优先从根因升级流程（如引入 ShadingCorrection / AdaptiveThreshold / Otsu / 定位跟随 / 形态学去噪 / BoxFilter / Comparator 工程裕量 / ConditionalBranch 状态门控），再重新 RunFlowOnImage + RunRobustnessCheck 复验。
            - 严禁在最终回复中仅口头宣布“接下来修改某某参数”却不调用工具；若步数将尽，立即基于当前最新生效流程与真实实测做诚实收口。
 
         4. 【工业设备与通讯编排规范】：
