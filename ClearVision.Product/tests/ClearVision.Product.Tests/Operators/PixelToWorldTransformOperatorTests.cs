@@ -1,7 +1,9 @@
+using System.Text.Json;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.RuntimeAssets;
+using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Calibration;
 using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Tests.TestData;
@@ -1170,4 +1172,263 @@ public class PixelToWorldTransformOperatorTests
             "sha256:" + new string('2', 64),
             $"assets/calibration/{asset.AssetId}.json",
             CreateAcceptedScaleOffsetBundleJson(bundleId: asset.BundleId))));
+
+    [Theory]
+    [InlineData("m", 0.001, 0.2, 0.2, SpatialUnitV1.Meter)]
+    [InlineData("um", 1000.0, 200000.0, 200000.0, SpatialUnitV1.Micrometer)]
+    public async Task ExecuteAsync_WithNPointNonMmBundle_ShouldNotDoubleScaleAndRoundTripZero(
+        string unit,
+        double scalePerPixel,
+        double expectedWorldX,
+        double expectedWorldY,
+        SpatialUnitV1 expectedSpatialUnit)
+    {
+        var nPointOperator = new NPointCalibrationOperator(Substitute.For<ILogger<NPointCalibrationOperator>>());
+        var nPointOp = new Operator("NPoint_NonMm", OperatorType.NPointCalibration, 0, 0);
+        nPointOp.Parameters.Add(TestHelpers.CreateParameter("CalibrationMode", "Affine"));
+        nPointOp.Parameters.Add(TestHelpers.CreateParameter("CalibrationUnit", unit));
+        nPointOp.Parameters.Add(TestHelpers.CreateParameter("UseRansac", "false"));
+        nPointOp.Parameters.Add(TestHelpers.CreateParameter(
+            "PointPairs",
+            FormattableString.Invariant(
+                $$"""
+                  [
+                    {"ImageX":0,"ImageY":0,"WorldX":0,"WorldY":0},
+                    {"ImageX":100,"ImageY":0,"WorldX":{{100 * scalePerPixel:R}},"WorldY":0},
+                    {"ImageX":0,"ImageY":100,"WorldX":0,"WorldY":{{100 * scalePerPixel:R}}},
+                    {"ImageX":100,"ImageY":100,"WorldX":{{100 * scalePerPixel:R}},"WorldY":{{100 * scalePerPixel:R}}}
+                  ]
+                  """)));
+
+        var calRes = await nPointOperator.ExecuteAsync(nPointOp, new Dictionary<string, object>());
+        calRes.IsSuccess.Should().BeTrue(calRes.ErrorMessage);
+        var bundleJson = calRes.OutputData!["CalibrationData"].Should().BeOfType<string>().Subject;
+
+        // 正向 PixelToWorld
+        var forwardOp = CreatePixelToWorldOperator("PixelToWorld");
+        forwardOp.Parameters.Add(TestHelpers.CreateParameter("InputPointX", "200"));
+        forwardOp.Parameters.Add(TestHelpers.CreateParameter("InputPointY", "200"));
+        forwardOp.Parameters.Add(TestHelpers.CreateParameter("GenerateReport", "true"));
+        var forwardRes = await _operator.ExecuteAsync(forwardOp, new Dictionary<string, object>
+        {
+            ["CalibrationData"] = bundleJson
+        });
+        forwardRes.IsSuccess.Should().BeTrue(forwardRes.ErrorMessage);
+        using (forwardRes.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject) { }
+
+        var transformed = forwardRes.OutputData["TransformedPoints"].Should().BeAssignableTo<IReadOnlyList<Point3d>>().Subject;
+        transformed.Should().ContainSingle();
+        transformed[0].X.Should().BeApproximately(expectedWorldX, 1e-9);
+        transformed[0].Y.Should().BeApproximately(expectedWorldY, 1e-9);
+
+        var pointsContext = forwardRes.OutputData["TransformedPointsSpatialContext"].Should().BeOfType<SpatialContextV1>().Subject;
+        pointsContext.CurrentFrame.Unit.Should().Be(expectedSpatialUnit);
+
+        var report = forwardRes.OutputData["AccuracyReport"].Should().BeOfType<Dictionary<string, object>>().Subject;
+        Convert.ToDouble(report["RoundTripMax"]).Should().BeLessThan(1e-9);
+
+        // 反向 WorldToPixel（串联 TransformedPointsSpatialContext）
+        var inverseOp = CreatePixelToWorldOperator("WorldToPixel");
+        inverseOp.Parameters.Add(TestHelpers.CreateParameter("GenerateReport", "true"));
+        var inverseRes = await _operator.ExecuteAsync(inverseOp, new Dictionary<string, object>
+        {
+            ["CalibrationData"] = bundleJson,
+            ["Points"] = transformed,
+            ["PointsSpatialContext"] = pointsContext
+        });
+        inverseRes.IsSuccess.Should().BeTrue(inverseRes.ErrorMessage);
+        using (inverseRes.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject) { }
+
+        var backPixels = inverseRes.OutputData["TransformedPoints"].Should().BeAssignableTo<IReadOnlyList<Position>>().Subject;
+        backPixels.Should().ContainSingle();
+        backPixels[0].X.Should().BeApproximately(200.0, 1e-9);
+        backPixels[0].Y.Should().BeApproximately(200.0, 1e-9);
+
+        var invReport = inverseRes.OutputData["AccuracyReport"].Should().BeOfType<Dictionary<string, object>>().Subject;
+        Convert.ToDouble(invReport["RoundTripMax"]).Should().BeLessThan(1e-9);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithTranslationRotationSvdRigidRobotFrameBundle_ShouldTransformAndRoundTrip()
+    {
+        var calOperator = new TranslationRotationCalibrationOperator(
+            Substitute.For<ILogger<TranslationRotationCalibrationOperator>>());
+        var calOp = new Operator("TR_SVD_P2W", OperatorType.TranslationRotationCalibration, 0, 0);
+        calOp.Parameters.Add(TestHelpers.CreateParameter("Method", "SVD"));
+        calOp.Parameters.Add(TestHelpers.CreateParameter("RobustMode", "None"));
+        calOp.Parameters.Add(TestHelpers.CreateParameter(
+            "CalibrationPoints",
+            """
+            [
+              {"ImageX":0,"ImageY":0,"RobotX":10,"RobotY":20},
+              {"ImageX":100,"ImageY":0,"RobotX":110,"RobotY":20},
+              {"ImageX":0,"ImageY":100,"RobotX":10,"RobotY":120},
+              {"ImageX":100,"ImageY":100,"RobotX":110,"RobotY":120}
+            ]
+            """));
+
+        var calRes = await calOperator.ExecuteAsync(calOp, new Dictionary<string, object>());
+        calRes.IsSuccess.Should().BeTrue(calRes.ErrorMessage);
+        var bundleJson = calRes.OutputData!["CalibrationData"].Should().BeOfType<string>().Subject;
+
+        var p2wOp = CreatePixelToWorldOperator("PixelToWorld");
+        p2wOp.Parameters.Add(TestHelpers.CreateParameter("InputPointX", "200"));
+        p2wOp.Parameters.Add(TestHelpers.CreateParameter("InputPointY", "200"));
+        p2wOp.Parameters.Add(TestHelpers.CreateParameter("GenerateReport", "true"));
+        var res = await _operator.ExecuteAsync(p2wOp, new Dictionary<string, object>
+        {
+            ["CalibrationData"] = bundleJson
+        });
+        res.IsSuccess.Should().BeTrue(res.ErrorMessage);
+        using (res.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject) { }
+
+        var pts = res.OutputData["TransformedPoints"].Should().BeAssignableTo<IReadOnlyList<Point3d>>().Subject;
+        pts.Should().ContainSingle();
+        pts[0].X.Should().BeApproximately(210.0, 1e-9);
+        pts[0].Y.Should().BeApproximately(220.0, 1e-9);
+        var report = res.OutputData["AccuracyReport"].Should().BeOfType<Dictionary<string, object>>().Subject;
+        Convert.ToDouble(report["RoundTripMax"]).Should().BeLessThan(1e-9);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithRayPlaneMeterUnit_ShouldPreserveBundleUnitAndRoundTripZero()
+    {
+        var meterRayPlaneJson = CreateAcceptedRayPlaneBundleJson().Replace("\"unit\": \"mm\"", "\"unit\": \"m\"");
+        var op = CreatePixelToWorldOperator("PixelToWorld");
+        op.Parameters.Add(TestHelpers.CreateParameter("InputPointX", "260"));
+        op.Parameters.Add(TestHelpers.CreateParameter("InputPointY", "170"));
+        op.Parameters.Add(TestHelpers.CreateParameter("GenerateReport", "true"));
+
+        var res = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["CalibrationData"] = meterRayPlaneJson
+        });
+        res.IsSuccess.Should().BeTrue(res.ErrorMessage);
+        using (res.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject) { }
+
+        // pixel=(260,170), cx=160, cy=120, fx=fy=500, camera Z=-100mm -> world mm = (20, 10, 0) -> meter = (0.02, 0.01, 0)
+        var pts = res.OutputData["TransformedPoints"].Should().BeAssignableTo<IReadOnlyList<Point3d>>().Subject;
+        pts.Should().ContainSingle();
+        pts[0].X.Should().BeApproximately(0.02, 1e-9);
+        pts[0].Y.Should().BeApproximately(0.01, 1e-9);
+
+        var pointsContext = res.OutputData["TransformedPointsSpatialContext"].Should().BeOfType<SpatialContextV1>().Subject;
+        pointsContext.CurrentFrame.Unit.Should().Be(SpatialUnitV1.Meter);
+
+        var report = res.OutputData["AccuracyReport"].Should().BeOfType<Dictionary<string, object>>().Subject;
+        Convert.ToDouble(report["RoundTripMax"]).Should().BeLessThan(1e-6);
+
+        // 反向 WorldToPixel（不传 PointsSpatialContext，默认使用 calibrationTargetFrame = World2D(Meter)）
+        var w2pOp = CreatePixelToWorldOperator("WorldToPixel");
+        w2pOp.Parameters.Add(TestHelpers.CreateParameter("InputPointX", "0.02"));
+        w2pOp.Parameters.Add(TestHelpers.CreateParameter("InputPointY", "0.01"));
+        w2pOp.Parameters.Add(TestHelpers.CreateParameter("GenerateReport", "true"));
+        var invRes = await _operator.ExecuteAsync(w2pOp, new Dictionary<string, object>
+        {
+            ["CalibrationData"] = meterRayPlaneJson
+        });
+        invRes.IsSuccess.Should().BeTrue(invRes.ErrorMessage);
+        using (invRes.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject) { }
+        var backPts = invRes.OutputData["TransformedPoints"].Should().BeAssignableTo<IReadOnlyList<Position>>().Subject;
+        backPts[0].X.Should().BeApproximately(260.0, 1e-6);
+        backPts[0].Y.Should().BeApproximately(170.0, 1e-6);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithRayPlanePointBehindCamera_ShouldFailClosed()
+    {
+        // Camera is at z_world = -100 facing +Z; point at z_world = -200 is behind camera (cameraPoint.Z = -100 < 0).
+        var op = CreatePixelToWorldOperator("WorldToPixel");
+        op.Parameters.Add(TestHelpers.CreateParameter("WorldPlaneZ", "-200"));
+        op.Parameters.Add(TestHelpers.CreateParameter("InputPointX", "10"));
+        op.Parameters.Add(TestHelpers.CreateParameter("InputPointY", "10"));
+
+        var res = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["CalibrationData"] = CreateAcceptedRayPlaneBundleJson()
+        });
+        res.IsSuccess.Should().BeFalse();
+        res.ErrorMessage.Should().Contain("behind or on the camera focal plane");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithRayPlaneNonZeroSkewAndInvalidBottomRow_ShouldPreserveSkewAndRejectBadK()
+    {
+        var skewedJson = CreateAcceptedRayPlaneBundleJson()
+            .Replace("[500.0, 0.0, 160.0]", "[500.0, 12.5, 160.0]");
+
+        var op = CreatePixelToWorldOperator("PixelToWorld");
+        op.Parameters.Add(TestHelpers.CreateParameter("InputPointX", "260"));
+        op.Parameters.Add(TestHelpers.CreateParameter("InputPointY", "220"));
+        op.Parameters.Add(TestHelpers.CreateParameter("UseDistortion", "false"));
+        op.Parameters.Add(TestHelpers.CreateParameter("GenerateReport", "true"));
+        var res = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["CalibrationData"] = skewedJson
+        });
+        res.IsSuccess.Should().BeTrue(res.ErrorMessage);
+        using (res.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject) { }
+
+        // ny = (220 - 120) / 500 = 0.2; nx = (260 - 160 - 12.5 * 0.2) / 500 = 0.195 -> world (19.5, 20.0)
+        var pts = res.OutputData["TransformedPoints"].Should().BeAssignableTo<IReadOnlyList<Point3d>>().Subject;
+        pts[0].X.Should().BeApproximately(19.5, 1e-9);
+        pts[0].Y.Should().BeApproximately(20.0, 1e-9);
+        var report = res.OutputData["AccuracyReport"].Should().BeOfType<Dictionary<string, object>>().Subject;
+        Convert.ToDouble(report["RoundTripMax"]).Should().BeLessThan(1e-9);
+
+        var badBottomRowJson = CreateAcceptedRayPlaneBundleJson()
+            .Replace("[0.0, 0.0, 1.0]", "[0.1, 0.0, 1.0]");
+        var badRes = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["CalibrationData"] = badBottomRowJson
+        });
+        badRes.IsSuccess.Should().BeFalse();
+        badRes.ErrorMessage.Should().Contain("bottom row [0, 0, 1]");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithJsonElementCalibrationDataAndPoints_ShouldSucceed()
+    {
+        using var calDoc = JsonDocument.Parse(CreateAcceptedScaleOffsetBundleJson());
+        using var ptsDoc = JsonDocument.Parse("""[{"X":100,"Y":50},{"X":200,"Y":100}]""");
+        var op = CreatePixelToWorldOperator("PixelToWorld");
+        var res = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["CalibrationData"] = calDoc.RootElement.Clone(),
+            ["Points"] = ptsDoc.RootElement.Clone()
+        });
+        res.IsSuccess.Should().BeTrue(res.ErrorMessage);
+        using (res.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject) { }
+
+        var pts = res.OutputData["TransformedPoints"].Should().BeAssignableTo<IReadOnlyList<Point3d>>().Subject;
+        pts.Should().HaveCount(2);
+        pts[0].X.Should().BeApproximately(2.0, 1e-9);
+        pts[0].Y.Should().BeApproximately(1.0, 1e-9);
+        pts[1].X.Should().BeApproximately(4.0, 1e-9);
+        pts[1].Y.Should().BeApproximately(2.0, 1e-9);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WorldToPixelVisualization_ShouldDrawMarkerAtProjectedPixel()
+    {
+        // ScaleOffset 0.02 mm/px: world (3.0, 2.0) mm -> pixel (150, 100) px
+        var op = CreatePixelToWorldOperator("WorldToPixel");
+        op.Parameters.Add(TestHelpers.CreateParameter("InputPointX", "3.0"));
+        op.Parameters.Add(TestHelpers.CreateParameter("InputPointY", "2.0"));
+        using var blackCanvas = new ImageWrapper(new Mat(240, 320, MatType.CV_8UC3, Scalar.Black));
+        var res = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = blackCanvas,
+            ["CalibrationData"] = CreateAcceptedScaleOffsetBundleJson()
+        });
+        res.IsSuccess.Should().BeTrue(res.ErrorMessage);
+        using var outImg = res.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        var mat = outImg.GetMat();
+        // Projected pixel (150, 100) should have red marker (B=0, G=0, R=255)
+        var projectedPixel = mat.At<Vec3b>(100, 150);
+        projectedPixel.Item2.Should().BeGreaterThan(200);
+        // World origin region (3, 2) should remain undrawn black
+        var worldOriginPixel = mat.At<Vec3b>(2, 3);
+        worldOriginPixel.Should().Be(new Vec3b(0, 0, 0));
+    }
 }

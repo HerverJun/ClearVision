@@ -66,7 +66,11 @@ public sealed class AgentV2SandboxRunner
         OperatorType.EdgePairDefect,
         OperatorType.SubpixelEdgeDetection,
         OperatorType.ContourDetection,
-        OperatorType.CornerDetection
+        OperatorType.CornerDetection,
+        OperatorType.NPointCalibration,
+        OperatorType.TranslationRotationCalibration,
+        OperatorType.CoordinateTransform,
+        OperatorType.PixelToWorldTransform
     ];
 
     private static readonly HashSet<OperatorType> PassthroughOriginalImageOperators =

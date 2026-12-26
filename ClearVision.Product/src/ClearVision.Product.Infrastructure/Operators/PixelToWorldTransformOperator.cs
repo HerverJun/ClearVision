@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -57,8 +58,14 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("InputPointY", "Input Point Y (Single Point Mode)", "double", DefaultValue = 0.0, Description = "未连接 Points 点集输入端口时，单点转换模式下使用的输入点 Y 坐标（像素 px 或世界物理单位）。")]
 [OperatorParam("CalibrationAssetId", "Runtime Calibration Asset Id", "string", DefaultValue = "", IsRequired = false, Description = "未直接传入 CalibrationData 时，从工程运行时资产库检索标定包的标定资产 ID。")]
 [OperatorParam("CalibrationBundleId", "Runtime Calibration Bundle Id", "string", DefaultValue = "", IsRequired = false, Description = "未直接传入 CalibrationData 时，按指定标定包唯一 BundleId 精确绑定运行时标定数据。")]
+[OperatorParam("CalibrationData", "Calibration Data", "string", DefaultValue = "", IsRequired = false, Description = "未连接 CalibrationData 输入端口时使用的内联 CalibrationBundleV2 JSON 字符串。")]
 [OperatorParam("UseDistortion", "Use Distortion Model", "bool", DefaultValue = true, Description = "在三维相机射线投影/反投影路径中是否启用标定包内的镜头畸变模型（Brown-Conrady 或鱼眼 Kannala-Brandt）。")]
 [OperatorParam("GenerateReport", "Generate Accuracy Report", "bool", DefaultValue = true, Description = "是否对转换点执行正逆往返重投影自检并生成包含最大/平均往返残差的 AccuracyReport 精度报告。")]
+[OperatorParameterRule(
+    "CalibrationData",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    SatisfiedByInputPorts = new[] { "CalibrationData" },
+    ReasonCode = "PIXEL_TO_WORLD_CALIBRATION_DATA_SATISFIED_BY_INPUT_PORT")]
 public class PixelToWorldTransformOperator : OperatorBase
 {
     private const double Epsilon = PixelToWorldTransformCore.Epsilon;
@@ -206,7 +213,7 @@ public class PixelToWorldTransformOperator : OperatorBase
 
         if (!CalibrationPlanarTransformRuntime.TryCreate(
                 bundle,
-                new[] { TransformModelV2.ScaleOffset, TransformModelV2.Similarity, TransformModelV2.Affine, TransformModelV2.Homography },
+                new[] { TransformModelV2.ScaleOffset, TransformModelV2.Rigid, TransformModelV2.Similarity, TransformModelV2.Affine, TransformModelV2.Homography },
                 out var runtime,
                 out var runtimeError))
         {
@@ -236,6 +243,8 @@ public class PixelToWorldTransformOperator : OperatorBase
         Dictionary<string, object>? accuracyReport = null;
         if (generateReport &&
             !TryBuildPlanarAccuracyReport(
+                bundle,
+                worldUnit,
                 runtime,
                 spatialContext,
                 inputPoints,
@@ -302,6 +311,7 @@ public class PixelToWorldTransformOperator : OperatorBase
         var diagnostics = new List<string>();
         if (!TryResolveRayPlaneCalibrationFrames(
                 bundle,
+                worldUnit,
                 out var calibrationSourceFrame,
                 out var calibrationTargetFrame,
                 out var frameDiagnostics,
@@ -1048,6 +1058,8 @@ public class PixelToWorldTransformOperator : OperatorBase
     }
 
     private static bool TryBuildPlanarAccuracyReport(
+        CalibrationBundleV2 bundle,
+        WorldUnitContract worldUnit,
         CalibrationPlanarTransformRuntime runtime,
         SpatialContextV1? spatialContext,
         IReadOnlyList<Point3d> inputPoints,
@@ -1067,6 +1079,7 @@ public class PixelToWorldTransformOperator : OperatorBase
             return false;
         }
 
+        var matrixInBundleUnit = SpatialCalibrationTransformService.IsBundleMatrixNativeToDeclaredUnit(bundle);
         var roundTripErrors = new List<double>(inputPoints.Count);
         if (isPixelToWorld)
         {
@@ -1092,11 +1105,15 @@ public class PixelToWorldTransformOperator : OperatorBase
                 return false;
             }
 
+            var outputToMatrixScale = matrixInBundleUnit
+                ? outputMillimetersPerUnit / worldUnit.MillimetersPerUnit
+                : outputMillimetersPerUnit;
+
             for (var i = 0; i < inputPoints.Count; i++)
             {
-                var worldXmm = outputPoints[i].X * outputMillimetersPerUnit;
-                var worldYmm = outputPoints[i].Y * outputMillimetersPerUnit;
-                if (!runtime.TryApplyInverse(worldXmm, worldYmm, out var sourceX, out var sourceY, out error))
+                var worldXForMatrix = outputPoints[i].X * outputToMatrixScale;
+                var worldYForMatrix = outputPoints[i].Y * outputToMatrixScale;
+                if (!runtime.TryApplyInverse(worldXForMatrix, worldYForMatrix, out var sourceX, out var sourceY, out error))
                 {
                     error = $"SPATIAL_ROUND_TRIP_INVALID: Planar inverse transform failed: {error}";
                     return false;
@@ -1135,6 +1152,10 @@ public class PixelToWorldTransformOperator : OperatorBase
                 return false;
             }
 
+            var matrixToInputDivisor = matrixInBundleUnit
+                ? inputMillimetersPerUnit / worldUnit.MillimetersPerUnit
+                : inputMillimetersPerUnit;
+
             for (var i = 0; i < inputPoints.Count; i++)
             {
                 if (!outputToSource.TryApply(outputPoints[i].X, outputPoints[i].Y, out var sourceX, out var sourceY, out error))
@@ -1143,7 +1164,7 @@ public class PixelToWorldTransformOperator : OperatorBase
                     return false;
                 }
 
-                if (!runtime.TryApplyForward(sourceX, sourceY, out var worldXmm, out var worldYmm, out error))
+                if (!runtime.TryApplyForward(sourceX, sourceY, out var worldXRaw, out var worldYRaw, out error))
                 {
                     error = $"SPATIAL_ROUND_TRIP_INVALID: Planar forward transform failed: {error}";
                     return false;
@@ -1152,8 +1173,8 @@ public class PixelToWorldTransformOperator : OperatorBase
                 roundTripErrors.Add(MeasurementGeometryHelper.Distance(
                     inputPoints[i].X,
                     inputPoints[i].Y,
-                    worldXmm / inputMillimetersPerUnit,
-                    worldYmm / inputMillimetersPerUnit));
+                    worldXRaw / matrixToInputDivisor,
+                    worldYRaw / matrixToInputDivisor));
             }
         }
 
@@ -1365,8 +1386,9 @@ public class PixelToWorldTransformOperator : OperatorBase
             var isPixelToWorld = transformMode.Equals("PixelToWorld", StringComparison.OrdinalIgnoreCase);
             for (var i = 0; i < inputPoints.Count && i < outputPoints.Count; i++)
             {
-                var x = (int)Math.Round(inputPoints[i].X);
-                var y = (int)Math.Round(inputPoints[i].Y);
+                var pixelPoint = isPixelToWorld ? inputPoints[i] : outputPoints[i];
+                var x = (int)Math.Round(pixelPoint.X);
+                var y = (int)Math.Round(pixelPoint.Y);
                 DrawSafeCross(result, new Point(x, y), 4, new Scalar(0, 0, 255), 2);
                 var label = isPixelToWorld
                     ? $"W({outputPoints[i].X:F2},{outputPoints[i].Y:F2})"
@@ -1558,12 +1580,20 @@ public class PixelToWorldTransformOperator : OperatorBase
         runtimeCalibrationAsset = null;
         error = null;
         if (inputs != null &&
-            TryGetInputValue(inputs, PixelToWorldTransformCore.CalibrationDataPortName, out var dataObj) &&
-            dataObj is string inlineData &&
-            !string.IsNullOrWhiteSpace(inlineData))
+            TryGetInputValue(inputs, PixelToWorldTransformCore.CalibrationDataPortName, out var dataObj))
         {
-            calibrationData = inlineData;
-            return true;
+            var inlineData = dataObj switch
+            {
+                string text => text,
+                JsonElement { ValueKind: JsonValueKind.String } element => element.GetString(),
+                JsonElement { ValueKind: JsonValueKind.Object } element => element.GetRawText(),
+                _ => null
+            };
+            if (!string.IsNullOrWhiteSpace(inlineData))
+            {
+                calibrationData = inlineData;
+                return true;
+            }
         }
 
         var inlineParameterData = PixelToWorldTransformCore.ReadOptionalStringParam(@operator, PixelToWorldTransformCore.CalibrationDataPortName);
@@ -1714,13 +1744,14 @@ public class PixelToWorldTransformOperator : OperatorBase
 
     private static bool TryResolveRayPlaneCalibrationFrames(
         CalibrationBundleV2 bundle,
+        WorldUnitContract worldUnit,
         out FrameRefV1 calibrationSourceFrame,
         out FrameRefV1 calibrationTargetFrame,
         out IReadOnlyList<string> diagnostics,
         out string error)
     {
         calibrationSourceFrame = FrameRefV1.ImageFull();
-        calibrationTargetFrame = FrameRefV1.World2D();
+        calibrationTargetFrame = FrameRefV1.World2D(unit: worldUnit.SpatialUnit);
         diagnostics = Array.Empty<string>();
         error = string.Empty;
 
@@ -1749,7 +1780,7 @@ public class PixelToWorldTransformOperator : OperatorBase
                                  targetToken is "imageundistorted" or "undistorted" or "undistortedimage"
             ? FrameRefV1.Undistorted()
             : FrameRefV1.ImageFull();
-        calibrationTargetFrame = FrameRefV1.World2D();
+        calibrationTargetFrame = FrameRefV1.World2D(unit: worldUnit.SpatialUnit);
 
         var result = new List<string>();
         var pixelFrameAlreadyExplicit =
@@ -1818,6 +1849,7 @@ public class PixelToWorldTransformOperator : OperatorBase
 
         var k = bundle.Intrinsics.CameraMatrix;
         var fx = k[0][0];
+        var skew = k[0][1];
         var fy = k[1][1];
         var cx = k[0][2];
         var cy = k[1][2];
@@ -1825,6 +1857,15 @@ public class PixelToWorldTransformOperator : OperatorBase
         if (fx <= Epsilon || fy <= Epsilon)
         {
             error = "Camera matrix is invalid because fx/fy must be positive.";
+            return false;
+        }
+
+        if (Math.Abs(k[1][0]) > 1e-9 ||
+            Math.Abs(k[2][0]) > 1e-9 ||
+            Math.Abs(k[2][1]) > 1e-9 ||
+            Math.Abs(k[2][2] - 1.0) > 1e-9)
+        {
+            error = "Camera matrix must be upper-triangular with bottom row [0, 0, 1].";
             return false;
         }
 
@@ -1867,7 +1908,7 @@ public class PixelToWorldTransformOperator : OperatorBase
             return false;
         }
 
-        context = new RayPlaneContext(fx, fy, cx, cy, cameraToWorld, worldToCamera);
+        context = new RayPlaneContext(fx, fy, cx, cy, skew, cameraToWorld, worldToCamera);
         return true;
     }
 
@@ -1966,9 +2007,9 @@ public class PixelToWorldTransformOperator : OperatorBase
 
         if (!distortion.Enabled)
         {
-            normalized = new Point2d(
-                (pixelX - context.Cx) / context.Fx,
-                (pixelY - context.Cy) / context.Fy);
+            var ny = (pixelY - context.Cy) / context.Fy;
+            var nx = (pixelX - context.Cx - context.Skew * ny) / context.Fx;
+            normalized = new Point2d(nx, ny);
             return true;
         }
 
@@ -2024,9 +2065,9 @@ public class PixelToWorldTransformOperator : OperatorBase
         error = string.Empty;
 
         var cameraPoint = TransformPoint(context.WorldToCamera, worldPoint);
-        if (Math.Abs(cameraPoint.Z) <= Epsilon)
+        if (cameraPoint.Z <= Epsilon)
         {
-            error = "Point projects to infinity (camera Z is zero).";
+            error = "Point is behind or on the camera focal plane (camera Z <= 0).";
             return false;
         }
 
@@ -2037,7 +2078,7 @@ public class PixelToWorldTransformOperator : OperatorBase
 
         if (!distortion.Enabled)
         {
-            u = context.Fx * x + context.Cx;
+            u = context.Fx * x + context.Skew * y + context.Cx;
             v = context.Fy * y + context.Cy;
         }
         else
@@ -2115,6 +2156,7 @@ public class PixelToWorldTransformOperator : OperatorBase
     {
         var cameraMatrix = new Mat(3, 3, MatType.CV_64FC1, Scalar.All(0));
         cameraMatrix.Set(0, 0, context.Fx);
+        cameraMatrix.Set(0, 1, context.Skew);
         cameraMatrix.Set(1, 1, context.Fy);
         cameraMatrix.Set(0, 2, context.Cx);
         cameraMatrix.Set(1, 2, context.Cy);
@@ -2176,6 +2218,9 @@ public class PixelToWorldTransformOperator : OperatorBase
             case "world2d":
             case "worldframe":
             case "base":
+            case "robot":
+            case "robot2d":
+            case "robotframe":
             case "robotbase":
                 mapped = RayPlaneFrame.World;
                 return true;
@@ -2205,6 +2250,7 @@ public class PixelToWorldTransformOperator : OperatorBase
         double Fy,
         double Cx,
         double Cy,
+        double Skew,
         double[][] CameraToWorld,
         double[][] WorldToCamera);
 

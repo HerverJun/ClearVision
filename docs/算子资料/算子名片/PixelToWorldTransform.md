@@ -32,7 +32,7 @@
 - 核心实现策略：支持内联标定包或运行时标定资产解析；若标定包携带 Transform2D 则走二维平面正逆变换，若携带相机内参/外参则走三维相机视线去畸变（兼容 Brown-Conrady 与 Kannala-Brandt）与指定高度 Z 世界平面求交（或反向投影加畸变）；自动感知并传递 ROI/整图 SpatialContextV1 坐标系链、量纲换算与往返精度验证报告。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Image`、`Points`、`CalibrationData`。
-- 参数解析覆盖 11 个当前元数据字段，默认值、范围和枚举项以参数表为准。
+- 参数解析覆盖 12 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
@@ -65,6 +65,7 @@
 | `InputPointY` | 输入点Y（单点模式） | `double` | 0 | - | Yes | 未连接 Points 点集输入端口时，单点转换模式下使用的输入点 Y 坐标（像素 px 或世界物理单位）。 |
 | `CalibrationAssetId` | Runtime Calibration Asset Id | `string` | "" | - | No | 未直接传入 CalibrationData 时，从工程运行时资产库检索标定包的标定资产 ID。 |
 | `CalibrationBundleId` | Runtime Calibration Bundle Id | `string` | "" | - | No | 未直接传入 CalibrationData 时，按指定标定包唯一 BundleId 精确绑定运行时标定数据。 |
+| `CalibrationData` | Calibration Data | `string` | "" | - | No | 未连接 CalibrationData 输入端口时使用的内联 CalibrationBundleV2 JSON 字符串。 |
 | `UseDistortion` | 使用畸变模型 | `bool` | true | - | Yes | 在三维相机射线投影/反投影路径中是否启用标定包内的镜头畸变模型（Brown-Conrady 或鱼眼 Kannala-Brandt）。 |
 | `GenerateReport` | 生成精度报告 | `bool` | true | - | Yes | 是否对转换点执行正逆往返重投影自检并生成包含最大/平均往返残差的 AccuracyReport 精度报告。 |
 
@@ -87,7 +88,7 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `CalibrationData` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | CalibrationData | `PIXEL_TO_WORLD_CALIBRATION_DATA_SATISFIED_BY_INPUT_PORT` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
@@ -108,7 +109,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`DE9059337F6287B122BE394B9D4A37A06947BDD97478CB3EA01841E8DD618F1A`
+- 组合指纹 (Generation Fingerprint)：`1BD4AA3227EFAA41EAE999EA7F56C4867A5884167490CB61A011B691BAB889AA`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Calibration/SpatialContextV1.cs`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
@@ -158,4 +159,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
