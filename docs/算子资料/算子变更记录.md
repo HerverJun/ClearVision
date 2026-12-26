@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-27 01:37:45 +08:00`
+> 生成时间 / Generated At: `2026-12-27 01:59:05 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -1987,6 +1987,7 @@
 ### OperatorType.LineLineDistance / 线线距离
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T01:59:05.5025789+08:00` | `AD5EC009CBF1` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-27T01:37:45.3564084+08:00` | `4359AC1BE05B` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-17T09:02:43.1292159+00:00` | `628F7DF7B163` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `34E5F2CE3CEB` | `operator-runtime-metadata-v2` |

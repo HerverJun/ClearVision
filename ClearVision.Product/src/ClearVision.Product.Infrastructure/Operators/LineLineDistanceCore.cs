@@ -228,8 +228,10 @@ internal static class LineLineDistanceCore
             !double.IsFinite(closest2.X) || !double.IsFinite(closest2.Y))
             return Fail("[DegenerateGeometry] Computed line-line distance produced non-finite values.", out error);
 
+        var effectiveParallelForUncertainty = isParallel ||
+            (parameters.DistanceModel == LineLineDistanceModelKind.InfiniteLine && !hasIntersection);
         var uncertaintyPx = PropagateDistanceUncertaintyLocal(
-            local1, line1SigmaPx, local2, line2SigmaPx, parameters.DistanceModel, isParallel, distance);
+            local1, line1SigmaPx, local2, line2SigmaPx, parameters.DistanceModel, effectiveParallelForUncertainty, distance);
         if (!double.IsFinite(uncertaintyPx) || uncertaintyPx < 0.0)
             uncertaintyPx = 0.0;
 

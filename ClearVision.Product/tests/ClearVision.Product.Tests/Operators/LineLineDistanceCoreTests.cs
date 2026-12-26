@@ -574,6 +574,7 @@ public class LineLineDistanceCoreTests
 
         result.HasIntersection.Should().BeFalse();
         result.Distance.Should().BeApproximately(50.0, 1e-6);
+        result.UncertaintyPx.Should().BeGreaterThan(0.0);
     }
 
     [Fact]
