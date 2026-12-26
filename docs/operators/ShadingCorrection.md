@@ -34,6 +34,7 @@
 - 可选输入用于覆盖或补充参数配置：`Background`。
 - 参数解析覆盖 10 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
+- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
@@ -46,11 +47,11 @@
 - `Cv2.MinMaxLoc`
 - `Cv2.Resize`
 - `Cv2.GetStructuringElement`
+- `Cv2.Subtract`
 - `Cv2.Min`
 - `Cv2.Max`
 - `ShadingCorrectionEngine.FitRobustPolynomialBackground`
 - `ShadingCorrectionEngine.ApplySafeFlatFieldDivision`
-- `ShadingCorrectionEngine.ComputePolynomialGridSize`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -156,7 +157,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`6EA6AE7D6CAA7BDA9E5C60FD09ECB826062299D3892C5C2028013B3C3BD8DD81`
+- 组合指纹 (Generation Fingerprint)：`9A430A362C74C333E4AA42528BF29867A49106F039F4221FC122C03C99E2C285`
 - `type:ClearVision.Product.Infrastructure.Operators.ShadingCorrectionEngine`
 - `type:ClearVision.Product.Infrastructure.Operators.ShadingCorrectionExactImageContractProvider`
 
@@ -201,4 +202,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

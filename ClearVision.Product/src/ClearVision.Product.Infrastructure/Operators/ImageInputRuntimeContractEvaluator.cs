@@ -498,8 +498,47 @@ internal static class ImageInputRuntimeContractEvaluator
                $"InputMatType={mat.Type()}; SupportedModes={string.Join(',', modes)}; Diagnostic={diagnostic}";
     }
 
-    private static string? Canonical(string value, params string[] candidates) =>
-        candidates.SingleOrDefault(candidate => candidate.Equals(value, StringComparison.OrdinalIgnoreCase));
+    private static string? Canonical(string value, params string[] candidates)
+    {
+        if (!TryExtractOptionToken(value, out var token))
+        {
+            return null;
+        }
+
+        return candidates.SingleOrDefault(candidate => candidate.Equals(token, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool TryExtractOptionToken(string? raw, out string token)
+    {
+        token = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        var pipeIdx = trimmed.IndexOf('|');
+        if (pipeIdx < 0)
+        {
+            token = trimmed;
+            return true;
+        }
+
+        if (pipeIdx == 0 || trimmed.IndexOf('|', pipeIdx + 1) >= 0)
+        {
+            return false;
+        }
+
+        var candidate = trimmed[..pipeIdx].Trim();
+        var label = trimmed[(pipeIdx + 1)..].Trim();
+        if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(label))
+        {
+            return false;
+        }
+
+        token = candidate;
+        return true;
+    }
 
     private static object? GetParameterValue(Operator @operator, string name) =>
         @operator.Parameters

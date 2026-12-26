@@ -145,6 +145,11 @@ internal static class ColorConversionCore
         ArgumentNullException.ThrowIfNull(@operator);
         parameters = default;
 
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
+
         if (!TryReadStrictConversionCode(@operator, out var rawCodeDisplay, out var spec))
         {
             error = $"不支持的颜色转换代码: {rawCodeDisplay}";
@@ -1270,6 +1275,27 @@ internal static class ColorConversionCore
             JsonElement je => je.ToString(),
             _ => raw.ToString() ?? string.Empty
         };
+
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in @operator.Parameters)
+        {
+            if (string.IsNullOrWhiteSpace(parameter.Name))
+            {
+                continue;
+            }
+
+            if (!seen.Add(parameter.Name))
+            {
+                error = $"Duplicate or case-conflicting parameter '{parameter.Name}' is not allowed.";
+                return false;
+            }
+        }
+
+        error = string.Empty;
+        return true;
+    }
 
     private static object? FindRawParameterValue(Operator @operator, string paramName) =>
         @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase))?.Value;

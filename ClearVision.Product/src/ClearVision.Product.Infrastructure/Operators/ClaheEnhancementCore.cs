@@ -30,7 +30,14 @@ internal static class ClaheEnhancementCore
 
     public static bool TryParseParameters(Operator @operator, out ClaheParameters parameters, out string error)
     {
+        ArgumentNullException.ThrowIfNull(@operator);
         parameters = default;
+
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
+
         if (!TryReadStrictDoubleParam(@operator, "ClipLimit", DefaultClipLimit, out var clipLimit) ||
             !double.IsFinite(clipLimit) || clipLimit < MinClipLimit || clipLimit > MaxClipLimit)
         {
@@ -145,7 +152,13 @@ internal static class ClaheEnhancementCore
 
     public static bool TryNormalizeChannel(string? raw, out string normalized)
     {
-        normalized = (raw?.Trim().ToLowerInvariant()) switch
+        if (!TryExtractOptionToken(raw, out var token))
+        {
+            normalized = string.Empty;
+            return false;
+        }
+
+        normalized = token.ToLowerInvariant() switch
         {
             "auto" => "Auto", "l" => "L", "v" => "V", "y" => "Y", "all" => "All", _ => string.Empty
         };
@@ -154,11 +167,70 @@ internal static class ClaheEnhancementCore
 
     public static bool TryNormalizeColorSpace(string? raw, out string normalized)
     {
-        normalized = (raw?.Trim().ToLowerInvariant()) switch
+        if (!TryExtractOptionToken(raw, out var token))
+        {
+            normalized = string.Empty;
+            return false;
+        }
+
+        normalized = token.ToLowerInvariant() switch
         {
             "lab" => "Lab", "hsv" => "HSV", "gray" => "Gray", "all" => "All", _ => string.Empty
         };
         return normalized.Length > 0;
+    }
+
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in @operator.Parameters)
+        {
+            if (string.IsNullOrWhiteSpace(parameter.Name))
+            {
+                continue;
+            }
+
+            if (!seen.Add(parameter.Name))
+            {
+                error = $"Duplicate or case-conflicting parameter '{parameter.Name}' is not allowed.";
+                return false;
+            }
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool TryExtractOptionToken(string? raw, out string token)
+    {
+        token = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        var pipeIdx = trimmed.IndexOf('|');
+        if (pipeIdx < 0)
+        {
+            token = trimmed;
+            return true;
+        }
+
+        if (pipeIdx == 0 || trimmed.IndexOf('|', pipeIdx + 1) >= 0)
+        {
+            return false;
+        }
+
+        var candidate = trimmed[..pipeIdx].Trim();
+        var label = trimmed[(pipeIdx + 1)..].Trim();
+        if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(label))
+        {
+            return false;
+        }
+
+        token = candidate;
+        return true;
     }
 
     public static bool TryReadStrictDoubleParam(Operator @operator, string paramName, double defaultValue, out double value)
@@ -203,6 +275,9 @@ internal static class ClaheEnhancementCore
                 value = parsed; return true;
             case JsonElement { ValueKind: JsonValueKind.Number } je when je.TryGetInt32(out var ji):
                 value = ji; return true;
+            case JsonElement { ValueKind: JsonValueKind.Number } je when
+                je.TryGetDouble(out var jd) && double.IsFinite(jd) && Math.Abs(jd - Math.Round(jd)) < 1e-9 && jd is >= int.MinValue and <= int.MaxValue:
+                value = (int)Math.Round(jd); return true;
             case JsonElement { ValueKind: JsonValueKind.String } je when
                 int.TryParse(je.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var jsi):
                 value = jsi; return true;

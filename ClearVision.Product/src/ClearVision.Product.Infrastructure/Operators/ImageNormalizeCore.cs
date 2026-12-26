@@ -107,6 +107,11 @@ internal static class ImageNormalizeCore
         ArgumentNullException.ThrowIfNull(@operator);
         parameters = default;
 
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
+
         if (!TryReadStrictStringParam(@operator, "Method", DefaultMethod, out var rawMethod) ||
             !TryNormalizeMethod(rawMethod, out var method, out var normalizedMethod))
         {
@@ -169,6 +174,12 @@ internal static class ImageNormalizeCore
         out string error)
     {
         ArgumentNullException.ThrowIfNull(@operator);
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            mode = string.Empty;
+            return false;
+        }
+
         if (!TryReadStrictStringParam(@operator, "Method", DefaultMethod, out var rawMethod) ||
             !TryNormalizeMethod(rawMethod, out _, out var normalizedMethod) ||
             !TryReadStrictStringParam(@operator, "ColorMode", DefaultColorMode, out var rawColorMode) ||
@@ -1517,6 +1528,27 @@ internal static class ImageNormalizeCore
         }
 
         return TryParseStrictFiniteDouble(raw, out value);
+    }
+
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in @operator.Parameters)
+        {
+            if (string.IsNullOrWhiteSpace(parameter.Name))
+            {
+                continue;
+            }
+
+            if (!seen.Add(parameter.Name))
+            {
+                error = $"Duplicate or case-conflicting parameter '{parameter.Name}' is not allowed.";
+                return false;
+            }
+        }
+
+        error = string.Empty;
+        return true;
     }
 
     private static bool TryFindRawParameterValue(Operator @operator, string paramName, out object? value)
