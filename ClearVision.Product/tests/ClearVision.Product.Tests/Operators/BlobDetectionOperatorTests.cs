@@ -963,16 +963,32 @@ public class BlobDetectionOperatorTests
         Convert.ToInt32(floatRes.OutputData!["BlobCount"]).Should().Be(1);
         (floatRes.OutputData["Image"] as ImageWrapper)?.Dispose();
 
-        // 2. P1: 1px-wide 60px-long scratch must not be dropped by contour.Length < 3
+        // 2. P1: 1px-wide 60px-long scratch must not be dropped by contour.Length < 3 and must preserve exact 60x1 OBB
         using var scratchMat = new Mat(64, 100, MatType.CV_8UC1, Scalar.Black);
         Cv2.Line(scratchMat, new Point(20, 32), new Point(79, 32), Scalar.White, 1);
         var scratchOp = new Operator("blob_1px_scratch", OperatorType.BlobAnalysis, 0, 0);
         scratchOp.AddParameter(TestHelpers.CreateParameter("SegmentationMode", "DirectBinary", "string"));
         scratchOp.AddParameter(TestHelpers.CreateParameter("MinArea", 10, "int"));
+        scratchOp.AddParameter(TestHelpers.CreateParameter("MinOrientedRectangularity", 0.85, "double"));
         var scratchRes = await _operator.ExecuteAsync(scratchOp, TestHelpers.CreateImageInputs(new ImageWrapper(scratchMat.Clone())));
         scratchRes.IsSuccess.Should().BeTrue(scratchRes.ErrorMessage);
         Convert.ToInt32(scratchRes.OutputData!["BlobCount"]).Should().Be(1);
+        var scratchBlob = ((List<Dictionary<string, object>>)scratchRes.OutputData["Blobs"]).Single();
+        Convert.ToDouble(scratchBlob["OrientedRectangularity"]).Should().BeApproximately(1.0, 1e-6);
         (scratchRes.OutputData["Image"] as ImageWrapper)?.Dispose();
+
+        // 2b. Diagonal 1px-wide scratch must keep true elongated aspect ratio & orientation rather than square AABB corners
+        using var diagMat = new Mat(80, 80, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Line(diagMat, new Point(15, 15), new Point(60, 60), Scalar.White, 1);
+        var diagOp = new Operator("blob_1px_diag_scratch", OperatorType.BlobAnalysis, 0, 0);
+        diagOp.AddParameter(TestHelpers.CreateParameter("SegmentationMode", "DirectBinary", "string"));
+        diagOp.AddParameter(TestHelpers.CreateParameter("MinArea", 10, "int"));
+        var diagRes = await _operator.ExecuteAsync(diagOp, TestHelpers.CreateImageInputs(new ImageWrapper(diagMat.Clone())));
+        diagRes.IsSuccess.Should().BeTrue(diagRes.ErrorMessage);
+        var diagBlob = ((List<Dictionary<string, object>>)diagRes.OutputData!["Blobs"]).Single();
+        Convert.ToDouble(diagBlob["AspectRatio"]).Should().BeGreaterThan(20.0);
+        Math.Abs(Convert.ToDouble(diagBlob["Angle"]) - 45.0).Should().BeLessThan(2.0);
+        (diagRes.OutputData["Image"] as ImageWrapper)?.Dispose();
 
         // 3. P1: Ring with large internal hole must report net convexity < 0.85 (accounting for hole)
         using var ringMat = new Mat(120, 120, MatType.CV_8UC1, Scalar.Black);

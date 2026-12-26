@@ -417,13 +417,11 @@ public class BlobDetectionOperator : OperatorBase
                     hullArea = area;
                     convexity = 1.0;
                     rectangularity = rectArea > 0 ? Math.Clamp(area / rectArea, 0.0, 1.0) : 0.0;
-                    contourCoords =
-                    [
-                        (rect.X, rect.Y),
-                        (rect.X + rect.Width, rect.Y),
-                        (rect.X + rect.Width, rect.Y + rect.Height),
-                        (rect.X, rect.Y + rect.Height)
-                    ];
+                    contourCoords = new (double X, double Y)[contour.Length];
+                    for (var idx = 0; idx < contour.Length; idx++)
+                    {
+                        contourCoords[idx] = (contour[idx].X + rect.X, contour[idx].Y + rect.Y);
+                    }
                     circularity = Math.Clamp((4.0 * Math.PI * contourArea) / (perimeter * perimeter), 0.0, 1.0);
                 }
 
