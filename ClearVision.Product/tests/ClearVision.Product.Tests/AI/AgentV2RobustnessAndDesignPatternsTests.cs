@@ -681,6 +681,114 @@ public sealed class AgentV2RobustnessAndDesignPatternsTests
     }
 
     [Fact]
+    public async Task RunRobustnessCheck_ShouldTreatNumericResultAsMeasurementDrift_AndCompareFullLongOcrTextBeyond300Chars()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var factory = new OperatorFactory();
+            var state = new AgentV2SessionState(tempDir);
+            var sample = RegisterMockSample(state, tempDir, "s1", "s1.png", Encoding.UTF8.GetBytes("OCR_AND_MATH_BASE"));
+            var stubBackend = new StubPerturbationBackend();
+
+            var prefix320 = new string('A', 320);
+            var executionService = Substitute.For<IFlowExecutionService>();
+            executionService.ClearDebugCacheAsync(Arg.Any<Guid>()).Returns(Task.CompletedTask);
+            executionService.ExecuteDebugWithSnapshotAsync(
+                    Arg.Any<ExecutionSnapshot>(),
+                    Arg.Any<DebugOptions>(),
+                    Arg.Any<Dictionary<string, object>?>(),
+                    Arg.Any<ProjectVariableExecutionContext?>(),
+                    Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    var flow = call.Arg<ExecutionSnapshot>().CreateExecutionFlow();
+                    var inputData = call.Arg<Dictionary<string, object>?>();
+                    var tag = inputData != null && inputData.TryGetValue("Image", out var obj) && obj is byte[] b
+                        ? Encoding.UTF8.GetString(b)
+                        : string.Empty;
+                    var isPerturbed = tag.Contains("prim:gaussian_noise", StringComparison.Ordinal);
+
+                    var mathOp = flow.Operators.FirstOrDefault(o => o.Type == OperatorType.MathOperation);
+                    if (mathOp != null)
+                    {
+                        return Task.FromResult(new FlowDebugExecutionResult
+                        {
+                            IsSuccess = true,
+                            DebugOperatorResults =
+                            [
+                                new OperatorDebugResult
+                                {
+                                    OperatorId = mathOp.Id,
+                                    OperatorName = mathOp.Name,
+                                    IsSuccess = true,
+                                    // 100.0 -> 100.8 仅 0.8% 数值漂移，绝不可当布尔判定翻转判 failed
+                                    OutputData = new Dictionary<string, object> { ["Result"] = isPerturbed ? 100.8 : 100.0 }
+                                }
+                            ]
+                        });
+                    }
+
+                    var ocrOp = flow.Operators.First(o => o.Type == OperatorType.OcrRecognition);
+                    return Task.FromResult(new FlowDebugExecutionResult
+                    {
+                        IsSuccess = true,
+                        DebugOperatorResults =
+                        [
+                            new OperatorDebugResult
+                            {
+                                OperatorId = ocrOp.Id,
+                                OperatorName = ocrOp.Name,
+                                IsSuccess = true,
+                                // 前 320 字符完全相同，仅第 321 位尾部字符不同（超过 CompactValue 300 字符截断线）
+                                OutputData = new Dictionary<string, object> { ["Text"] = isPerturbed ? prefix320 + "Z" : prefix320 + "X" }
+                            }
+                        ]
+                    });
+                });
+
+            var tools = new AgentV2VisionTools(
+                factory,
+                new AgentV2FlowDraftBuilder(factory),
+                new AgentV2SandboxRunner(executionService),
+                state,
+                perturbationBackend: stubBackend);
+
+            var scenarioJson = """[{"name":"noise","steps":[{"type":"gaussian_noise","sigma":5}]}]""";
+
+            // 1. MathOperation.Result (100.0 -> 100.8) 必须走数值漂移判断为 stable/pass，不误判为 decision flip
+            tools.SetFlowDraft(
+                """[{"alias":"acq","operatorType":"ImageAcquisition"},{"alias":"math","operatorType":"MathOperation"}]""",
+                """[]""");
+            using (var mathDoc = JsonDocument.Parse(await tools.RunRobustnessCheck(scenariosJson: scenarioJson, sampleImageId: sample.ImageId, targetNodeRef: "math")))
+            {
+                mathDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+                mathDoc.RootElement.GetProperty("overallVerdict").GetString().Should().Be("pass");
+                var c = mathDoc.RootElement.GetProperty("cases")[0];
+                c.GetProperty("status").GetString().Should().Be("stable");
+                c.GetProperty("maxRelativeDriftPct").GetDouble().Should().BeApproximately(0.8, 0.05);
+            }
+
+            // 2. OCR 超长文本（321 字符，仅末尾不同）必须通过全文 SHA-256 摘要检出 textMatched=false & status=failed
+            tools.SetFlowDraft(
+                """[{"alias":"acq","operatorType":"ImageAcquisition"},{"alias":"ocr","operatorType":"OcrRecognition"}]""",
+                """[{"sourceNode":"acq","sourcePort":"Image","targetNode":"ocr","targetPort":"Image"}]""");
+            using (var ocrDoc = JsonDocument.Parse(await tools.RunRobustnessCheck(scenariosJson: scenarioJson, sampleImageId: sample.ImageId, targetNodeRef: "ocr")))
+            {
+                ocrDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+                ocrDoc.RootElement.GetProperty("overallVerdict").GetString().Should().Be("fail");
+                var c = ocrDoc.RootElement.GetProperty("cases")[0];
+                c.GetProperty("status").GetString().Should().Be("failed");
+                c.GetProperty("textMatched").GetBoolean().Should().BeFalse();
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task SandboxRunner_ShouldExecuteRunScopeStateWriteInIsolation_WithoutPollutingGlobalVariableContext()
     {
         var tempDir = CreateTempDir();

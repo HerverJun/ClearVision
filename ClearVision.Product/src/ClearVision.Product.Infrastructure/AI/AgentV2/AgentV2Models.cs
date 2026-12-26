@@ -85,7 +85,8 @@ public sealed record AgentV2NodeRunSummary(
     bool IsSuccess,
     long ExecutionTimeMs,
     string? ErrorMessage,
-    Dictionary<string, object?> Outputs);
+    Dictionary<string, object?> Outputs,
+    [property: JsonIgnore] IReadOnlyDictionary<string, string>? FullTextDigests = null);
 
 /// <summary>
 /// 供前端或演示程序实时订阅的轻量进度事件。

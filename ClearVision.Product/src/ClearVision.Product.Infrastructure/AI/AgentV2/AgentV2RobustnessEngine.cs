@@ -92,7 +92,7 @@ public sealed class AgentV2RobustnessEngine
     [
         "Width", "MeanWidth", "Radius", "Area", "Perimeter", "Length", "Distance",
         "Angle", "DeltaE", "Score", "NormalizedScore", "AnomalyScore",
-        "MeanGap", "AverageDistance", "MaxDeviation", "DiffRate", "Value", "Mean"
+        "MeanGap", "AverageDistance", "MaxDeviation", "DiffRate", "Value", "Mean", "Result"
     ];
 
     private readonly IOperatorFactory _operatorFactory;
@@ -822,10 +822,11 @@ public sealed class AgentV2RobustnessEngine
             }
         }
 
-        // 1B. 节点显式布尔/OK-NG 判定输出键一致性检查
+        // 1B. 节点显式布尔/OK-NG 判定输出键一致性检查（跳过数值型 Result 等连续测量输出，交由下方数值漂移评估）
         foreach (var dKey in DecisionKeys)
         {
-            if (TryGetOutput(baselineNode.Outputs, dKey, out var baseVal))
+            if (TryGetOutput(baselineNode.Outputs, dKey, out var baseVal) &&
+                IsDiscreteDecisionValue(dKey, baseVal, baselineNode.OperatorType))
             {
                 TryGetOutput(caseNode.Outputs, dKey, out var caseVal);
                 var same = string.Equals(NormalizeScalar(baseVal), NormalizeScalar(caseVal), StringComparison.OrdinalIgnoreCase);
@@ -838,19 +839,32 @@ public sealed class AgentV2RobustnessEngine
             }
         }
 
-        // 2. 识码/OCR 文本一致性检查
+        // 2. 识码/OCR 文本一致性检查（优先比对完整原文 SHA-256 摘要，避免超过 300 字符截断漏检尾部变化）
         bool? textMatched = null;
         if (TryGetOutput(baselineNode.Outputs, "Text", out var baseTextObj))
         {
             var baseText = NormalizeScalar(baseTextObj);
             TryGetOutput(caseNode.Outputs, "Text", out var caseTextObj);
             var caseText = NormalizeScalar(caseTextObj);
-            if (!string.IsNullOrEmpty(baseText))
+            var hasBaseDigest = TryGetTextDigest(baselineNode, "Text", out var baseDigest);
+            var hasCaseDigest = TryGetTextDigest(caseNode, "Text", out var caseDigest);
+            if (!string.IsNullOrEmpty(baseText) || hasBaseDigest)
             {
-                textMatched = string.Equals(baseText, caseText, StringComparison.Ordinal);
+                if (hasBaseDigest || hasCaseDigest)
+                {
+                    textMatched = hasBaseDigest && hasCaseDigest &&
+                                  string.Equals(baseDigest, caseDigest, StringComparison.Ordinal);
+                }
+                else
+                {
+                    textMatched = string.Equals(baseText, caseText, StringComparison.Ordinal);
+                }
+
                 if (textMatched == false)
                 {
-                    diffs.Add($"Text: '{baseText}' -> '{caseText}'");
+                    diffs.Add(hasBaseDigest || hasCaseDigest
+                        ? "Text: 完整识别文本内容发生变化（超出预览长度，已按全文摘要校验）"
+                        : $"Text: '{baseText}' -> '{caseText}'");
                     status = "failed";
                 }
             }
@@ -1050,6 +1064,65 @@ public sealed class AgentV2RobustnessEngine
             }
         }
         value = null;
+        return false;
+    }
+
+    private static bool IsDiscreteDecisionValue(string key, object? value, OperatorType operatorType)
+    {
+        if (value == null)
+        {
+            return false;
+        }
+
+        if (value is bool || value is JsonElement { ValueKind: JsonValueKind.True or JsonValueKind.False })
+        {
+            return true;
+        }
+
+        // Result 端口在 MathOperation / UnitConvert / Aggregator / StringFormat 等算子上不是离散 OK/NG 判定；
+        // 仅当其为非数值布尔或明确 OK/NG 枚举文本（或来自 Comparator/LogicGate/ResultJudgment）时视为判定。
+        if (value is byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal ||
+            value is JsonElement { ValueKind: JsonValueKind.Number })
+        {
+            return false;
+        }
+
+        var text = NormalizeScalar(value);
+        if (string.Equals(key, "Result", StringComparison.OrdinalIgnoreCase))
+        {
+            var resolved = OperatorTypeAliasResolver.Resolve(operatorType);
+            if (resolved is not (OperatorType.Comparator or OperatorType.LogicGate or OperatorType.ResultJudgment))
+            {
+                return false;
+            }
+        }
+
+        return !double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+    }
+
+    private static bool TryGetTextDigest(AgentV2NodeRunSummary node, string key, out string digest)
+    {
+        digest = string.Empty;
+        if (node.FullTextDigests == null)
+        {
+            return false;
+        }
+
+        if (node.FullTextDigests.TryGetValue(key, out var direct))
+        {
+            digest = direct;
+            return true;
+        }
+
+        foreach (var kv in node.FullTextDigests)
+        {
+            if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                digest = kv.Value;
+                return true;
+            }
+        }
+
         return false;
     }
 

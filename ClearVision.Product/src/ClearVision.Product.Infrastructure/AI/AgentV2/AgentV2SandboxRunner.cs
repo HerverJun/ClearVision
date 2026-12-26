@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -795,8 +797,10 @@ public sealed class AgentV2SandboxRunner
                 continue;
             }
 
-            // 提取结构化非图像输出
-            var sanitizedOutputs = SanitizeOutputs(nodeDebug.OutputSnapshot ?? nodeDebug.OutputData);
+            // 提取结构化非图像输出（并保留超长文本的完整 SHA-256 摘要，避免压测漏检 300 字符之后的文本变化）
+            var rawOutDict = nodeDebug.OutputSnapshot ?? nodeDebug.OutputData;
+            var sanitizedOutputs = SanitizeOutputs(rawOutDict);
+            var fullTextDigests = ExtractFullTextDigests(rawOutDict);
             nodeSummaries.Add(new AgentV2NodeRunSummary(
                 alias,
                 nodeDebug.OperatorId,
@@ -805,7 +809,8 @@ public sealed class AgentV2SandboxRunner
                 nodeDebug.IsSuccess,
                 nodeDebug.ExecutionTimeMs,
                 nodeDebug.ErrorMessage,
-                sanitizedOutputs));
+                sanitizedOutputs,
+                fullTextDigests));
 
             // 提取所有显式图像输入端口（支持 Image、BaseImage、CompareImage、Image1/2、Template、Reference 等；排除首节点 ImageAcquisition 避免与输出重复）
             if (opType != OperatorType.ImageAcquisition && nodeDebug.InputSnapshot != null)
@@ -1695,6 +1700,34 @@ public sealed class AgentV2SandboxRunner
             default:
                 return false;
         }
+    }
+
+    private static Dictionary<string, string>? ExtractFullTextDigests(Dictionary<string, object>? raw)
+    {
+        if (raw == null || raw.Count == 0)
+        {
+            return null;
+        }
+
+        Dictionary<string, string>? digests = null;
+        foreach (var (key, value) in raw)
+        {
+            string? fullText = value switch
+            {
+                string s => s,
+                JsonElement { ValueKind: JsonValueKind.String } je => je.GetString(),
+                _ => null
+            };
+            if (string.IsNullOrEmpty(fullText) || fullText.Length <= 300)
+            {
+                continue;
+            }
+
+            digests ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            digests[key] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fullText)));
+        }
+
+        return digests;
     }
 
     private static Dictionary<string, object?> SanitizeOutputs(Dictionary<string, object>? raw)
