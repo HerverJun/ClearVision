@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 06:28:09 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -1775,6 +1775,7 @@
 ### OperatorType.ImageResize / 图像缩放
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T06:28:09.7922592+08:00` | `60346C21036B` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `7DCBC5ADFA9A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `EF1B1F9472BC` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `CBEB7FD7B17E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1792,6 +1793,7 @@
 ### OperatorType.ImageRotate / 图像旋转
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T06:28:09.7922592+08:00` | `A48E76DA159E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `E31C8CD9A766` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `EED9F991DD37` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `272207C39569` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1834,6 +1836,7 @@
 ### OperatorType.ImageStitching / 图像拼接
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T06:28:09.7922592+08:00` | `BA17340BBD16` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `68AD12193601` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T15:50:35.0553834+08:00` | `F14C35147075` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T14:37:37.3729521+08:00` | `4F182D877D58` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1883,6 +1886,7 @@
 ### OperatorType.ImageTiling / 图像切片
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-27T06:28:09.7922592+08:00` | `B6CCB932CD5C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `B57B257643DB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `E391DA3AA220` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-23T15:17:34.7413648+08:00` | `F286BA05311E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2443,6 +2447,7 @@
 ### OperatorType.PerspectiveTransform / 透视变换
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T06:28:09.7922592+08:00` | `2A44A969BC18` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `38B04B017E4E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-16T16:44:03.2240360+00:00` | `A27F08C0F666` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `5C101F783BCB` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -3065,6 +3070,7 @@
 ### OperatorType.RoiManager / ROI裁剪与掩膜
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-27T06:28:09.7922592+08:00` | `909D7CF6AB87` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-26T17:24:34.4431692+08:00` | `F6266473E78F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-24T13:27:50.3636459+08:00` | `541E7AC0CEC5` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-12-23T15:17:34.7413648+08:00` | `C4755B633001` | `operator-runtime-metadata-v2:image-contract-v2.1` |

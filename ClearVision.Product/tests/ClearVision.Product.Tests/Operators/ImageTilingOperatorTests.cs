@@ -72,8 +72,8 @@ public class ImageTilingOperatorTests
 
             var tiles = Assert.IsType<List<ImageWrapper>>(result.OutputData["Tiles"]);
             Assert.Equal(12, tiles.Count);
-            Assert.Equal(35, tiles[0].GetMat().Width);
-            Assert.Equal(35, tiles[0].GetMat().Height);
+            Assert.Equal(30, tiles[0].GetMat().Width);
+            Assert.Equal(30, tiles[0].GetMat().Height);
             Assert.Equal(33, tiles[11].GetMat().Width);
             Assert.Equal(32, tiles[11].GetMat().Height);
 

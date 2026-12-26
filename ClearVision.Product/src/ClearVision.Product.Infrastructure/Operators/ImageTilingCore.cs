@@ -143,7 +143,13 @@ public static class ImageTilingCore
             return true;
         }
 
-        switch (raw.Trim().ToLowerInvariant())
+        if (!TryExtractOptionToken(raw, out var token))
+        {
+            mode = default;
+            return false;
+        }
+
+        switch (token.ToLowerInvariant())
         {
             case "array":
                 mode = ImageTilingOutputMode.Array;
@@ -155,6 +161,38 @@ public static class ImageTilingCore
                 mode = default;
                 return false;
         }
+    }
+
+    private static bool TryExtractOptionToken(string? raw, out string token)
+    {
+        token = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        var pipeIdx = trimmed.IndexOf('|');
+        if (pipeIdx < 0)
+        {
+            token = trimmed;
+            return true;
+        }
+
+        if (pipeIdx == 0 || trimmed.IndexOf('|', pipeIdx + 1) >= 0)
+        {
+            return false;
+        }
+
+        var candidate = trimmed[..pipeIdx].Trim();
+        var label = trimmed[(pipeIdx + 1)..].Trim();
+        if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(label))
+        {
+            return false;
+        }
+
+        token = candidate;
+        return true;
     }
 
     public static bool TryNormalizeInputImagePort(Dictionary<string, object>? inputs, out string error)
@@ -279,10 +317,14 @@ public static class ImageTilingCore
                 var w = c == parameters.Cols - 1 ? srcWidth - x : tileW;
                 var h = r == parameters.Rows - 1 ? srcHeight - y : tileH;
 
-                var roiX = Math.Max(0L, x - parameters.Overlap);
-                var roiY = Math.Max(0L, y - parameters.Overlap);
-                var roiW = Math.Min((long)srcWidth - roiX, w + 2L * parameters.Overlap);
-                var roiH = Math.Min((long)srcHeight - roiY, h + 2L * parameters.Overlap);
+                var roiLeft = Math.Max(0L, x - parameters.Overlap);
+                var roiTop = Math.Max(0L, y - parameters.Overlap);
+                var roiRight = Math.Min((long)srcWidth, x + w + parameters.Overlap);
+                var roiBottom = Math.Min((long)srcHeight, y + h + parameters.Overlap);
+                var roiX = roiLeft;
+                var roiY = roiTop;
+                var roiW = roiRight - roiLeft;
+                var roiH = roiBottom - roiTop;
 
                 if (roiW <= 0 || roiH <= 0)
                 {

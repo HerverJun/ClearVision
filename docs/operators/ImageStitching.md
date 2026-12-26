@@ -150,7 +150,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`68AD121936015B55634A0C778EF911F0ACC4BE4348DDE602A68BE1EE0C05AEAD`
+- 组合指纹 (Generation Fingerprint)：`BA17340BBD162F77B7816FFC8432347FC15D83B1C5DDBB952974C80447D978C0`
 - `type:ClearVision.Product.Infrastructure.Memory.MatPool`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageStitchingCore`
@@ -162,6 +162,7 @@
 |------|------|------|
 | `BlendImplementation` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `BlendModeApplied` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `FallbackTriggered` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
 | `MethodApplied` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
@@ -195,4 +196,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

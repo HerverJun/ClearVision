@@ -199,10 +199,10 @@ public class ImageTilingCoreTests
         Assert.Equal(25, plan.TileHeight);
         Assert.Equal(12, plan.Cells.Count);
 
-        // Top-left corner (0, 0): Base = (0,0,25,25), Expanded clamped left/top = (0,0,35,35)
+        // Top-left corner (0, 0): Base = (0,0,25,25), symmetric clamp -> Expanded = (0,0,30,30)
         var topLeft = plan.Cells[0];
         Assert.Equal(new ImageTilingRect(0, 0, 25, 25), topLeft.BaseRect);
-        Assert.Equal(new ImageTilingRect(0, 0, 35, 35), topLeft.ExpandedRect);
+        Assert.Equal(new ImageTilingRect(0, 0, 30, 30), topLeft.ExpandedRect);
 
         // Interior cell (1, 1): Base = (25,25,25,25), Expanded = (20,20,35,35)
         var interior = plan.Cells[5];
@@ -232,6 +232,14 @@ public class ImageTilingCoreTests
         var rowsTooBig = new ImageTilingParameters(Rows: 4, Cols: 2, Overlap: 0, OutputMode: ImageTilingOutputMode.Array);
         Assert.False(ImageTilingCore.TryBuildTilingPlan(10, 3, rowsTooBig, out _, out var rowErr));
         Assert.Contains("Rows", rowErr, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void TryParseOutputMode_WithPipeLabel_ShouldParseValidAndRejectMalformed()
+    {
+        Assert.True(ImageTilingCore.TryParseOutputMode("Sequential|逐块顺序输出", out var mode));
+        Assert.Equal(ImageTilingOutputMode.Sequential, mode);
+        Assert.False(ImageTilingCore.TryParseOutputMode("Array|", out _));
     }
 
     [Fact]

@@ -246,6 +246,18 @@ public class ImageResizeCoreTests
     }
 
     [Fact]
+    public void TryResolveParameters_WithPipeLabeledInterpolation_ShouldParseValidAndRejectMalformed()
+    {
+        var okOp = CreateOperator(("Interpolation", "Lanczos4|Lanczos插值"));
+        ImageResizeCore.TryResolveParameters(okOp, out var parsed, out var err).Should().BeTrue(err);
+        parsed.Interpolation.Should().Be(ImageResizeInterpolation.Lanczos4);
+        parsed.NormalizedInterpolation.Should().Be("Lanczos4");
+
+        var badOp = CreateOperator(("Interpolation", "Linear|"));
+        ImageResizeCore.TryResolveParameters(badOp, out _, out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void TryNormalizeImageInputKey_ShouldCanonicalizeLowercaseKeyAndRejectDuplicates()
     {
         var payload = new object();
