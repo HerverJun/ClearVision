@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { nextTick } from 'vue';
+import { defineComponent, nextTick, onMounted, ref } from 'vue';
 import AppShell from '@/components/shell/AppShell.vue';
 import AgentComposer from '@/components/ai/AgentComposer.vue';
 import { applyUiStyle, getCurrentUiStyle } from '@/lib/uiStyle';
@@ -91,7 +91,7 @@ describe('Direction B macOS Redesign & Classic UI Rollback', () => {
     expect(card.style.getPropertyValue('--cv-px')).toBe('');
   });
 
-  it('renders MacOsAppShell by default, auto-slims sidebar on workspace, and toggles back to ClassicAppShell cleanly', async () => {
+  it('renders macOS chrome by default, auto-slims sidebar on workspace, and preserves active route instance on style toggle', async () => {
     const router = createTestRouter();
     await router.push('/projects');
     await router.isReady();
@@ -102,8 +102,24 @@ describe('Direction B macOS Redesign & Classic UI Rollback', () => {
       name: 'Apple 视觉样例',
       flow: { operators: [], connections: [] },
     } as never;
+    workspace.dirty = true;
+
+    let slotMountCount = 0;
+    const StatefulRouteSlot = defineComponent({
+      setup() {
+        const unsavedEdits = ref(0);
+        onMounted(() => {
+          slotMountCount += 1;
+        });
+        return { unsavedEdits };
+      },
+      template: '<button data-testid="slot-edit-btn" @click="unsavedEdits++">edits:{{ unsavedEdits }}</button>',
+    });
 
     const wrapper = mount(AppShell, {
+      slots: {
+        default: StatefulRouteSlot,
+      },
       global: {
         plugins: [router],
         stubs: {
@@ -126,10 +142,15 @@ describe('Direction B macOS Redesign & Classic UI Rollback', () => {
     expect(wrapper.get('[data-testid="nav-projects"]').text()).toContain('工程');
     expect(wrapper.get('[data-testid="nav-workspace"]').text()).toContain('流程');
 
+    await wrapper.get('[data-testid="slot-edit-btn"]').trigger('click');
+    expect(wrapper.get('[data-testid="slot-edit-btn"]').text()).toBe('edits:1');
+    expect(slotMountCount).toBe(1);
+
     await wrapper.get('[data-testid="btn-toggle-sidebar"]').trigger('click');
     await nextTick();
     expect(wrapper.get('[data-testid="macos-sidebar"]').classes()).toContain('w-[224px]');
 
+    // Toggle to classic and back: slotted route component MUST NOT unmount or lose unsaved state
     await wrapper.get('[data-testid="btn-shell-toggle-ui-style"]').trigger('click');
     await nextTick();
     expect(getCurrentUiStyle()).toBe('classic');
@@ -137,12 +158,18 @@ describe('Direction B macOS Redesign & Classic UI Rollback', () => {
     expect(window.localStorage.getItem('cv_ui_style')).toBe('classic');
     expect(wrapper.find('[data-testid="classic-app-shell"]').exists()).toBe(true);
     expect(wrapper.find('#studio-topbar-actions').exists()).toBe(true);
+    expect(slotMountCount).toBe(1);
+    expect(wrapper.get('[data-testid="slot-edit-btn"]').text()).toBe('edits:1');
+    expect(workspace.dirty).toBe(true);
 
     await wrapper.get('[data-testid="btn-shell-toggle-ui-style"]').trigger('click');
     await nextTick();
     expect(getCurrentUiStyle()).toBe('macos');
     expect(wrapper.find('[data-testid="macos-app-shell"]').exists()).toBe(true);
     expect(wrapper.find('#studio-topbar-actions').exists()).toBe(true);
+    expect(slotMountCount).toBe(1);
+    expect(wrapper.get('[data-testid="slot-edit-btn"]').text()).toBe('edits:1');
+    expect(workspace.dirty).toBe(true);
 
     wrapper.unmount();
   });

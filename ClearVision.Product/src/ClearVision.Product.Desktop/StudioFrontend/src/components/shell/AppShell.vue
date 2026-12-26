@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, provide } from 'vue';
+import { useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useGeneralSettingsStore } from '@/stores/generalSettings';
 import { STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
@@ -7,10 +8,12 @@ import { getCurrentTheme, toggleStudioTheme } from '@/lib/theme';
 import { getCurrentUiStyle, initUiStyle, toggleUiStyle, type StudioUiStyle } from '@/lib/uiStyle';
 import { useDesktopWindow } from '@/lib/desktopWindow';
 import { pushToast } from '@/lib/toast';
-import ClassicAppShell from '@/components/shell/ClassicAppShell.vue';
-import MacOsAppShell from '@/components/shell/MacOsAppShell.vue';
+import ClassicTopChrome from '@/components/shell/ClassicTopChrome.vue';
+import MacOsSidebar from '@/components/shell/MacOsSidebar.vue';
+import MacOsTopbar from '@/components/shell/MacOsTopbar.vue';
 import CommandPalette from '@/components/shell/CommandPalette.vue';
 
+const route = useRoute();
 const auth = useAuthStore();
 const generalStore = useGeneralSettingsStore();
 const { invokeAppAction } = useDesktopWindow();
@@ -21,6 +24,44 @@ provide(STUDIO_TOPBAR_READY_KEY, topbarActionsReady);
 const theme = ref<'dark' | 'light'>(getCurrentTheme());
 const uiStyle = ref<StudioUiStyle>(initUiStyle());
 const commandPaletteOpen = ref(false);
+
+const SIDEBAR_PREF_KEY = 'cv_macos_sidebar_collapsed';
+function readSidebarPref(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_PREF_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+const userCollapsed = ref<boolean>(readSidebarPref());
+const workspaceOverride = ref<boolean | null>(null);
+const isWorkspaceActive = computed(() => route.name === 'workspace');
+
+// Auto-slim sidebar into icon rail on Workspace to give the flow canvas maximum breathing room
+const isSidebarCollapsed = computed(() => {
+  if (isWorkspaceActive.value) {
+    return workspaceOverride.value !== null ? workspaceOverride.value : true;
+  }
+  return userCollapsed.value;
+});
+
+watch(isWorkspaceActive, () => {
+  workspaceOverride.value = null;
+});
+
+function toggleSidebar(): void {
+  if (isWorkspaceActive.value) {
+    workspaceOverride.value = !isSidebarCollapsed.value;
+    return;
+  }
+  userCollapsed.value = !userCollapsed.value;
+  try {
+    window.localStorage.setItem(SIDEBAR_PREF_KEY, userCollapsed.value ? '1' : '0');
+  } catch {
+    // ignore storage failure
+  }
+}
 
 const brandTitle = computed(() =>
   generalStore.loaded && generalStore.config.softwareTitle ? generalStore.config.softwareTitle : 'ClearVision'
@@ -103,33 +144,52 @@ function handleDesktopOpenDevTools(): void {
 </script>
 
 <template>
-  <ClassicAppShell
-    v-if="uiStyle === 'classic'"
-    :theme="theme"
-    :brand-title="brandTitle"
-    @open-command-palette="commandPaletteOpen = true"
-    @toggle-theme="handleToggleTheme"
-    @toggle-ui-style="handleToggleUiStyle"
-    @desktop-force-reload="handleDesktopForceReload"
-    @desktop-clear-cache="handleDesktopClearCache"
-    @desktop-open-devtools="handleDesktopOpenDevTools"
+  <!-- Unified Shell Frame: keeps <main><slot /></main> mounted continuously across UI style toggles -->
+  <div
+    class="flex h-full w-full bg-bg text-fg overflow-clip"
+    :class="uiStyle === 'macos' ? 'flex-row' : 'flex-col'"
+    :data-testid="uiStyle === 'macos' ? 'macos-app-shell' : 'classic-app-shell'"
   >
-    <slot />
-  </ClassicAppShell>
+    <MacOsSidebar
+      v-if="uiStyle === 'macos'"
+      :theme="theme"
+      :brand-title="brandTitle"
+      :is-sidebar-collapsed="isSidebarCollapsed"
+      @open-command-palette="commandPaletteOpen = true"
+      @toggle-theme="handleToggleTheme"
+      @toggle-ui-style="handleToggleUiStyle"
+      @desktop-force-reload="handleDesktopForceReload"
+      @desktop-clear-cache="handleDesktopClearCache"
+      @desktop-open-devtools="handleDesktopOpenDevTools"
+    />
 
-  <MacOsAppShell
-    v-else
-    :theme="theme"
-    :brand-title="brandTitle"
-    @open-command-palette="commandPaletteOpen = true"
-    @toggle-theme="handleToggleTheme"
-    @toggle-ui-style="handleToggleUiStyle"
-    @desktop-force-reload="handleDesktopForceReload"
-    @desktop-clear-cache="handleDesktopClearCache"
-    @desktop-open-devtools="handleDesktopOpenDevTools"
-  >
-    <slot />
-  </MacOsAppShell>
+    <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <MacOsTopbar
+        v-if="uiStyle === 'macos'"
+        :is-sidebar-collapsed="isSidebarCollapsed"
+        @toggle-sidebar="toggleSidebar"
+        @open-command-palette="commandPaletteOpen = true"
+        @desktop-force-reload="handleDesktopForceReload"
+        @desktop-clear-cache="handleDesktopClearCache"
+        @desktop-open-devtools="handleDesktopOpenDevTools"
+      />
+      <ClassicTopChrome
+        v-else
+        :theme="theme"
+        :brand-title="brandTitle"
+        @open-command-palette="commandPaletteOpen = true"
+        @toggle-theme="handleToggleTheme"
+        @toggle-ui-style="handleToggleUiStyle"
+        @desktop-force-reload="handleDesktopForceReload"
+        @desktop-clear-cache="handleDesktopClearCache"
+        @desktop-open-devtools="handleDesktopOpenDevTools"
+      />
+
+      <main class="flex-1 min-h-0 overflow-hidden">
+        <slot />
+      </main>
+    </div>
+  </div>
 
   <CommandPalette v-model:open="commandPaletteOpen" @toggle-theme="handleToggleTheme" />
 </template>
