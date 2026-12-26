@@ -118,6 +118,9 @@ defineExpose({ focus, openFileInput });
     :class="mode === 'hero' ? 'max-w-[760px]' : 'max-w-[840px]'"
     :data-streaming="streaming ? 'true' : 'false'"
   >
+    <span aria-hidden="true" class="cv-ai-glow-track">
+      <span class="cv-ai-glow-rotor" />
+    </span>
     <div class="cv-ai-pill-composer relative z-10 w-full overflow-hidden rounded-[26px]">
     <div v-if="activeAttachment" class="border-b border-border/45 px-4 pt-3 pb-2.5">
       <AgentAttachmentBar
