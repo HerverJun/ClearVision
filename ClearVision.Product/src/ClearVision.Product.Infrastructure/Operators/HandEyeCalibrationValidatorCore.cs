@@ -2336,6 +2336,11 @@ internal static class HandEyeCalibrationValidatorCore
                 return TryExtractPoseFromColumnVectorMatrix(typedT3d.Matrix, out pose, out error);
             }
 
+            if (IsAlreadyRowVectorOrNestedTransform3DPayload(transform3DObj!))
+            {
+                return TryParsePose(transform3DObj, out pose, out error);
+            }
+
             if (TryParsePose(transform3DObj, out var colMajorPose, out error))
             {
                 pose = TransposePose(in colMajorPose);
@@ -2372,6 +2377,104 @@ internal static class HandEyeCalibrationValidatorCore
         }
 
         error = "Pose dictionary must contain 'matrix', 'transform3D', or ('rotation' + 'translation').";
+        return false;
+    }
+
+    private static bool IsAlreadyRowVectorOrNestedTransform3DPayload(object raw)
+    {
+        if (raw is CalibrationTransform3DV2 or HandEyeCalibrationValidatorPoseMatrix or System.Numerics.Matrix4x4)
+        {
+            return true;
+        }
+
+        if (raw is JsonElement element && element.ValueKind == JsonValueKind.Object)
+        {
+            return TryGetPropertyCaseInsensitive(element, "transform3D", out _)
+                   || (TryGetPropertyCaseInsensitive(element, "rotation", out _)
+                       && TryGetPropertyCaseInsensitive(element, "translation", out _));
+        }
+
+        if (raw is string jsonText)
+        {
+            var trimmed = jsonText.TrimStart();
+            if (trimmed.StartsWith('{'))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(trimmed);
+                    return doc.RootElement.ValueKind == JsonValueKind.Object
+                           && (TryGetPropertyCaseInsensitive(doc.RootElement, "transform3D", out _)
+                               || (TryGetPropertyCaseInsensitive(doc.RootElement, "rotation", out _)
+                                   && TryGetPropertyCaseInsensitive(doc.RootElement, "translation", out _)));
+                }
+                catch (JsonException)
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        if (raw is IDictionary nonGenericDict)
+        {
+            var hasRotation = false;
+            var hasTranslation = false;
+            foreach (DictionaryEntry entry in nonGenericDict)
+            {
+                if (entry.Key is not string key)
+                {
+                    continue;
+                }
+
+                if (string.Equals(key, "transform3D", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                if (string.Equals(key, "rotation", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasRotation = true;
+                }
+                else if (string.Equals(key, "translation", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasTranslation = true;
+                }
+            }
+
+            return hasRotation && hasTranslation;
+        }
+
+        if (IsStringKeyDictionaryType(raw.GetType()) && raw is IEnumerable entries)
+        {
+            var hasRotation = false;
+            var hasTranslation = false;
+            foreach (var entry in entries)
+            {
+                var key = entry?.GetType().GetProperty("Key")?.GetValue(entry) as string;
+                if (key == null)
+                {
+                    continue;
+                }
+
+                if (string.Equals(key, "transform3D", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                if (string.Equals(key, "rotation", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasRotation = true;
+                }
+                else if (string.Equals(key, "translation", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasTranslation = true;
+                }
+            }
+
+            return hasRotation && hasTranslation;
+        }
+
         return false;
     }
 

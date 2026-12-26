@@ -87,6 +87,7 @@
 | `CalibrationAssetId` | 标定资产ID | `String` | 关联的平移旋转标定资产标识符，用于工程级标定资产归档。 |
 | `CalibrationAssetCandidate` | 可作候选资产 | `Boolean` | 指示本次输出是否符合受控候选标定资产契约，可供工程资产归档服务消费。 |
 | `CalibrationContentHash` | 标定内容哈希 | `String` | CalibrationData JSON 内容的 SHA-256 哈希摘要。 |
+| `Image` | 可视化图像 | `Image` | 叠加了标定内点/离群点位置与拟合误差标注的 CV_8UC3 可视化结果图像（仅在提供输入图像时输出）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -119,7 +120,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3C86FC4340E8034D3D2F258DD9EA4C3ECC3773587E742816B45EDB7482BE467C`
+- 组合指纹 (Generation Fingerprint)：`521A7292AD449D66518B8761A321FBD8DCFAC3DB7241098D2BD104F7F14424CD`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationAssetCandidateOutput`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
@@ -163,4 +164,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

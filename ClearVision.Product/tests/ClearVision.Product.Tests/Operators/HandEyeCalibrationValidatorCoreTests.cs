@@ -669,4 +669,32 @@ public sealed class HandEyeCalibrationValidatorCoreTests
 
         return max;
     }
+
+    [Fact]
+    public void TryParsePose_WithNestedTransform3DDictionary_ShouldNotDoubleTranspose()
+    {
+        var expected = CreatePoseFromAxisAngle((0.12, -0.04, 0.25), (0.3, -0.5, 0.8), 22.0);
+        double[][] colMajorMatrix =
+        [
+            [expected.M11, expected.M21, expected.M31, expected.M41],
+            [expected.M12, expected.M22, expected.M32, expected.M42],
+            [expected.M13, expected.M23, expected.M33, expected.M43],
+            [expected.M14, expected.M24, expected.M34, expected.M44]
+        ];
+
+        var singleWrapped = new Dictionary<string, object?>
+        {
+            ["transform3D"] = new Dictionary<string, object?> { ["matrix"] = colMajorMatrix }
+        };
+        var nestedWrapped = new Dictionary<string, object?>
+        {
+            ["transform3D"] = singleWrapped
+        };
+
+        HandEyeCalibrationValidatorCore.TryParsePose(singleWrapped, out var p1, out var err1).Should().BeTrue(err1);
+        HandEyeCalibrationValidatorCore.TryParsePose(nestedWrapped, out var p2, out var err2).Should().BeTrue(err2);
+
+        MaxElementDiff(p1, expected).Should().BeLessThan(1e-12);
+        MaxElementDiff(p2, expected).Should().BeLessThan(1e-12);
+    }
 }

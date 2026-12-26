@@ -32,7 +32,7 @@
 - 核心实现策略：以 CultureInfo.InvariantCulture + NumberStyles.Float（无 AllowThousands）严格失败关闭解析 PixelX / PixelY 端口或回退参数（并兼容单点 Point / 批量点集 Points 输入，拒绝异常静默回退）；校验 Accepted 的 PlanarTransform2D / RigidTransform2D 标定包，对 ScaleOffset、Similarity、Affine (2x3) 及 Homography (3x3) 执行尺度不变奇异矩阵门禁与齐次透视分母 |w| <= max(1e-12, 1e-12*(|h20*x|+|h21*y|+|h22|)) 无穷远点拦截；可选图像经 EnsureBgr8VisualizationCanvas 归一化为 CV_8UC3 画布并在 [-16384, 16384] 定点安全视口内叠加标注。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Image`、`PixelX`、`PixelY`、`CalibrationData`。
-- 参数解析覆盖 2 个当前元数据字段，默认值、范围和枚举项以参数表为准。
+- 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
@@ -50,6 +50,7 @@
 |--------|------|------|--------|------|------|------|
 | `PixelX` | Pixel X | `double` | 0 | - | Yes | 未连接 PixelX 输入端口时使用的默认图像像素 X 坐标（单位：px，须为有限 InvariantCulture 浮点数）。 |
 | `PixelY` | Pixel Y | `double` | 0 | - | Yes | 未连接 PixelY 输入端口时使用的默认图像像素 Y 坐标（单位：px，须为有限 InvariantCulture 浮点数）。 |
+| `CalibrationData` | Calibration Data | `string` | "" | - | No | 未连接 CalibrationData 输入端口时使用的内联 CalibrationBundleV2 JSON 字符串（支持 ScaleOffset / Rigid / Similarity / Affine / Homography）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -71,6 +72,7 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
+| `CalibrationData` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | CalibrationData | `COORDINATE_TRANSFORM_CALIBRATION_DATA_SATISFIED_BY_INPUT_PORT` |
 | `PixelX` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | PixelX | `COORDINATE_TRANSFORM_PIXEL_X_SATISFIED_BY_INPUT_PORT` |
 | `PixelY` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | PixelY | `COORDINATE_TRANSFORM_PIXEL_Y_SATISFIED_BY_INPUT_PORT` |
 
@@ -94,7 +96,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`493BEF5D71BA09DED8648CC256C65D3D78F60683B5FFC03669CD7F79A6868A25`
+- 组合指纹 (Generation Fingerprint)：`D5A5F93DA05379221E986C1CD7EA71DD0D995053F3A613EB5AD97ABDF61A7187`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationPlanarTransformRuntime`
@@ -143,4 +145,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-18 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -143,10 +143,12 @@ internal static class CoordinateTransformCore
 
     public const string PixelXFallbackRuleReasonCode = "COORDINATE_TRANSFORM_PIXEL_X_SATISFIED_BY_INPUT_PORT";
     public const string PixelYFallbackRuleReasonCode = "COORDINATE_TRANSFORM_PIXEL_Y_SATISFIED_BY_INPUT_PORT";
+    public const string CalibrationDataFallbackRuleReasonCode = "COORDINATE_TRANSFORM_CALIBRATION_DATA_SATISFIED_BY_INPUT_PORT";
 
     private static readonly TransformModelV2[] AllowedTransformModels =
     [
         TransformModelV2.ScaleOffset,
+        TransformModelV2.Rigid,
         TransformModelV2.Similarity,
         TransformModelV2.Affine,
         TransformModelV2.Homography
@@ -425,7 +427,7 @@ internal static class CoordinateTransformCore
         }
 
         var model = transform.Model;
-        if (model is not (TransformModelV2.ScaleOffset or TransformModelV2.Similarity or TransformModelV2.Affine or TransformModelV2.Homography))
+        if (model is not (TransformModelV2.ScaleOffset or TransformModelV2.Rigid or TransformModelV2.Similarity or TransformModelV2.Affine or TransformModelV2.Homography))
         {
             return Fail(
                 $"[{CalibrationBundleV2Json.UnsupportedTransform2DModelErrorCode}] Unsupported 2D transform model: {model}.",

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T05:12:31.0602488+08:00",
+  "generationFingerprint": "E5FF984F59CC48AD163593DB877DB26D22A23BBE875FFE9EF28C4F2ECD1B327C",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -53503,9 +53503,39 @@
           "max": null,
           "isRequired": true,
           "options": null
+        },
+        {
+          "name": "CalibrationData",
+          "displayName": "Calibration Data",
+          "dataType": "string",
+          "description": "未连接 CalibrationData 输入端口时使用的内联 CalibrationBundleV2 JSON 字符串（支持 ScaleOffset / Rigid / Similarity / Affine / Homography）。",
+          "defaultValue": "",
+          "min": null,
+          "max": null,
+          "isRequired": false,
+          "options": null
         }
       ],
       "parameterConditions": [
+        {
+          "parameter": "CalibrationData",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "COORDINATE_TRANSFORM_CALIBRATION_DATA_SATISFIED_BY_INPUT_PORT",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "CalibrationData"
+          ]
+        },
         {
           "parameter": "PixelX",
           "requiredPolicy": "optional",
@@ -53671,7 +53701,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "493BEF5D71BA09DED8648CC256C65D3D78F60683B5FFC03669CD7F79A6868A25",
+      "generationFingerprint": "D5A5F93DA05379221E986C1CD7EA71DD0D995053F3A613EB5AD97ABDF61A7187",
       "docPath": "docs/算子资料/算子名片/CoordinateTransform.md"
     },
     {
@@ -54851,7 +54881,7 @@
         "type:ClearVision.Product.Infrastructure.Calibration.Pose3DSerialization",
         "type:ClearVision.Product.Infrastructure.Operators.HandEyeCalibrationCore"
       ],
-      "generationFingerprint": "053BF1981109586E74866F54D57AF116F32B75CDBBEA9DCB254B4D5795F347A8",
+      "generationFingerprint": "7E5AEF4C8FEB756BCFE536E38C74A83CBC358C2CF617D3FB12CE00A1BD1049B3",
       "docPath": "docs/算子资料/算子名片/HandEyeCalibration.md"
     },
     {
@@ -55011,7 +55041,7 @@
         "type:ClearVision.Product.Infrastructure.Calibration.Pose3DSerialization",
         "type:ClearVision.Product.Infrastructure.Operators.HandEyeCalibrationValidatorCore"
       ],
-      "generationFingerprint": "859F7E3F943F3417EB00C42A25DD04D58CA6C0FA6E7E73D44C85A298B292F7FE",
+      "generationFingerprint": "0F71D1DA84526F0160EE22384987EF0BE8ED5150DCDD6063A19338FECBE57DB9",
       "docPath": "docs/算子资料/算子名片/HandEyeCalibrationValidator.md"
     },
     {
@@ -55193,6 +55223,13 @@
           "dataType": "String",
           "isRequired": false,
           "description": "CalibrationData JSON 内容的 SHA-256 哈希摘要。"
+        },
+        {
+          "name": "Image",
+          "displayName": "可视化图像",
+          "dataType": "Image",
+          "isRequired": false,
+          "description": "叠加了标定内点/离群点位置、序号与重投影误差标注的 CV_8UC3 可视化结果图像（仅在提供输入图像时输出）。"
         }
       ],
       "parameters": [
@@ -55693,7 +55730,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "894831F1A59631E13F1B7F6FD6F54BB16F65D16BC2737C0E72B17C63D0A16F8F",
+      "generationFingerprint": "8B22BE5BEAA49A34D7F684A144820E04464979E4EF4522FC27AE3692339935AC",
       "docPath": "docs/算子资料/算子名片/NPointCalibration.md"
     },
     {
@@ -55939,6 +55976,17 @@
           "options": null
         },
         {
+          "name": "CalibrationData",
+          "displayName": "Calibration Data",
+          "dataType": "string",
+          "description": "未连接 CalibrationData 输入端口时使用的内联 CalibrationBundleV2 JSON 字符串。",
+          "defaultValue": "",
+          "min": null,
+          "max": null,
+          "isRequired": false,
+          "options": null
+        },
+        {
           "name": "UseDistortion",
           "displayName": "使用畸变模型",
           "dataType": "bool",
@@ -55961,7 +56009,27 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "CalibrationData",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PIXEL_TO_WORLD_CALIBRATION_DATA_SATISFIED_BY_INPUT_PORT",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "CalibrationData"
+          ]
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -56078,7 +56146,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PixelToWorldTransformCore",
         "type:ClearVision.Product.Infrastructure.Operators.PixelToWorldTransformImageContractProvider"
       ],
-      "generationFingerprint": "DE9059337F6287B122BE394B9D4A37A06947BDD97478CB3EA01841E8DD618F1A",
+      "generationFingerprint": "1BD4AA3227EFAA41EAE999EA7F56C4867A5884167490CB61A011B691BAB889AA",
       "docPath": "docs/算子资料/算子名片/PixelToWorldTransform.md"
     },
     {
@@ -56907,6 +56975,13 @@
           "dataType": "String",
           "isRequired": false,
           "description": "CalibrationData JSON 内容的 SHA-256 哈希摘要。"
+        },
+        {
+          "name": "Image",
+          "displayName": "可视化图像",
+          "dataType": "Image",
+          "isRequired": false,
+          "description": "叠加了标定内点/离群点位置与拟合误差标注的 CV_8UC3 可视化结果图像（仅在提供输入图像时输出）。"
         }
       ],
       "parameters": [
@@ -57362,7 +57437,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.TranslationRotationCalibrationCore",
         "type:ClearVision.Product.Infrastructure.Operators.TranslationRotationCalibrationImageContractProvider"
       ],
-      "generationFingerprint": "3C86FC4340E8034D3D2F258DD9EA4C3ECC3773587E742816B45EDB7482BE467C",
+      "generationFingerprint": "521A7292AD449D66518B8761A321FBD8DCFAC3DB7241098D2BD104F7F14424CD",
       "docPath": "docs/算子资料/算子名片/TranslationRotationCalibration.md"
     },
     {

@@ -918,4 +918,65 @@ public sealed class HandEyeCalibrationCoreTests
 
         return max;
     }
+
+    [Fact]
+    public void TryResolvePoseInputs_CaseInsensitiveKeysAndDuplicateConflict_ShouldNormalizeOrFailClosed()
+    {
+        var (robots, boards, _) = CreateDoubleSyntheticDataset(HandEyeCalibrationConfigurationKind.EyeInHand);
+
+        var ok = HandEyeCalibrationCore.TryResolvePoseInputs(
+            new Dictionary<string, object>
+            {
+                ["robotposes"] = robots,
+                ["calibrationboardposes"] = boards
+            },
+            out var resolvedRobots,
+            out var resolvedBoards,
+            out var error);
+        ok.Should().BeTrue(error);
+        resolvedRobots.Should().HaveCount(robots.Count);
+        resolvedBoards.Should().HaveCount(boards.Count);
+
+        var conflictOk = HandEyeCalibrationCore.TryResolvePoseInputs(
+            new Dictionary<string, object>
+            {
+                ["RobotPoses"] = robots,
+                ["robotposes"] = robots,
+                ["CalibrationBoardPoses"] = boards
+            },
+            out _,
+            out _,
+            out var conflictError);
+        conflictOk.Should().BeFalse();
+        conflictError.Should().Contain("Duplicate case-colliding input key");
+    }
+
+    [Fact]
+    public void TryParsePose_WithNestedTransform3DDictionary_ShouldNotDoubleTranspose()
+    {
+        var expected = CreatePoseFromAxisAngle(new Vector3(0.12f, -0.04f, 0.25f), (0.3, -0.5, 0.8), 22.0);
+        // 列向量 4x4 矩阵（即 expected 的转置）
+        double[][] colMajorMatrix =
+        [
+            [expected.M11, expected.M21, expected.M31, expected.M41],
+            [expected.M12, expected.M22, expected.M32, expected.M42],
+            [expected.M13, expected.M23, expected.M33, expected.M43],
+            [expected.M14, expected.M24, expected.M34, expected.M44]
+        ];
+
+        var singleWrapped = new Dictionary<string, object?>
+        {
+            ["transform3D"] = new Dictionary<string, object?> { ["matrix"] = colMajorMatrix }
+        };
+        var nestedWrapped = new Dictionary<string, object?>
+        {
+            ["transform3D"] = singleWrapped
+        };
+
+        HandEyeCalibrationCore.TryParsePose(singleWrapped, out var p1, out var err1).Should().BeTrue(err1);
+        HandEyeCalibrationCore.TryParsePose(nestedWrapped, out var p2, out var err2).Should().BeTrue(err2);
+
+        MaxElementDiff(p1, expected).Should().BeLessThan(1e-12);
+        MaxElementDiff(p2, expected).Should().BeLessThan(1e-12);
+    }
 }
