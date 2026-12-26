@@ -4,6 +4,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Services;
+using ClearVision.Product.Infrastructure.AI.Runtime;
 
 namespace ClearVision.Product.Infrastructure.Services;
 
@@ -22,6 +23,13 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         OperatorType.NPointCalibration,
         OperatorType.TranslationRotationCalibration,
         OperatorType.HandEyeCalibration
+    ];
+
+    private static readonly string[] AnomalyTrainingCatalogTypes =
+    [
+        "anomaly_detection",
+        "anomaly_feature_bank",
+        "feature_bank"
     ];
 
     private const ExecutionSideEffect NetworkOrHardwareCapabilities =
@@ -110,9 +118,16 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         }
 
         var approvedRoots = BuildApprovedRoots(snapshot, config);
+        var allowInteractiveLocalReadPaths = snapshot.Source == ExecutionSnapshotSource.PersistedProject;
         foreach (var @operator in NestedExecutionFlowCatalog.EnumerateEnabledOperators(flow))
         {
-            var result = ValidateOperator(@operator, config, approvedRoots, _resourceProfileResolver, isDraftPreviewNetworkRead);
+            var result = ValidateOperator(
+                @operator,
+                config,
+                approvedRoots,
+                _resourceProfileResolver,
+                isDraftPreviewNetworkRead,
+                allowInteractiveLocalReadPaths);
             if (!result.Allowed)
             {
                 return result;
@@ -199,7 +214,8 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         AppConfig config,
         IReadOnlyList<string> approvedRoots,
         IExecutionResourceProfileResolver resourceProfileResolver,
-        bool skipLocalPathValidation)
+        bool skipLocalPathValidation,
+        bool allowInteractiveLocalReadPaths)
     {
         if (@operator.Type == OperatorType.ModbusRtuCommunication ||
             (@operator.Type == OperatorType.ModbusCommunication &&
@@ -215,18 +231,35 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
             foreach (var pathField in ExecutionResourceBindingManifest.AuthorityFieldNames(@operator)
                          .Where(ExecutionResourceBindingManifest.IsPathFieldName))
             {
+                if (@operator.Type == OperatorType.ImageAcquisition &&
+                    string.Equals(pathField, "FilePath", StringComparison.OrdinalIgnoreCase) &&
+                    IsCameraSourceType(@operator))
+                {
+                    continue;
+                }
+
                 var path = Read(@operator, pathField);
                 if (string.IsNullOrWhiteSpace(path))
                 {
                     continue;
                 }
 
-                if (!CanonicalPathSafety.TryValidateWithinRoots(
+                var requiresApprovedRoot =
+                    !allowInteractiveLocalReadPaths ||
+                    ExecutionResourceBindingManifest.IsWritePathField(@operator, pathField);
+                var valid = requiresApprovedRoot
+                    ? CanonicalPathSafety.TryValidateWithinRoots(
                         path,
                         approvedRoots,
                         out _,
                         out var code,
-                        out var message))
+                        out var message)
+                    : CanonicalPathSafety.TryValidateLocalInteractivePath(
+                        path,
+                        out _,
+                        out code,
+                        out message);
+                if (!valid)
                 {
                     return ExecutionResourceAuthorityResult.Reject(code, $"{@operator.Type}.{pathField}: {message}");
                 }
@@ -247,6 +280,7 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         return @operator.Type switch
         {
             OperatorType.ImageAcquisition => ValidateImageAcquisition(@operator, config),
+            OperatorType.AnomalyDetection => ValidateAnomalyDetection(@operator, approvedRoots, skipLocalPathValidation),
             OperatorType.HttpRequest => ValidateHttp(@operator),
             OperatorType.DatabaseWrite => ValidateDatabase(@operator, resourceProfileResolver),
             OperatorType.SerialCommunication => ValidateSerial(@operator, resourceProfileResolver),
@@ -259,9 +293,67 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         };
     }
 
+    private static ExecutionResourceAuthorityResult ValidateAnomalyDetection(
+        Operator @operator,
+        IReadOnlyList<string> approvedRoots,
+        bool skipLocalPathValidation)
+    {
+        if (skipLocalPathValidation)
+        {
+            return ExecutionResourceAuthorityResult.Allow();
+        }
+
+        var rawMode = Read(@operator, "Mode");
+        var separator = rawMode.IndexOf('|', StringComparison.Ordinal);
+        var normalizedMode = separator > 0 ? rawMode[..separator].Trim() : rawMode;
+        if (!string.Equals(normalizedMode, "train", StringComparison.OrdinalIgnoreCase))
+        {
+            return ExecutionResourceAuthorityResult.Allow();
+        }
+
+        // Explicit SaveFeatureBankPath / FeatureBankPath are already validated as write paths in the loop above.
+        if (!string.IsNullOrWhiteSpace(Read(@operator, "SaveFeatureBankPath")) ||
+            !string.IsNullOrWhiteSpace(Read(@operator, "FeatureBankPath")))
+        {
+            return ExecutionResourceAuthorityResult.Allow();
+        }
+
+        var modelId = Read(@operator, "ModelId");
+        if (string.IsNullOrWhiteSpace(modelId))
+        {
+            return ExecutionResourceAuthorityResult.Allow();
+        }
+
+        var catalogPath = Read(@operator, "ModelCatalogPath");
+        if (!ModelCatalog.TryResolve(
+                modelId,
+                catalogPath,
+                AnomalyTrainingCatalogTypes,
+                out var resolved,
+                out var resolveError) ||
+            resolved == null)
+        {
+            return ExecutionResourceAuthorityResult.Reject(
+                "RESOURCE_PATH_INVALID",
+                $"{@operator.Type}.ModelId: {resolveError ?? "Unable to resolve training destination from model catalog."}");
+        }
+
+        if (!CanonicalPathSafety.TryValidateWithinRoots(
+                resolved.ArtifactPath,
+                approvedRoots,
+                out _,
+                out var code,
+                out var message))
+        {
+            return ExecutionResourceAuthorityResult.Reject(code, $"{@operator.Type}.ModelId: {message}");
+        }
+
+        return ExecutionResourceAuthorityResult.Allow();
+    }
+
     private static ExecutionResourceAuthorityResult ValidateImageAcquisition(Operator @operator, AppConfig config)
     {
-        if (!string.Equals(Read(@operator, "SourceType"), "Camera", StringComparison.OrdinalIgnoreCase))
+        if (!IsCameraSourceType(@operator))
         {
             return ExecutionResourceAuthorityResult.Allow();
         }
@@ -274,6 +366,18 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
             : ExecutionResourceAuthorityResult.Reject(
                 "RESOURCE_CAMERA_BINDING_REQUIRED",
                 "CameraId must reference an enabled server camera binding.");
+    }
+
+    private static bool IsCameraSourceType(Operator @operator)
+    {
+        var raw = Read(@operator, "SourceType");
+        var separator = raw.IndexOf('|', StringComparison.Ordinal);
+        if (separator > 0)
+        {
+            raw = raw[..separator].Trim();
+        }
+
+        return string.Equals(raw, "Camera", StringComparison.OrdinalIgnoreCase);
     }
 
     private static ExecutionResourceAuthorityResult ValidateTcp(

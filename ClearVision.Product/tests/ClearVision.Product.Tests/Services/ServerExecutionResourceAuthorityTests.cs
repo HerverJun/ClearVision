@@ -167,6 +167,220 @@ public sealed class ServerExecutionResourceAuthorityTests
         }
     }
 
+    [Fact]
+    public void Validate_PersistedProject_ShouldAllowLocalInteractiveReadPathsOutsideApprovedRoots()
+    {
+        var baseDirectory = Path.Combine(Path.GetTempPath(), $"clearvision-studio-read-{Guid.NewGuid():N}");
+        var approvedRoot = Path.Combine(baseDirectory, "approved");
+        var interactiveRoot = Path.Combine(baseDirectory, "desktop-samples");
+        Directory.CreateDirectory(approvedRoot);
+        Directory.CreateDirectory(interactiveRoot);
+        try
+        {
+            var config = CreateConfiguredAppConfig();
+            config.Storage.ImageSavePath = approvedRoot;
+
+            var acquisition = new Operator(Guid.NewGuid(), "Acquire", OperatorType.ImageAcquisition, 0, 0);
+            AddParameter(acquisition, "SourceType", "File");
+            AddParameter(acquisition, "FilePath", Path.Combine(interactiveRoot, "sample.png"));
+
+            var variation = new Operator(Guid.NewGuid(), "Variation", OperatorType.VariationModel, 100, 0);
+            AddParameter(variation, "ModelPath", Path.Combine(interactiveRoot, "models", "golden.cvvar"));
+
+            var colorAnomaly = new Operator(Guid.NewGuid(), "ColorAnomaly", OperatorType.ColorAnomaly, 200, 0);
+            AddParameter(colorAnomaly, "ModelPath", Path.Combine(interactiveRoot, "models", "color.cvcolor.json"));
+
+            var anomalyInference = new Operator(Guid.NewGuid(), "Anomaly", OperatorType.AnomalyDetection, 300, 0);
+            AddParameter(anomalyInference, "Mode", "inference");
+            AddParameter(anomalyInference, "FeatureBankPath", Path.Combine(interactiveRoot, "models", "bank.json"));
+            AddParameter(anomalyInference, "EmbeddingModelPath", Path.Combine(interactiveRoot, "models", "backbone.onnx"));
+
+            var flow = new OperatorFlow("studio-interactive-read-flow");
+            flow.AddOperator(acquisition);
+            flow.AddOperator(variation);
+            flow.AddOperator(colorAnomaly);
+            flow.AddOperator(anomalyInference);
+
+            var result = CreateAuthority(config).Validate(CreateStoredSnapshot(flow));
+
+            result.Allowed.Should().BeTrue(result.Message);
+        }
+        finally
+        {
+            Directory.Delete(baseDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Validate_PersistedProject_ShouldRejectUncReadPath()
+    {
+        var config = CreateConfiguredAppConfig();
+        var acquisition = new Operator(Guid.NewGuid(), "Acquire", OperatorType.ImageAcquisition, 0, 0);
+        AddParameter(acquisition, "SourceType", "File");
+        AddParameter(acquisition, "FilePath", @"\\fileserver\share\sample.png");
+
+        var result = CreateAuthority(config).Validate(CreateStoredSnapshot(SingleOperatorFlow(acquisition)));
+
+        result.Allowed.Should().BeFalse();
+        result.Code.Should().Be("RESOURCE_PATH_UNC_FORBIDDEN");
+    }
+
+    [Fact]
+    public void Validate_PersistedProject_CameraSourceImageAcquisition_ShouldIgnoreStaleFilePath()
+    {
+        var config = CreateConfiguredAppConfig();
+        config.Cameras =
+        [
+            new CameraBindingConfig
+            {
+                Id = "cam-1",
+                DisplayName = "Line Cam",
+                SerialNumber = "SN-001",
+                IsEnabled = true
+            }
+        ];
+
+        var acquisition = new Operator(Guid.NewGuid(), "Acquire", OperatorType.ImageAcquisition, 0, 0);
+        AddParameter(acquisition, "SourceType", "Camera");
+        AddParameter(acquisition, "CameraId", "cam-1");
+        AddParameter(acquisition, "FilePath", @"\\stale-unc\share\old.png");
+
+        var result = CreateAuthority(config).Validate(CreateStoredSnapshot(SingleOperatorFlow(acquisition)));
+
+        result.Allowed.Should().BeTrue(result.Message);
+    }
+
+    [Fact]
+    public void Validate_PersistedProject_ShouldStillEnforceApprovedRootsForWritePaths()
+    {
+        var baseDirectory = Path.Combine(Path.GetTempPath(), $"clearvision-write-guard-{Guid.NewGuid():N}");
+        var approvedRoot = Path.Combine(baseDirectory, "approved");
+        var outsideRoot = Path.Combine(baseDirectory, "outside");
+        Directory.CreateDirectory(approvedRoot);
+        Directory.CreateDirectory(outsideRoot);
+        try
+        {
+            var config = CreateConfiguredAppConfig();
+            config.Storage.ImageSavePath = approvedRoot;
+
+            var textSave = new Operator(Guid.NewGuid(), "TextSave", OperatorType.TextSave, 0, 0);
+            AddParameter(textSave, "FilePath", Path.Combine(outsideRoot, "out.csv"));
+            var textResult = CreateAuthority(config).Validate(CreateStoredSnapshot(SingleOperatorFlow(textSave)));
+            textResult.Allowed.Should().BeFalse();
+            textResult.Code.Should().Be("RESOURCE_PATH_OUTSIDE_APPROVED_ROOT");
+
+            var anomalyTrain = new Operator(Guid.NewGuid(), "AnomalyTrain", OperatorType.AnomalyDetection, 0, 0);
+            AddParameter(anomalyTrain, "Mode", "train");
+            AddParameter(anomalyTrain, "FeatureBankPath", Path.Combine(outsideRoot, "trained-bank.json"));
+            var trainResult = CreateAuthority(config).Validate(CreateStoredSnapshot(SingleOperatorFlow(anomalyTrain)));
+            trainResult.Allowed.Should().BeFalse();
+            trainResult.Code.Should().Be("RESOURCE_PATH_OUTSIDE_APPROVED_ROOT");
+
+            // Catalog-resolved training destination must also stay within approved roots
+            var catalogPath = Path.Combine(outsideRoot, "models-catalog.json");
+            var outsideModelPath = Path.Combine(outsideRoot, "catalog-outside.json");
+            var approvedModelPath = Path.Combine(approvedRoot, "catalog-approved.json");
+            var catalogJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                models = new object[]
+                {
+                    new { id = "bank-outside", type = "anomaly_detection", path = outsideModelPath },
+                    new { id = "bank-approved", type = "anomaly_detection", path = approvedModelPath }
+                }
+            });
+            File.WriteAllText(catalogPath, catalogJson);
+
+            var catalogOutsideTrain = new Operator(Guid.NewGuid(), "AnomalyTrainCatalogOutside", OperatorType.AnomalyDetection, 0, 0);
+            AddParameter(catalogOutsideTrain, "Mode", "train");
+            AddParameter(catalogOutsideTrain, "ModelId", "bank-outside");
+            AddParameter(catalogOutsideTrain, "ModelCatalogPath", catalogPath);
+            var catalogOutsideResult = CreateAuthority(config).Validate(CreateStoredSnapshot(SingleOperatorFlow(catalogOutsideTrain)));
+            catalogOutsideResult.Allowed.Should().BeFalse();
+            catalogOutsideResult.Code.Should().Be("RESOURCE_PATH_OUTSIDE_APPROVED_ROOT");
+
+            var catalogApprovedTrain = new Operator(Guid.NewGuid(), "AnomalyTrainCatalogApproved", OperatorType.AnomalyDetection, 0, 0);
+            AddParameter(catalogApprovedTrain, "Mode", "train");
+            AddParameter(catalogApprovedTrain, "ModelId", "bank-approved");
+            AddParameter(catalogApprovedTrain, "ModelCatalogPath", catalogPath);
+            var catalogApprovedResult = CreateAuthority(config).Validate(CreateStoredSnapshot(SingleOperatorFlow(catalogApprovedTrain)));
+            catalogApprovedResult.Allowed.Should().BeTrue(catalogApprovedResult.Message);
+        }
+        finally
+        {
+            Directory.Delete(baseDirectory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(@"\\fileserver\share\sample.png")]
+    [InlineData("//fileserver/share/sample.png")]
+    [InlineData(@"/\fileserver\share\sample.png")]
+    [InlineData(@"\/fileserver/share/sample.png")]
+    public void Validate_PersistedProject_ShouldRejectMixedSeparatorUncReadPaths(string uncLikePath)
+    {
+        var acquisition = new Operator(Guid.NewGuid(), "Acquire", OperatorType.ImageAcquisition, 0, 0);
+        AddParameter(acquisition, "SourceType", "File");
+        AddParameter(acquisition, "FilePath", uncLikePath);
+
+        var result = CreateAuthority(CreateConfiguredAppConfig())
+            .Validate(CreateStoredSnapshot(SingleOperatorFlow(acquisition)));
+
+        result.Allowed.Should().BeFalse();
+        result.Code.Should().Be("RESOURCE_PATH_UNC_FORBIDDEN");
+    }
+
+    [Fact]
+    public void Validate_RuntimePackage_ShouldStillRejectReadPathsOutsideApprovedRoots()
+    {
+        var baseDirectory = Path.Combine(Path.GetTempPath(), $"clearvision-package-read-{Guid.NewGuid():N}");
+        var packageRoot = Path.Combine(baseDirectory, "pkg");
+        var approvedRoot = Path.Combine(baseDirectory, "approved");
+        var outsideRoot = Path.Combine(baseDirectory, "outside");
+        Directory.CreateDirectory(packageRoot);
+        Directory.CreateDirectory(approvedRoot);
+        Directory.CreateDirectory(outsideRoot);
+        try
+        {
+            var config = CreateConfiguredAppConfig();
+            config.Storage.ImageSavePath = approvedRoot;
+
+            var acquisition = new Operator(Guid.NewGuid(), "Acquire", OperatorType.ImageAcquisition, 0, 0);
+            AddParameter(acquisition, "SourceType", "File");
+            AddParameter(acquisition, "FilePath", Path.Combine(outsideRoot, "sample.png"));
+            var flow = SingleOperatorFlow(acquisition);
+            const long revision = 7;
+            var flowHash = ExecutionFlowIdentity.ComputeFlowHash(flow);
+            var bindings = ExecutionResourceBindingManifest.Build(
+                flow,
+                "RuntimePackage",
+                new Dictionary<string, string>
+                {
+                    ["PackageRoot"] = packageRoot,
+                    ["PackageId"] = "pkg-1",
+                    ["PackageRevision"] = revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["PackageFlowHash"] = flowHash
+                });
+            var snapshot = new ExecutionSnapshot(
+                Guid.NewGuid(),
+                flow,
+                revision,
+                ExecutionSnapshotSource.RuntimePackage,
+                ExecutionRunMode.StationRuntime,
+                bindings,
+                runtimePackageId: "pkg-1",
+                principal: ExecutionPrincipal.System("runtime-package-test"));
+
+            var result = CreateAuthority(config).Validate(snapshot);
+
+            result.Allowed.Should().BeFalse();
+            result.Code.Should().Be("RESOURCE_PATH_OUTSIDE_APPROVED_ROOT");
+        }
+        finally
+        {
+            Directory.Delete(baseDirectory, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("missing-id", "RESOURCE_SERIAL_PROFILE_REQUIRED")]
     [InlineData("missing-profile", "RESOURCE_SERIAL_PROFILE_NOT_FOUND")]
