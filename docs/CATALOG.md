@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 04:36:24 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 分类统计 / Category Summary
@@ -73,7 +73,7 @@
 | `OperatorType.AdaptiveThreshold` | 自适应阈值 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 5 | `1.1.0` | 保精度局部邻域自适应阈值分割 | [AdaptiveThreshold](./operators/AdaptiveThreshold.md) |
 | `OperatorType.BinaryImageToRegion` | 二值图转区域 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.2.0` | 二值掩膜转游程编码区域 | [BinaryImageToRegion](./operators/BinaryImageToRegion.md) |
 | `OperatorType.BlobAnalysis` | Blob分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 26 | `1.4.0` | 多模式连通域特征分析与分水岭粘连拆分 | [BlobAnalysis](./operators/BlobAnalysis.md) |
-| `OperatorType.DistanceTransform` | 距离变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 7 | `1.1.0` | 二值掩膜距离变换与有符号距离场 | [DistanceTransform](./operators/DistanceTransform.md) |
+| `OperatorType.DistanceTransform` | 距离变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 8 | `1.1.0` | 二值掩膜距离变换与有符号距离场 | [DistanceTransform](./operators/DistanceTransform.md) |
 | `OperatorType.MorphologicalOperation` | 形态学操作 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 7 | `1.0.0` | 多模式灰阶与二值图像形态学变换 | [MorphologicalOperation](./operators/MorphologicalOperation.md) |
 | `OperatorType.Morphology` | 形态学（旧版） | `Implemented` | `Unknown` | `CompatibilityOnly` | `NotValidated` | 1 | 1 | 6 | `1.0.1` | 方形核图像形态学变换（旧版兼容） | [Morphology](./operators/Morphology.md) |
 | `OperatorType.RectangleRegion` | 矩形框定义 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 0 | 1 | 4 | `1.0.2` | 参数化轴对齐矩形框构造 | [RectangleRegion](./operators/RectangleRegion.md) |

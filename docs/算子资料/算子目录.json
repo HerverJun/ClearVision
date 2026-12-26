@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T04:36:24.1531612+08:00",
+  "generationFingerprint": "1D1353D1BD2135754A831FBC464F52B2A0E92C52EB8A20B71DF02F4BC6AD16CD",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -16355,7 +16355,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "20D61DAB132BBE6EB57B13D7B75604FD0A437D73790F3E7E38593C1AC4D3B1D5",
+      "generationFingerprint": "070A79CDDED547474CFDDC233CAC10B6BD8C216F0649C7793D2473C530E88424",
       "docPath": "docs/算子资料/算子名片/AdaptiveThreshold.md"
     },
     {
@@ -16638,7 +16638,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "3D7F90F75D456E830284F80CC8A0539D85BD4A80326A1B6C51B504756810B8B1",
+      "generationFingerprint": "85630F83B3EF66041255D0F9168B807852A0B8AF7E75D49281E25D3DFF554EB0",
       "docPath": "docs/算子资料/算子名片/BinaryImageToRegion.md"
     },
     {
@@ -18079,7 +18079,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "435CCC21921D66006748CBD298374DD2FEB5B9E50362B0A510FBE0C9D76A811C",
+      "generationFingerprint": "2C97E3A518BEF73A8533CB17D0B22AC41F07280DF403D39256A7DDE0F3942E01",
       "docPath": "docs/算子资料/算子名片/BlobAnalysis.md"
     },
     {
@@ -18260,6 +18260,17 @@
           "max": "10000",
           "isRequired": true,
           "options": null
+        },
+        {
+          "name": "ValidateAnalyticAccuracy",
+          "displayName": "Validate Analytic Accuracy",
+          "dataType": "bool",
+          "description": "是否对距离变换结果执行解析真值精度自检并附加误差诊断报告（用于计量标定验证，常规在线检测建议关闭）。",
+          "defaultValue": "false",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
         }
       ],
       "parameterConditions": [],
@@ -18385,7 +18396,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.DistanceTransformImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "E7A806A8B60095373EF05159CB33BFA6792EBB3C599D5C424C70D62CC889B2F3",
+      "generationFingerprint": "910491F715A5BB70F58F7F476E614B0B510FE02E63FC295E564D86CCFF35388B",
       "docPath": "docs/算子资料/算子名片/DistanceTransform.md"
     },
     {
@@ -21269,7 +21280,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ThresholdCore",
         "type:ClearVision.Product.Infrastructure.Operators.ThresholdImageContractProvider"
       ],
-      "generationFingerprint": "C9C4F8364E9EA8B7ED9A2ACA869EDA6AF25183F679E8D5C121F908F0D0705FE9",
+      "generationFingerprint": "85FDCAFA1961916BC6F8DCFA4EF5F18212F0B41CE5A60F447D2840BB52FF4F27",
       "docPath": "docs/算子资料/算子名片/Thresholding.md"
     },
     {

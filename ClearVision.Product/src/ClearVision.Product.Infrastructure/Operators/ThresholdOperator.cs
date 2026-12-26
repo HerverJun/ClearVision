@@ -175,12 +175,37 @@ public class ThresholdOperator : OperatorBase, IOperatorExecutor
 
             binary = new Mat();
             var thresholdType = (ThresholdTypes)settings.EffectiveTypeCode;
-            var actualThreshold = Cv2.Threshold(
-                graySource,
-                binary,
-                settings.Threshold,
-                settings.MaxValue,
-                thresholdType);
+            double actualThreshold;
+            if ((settings.IsOtsu || settings.IsTriangle) &&
+                settings.BaseKind is ThresholdBaseKind.Binary or ThresholdBaseKind.BinaryInv)
+            {
+                Cv2.MinMaxLoc(graySource, out double flatMin, out double flatMax);
+                if (flatMax <= flatMin)
+                {
+                    // Uniform intensity image has no bimodal foreground/background separation; avoid all-white false foreground.
+                    binary.Create(graySource.Size(), graySource.Type());
+                    binary.SetTo(Scalar.Black);
+                    actualThreshold = flatMin;
+                }
+                else
+                {
+                    actualThreshold = Cv2.Threshold(
+                        graySource,
+                        binary,
+                        settings.Threshold,
+                        settings.MaxValue,
+                        thresholdType);
+                }
+            }
+            else
+            {
+                actualThreshold = Cv2.Threshold(
+                    graySource,
+                    binary,
+                    settings.Threshold,
+                    settings.MaxValue,
+                    thresholdType);
+            }
 
             if (!double.IsFinite(actualThreshold) ||
                 ((binary.Depth() == MatType.CV_32F || binary.Depth() == MatType.CV_64F) &&

@@ -31,7 +31,7 @@
 ## 实现策略 / Implementation Strategy
 - 核心实现策略：将 8U/16U/32F（1/3/4 通道）输入图像转为单通道灰度，按源位深物理标称值域比例映射阈值并通过 Cv2.Compare 直接输出标准 CV_8UC1 二值掩膜（可选极性反转）；对全背景或全前景无零参考像素极端掩膜执行确定性有界距离计算以消除 OpenCV FLT_MAX 溢出，常规混合掩膜按选定距离度量计算前景正距离或前景-背景有符号距离场（SDF），最终输出 CV_32FC1 浮点距离图、最大内切距离及 Position 坐标与 Jet 伪彩可视化图。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
-- 参数解析覆盖 7 个当前元数据字段，默认值、范围和枚举项以参数表为准。
+- 参数解析覆盖 8 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
@@ -62,6 +62,7 @@
 | `Invert` | 反转输入 | `bool` | false | - | Yes | 是否在距离变换前反转二值掩膜极性（开启后计算暗色目标内部到亮色背景的距离）。 |
 | `Normalize` | 输出归一化 | `bool` | false | - | Yes | 伪彩可视化前是否使用线性归一化拉伸至 0~255（有符号模式下可将负背景至正前景全量程拉伸显示）。 |
 | `MaxDistanceLimit` | 最大距离限制（0=不限） | `double` | 0 | [0, 10000] | Yes | 距离场数值截断上限（px，设为 0 表示不限制；大于 0 时超过该值的距离幅值将被截断为该上限）。 |
+| `ValidateAnalyticAccuracy` | Validate Analytic Accuracy | `bool` | false | - | Yes | 是否对距离变换结果执行解析真值精度自检并附加误差诊断报告（用于计量标定验证，常规在线检测建议关闭）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -103,7 +104,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`E7A806A8B60095373EF05159CB33BFA6792EBB3C599D5C424C70D62CC889B2F3`
+- 组合指纹 (Generation Fingerprint)：`910491F715A5BB70F58F7F476E614B0B510FE02E63FC295E564D86CCFF35388B`
 - `type:ClearVision.Product.Infrastructure.Operators.DistanceTransformCore`
 - `type:ClearVision.Product.Infrastructure.Operators.DistanceTransformImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
@@ -155,4 +156,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
