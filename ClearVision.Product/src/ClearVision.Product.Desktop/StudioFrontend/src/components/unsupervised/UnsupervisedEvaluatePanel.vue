@@ -112,7 +112,7 @@ defineExpose({ appendEvalSamples });
         <div class="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-fg-subtle font-mono">
           <span>训练样本：{{ model.trainingSampleCount }} 张 OK</span>
           <span>SHA256：{{ model.artifactSha256.slice(0, 12) }}</span>
-          <span class="truncate max-w-md" :title="model.artifactPath">{{ model.artifactPath }}</span>
+          <span class="truncate max-w-md" :title="model.artifactPath || model.artifactFileName">{{ model.artifactPath || model.artifactFileName }}</span>
         </div>
       </div>
 

@@ -360,6 +360,84 @@ public sealed class UserAuthorityRepositoryTests
         (await verifyContext.InstallationStates.AsNoTracking().SingleAsync()).IsCompleted.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task UserRepository_GetByIdAndGetAll_ShouldExcludeSoftDeletedUsers()
+    {
+        await using var database = await AuthorityDatabase.CreateAsync();
+        Guid deletedUserId;
+        Guid activeUserId;
+        await using (var seedContext = database.CreateContext())
+        {
+            var repo = new UserRepository(seedContext);
+            var admin = await CreateInitialAdminAsync(repo, "active-admin");
+            activeUserId = admin.Id;
+            var deletedUser = User.Create("deleted-op", "hash", "Deleted Op", UserRole.Operator);
+            deletedUser.MarkAsDeleted();
+            await seedContext.Users.AddAsync(deletedUser);
+            await seedContext.SaveChangesAsync();
+            deletedUserId = deletedUser.Id;
+        }
+
+        await using var verifyContext = database.CreateContext();
+        var verifyRepo = new UserRepository(verifyContext);
+        (await verifyRepo.GetByIdAsync(deletedUserId)).Should().BeNull();
+        (await verifyRepo.ExistsAsync(deletedUserId)).Should().BeFalse();
+        (await verifyRepo.GetAllAsync()).Select(u => u.Id).Should().Equal(activeUserId);
+    }
+
+    [Fact]
+    public async Task UserRepository_TryCreateUserAsync_ShouldReturnUsernameAlreadyExistsOnUniqueConflict()
+    {
+        await using var database = await AuthorityDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        var repository = new UserRepository(context);
+        await CreateInitialAdminAsync(repository, "dup-user");
+
+        var duplicate = User.Create("dup-user", "hash-2", "Dup User", UserRole.Operator);
+        var result = await repository.TryCreateUserAsync(duplicate);
+
+        result.Status.Should().Be(UserAuthorityMutationStatus.UsernameAlreadyExists);
+    }
+
+    [Fact]
+    public async Task LocalRecovery_ShouldHandleMultipleSoftDeletedRowsWithSameUsername()
+    {
+        await using var database = await AuthorityDatabase.CreateAsync();
+        Guid latestDeletedId;
+        await using (var seedContext = database.CreateContext())
+        {
+            var repo = new UserRepository(seedContext);
+            await CreateInitialAdminAsync(repo, "anchor-admin");
+
+            var olderDeleted = User.Create("recover-me", "old-hash-1", "Old 1", UserRole.Operator);
+            olderDeleted.MarkAsDeleted();
+            await seedContext.Users.AddAsync(olderDeleted);
+            await seedContext.SaveChangesAsync();
+
+            var newerDeleted = User.Create("recover-me", "old-hash-2", "Old 2", UserRole.Operator);
+            newerDeleted.MarkAsDeleted();
+            await seedContext.Users.AddAsync(newerDeleted);
+            await seedContext.SaveChangesAsync();
+            latestDeletedId = newerDeleted.Id;
+        }
+
+        await using (var recoveryContext = database.CreateContext())
+        {
+            var recovery = new LocalAdminRecoveryService(recoveryContext);
+            var result = await recovery.RecoverAsync("recover-me", "restored-hash");
+            result.WasCreated.Should().BeFalse();
+            result.UserId.Should().Be(latestDeletedId);
+        }
+
+        await using var verifyContext = database.CreateContext();
+        var active = await verifyContext.Users.AsNoTracking()
+            .SingleAsync(u => u.Username == "recover-me" && !u.IsDeleted);
+        active.Id.Should().Be(latestDeletedId);
+        active.Role.Should().Be(UserRole.Admin);
+        active.IsActive.Should().BeTrue();
+        active.PasswordHash.Should().Be("restored-hash");
+    }
+
     private static AuthService CreateAuthService(IUserRepository repository)
     {
         return new AuthService(repository, new PasswordHasher(), CreateConfigurationService());

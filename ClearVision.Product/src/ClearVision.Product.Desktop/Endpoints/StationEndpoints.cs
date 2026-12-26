@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Threading.Channels;
+using ClearVision.Product.Application.Services;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Desktop.Hubs;
 using ClearVision.Product.Desktop.Middleware;
@@ -456,11 +457,23 @@ public static class StationEndpoints
         StationRegistryService registry,
         CancellationToken cancellationToken)
     {
+        var authService = context.RequestServices.GetService<IAuthService>();
+        var token = AuthMiddleware.ExtractToken(context);
+        var sessionCt = authService != null && !string.IsNullOrEmpty(token)
+            ? authService.GetSessionCancellationToken(token)
+            : CancellationToken.None;
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, sessionCt);
+        var streamCt = linkedCts.Token;
+        if (streamCt.IsCancellationRequested)
+        {
+            return;
+        }
+
         context.Response.Headers.Append("Content-Type", "text/event-stream");
         context.Response.Headers.Append("Cache-Control", "no-cache");
         context.Response.Headers.Append("Connection", "keep-alive");
         context.Response.Headers.Append("X-Accel-Buffering", "no");
-        await context.Response.StartAsync(cancellationToken);
+        await context.Response.StartAsync(streamCt);
 
         var includeSensitive = IsStationAdmin(context);
         var lastSequenceId = ParseLastEventId(context.Request);
@@ -473,7 +486,7 @@ public static class StationEndpoints
         });
 
         using var subscription = registry.Subscribe(evt => channel.Writer.TryWrite(evt));
-        using var cancellationRegistration = cancellationToken.Register(() => channel.Writer.TryComplete());
+        using var cancellationRegistration = streamCt.Register(() => channel.Writer.TryComplete());
 
         var snapshot = registry.GetSseSnapshot();
         await context.Response.WriteSseMessageAsync(
@@ -483,7 +496,7 @@ public static class StationEndpoints
                 includeSensitive
                     ? snapshot
                     : StationMonitoringProjection.ToSafeSnapshot(snapshot)),
-            cancellationToken);
+            streamCt);
 
         if (lastSequenceId > 0)
         {
@@ -500,15 +513,15 @@ public static class StationEndpoints
 
                 await context.Response.WriteSseMessageAsync(
                     new SseMessage(projectedEvent.SequenceId, projectedEvent.EventType, projectedEvent.Data),
-                    cancellationToken);
+                    streamCt);
             }
         }
 
-        var heartbeatTask = SendHeartbeatsAsync(channel.Writer, cancellationToken);
+        var heartbeatTask = SendHeartbeatsAsync(channel.Writer, authService, token, linkedCts, streamCt);
 
         try
         {
-            await foreach (var evt in channel.Reader.ReadAllAsync(cancellationToken))
+            await foreach (var evt in channel.Reader.ReadAllAsync(streamCt))
             {
                 if (evt.EventType != "heartbeat" && evt.SequenceId <= replayWatermark)
                 {
@@ -525,10 +538,10 @@ public static class StationEndpoints
 
                 await context.Response.WriteSseMessageAsync(
                     new SseMessage(projectedEvent.SequenceId, projectedEvent.EventType, projectedEvent.Data),
-                    cancellationToken);
+                    streamCt);
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (streamCt.IsCancellationRequested)
         {
         }
         finally
@@ -563,13 +576,25 @@ public static class StationEndpoints
             : 0;
     }
 
-    private static async Task SendHeartbeatsAsync(ChannelWriter<StoredStationRegistryEvent> writer, CancellationToken cancellationToken)
+    private static async Task SendHeartbeatsAsync(
+        ChannelWriter<StoredStationRegistryEvent> writer,
+        IAuthService? authService,
+        string? token,
+        CancellationTokenSource linkedCts,
+        CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+                if (authService != null && !string.IsNullOrEmpty(token) &&
+                    await authService.GetSessionAsync(token) == null)
+                {
+                    linkedCts.Cancel();
+                    break;
+                }
+
                 writer.TryWrite(new StoredStationRegistryEvent(0, "heartbeat", new { timestamp = DateTime.UtcNow }, DateTimeOffset.UtcNow));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -826,7 +851,7 @@ public static class StationEndpoints
             var userName = userObj switch
             {
                 ClearVision.Product.Application.Services.UserSession user => user.Username,
-                UserSession user => user.Username,
+                ClearVision.Product.Desktop.Middleware.UserSession user => user.Username,
                 _ => null
             };
 

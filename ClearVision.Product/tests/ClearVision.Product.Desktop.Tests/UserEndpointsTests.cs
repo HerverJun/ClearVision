@@ -402,12 +402,12 @@ public sealed class UserEndpointsTests
         public Task<User?> GetByIdAsync(Guid id)
         {
             _users.TryGetValue(id, out var user);
-            return Task.FromResult(user);
+            return Task.FromResult(user is { IsDeleted: false } ? user : null);
         }
 
         public Task<IEnumerable<User>> GetAllAsync()
         {
-            return Task.FromResult<IEnumerable<User>>(_users.Values.ToArray());
+            return Task.FromResult<IEnumerable<User>>(_users.Values.Where(u => !u.IsDeleted).ToArray());
         }
 
         public Task<IEnumerable<User>> FindAsync(Expression<Func<User, bool>> predicate)
@@ -487,6 +487,22 @@ public sealed class UserEndpointsTests
             _installationCompleted = true;
             _users[adminUser.Id] = adminUser;
             return Task.FromResult(UserAuthorityMutationResult.Succeeded(adminUser));
+        }
+
+        public Task<UserAuthorityMutationResult> TryCreateUserAsync(
+            User user,
+            CancellationToken cancellationToken = default)
+        {
+            if (_users.Values.Any(existing =>
+                    !existing.IsDeleted &&
+                    string.Equals(existing.Username, user.Username, StringComparison.OrdinalIgnoreCase)))
+            {
+                return Task.FromResult(UserAuthorityMutationResult.Failed(
+                    UserAuthorityMutationStatus.UsernameAlreadyExists));
+            }
+
+            _users[user.Id] = user;
+            return Task.FromResult(UserAuthorityMutationResult.Succeeded(user));
         }
 
         public Task<UserAuthorityMutationResult> TryUpdatePreservingActiveAdminAsync(

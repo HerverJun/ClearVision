@@ -2,13 +2,16 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Channels;
+using ClearVision.Product.Application.Services;
 using ClearVision.Product.Core.Events;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Desktop.Inspection;
+using ClearVision.Product.Desktop.Middleware;
 using ClearVision.Product.Infrastructure.Events;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ClearVision.Product.Desktop.Endpoints;
 
@@ -82,11 +85,23 @@ public static class InspectionEventEndpoints
         IInspectionRuntimeCoordinator coordinator,
         CancellationToken ct)
     {
+        var authService = context.RequestServices.GetService<IAuthService>();
+        var token = AuthMiddleware.ExtractToken(context);
+        var sessionCt = authService != null && !string.IsNullOrEmpty(token)
+            ? authService.GetSessionCancellationToken(token)
+            : CancellationToken.None;
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, sessionCt);
+        var streamCt = linkedCts.Token;
+        if (streamCt.IsCancellationRequested)
+        {
+            return;
+        }
+
         context.Response.Headers.Append("Content-Type", "text/event-stream");
         context.Response.Headers.Append("Cache-Control", "no-cache");
         context.Response.Headers.Append("Connection", "keep-alive");
         context.Response.Headers.Append("X-Accel-Buffering", "no");
-        await context.Response.StartAsync(ct);
+        await context.Response.StartAsync(streamCt);
 
         var lastSequenceId = ParseLastEventId(context.Request);
         var currentState = coordinator.GetState(projectId);
@@ -128,7 +143,7 @@ public static class InspectionEventEndpoints
                         null,
                         snapshot.EventType,
                         snapshot.Payload),
-                    ct);
+                    streamCt);
             }
         }
 
@@ -145,29 +160,29 @@ public static class InspectionEventEndpoints
                             storedEvent.SequenceId,
                             mappedEvent.EventType,
                             mappedEvent.Payload),
-                        ct);
+                        streamCt);
                 }
             }
         }
 
-        using var channelRegistration = ct.Register(() => channel.Writer.TryComplete());
-        var heartbeatTask = SendHeartbeatsAsync(channel.Writer, ct);
+        using var channelRegistration = streamCt.Register(() => channel.Writer.TryComplete());
+        var heartbeatTask = SendHeartbeatsAsync(channel.Writer, authService, token, linkedCts, streamCt);
 
         try
         {
-            await foreach (var message in channel.Reader.ReadAllAsync(ct))
+            await foreach (var message in channel.Reader.ReadAllAsync(streamCt))
             {
                 if (message.SequenceId.HasValue && message.SequenceId.Value <= replayWatermark)
                 {
                     continue;
                 }
 
-                await context.Response.WriteSseMessageAsync(message, ct);
+                await context.Response.WriteSseMessageAsync(message, streamCt);
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (streamCt.IsCancellationRequested)
         {
-            // Client disconnected.
+            // Client disconnected or session revoked.
         }
         finally
         {
@@ -209,13 +224,25 @@ public static class InspectionEventEndpoints
             : DefaultSseChannelCapacity;
     }
 
-    private static async Task SendHeartbeatsAsync(ChannelWriter<SseMessage> writer, CancellationToken ct)
+    private static async Task SendHeartbeatsAsync(
+        ChannelWriter<SseMessage> writer,
+        IAuthService? authService,
+        string? token,
+        CancellationTokenSource linkedCts,
+        CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(30), ct);
+                if (authService != null && !string.IsNullOrEmpty(token) &&
+                    await authService.GetSessionAsync(token) == null)
+                {
+                    linkedCts.Cancel();
+                    break;
+                }
+
                 writer.TryWrite(new SseMessage(null, "heartbeat", new { timestamp = DateTime.UtcNow }));
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)

@@ -608,12 +608,8 @@ public static class ApiEndpoints
         {
             try
             {
-                var session = context.Items["CurrentUser"] as ClearVision.Product.Application.Services.UserSession;
-                var principal = session is null
-                    ? null
-                    : new ExecutionPrincipal(session.UserId, session.Username, session.Role, IsAuthenticated: true);
                 var authority = BuildExecutionRequestAuthority(
-                    principal,
+                    context,
                     request.ExpectedProjectRevision,
                     request.ConfirmationId,
                     request.AuditId);

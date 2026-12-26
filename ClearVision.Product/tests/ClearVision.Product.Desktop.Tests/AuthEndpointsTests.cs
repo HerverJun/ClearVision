@@ -284,6 +284,18 @@ public class AuthEndpointsTests
         await host.AuthService.Received(1).LogoutAsync("token-x");
     }
 
+    [Fact]
+    public async Task AuthMiddleware_ShouldAllowApiHealthAnonymously_AndRequireAuthForHubPrefixSpoof()
+    {
+        await using var host = await AuthPipelineTestHost.CreateAsync();
+
+        using var healthResponse = await host.Client.GetAsync("/api/health");
+        using var spoofResponse = await host.Client.GetAsync("/hubs/station-fake");
+
+        healthResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        spoofResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
     private static JsonElement GetProperty(JsonElement element, string propertyName)
     {
         foreach (var property in element.EnumerateObject())
@@ -391,6 +403,8 @@ public class AuthEndpointsTests
             var app = builder.Build();
             app.UseMiddleware<ClearVision.Product.Desktop.Middleware.AuthMiddleware>();
             app.MapAuthEndpoints();
+            app.MapGet("/api/health", () => Microsoft.AspNetCore.Http.Results.Ok(new { status = "ok" }));
+            app.MapGet("/hubs/station-fake", () => Microsoft.AspNetCore.Http.Results.Ok("spoof"));
             await app.StartAsync();
             return new AuthPipelineTestHost(app, authService);
         }

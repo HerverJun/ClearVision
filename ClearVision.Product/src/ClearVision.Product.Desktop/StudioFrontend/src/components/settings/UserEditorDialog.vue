@@ -193,6 +193,8 @@ async function handleSubmit(): Promise<void> {
   }
 
   submitting.value = true;
+  const wasTargetSelf = isTargetSelf.value;
+  const targetUsername = props.user?.username ?? '';
   try {
     let successMsg = '';
     if (props.mode === 'create') {
@@ -216,6 +218,28 @@ async function handleSubmit(): Promise<void> {
     }
 
     emit('update:open', false);
+    if (wasTargetSelf) {
+      if (props.mode === 'edit') {
+        await auth.revokeCurrentSession({
+          notice: '当前登录账号信息已更新，会话已失效，请重新登录。',
+          tone: 'info',
+          prefillUsername: isActive.value ? targetUsername : null,
+        });
+      } else if (props.mode === 'reset-password') {
+        await auth.revokeCurrentSession({
+          notice: '当前登录账号密码已重置，会话已失效，请使用新密码重新登录。',
+          tone: 'success',
+          prefillUsername: targetUsername,
+        });
+      } else if (props.mode === 'delete') {
+        await auth.revokeCurrentSession({
+          notice: '当前登录账号已删除，会话已失效，请使用其他账号登录。',
+          tone: 'warning',
+          prefillUsername: null,
+        });
+      }
+      return;
+    }
     if (successMsg) emit('completed', successMsg);
   } catch (err) {
     if (isStaleSessionError(err)) {

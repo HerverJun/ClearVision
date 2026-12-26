@@ -15,6 +15,8 @@ public interface IAuthService
 
     Task<UserSession?> GetSessionAsync(string token);
 
+    CancellationToken GetSessionCancellationToken(string token) => CancellationToken.None;
+
     Task<AuthResult> ChangePasswordAsync(string userId, string oldPassword, string newPassword);
 
     Task<InitialAdminSetupStatusResponse> GetInitialAdminSetupStatusAsync();

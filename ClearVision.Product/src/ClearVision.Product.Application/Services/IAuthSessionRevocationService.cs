@@ -7,4 +7,12 @@ namespace ClearVision.Product.Application.Services;
 public interface IAuthSessionRevocationService
 {
     void RevokeSessionsForUser(string userId, string reason);
+
+    void ClearLoginLockout(string userId)
+    {
+    }
+
+    void ClearAllLoginLockouts()
+    {
+    }
 }

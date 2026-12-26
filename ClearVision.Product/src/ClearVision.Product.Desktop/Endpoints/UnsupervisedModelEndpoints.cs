@@ -18,17 +18,31 @@ public static class UnsupervisedModelEndpoints
     {
         var group = app.MapGroup("/api/unsupervised").WithTags("UnsupervisedModels");
 
-        group.MapGet("/models", (UnsupervisedModelStore store) =>
+        group.MapGet("/models", (HttpContext context, UnsupervisedModelStore store) =>
         {
-            return Results.Ok(new { models = store.List() });
+            var includePaths = ClearVisionPermissionPolicies.Authorize(
+                context,
+                ClearVisionPermissionPolicies.CanEditProject,
+                out _);
+            var models = includePaths
+                ? store.List()
+                : store.List().Select(SanitizeModelForReadOnly).ToList();
+            return Results.Ok(new { models });
         });
 
-        group.MapGet("/models/{id}", (string id, UnsupervisedModelStore store) =>
+        group.MapGet("/models/{id}", (string id, HttpContext context, UnsupervisedModelStore store) =>
         {
             var model = store.GetById(id);
-            return model == null
-                ? Results.NotFound(new { error = $"无监督模型 {id} 不存在。" })
-                : Results.Ok(model);
+            if (model == null)
+            {
+                return Results.NotFound(new { error = $"无监督模型 {id} 不存在。" });
+            }
+
+            var includePaths = ClearVisionPermissionPolicies.Authorize(
+                context,
+                ClearVisionPermissionPolicies.CanEditProject,
+                out _);
+            return Results.Ok(includePaths ? model : SanitizeModelForReadOnly(model));
         });
 
         group.MapPut("/models/{id}", (string id, UpdateUnsupervisedModelRequest req, UnsupervisedModelStore store) =>
@@ -191,6 +205,32 @@ public static class UnsupervisedModelEndpoints
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
         return app;
+    }
+
+    private static UnsupervisedModelRecord SanitizeModelForReadOnly(UnsupervisedModelRecord model)
+    {
+        return new UnsupervisedModelRecord
+        {
+            Id = model.Id,
+            Name = model.Name,
+            Description = model.Description,
+            Scenario = model.Scenario,
+            OperatorType = model.OperatorType,
+            ArtifactFileName = model.ArtifactFileName,
+            ArtifactPath = string.Empty,
+            ArtifactSha256 = model.ArtifactSha256,
+            ArtifactSizeBytes = model.ArtifactSizeBytes,
+            CompanionModelPath = null,
+            CompanionManifestPath = null,
+            FeatureExtractorId = model.FeatureExtractorId,
+            RecommendedThreshold = model.RecommendedThreshold,
+            ActiveThreshold = model.ActiveThreshold,
+            TrainingSampleCount = model.TrainingSampleCount,
+            Parameters = new Dictionary<string, object?>(model.Parameters, StringComparer.OrdinalIgnoreCase),
+            ValidationSummary = model.ValidationSummary,
+            CreatedAtUtc = model.CreatedAtUtc,
+            UpdatedAtUtc = model.UpdatedAtUtc
+        };
     }
 
     public sealed class UpdateUnsupervisedModelRequest

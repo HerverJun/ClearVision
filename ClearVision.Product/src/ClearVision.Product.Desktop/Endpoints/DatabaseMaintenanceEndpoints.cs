@@ -1,12 +1,14 @@
 // DatabaseMaintenanceEndpoints.cs
 // 数据库健康检查、备份、恢复、修复与历史数据清理端点
 
+using ClearVision.Product.Application.Services;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Desktop.Data;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ClearVision.Product.Desktop.Endpoints;
 
@@ -79,6 +81,7 @@ public static class DatabaseMaintenanceEndpoints
 
         app.MapPost("/api/settings/database/restore", async (
             [FromBody] VisionDatabaseRestoreRequest request,
+            HttpContext context,
             [FromServices] VisionDatabaseMaintenanceService databaseMaintenance,
             [FromServices] IConfigurationService configService,
             CancellationToken cancellationToken) =>
@@ -91,6 +94,7 @@ public static class DatabaseMaintenanceEndpoints
             try
             {
                 var result = await databaseMaintenance.RestoreBackupAsync(request.BackupPath, cancellationToken);
+                context.RequestServices.GetService<IAuthSessionRevocationService>()?.ClearAllLoginLockouts();
                 if (result.Status != null)
                 {
                     result.Status.DefaultCleanupRetentionDays = ResolveDefaultCleanupRetentionDays(configService);

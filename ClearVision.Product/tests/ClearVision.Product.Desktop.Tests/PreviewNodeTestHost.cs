@@ -136,15 +136,22 @@ internal sealed class PreviewNodeTestHost : IAsyncDisposable
                 userId = ArtifactOwnerTestUserId;
             }
 
+            var role = context.Request.Headers["X-Test-Role"].FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(role))
+            {
+                role = "Engineer";
+            }
+
             context.User = new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.NameIdentifier, userId)
+                new Claim(ClaimTypes.NameIdentifier, userId),
+                new Claim(ClaimTypes.Role, role)
             ], "PreviewNodeTest"));
             context.Items["CurrentUser"] = new ClearVision.Product.Desktop.Middleware.UserSession
             {
                 UserId = userId,
                 Username = "Preview Test Engineer",
-                Role = "Engineer"
+                Role = role
             };
 
             if (enrichDraftAuthority &&

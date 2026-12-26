@@ -34,6 +34,13 @@ public class PasswordHasher : IPasswordHasher
         if (string.IsNullOrWhiteSpace(hash))
             return false;
 
-        return BCrypt.Net.BCrypt.Verify(password, hash);
+        try
+        {
+            return BCrypt.Net.BCrypt.Verify(password, hash);
+        }
+        catch (Exception ex) when (ex is BCrypt.Net.SaltParseException or ArgumentException)
+        {
+            return false;
+        }
     }
 }

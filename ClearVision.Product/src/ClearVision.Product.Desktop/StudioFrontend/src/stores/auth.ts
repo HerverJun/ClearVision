@@ -454,6 +454,25 @@ export const useAuthStore = defineStore('auth', () => {
     persistSession(nextToken, hydrated);
   }
 
+  async function revokeCurrentSession(options: {
+    notice: string;
+    tone?: AuthNoticeTone;
+    prefillUsername?: string | null;
+  }): Promise<void> {
+    const prefill = options.prefillUsername?.trim() ?? '';
+    if (prefill) {
+      lastInvalidatedUsername.value = prefill;
+      writeTempPrefillUsername(prefill);
+    } else {
+      lastInvalidatedUsername.value = null;
+      writeTempPrefillUsername(null);
+    }
+    sessionResetHook?.();
+    clearSession();
+    writeAuthNotice(options.notice, options.tone ?? 'info');
+    await loginNavigatorHook?.({ preserveRedirect: false });
+  }
+
   /**
    * 修改当前用户密码：
    * 后端成功修改后立即吊销该用户的全部在线会话（RevokeSessionsForUser），
@@ -473,14 +492,11 @@ export const useAuthStore = defineStore('auth', () => {
       }
     );
 
-    if (currentUsername) {
-      lastInvalidatedUsername.value = currentUsername;
-      writeTempPrefillUsername(currentUsername);
-    }
-    sessionResetHook?.();
-    clearSession();
-    writeAuthNotice('密码修改成功，当前会话已失效，请使用新密码重新登录。', 'success');
-    await loginNavigatorHook?.({ preserveRedirect: false });
+    await revokeCurrentSession({
+      notice: '密码修改成功，当前会话已失效，请使用新密码重新登录。',
+      tone: 'success',
+      prefillUsername: currentUsername,
+    });
   }
 
   async function logout(): Promise<void> {
@@ -531,6 +547,7 @@ export const useAuthStore = defineStore('auth', () => {
     login,
     setupAdmin,
     changePassword,
+    revokeCurrentSession,
     logout,
     clearSession,
     handleUnauthorized,

@@ -533,4 +533,29 @@ public class PreviewNodeObservationAndAuthorityTests
                 item.GetProperty("code").GetString() == "node-limit");
     }
 
+    [Fact]
+    public async Task PreviewNode_ShouldRejectOperatorRoleWithForbidden_EvenForImageSaveWithoutInput()
+    {
+        var targetNodeId = Guid.NewGuid();
+        await using var host = await PreviewNodeTestHost.CreateAsync(_ => { });
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/flows/preview-node")
+        {
+            Content = JsonContent.Create(new PreviewNodeRequest
+            {
+                ProjectId = Guid.NewGuid(),
+                TargetNodeId = targetNodeId,
+                FlowData = CreateUpdateFlowRequest(
+                    CreateOperatorDto(targetNodeId, "Save", OperatorType.ImageSave))
+            })
+        };
+        request.Headers.Add("X-Test-Role", "Operator");
+
+        using var response = await host.Client.SendAsync(request);
+        var payload = await response.Content.ReadAsStringAsync();
+
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.Forbidden, payload);
+        payload.Should().Contain("ProjectEditPermissionRequired");
+    }
+
 }

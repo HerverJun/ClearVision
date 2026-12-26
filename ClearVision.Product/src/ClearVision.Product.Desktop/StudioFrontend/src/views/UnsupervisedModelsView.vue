@@ -6,7 +6,7 @@ import UiConfirmDialog from '@/components/ui/UiConfirmDialog.vue';
 import UnsupervisedEvaluatePanel from '@/components/unsupervised/UnsupervisedEvaluatePanel.vue';
 import UnsupervisedModelList from '@/components/unsupervised/UnsupervisedModelList.vue';
 import UnsupervisedTrainWizard from '@/components/unsupervised/UnsupervisedTrainWizard.vue';
-import { describeApiError } from '@/lib/apiClient';
+import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import {
   FILE_PICKED_EVENT,
   PICK_FILE_COMMAND,
@@ -48,6 +48,7 @@ onMounted(async () => {
       mode.value = 'detail';
     }
   } catch (error) {
+    if (isStaleSessionError(error)) return;
     pushToast(describeApiError(error, '加载全局无监督模型库失败'), 'error');
   }
 
@@ -115,6 +116,7 @@ async function handleScanFolderPath(payload: {
         : evalPanelRef.value?.appendEvalSamples(payload.target, scanned) ?? 0;
     pushToast(`已扫描并导入 ${added} 张样本图（目录共 ${scanned.length} 张）`, 'success');
   } catch (error) {
+    if (isStaleSessionError(error)) return;
     pushToast(describeApiError(error, '扫描文件夹失败'), 'error');
   } finally {
     busyImporting.value = false;
@@ -131,6 +133,7 @@ async function handleUploadFiles(payload: { target: FolderPickTarget; files: Fil
         : evalPanelRef.value?.appendEvalSamples(payload.target, uploaded) ?? 0;
     pushToast(`已导入 ${added} 张样本图`, 'success');
   } catch (error) {
+    if (isStaleSessionError(error)) return;
     pushToast(describeApiError(error, '导入样本图失败'), 'error');
   } finally {
     busyImporting.value = false;
@@ -156,6 +159,7 @@ async function handleStartTrain(request: UnsupervisedTrainRequest): Promise<void
   try {
     await store.startTraining(request, handleJobFinished);
   } catch (error) {
+    if (isStaleSessionError(error)) return;
     pushToast(describeApiError(error, '启动建库任务失败'), 'error');
   }
 }
@@ -178,6 +182,7 @@ async function handleEvaluate(payload: {
       'success'
     );
   } catch (error) {
+    if (isStaleSessionError(error)) return;
     pushToast(describeApiError(error, '验证抽测失败'), 'error');
   }
 }
@@ -189,6 +194,7 @@ async function handleSaveThreshold(threshold: number): Promise<void> {
     await store.updateModel(model.id, { activeThreshold: threshold });
     pushToast(`已将模型「${model.name}」默认阈值更新为 ${threshold.toFixed(3)}`, 'success');
   } catch (error) {
+    if (isStaleSessionError(error)) return;
     pushToast(describeApiError(error, '保存阈值失败'), 'error');
   }
 }
@@ -206,6 +212,7 @@ async function handleDeleteModel(model: UnsupervisedModelRecord): Promise<void> 
     if (!store.selectedModel) mode.value = 'wizard';
     pushToast(`已删除模型「${model.name}」`, 'info');
   } catch (error) {
+    if (isStaleSessionError(error)) return;
     pushToast(describeApiError(error, '删除模型失败'), 'error');
   }
 }
@@ -224,6 +231,7 @@ async function handleApplyToCanvas(applyMode: 'update_or_append' | 'append_new')
     pushToast(`${verb}，正在跳转画布工作台`, 'success');
     void router.push({ name: 'workspace', params: { id: projectId } });
   } catch (error) {
+    if (isStaleSessionError(error)) return;
     pushToast(describeApiError(error, '应用模型到画布失败'), 'error');
   }
 }

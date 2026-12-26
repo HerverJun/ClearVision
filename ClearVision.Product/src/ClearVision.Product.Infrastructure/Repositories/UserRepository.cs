@@ -1,6 +1,7 @@
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClearVision.Product.Infrastructure.Repositories;
@@ -12,6 +13,24 @@ public class UserRepository : RepositoryBase<User>, IUserRepository
 {
     public UserRepository(Data.VisionDbContext context) : base(context)
     {
+    }
+
+    public override async Task<User?> GetByIdAsync(Guid id)
+    {
+        return await _dbSet.FirstOrDefaultAsync(u => u.Id == id && !u.IsDeleted);
+    }
+
+    public override async Task<IEnumerable<User>> GetAllAsync()
+    {
+        return await _dbSet
+            .Where(u => !u.IsDeleted)
+            .OrderBy(u => u.Username)
+            .ToListAsync();
+    }
+
+    public override async Task<bool> ExistsAsync(Guid id)
+    {
+        return await _dbSet.AnyAsync(u => u.Id == id && !u.IsDeleted);
     }
 
     public async Task<User?> GetByUsernameAsync(string username, CancellationToken cancellationToken = default)
@@ -91,6 +110,42 @@ public class UserRepository : RepositoryBase<User>, IUserRepository
         await transaction.CommitAsync(cancellationToken);
 
         return UserAuthorityMutationResult.Succeeded(adminUser);
+    }
+
+    public async Task<UserAuthorityMutationResult> TryCreateUserAsync(
+        User user,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        try
+        {
+            await _dbSet.AddAsync(user, cancellationToken);
+            await _context.SaveChangesAsync(cancellationToken);
+            return UserAuthorityMutationResult.Succeeded(user);
+        }
+        catch (DbUpdateException ex) when (IsUniqueUsernameConstraintViolation(ex))
+        {
+            _context.Entry(user).State = EntityState.Detached;
+            return UserAuthorityMutationResult.Failed(UserAuthorityMutationStatus.UsernameAlreadyExists);
+        }
+    }
+
+    private static bool IsUniqueUsernameConstraintViolation(DbUpdateException exception)
+    {
+        for (Exception? current = exception.InnerException; current != null; current = current.InnerException)
+        {
+            if (current is SqliteException sqliteException &&
+                sqliteException.SqliteErrorCode == 19 &&
+                (sqliteException.SqliteExtendedErrorCode == 2067 ||
+                 sqliteException.Message.Contains("Users.Username", StringComparison.OrdinalIgnoreCase) ||
+                 sqliteException.Message.Contains("UNIQUE constraint failed", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public async Task<UserAuthorityMutationResult> TryUpdatePreservingActiveAdminAsync(

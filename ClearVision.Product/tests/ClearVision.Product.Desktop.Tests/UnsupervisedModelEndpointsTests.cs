@@ -94,8 +94,40 @@ public sealed class UnsupervisedModelEndpointsTests
         await using var host = await CreateHostAsync(tempRoot, role: "Operator");
         try
         {
+            var dir = host.Store.AllocateModelDirectory("unsup_op_1");
+            var artifact = Path.Combine(dir, "variation_model.cvvar");
+            await File.WriteAllTextAsync(artifact, "stub");
+            host.Store.Upsert(new UnsupervisedModelRecord
+            {
+                Id = "unsup_op_1",
+                Name = "只读可见模板",
+                Scenario = UnsupervisedScenario.VariationModel,
+                OperatorType = "VariationModel",
+                ArtifactFileName = "variation_model.cvvar",
+                ArtifactPath = artifact,
+                CompanionModelPath = Path.Combine(dir, "backbone.onnx"),
+                CompanionManifestPath = Path.Combine(dir, "backbone.manifest.json"),
+                ArtifactSha256 = UnsupervisedModelStore.ComputeFileSha256(artifact),
+                ArtifactSizeBytes = 4,
+                RecommendedThreshold = 0.35,
+                ActiveThreshold = 0.35,
+                TrainingSampleCount = 12
+            });
+
             using var listRes = await host.Client.GetAsync("/api/unsupervised/models");
             listRes.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var listDoc = JsonDocument.Parse(await listRes.Content.ReadAsStringAsync());
+            var listedModel = listDoc.RootElement.GetProperty("models")[0];
+            listedModel.GetProperty("artifactFileName").GetString().Should().Be("variation_model.cvvar");
+            listedModel.GetProperty("artifactPath").GetString().Should().BeEmpty();
+            listedModel.TryGetProperty("companionModelPath", out var listedCompanion).Should().BeTrue();
+            listedCompanion.ValueKind.Should().Be(JsonValueKind.Null);
+
+            using var detailRes = await host.Client.GetAsync("/api/unsupervised/models/unsup_op_1");
+            detailRes.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var detailDoc = JsonDocument.Parse(await detailRes.Content.ReadAsStringAsync());
+            detailDoc.RootElement.GetProperty("artifactPath").GetString().Should().BeEmpty();
+            detailDoc.RootElement.GetProperty("companionManifestPath").ValueKind.Should().Be(JsonValueKind.Null);
 
             using var delRes = await host.Client.DeleteAsync("/api/unsupervised/models/any");
             delRes.StatusCode.Should().Be(HttpStatusCode.Forbidden);

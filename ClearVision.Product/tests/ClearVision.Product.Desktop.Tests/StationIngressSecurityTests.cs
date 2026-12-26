@@ -67,6 +67,43 @@ public sealed class StationIngressSecurityTests
     }
 
     [Fact]
+    public async Task LanIsolation_ShouldBlockRemoteStationPackagesManagementPaths_AllowOnlyDownloadAndIpv4MappedLoopback()
+    {
+        await using var remoteHost = await IngressIsolationTestHost.CreateAsync(
+            IPAddress.Parse("192.168.1.25"),
+            new StationIngressOptions
+            {
+                Enabled = true,
+                ListenMode = StationIngressListenMode.Lan,
+                SharedToken = "station-secret"
+            });
+
+        using var packagesList = await remoteHost.Client.GetAsync("/api/station-packages");
+        using var packagesTest = await remoteHost.Client.PostAsync("/api/station-packages/test", content: null);
+        using var packagesDownload = await remoteHost.Client.GetAsync("/api/station-packages/pkg1/download");
+        using var hubSpoof = await remoteHost.Client.GetAsync(StationSyncContractDefaults.HubPath + "-fake");
+        using var apiHealth = await remoteHost.Client.GetAsync("/api/health");
+
+        packagesList.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        packagesTest.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        packagesDownload.StatusCode.Should().Be(HttpStatusCode.OK);
+        hubSpoof.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        apiHealth.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var mappedLoopbackHost = await IngressIsolationTestHost.CreateAsync(
+            IPAddress.Loopback.MapToIPv6(),
+            new StationIngressOptions
+            {
+                Enabled = false,
+                ListenMode = StationIngressListenMode.Loopback,
+                SharedToken = "station-secret"
+            });
+
+        using var loopbackStudio = await mappedLoopbackHost.Client.GetAsync("/api/stations");
+        loopbackStudio.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task StationHub_ShouldRejectRegistrationWithoutStationToken()
     {
         var options = CreateEnabledIngressOptions();
@@ -358,7 +395,12 @@ public sealed class StationIngressSecurityTests
             app.MapGet("/", () => Results.Ok("studio-ui"));
             app.MapGet("/api/stations", () => Results.Ok("stations"));
             app.MapGet("/health", () => Results.Ok("healthy"));
+            app.MapGet("/api/health", () => Results.Ok("healthy"));
             app.MapGet(StationSyncContractDefaults.HubPath + "/negotiate", () => Results.Ok("hub-path"));
+            app.MapGet(StationSyncContractDefaults.HubPath + "-fake", () => Results.Ok("hub-spoof"));
+            app.MapGet("/api/station-packages", () => Results.Ok("packages"));
+            app.MapPost("/api/station-packages/test", () => Results.Ok("test-package"));
+            app.MapGet("/api/station-packages/{packageId}/download", () => Results.Ok("download"));
 
             await app.StartAsync();
             return new IngressIsolationTestHost(app);
