@@ -1579,9 +1579,17 @@ public class TemplateMatchOperator : OperatorBase
     private static Mat BuildMinMaxNormalizedMap(Mat result, bool invert)
     {
         Cv2.MinMaxLoc(result, out double minVal, out double maxVal);
-        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal - minVal <= 1e-12)
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal))
         {
             return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(0.0));
+        }
+
+        if (maxVal - minVal <= 1e-12)
+        {
+            // When search image/ROI equals template size (1x1 response map), a positive unnormalized correlation
+            // response represents a valid single-position match rather than a degenerate flat multi-pixel response.
+            var constantFill = !invert && result.Rows == 1 && result.Cols == 1 && maxVal > 0.0 ? 1.0 : 0.0;
+            return new Mat(result.Size(), MatType.CV_32FC1, Scalar.All(constantFill));
         }
 
         var normalized = new Mat();

@@ -1192,4 +1192,25 @@ public class TemplateMatchOperatorTests
         result.OutputData!["IsMatch"].Should().Be(true);
         Convert.ToDouble(result.OutputData["Score"]).Should().BeInRange(0.9, 1.0 + 1e-6);
     }
+
+    [Theory]
+    [InlineData("CCorr")]
+    [InlineData("CCoeff")]
+    public async Task ExecuteAsync_WithEqualSizeTemplateAndUnnormalizedMethod_ShouldPreservePerfectMatch(string method)
+    {
+        var op = new Operator($"template_equal_size_{method}", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", method, "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.8, "double"));
+
+        using var template = CreatePatternTemplate();
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = template.ToBytes(".png"),
+            ["Template"] = template.ToBytes(".png")
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["IsMatch"].Should().Be(true);
+        Convert.ToDouble(result.OutputData["Score"]).Should().BeApproximately(1.0, 1e-6);
+    }
 }
