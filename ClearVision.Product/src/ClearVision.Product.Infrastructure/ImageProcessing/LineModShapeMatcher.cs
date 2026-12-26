@@ -172,7 +172,7 @@ public sealed class LineModShapeMatcher : IDisposable
         {
             _templates = new List<Template>();
             var currentSrc = templateImage.Clone();
-            Mat? currentMask = mask;
+            Mat? currentMask = mask != null && !mask.Empty() ? mask.Clone() : null;
 
             try
             {
@@ -243,6 +243,9 @@ public sealed class LineModShapeMatcher : IDisposable
     /// </summary>
     private Template CreateRotatedTemplate(Template baseTemplate, int angleDeg, int pyramidLevel)
     {
+        double cx = (baseTemplate.Width - 1) * 0.5;
+        double cy = (baseTemplate.Height - 1) * 0.5;
+
         if (angleDeg == 0)
         {
             // 0度时不旋转，但设置角度值
@@ -250,8 +253,8 @@ public sealed class LineModShapeMatcher : IDisposable
             {
                 Width = baseTemplate.Width,
                 Height = baseTemplate.Height,
-                TlX = baseTemplate.TlX,
-                TlY = baseTemplate.TlY,
+                TlX = (int)Math.Round(cx),
+                TlY = (int)Math.Round(cy),
                 PyramidLevel = pyramidLevel,
                 Features = new List<Feature>(baseTemplate.Features),
                 Angle = angleDeg
@@ -262,25 +265,24 @@ public sealed class LineModShapeMatcher : IDisposable
         double cosA = Math.Cos(angleRad);
         double sinA = Math.Sin(angleRad);
 
-        // 计算方向偏移 (每45度一个方向的偏移)
-        int directionOffset = (int)Math.Round(angleDeg / 45.0);
-        directionOffset = ((directionOffset % 8) + 8) % 8;
-
         var rotatedFeatures = new List<Feature>();
         int minX = int.MaxValue, maxX = int.MinValue;
         int minY = int.MaxValue, maxY = int.MinValue;
 
         foreach (var f in baseTemplate.Features)
         {
-            // 旋转特征点坐标
-            double newX = f.X * cosA - f.Y * sinA;
-            double newY = f.X * sinA + f.Y * cosA;
+            // 绕模板几何中心 (cx, cy) 旋转特征点，并按 180°/8-bin (22.5°/bin) 连续角重新量化方向，与 HysteresisQuantize 严格对齐
+            double dx = f.X - cx;
+            double dy = f.Y - cy;
+            double newX = cx + (dx * cosA - dy * sinA);
+            double newY = cy + (dx * sinA + dy * cosA);
 
             int rx = (int)Math.Round(newX);
             int ry = (int)Math.Round(newY);
-            int newLabel = (f.Label + directionOffset) % 8;
+            double rotatedTheta = ((f.Theta + angleDeg) % 360.0 + 360.0) % 360.0;
+            int newLabel = (((int)Math.Round(rotatedTheta * 16.0 / 360.0) % 8) + 8) % 8;
 
-            rotatedFeatures.Add(new Feature(rx, ry, newLabel, f.Theta + angleDeg));
+            rotatedFeatures.Add(new Feature(rx, ry, newLabel, (float)rotatedTheta));
 
             minX = Math.Min(minX, rx);
             maxX = Math.Max(maxX, rx);
@@ -292,8 +294,8 @@ public sealed class LineModShapeMatcher : IDisposable
         {
             Width = maxX - minX + 1,
             Height = maxY - minY + 1,
-            TlX = minX,
-            TlY = minY,
+            TlX = (int)Math.Round(cx),
+            TlY = (int)Math.Round(cy),
             PyramidLevel = pyramidLevel,
             Features = rotatedFeatures,
             Angle = angleDeg
@@ -433,18 +435,9 @@ public sealed class LineModShapeMatcher : IDisposable
         // Step 2: 稀疏特征选择 (距离约束)
         template.Features = SelectScatteredFeatures(candidates, NumFeatures);
 
-        // 计算模板相对于特征点重心的偏移
-        if (template.Features.Count > 0)
-        {
-            int sumX = 0, sumY = 0;
-            foreach (var f in template.Features)
-            {
-                sumX += f.X;
-                sumY += f.Y;
-            }
-            template.TlX = sumX / template.Features.Count - template.Width / 2;
-            template.TlY = sumY / template.Features.Count - template.Height / 2;
-        }
+        // TlX / TlY 记录模板几何中心在模板特征坐标系中的位置，便于匹配时精确还原场景中心
+        template.TlX = (int)Math.Round((template.Width - 1) * 0.5);
+        template.TlY = (int)Math.Round((template.Height - 1) * 0.5);
 
         return template;
     }
@@ -636,9 +629,10 @@ public sealed class LineModShapeMatcher : IDisposable
         if (_templates == null || _templates.Count == 0)
             throw new InvalidOperationException("模板未训练");
 
-        var allMatches = new List<LineModMatchResult>();
+        var finalMatches = new List<LineModMatchResult>();
+        var finestLevelMatches = new List<LineModMatchResult>();
 
-        // 从顶层开始匹配 (粗到精)
+        // 从顶层到最细层匹配；优先输出最细层 (level == 0) 结果，杜绝顶层粗匹配淘汰底层精确匹配
         for (int level = PyramidLevels - 1; level >= 0; level--)
         {
             var levelTemplates = _templates.Where(t => t.PyramidLevel == level).ToList();
@@ -651,38 +645,38 @@ public sealed class LineModShapeMatcher : IDisposable
             // 计算响应图
             using var responseMaps = ComputeResponseMaps(currentScene);
 
-            // 匹配每个模板
+            var currentLevelMatches = new List<LineModMatchResult>();
             foreach (var template in levelTemplates)
             {
                 var levelMatches = MatchTemplate(responseMaps, template, threshold, maxMatches, level);
-                allMatches.AddRange(levelMatches);
+                currentLevelMatches.AddRange(levelMatches);
             }
 
-            // 如果顶层找到匹配，在下一层细化
-            if (level > 0 && allMatches.Count > 0)
+            if (level == 0)
             {
-                // 只保留最佳匹配位置进行细化
-                var bestMatches = allMatches
+                finalMatches.AddRange(currentLevelMatches);
+            }
+            else if (currentLevelMatches.Count > 0)
+            {
+                // 仅在缺失更细层模板时作为降级保留，不与 level==0 竞争 NMS
+                finestLevelMatches = currentLevelMatches
                     .OrderByDescending(m => m.Score)
                     .Take(maxMatches)
+                    .Select(m => new LineModMatchResult(
+                        new Point(m.Position.X << level, m.Position.Y << level),
+                        m.Angle,
+                        m.Score,
+                        m.PyramidLevel,
+                        m.IsValid))
                     .ToList();
-                allMatches.Clear();
-
-                // 将匹配位置转换到下一层
-                foreach (var match in bestMatches)
-                {
-                    allMatches.Add(new LineModMatchResult(
-                        new Point(match.Position.X * 2, match.Position.Y * 2),
-                        match.Angle,
-                        match.Score,
-                        match.PyramidLevel,
-                        match.IsValid));
-                }
             }
         }
 
+        var hasLevel0Templates = _templates.Any(t => t.PyramidLevel == 0);
+        var candidatesForNms = hasLevel0Templates ? finalMatches : finestLevelMatches;
+
         // NMS 去重
-        return NonMaximumSuppression(allMatches);
+        return NonMaximumSuppression(candidatesForNms);
     }
 
     /// <summary>
@@ -735,10 +729,12 @@ public sealed class LineModShapeMatcher : IDisposable
     private Mat SpreadQuantized(Mat quantized, int T)
     {
         var spreaded = new Mat(quantized.Size(), MatType.CV_8U, Scalar.All(0));
+        int maxR = Math.Min(T, quantized.Rows);
+        int maxC = Math.Min(T, quantized.Cols);
 
-        for (int r = 0; r < T; r++)
+        for (int r = 0; r < maxR; r++)
         {
-            for (int c = 0; c < T; c++)
+            for (int c = 0; c < maxC; c++)
             {
                 // 使用 OR 操作传播方向
                 var srcRect = new Rect(c, r, quantized.Cols - c, quantized.Rows - r);
@@ -888,14 +884,14 @@ public sealed class LineModShapeMatcher : IDisposable
                         int gridIndex = gridY * T + gridX;
                         byte* dstRow = dstPtr + gridIndex * dstStep;
 
-                        // 从 (gridY, gridX) 开始，每隔 T 个像素取值
-                        int dstIdx = 0;
+                        // 从 (gridY, gridX) 开始，按固定二维步幅 linearWidth 写入，防止非 T 倍数宽度下跨行错位
                         for (int y = gridY; y < height; y += T)
                         {
                             byte* srcRow = srcPtr + y * srcStep;
+                            int rowBase = (y / T) * linearWidth;
                             for (int x = gridX; x < width; x += T)
                             {
-                                dstRow[dstIdx++] = srcRow[x];
+                                dstRow[rowBase + (x / T)] = srcRow[x];
                             }
                         }
                     }
@@ -1029,7 +1025,9 @@ public sealed class LineModShapeMatcher : IDisposable
             }
         }
 
-        // 收集超过阈值的位置
+        // 收集超过阈值的位置，并还原为模板几何中心坐标
+        int centerOffsetX = template.TlX - minX;
+        int centerOffsetY = template.TlY - minY;
         var localResults = new List<(int x, int y, float score)>();
         for (int pos = 0; pos < templatePositions; pos++)
         {
@@ -1037,8 +1035,8 @@ public sealed class LineModShapeMatcher : IDisposable
             {
                 int posY = pos / searchWidth;
                 int posX = pos % searchWidth;
-                // 转换回原始坐标 (乘以 T)
-                localResults.Add((posX * T, posY * T, similarityScores[pos] / maxScore));
+                // 转换回原始坐标 (乘以 T) 并补偿模板中心相对特征包围盒左上角的偏移
+                localResults.Add((posX * T + centerOffsetX, posY * T + centerOffsetY, similarityScores[pos] / maxScore));
             }
         }
 
@@ -1127,10 +1125,12 @@ public sealed class LineModShapeMatcher : IDisposable
             }
         });
 
-        // 转换为结果列表
+        // 转换为结果列表，并还原为模板几何中心坐标
+        int centerOffsetX = template.TlX - minX;
+        int centerOffsetY = template.TlY - minY;
         foreach (var (x, y, score) in localResults.OrderByDescending(r => r.score).Take(maxMatches))
         {
-            results.Add(new LineModMatchResult(new Point(x, y), template.Angle, score * 100, pyramidLevel, true));
+            results.Add(new LineModMatchResult(new Point(x + centerOffsetX, y + centerOffsetY), template.Angle, score * 100, pyramidLevel, true));
         }
 
         return results;

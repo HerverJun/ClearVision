@@ -15,7 +15,7 @@ internal readonly record struct GradientLineSegment(int X1, int Y1, int X2, int 
 internal readonly record struct GradientSearchRoi(int X, int Y, int Width, int Height);
 internal readonly record struct GradientPoint2D(double X, double Y);
 internal readonly record struct GradientShapeCandidate(int LocalX, int LocalY, double Angle, double Score);
-internal readonly record struct GradientBaseFeature(int PixelX, int PixelY, double RelX, double RelY, byte Direction, ushort Strength);
+internal readonly record struct GradientBaseFeature(int PixelX, int PixelY, double RelX, double RelY, double AngleRad, ushort Strength);
 
 internal readonly record struct GradientRestoredMatch(
     int SceneX, int SceneY, double Angle, double Score,
@@ -257,8 +257,8 @@ internal static class GradientShapeMatchCore
             for (var x = 1; x < width - 1; x++)
             {
                 int gx = gradX[row + x], gy = gradY[row + x], mag = FastMagnitude(gx, gy);
-                if (mag >= magnitudeThreshold)
-                    raw.Add(new GradientBaseFeature(x, y, x - centerX, y - centerY, QuantizeDirection(gx, gy), (ushort)Math.Min(mag, ushort.MaxValue)));
+                if (mag > 0 && mag >= magnitudeThreshold)
+                    raw.Add(new GradientBaseFeature(x, y, x - centerX, y - centerY, Math.Atan2(gy, gx), (ushort)Math.Min(mag, ushort.MaxValue)));
             }
         }
 
@@ -289,8 +289,9 @@ internal static class GradientShapeMatchCore
         for (var i = 0; i < pixelCount; i++)
         {
             if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
-            sceneDirs[i] = FastMagnitude(sceneGradX[i], sceneGradY[i]) >= magnitudeThreshold
-                ? QuantizeDirection(sceneGradX[i], sceneGradY[i])
+            int gx = sceneGradX[i], gy = sceneGradY[i], mag = FastMagnitude(gx, gy);
+            sceneDirs[i] = mag > 0 && mag >= magnitudeThreshold
+                ? QuantizeDirection(gx, gy)
                 : (byte)0xFF;
         }
 
@@ -455,7 +456,6 @@ internal static class GradientShapeMatchCore
         IReadOnlyList<GradientBaseFeature> baseFeatures, double angleDeg, double centerX, double centerY, int anchorX, int anchorY)
     {
         double rad = angleDeg * (Math.PI / 180.0), cosA = Math.Cos(rad), sinA = Math.Sin(rad);
-        int dirOffset = (((int)Math.Round(angleDeg / 45.0) % NumDirections) + NumDirections) % NumDirections;
         int count = baseFeatures.Count, minX = int.MaxValue, maxX = int.MinValue, minY = int.MaxValue, maxY = int.MinValue;
         var ox = new short[count]; var oy = new short[count]; var dirs = new byte[count];
 
@@ -464,7 +464,7 @@ internal static class GradientShapeMatchCore
             var f = baseFeatures[i];
             short rx = (short)((int)Math.Floor(centerX + (f.RelX * cosA) - (f.RelY * sinA) + 0.5) - anchorX);
             short ry = (short)((int)Math.Floor(centerY + (f.RelX * sinA) + (f.RelY * cosA) + 0.5) - anchorY);
-            ox[i] = rx; oy[i] = ry; dirs[i] = (byte)((f.Direction + dirOffset) % NumDirections);
+            ox[i] = rx; oy[i] = ry; dirs[i] = QuantizeDirectionAngle(f.AngleRad + rad);
             if (rx < minX) minX = rx; if (rx > maxX) maxX = rx;
             if (ry < minY) minY = ry; if (ry > maxY) maxY = ry;
         }
@@ -533,11 +533,15 @@ internal static class GradientShapeMatchCore
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static byte QuantizeDirection(int gx, int gy)
+    internal static byte QuantizeDirection(int gx, int gy) =>
+        QuantizeDirectionAngle(Math.Atan2(gy, gx));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static byte QuantizeDirectionAngle(double angle)
     {
-        var angle = Math.Atan2(gy, gx);
-        if (angle < 0) angle += 2.0 * Math.PI;
-        return (byte)((int)((angle + (DirectionStep * 0.5)) / DirectionStep) % NumDirections);
+        var normalized = angle % (2.0 * Math.PI);
+        if (normalized < 0) normalized += 2.0 * Math.PI;
+        return (byte)((int)((normalized + (DirectionStep * 0.5)) / DirectionStep) % NumDirections);
     }
 
     private static Parameter? FindParam(Operator op, string name) =>

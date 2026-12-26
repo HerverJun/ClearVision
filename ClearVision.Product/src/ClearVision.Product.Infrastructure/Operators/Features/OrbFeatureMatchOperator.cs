@@ -947,9 +947,11 @@ public class OrbFeatureMatchOperator : FeatureMatchOperatorBase
         }
 
         using var mask = new Mat();
+        using var srcPtsInput = InputArray.Create(srcPtsFloat);
+        using var dstPtsInput = InputArray.Create(dstPtsFloat);
         using var estimated = Cv2.FindHomography(
-            InputArray.Create(srcPtsFloat),
-            InputArray.Create(dstPtsFloat),
+            srcPtsInput,
+            dstPtsInput,
             HomographyMethods.Ransac,
             parameters.RansacThreshold,
             mask);

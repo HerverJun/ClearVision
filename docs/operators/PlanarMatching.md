@@ -147,7 +147,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A975B64DC861255C4E089F4EC9DF4D3220912242F5C534E5F4D33B9078726831`
+- 组合指纹 (Generation Fingerprint)：`52F93C92E3B39E11493411B33B03BDE7864C1ABC7D92914D8F2E09F93636916E`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.HomographyVerificationHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
@@ -158,7 +158,7 @@
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Center` | `Any` | 源码通过顶层输出字典索引赋值写入。 |
+| `Center` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `DetectorParameterDiagnostics` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `FeatureMatchCount` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
@@ -200,4 +200,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

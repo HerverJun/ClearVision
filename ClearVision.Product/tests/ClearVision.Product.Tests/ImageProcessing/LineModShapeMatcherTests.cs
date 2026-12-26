@@ -211,5 +211,48 @@ public class LineModShapeMatcherTests : IDisposable
         return image;
     }
 
+    [Fact]
+    public void Match_With90DegreeRotationAndNonMultipleOfSpreadTWidth_ShouldRecoverCenterAndAngleAccurately()
+    {
+        // Odd width/height (non-multiple of SpreadT=4) verifies linearized stride indexing + 22.5-deg bin rotation + center restoration
+        using var template = new Mat(81, 81, MatType.CV_8UC1, Scalar.All(30));
+        Cv2.Rectangle(template, new Rect(10, 10, 60, 18), Scalar.All(230), -1);
+        Cv2.Rectangle(template, new Rect(10, 10, 18, 60), Scalar.All(230), -1);
+        Cv2.Circle(template, new Point(54, 54), 12, Scalar.All(220), -1);
+
+        using var rotatedTemplate = new Mat();
+        Cv2.Rotate(template, rotatedTemplate, RotateFlags.Rotate90Clockwise);
+
+        using var scene = new Mat(223, 247, MatType.CV_8UC1, Scalar.All(30));
+        const int pasteX = 83;
+        const int pasteY = 71;
+        using (var roi = new Mat(scene, new Rect(pasteX, pasteY, rotatedTemplate.Cols, rotatedTemplate.Rows)))
+        {
+            rotatedTemplate.CopyTo(roi);
+        }
+
+        using var matcher = new LineModShapeMatcher
+        {
+            PyramidLevels = 2,
+            NumFeatures = 64,
+            SpreadT = 4,
+            WeakThreshold = 20,
+            StrongThreshold = 50
+        };
+
+        matcher.Train(template, angleRange: 90, angleStep: 15);
+        var matches = matcher.Match(scene, threshold: 0.70f, maxMatches: 3);
+
+        Assert.NotEmpty(matches);
+        var best = matches[0];
+        Assert.Equal(0, best.PyramidLevel);
+        Assert.True(best.Score >= 75f, $"Expected rotated 90-deg score >= 75%, got {best.Score:F1}% at angle {best.Angle}");
+        Assert.InRange(best.Angle, 75f, 90f);
+        var expectedCenterX = pasteX + (rotatedTemplate.Cols - 1) / 2;
+        var expectedCenterY = pasteY + (rotatedTemplate.Rows - 1) / 2;
+        Assert.InRange(Math.Abs(best.Position.X - expectedCenterX), 0, 10);
+        Assert.InRange(Math.Abs(best.Position.Y - expectedCenterY), 0, 10);
+    }
+
     #endregion
 }
