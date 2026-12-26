@@ -34,7 +34,7 @@ const classes = computed(() =>
     props.variant === 'ghost' &&
       'bg-transparent text-fg-muted hover:text-fg hover:bg-surface-2 border border-transparent disabled:opacity-45',
     props.variant === 'danger' &&
-      'bg-ng-soft text-ng-soft-fg hover:bg-ng/20 border border-ng/30 disabled:opacity-45',
+      'cv-btn-danger-craft bg-ng-soft text-ng-soft-fg hover:bg-ng/20 border border-ng/30 disabled:opacity-45',
     props.class
   )
 );

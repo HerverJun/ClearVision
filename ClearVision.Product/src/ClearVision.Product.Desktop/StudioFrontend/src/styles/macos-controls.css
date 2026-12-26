@@ -1,0 +1,527 @@
+/* ============================================================================
+ * ClearVision macOS Sequoia / Tahoe Native Controls & Scoped View Surfaces
+ * Split from macos-theme.css to keep stylesheets modular (< 600 lines) while
+ * strictly isolating all overrides under :root[data-ui-style="macos"].
+ * ============================================================================ */
+
+/* ---------- 1. Invisible Breathing Overlay-Style Scrollbars (Windows WebView2) ---------- */
+:root[data-ui-style="macos"] ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+:root[data-ui-style="macos"] ::-webkit-scrollbar-track,
+:root[data-ui-style="macos"] ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+:root[data-ui-style="macos"] ::-webkit-scrollbar-thumb {
+  background-color: rgba(0, 0, 0, 0.16);
+  border: 2.5px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
+}
+
+:root[data-ui-style="macos"] ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(0, 0, 0, 0.32);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] ::-webkit-scrollbar-thumb,
+:root[data-ui-style="macos"].dark ::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] ::-webkit-scrollbar-thumb:hover,
+:root[data-ui-style="macos"].dark ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.34);
+}
+
+/* ---------- 2. Native Checkbox, Radio, Toggle Switch & Range (Zero DOM Cost) ---------- */
+:root[data-ui-style="macos"] input[type="checkbox"]:not(.cv-mac-switch):not(.sr-only) {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  border-radius: 5px;
+  border: 1px solid var(--cv-border-strong);
+  background-color: var(--cv-surface);
+  box-shadow: inset 0 1px 1.5px rgba(0, 0, 0, 0.06);
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+:root[data-ui-style="macos"] input[type="checkbox"]:not(.cv-mac-switch):not(.sr-only):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--cv-action) 60%, var(--cv-border-strong));
+}
+
+:root[data-ui-style="macos"] input[type="checkbox"]:not(.cv-mac-switch):not(.sr-only):checked {
+  border-color: transparent;
+  background-color: var(--cv-action);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.4 6.2 4.9 8.7 9.6 3.5' stroke='%23ffffff' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #1a88ff 0%, #007aff 100%);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 11px 11px, 100% 100%;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.28), 0 1px 2px rgba(0, 122, 255, 0.24);
+}
+
+:root[data-ui-style="macos"] input[type="checkbox"]:not(.cv-mac-switch):not(.sr-only):focus-visible,
+:root[data-ui-style="macos"] input[type="radio"]:not(.sr-only):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cv-action) 24%, transparent);
+}
+
+:root[data-ui-style="macos"] input[type="radio"]:not(.sr-only) {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  border-radius: 999px;
+  border: 1px solid var(--cv-border-strong);
+  background-color: var(--cv-surface);
+  box-shadow: inset 0 1px 1.5px rgba(0, 0, 0, 0.06);
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+:root[data-ui-style="macos"] input[type="radio"]:not(.sr-only):checked {
+  border-color: transparent;
+  background-color: var(--cv-action);
+  background-image:
+    radial-gradient(circle, #ffffff 0%, #ffffff 36%, transparent 40%),
+    linear-gradient(180deg, #1a88ff 0%, #007aff 100%);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.28), 0 1px 2px rgba(0, 122, 255, 0.24);
+}
+
+/* Pure-CSS Apple Toggle Switch (preserves native <input type="checkbox"> contract & testid) */
+:root[data-ui-style="macos"] input[type="checkbox"].cv-mac-switch {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: inline-block;
+  width: 38px;
+  height: 22px;
+  min-width: 38px;
+  border-radius: 999px;
+  border: none;
+  background-color: rgba(120, 120, 128, 0.26);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background-color 180ms var(--cv-ease-snappy, ease);
+}
+
+:root[data-ui-style="macos"] input[type="checkbox"].cv-mac-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background-color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
+  transition: transform 180ms var(--cv-ease-snappy, ease);
+}
+
+:root[data-ui-style="macos"] input[type="checkbox"].cv-mac-switch:checked {
+  background-color: var(--cv-action);
+  box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.1);
+}
+
+:root[data-ui-style="macos"] input[type="checkbox"].cv-mac-switch:checked::after {
+  transform: translateX(16px);
+}
+
+:root[data-ui-style="macos"] input[type="checkbox"].cv-mac-switch.cv-mac-switch-sm {
+  width: 32px;
+  height: 18px;
+  min-width: 32px;
+}
+
+:root[data-ui-style="macos"] input[type="checkbox"].cv-mac-switch.cv-mac-switch-sm::after {
+  width: 14px;
+  height: 14px;
+}
+
+:root[data-ui-style="macos"] input[type="checkbox"].cv-mac-switch.cv-mac-switch-sm:checked::after {
+  transform: translateX(14px);
+}
+
+:root[data-ui-style="macos"] input[type="checkbox"].cv-mac-switch:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cv-action) 24%, transparent);
+}
+
+:root[data-ui-style="macos"] input[type="checkbox"].cv-mac-switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] input[type="checkbox"].cv-mac-switch,
+:root[data-ui-style="macos"].dark input[type="checkbox"].cv-mac-switch {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] input[type="checkbox"].cv-mac-switch:checked,
+:root[data-ui-style="macos"].dark input[type="checkbox"].cv-mac-switch:checked {
+  background-color: var(--cv-action);
+}
+
+/* Pure-CSS Apple Range Slider */
+:root[data-ui-style="macos"] input[type="range"].cv-mac-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background-color: var(--cv-surface-2);
+  cursor: pointer;
+}
+
+:root[data-ui-style="macos"] input[type="range"].cv-mac-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: none;
+  background-color: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  transition: transform 140ms ease;
+}
+
+:root[data-ui-style="macos"] input[type="range"].cv-mac-range::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+/* macOS Pop-Up Button double-chevron for native <select> */
+:root[data-ui-style="macos"] .cv-native-select {
+  border-radius: var(--cv-radius-control);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 24 24' fill='none' stroke='%23636369' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
+  background-size: 13px 13px;
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-native-select,
+:root[data-ui-style="macos"].dark .cv-native-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 24 24' fill='none' stroke='%23aeaeb2' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
+}
+
+/* ---------- 3. Apple Segmented Control (Fixes Dark Mode Sunken Active Thumb) ---------- */
+:root[data-ui-style="macos"] .cv-mac-segment-track,
+:root[data-ui-style="macos"] .cv-tabs-segmented {
+  background-color: rgba(118, 118, 128, 0.1);
+  border-color: transparent;
+  box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.045);
+}
+
+:root[data-ui-style="macos"] .cv-mac-segment-thumb,
+:root[data-ui-style="macos"] .cv-tabs-segmented-trigger[data-state="active"] {
+  background-color: #ffffff;
+  color: var(--cv-fg);
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.085),
+    0 0 0 0.5px rgba(0, 0, 0, 0.045);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-mac-segment-track,
+:root[data-ui-style="macos"].dark .cv-mac-segment-track,
+:root[data-ui-style="macos"][data-theme="dark"] .cv-tabs-segmented,
+:root[data-ui-style="macos"].dark .cv-tabs-segmented {
+  background-color: rgba(255, 255, 255, 0.075);
+  box-shadow: inset 0 0.5px 1.5px rgba(0, 0, 0, 0.36);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-mac-segment-thumb,
+:root[data-ui-style="macos"].dark .cv-mac-segment-thumb,
+:root[data-ui-style="macos"][data-theme="dark"] .cv-tabs-segmented-trigger[data-state="active"],
+:root[data-ui-style="macos"].dark .cv-tabs-segmented-trigger[data-state="active"] {
+  background-color: rgba(255, 255, 255, 0.17);
+  color: #ffffff;
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.2),
+    0 2px 6px rgba(0, 0, 0, 0.38);
+}
+
+:root[data-ui-style="macos"] .cv-tabs-segmented {
+  height: 34px;
+  border-radius: 999px;
+  padding: 2px;
+}
+
+:root[data-ui-style="macos"] .cv-tabs-segmented-trigger {
+  border-radius: 999px;
+}
+
+/* ---------- 4. Atomic Primitives: Badges, Select, Modal/Drawer, DataTable, Toast ---------- */
+:root[data-ui-style="macos"] .cv-badge-chip {
+  border-color: transparent;
+  border-radius: var(--cv-radius-chip);
+}
+
+:root[data-ui-style="macos"] .cv-select-trigger {
+  border-color: transparent;
+  background-color: var(--cv-toolbar);
+}
+
+:root[data-ui-style="macos"] .cv-select-trigger:hover:not(:disabled) {
+  background-color: var(--cv-surface-2);
+}
+
+:root[data-ui-style="macos"] .cv-select-trigger[data-state="open"],
+:root[data-ui-style="macos"] .cv-select-trigger:focus-visible {
+  border-color: var(--cv-action);
+  background-color: var(--cv-surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cv-action) 18%, transparent);
+}
+
+:root[data-ui-style="macos"] .cv-select-content {
+  border-radius: 14px;
+  border-color: var(--cv-hairline);
+}
+
+:root[data-ui-style="macos"] .cv-modal-close-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border-color: transparent;
+  background-color: var(--cv-toolbar);
+  color: var(--cv-fg-muted);
+}
+
+:root[data-ui-style="macos"] .cv-modal-close-btn:hover:not(:disabled) {
+  border-color: transparent;
+  background-color: var(--cv-surface-hover);
+  color: var(--cv-fg);
+}
+
+/* Floating macOS Sheet Drawer (detached from viewport edge with symmetric 20px radii) */
+:root[data-ui-style="macos"] .cv-drawer-right-anim.cv-modal-surface {
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  border-radius: 20px;
+  border: 0.5px solid var(--cv-border);
+}
+
+/* Unified Soft-Filled Form Controls inside all macOS Modals & Drawers */
+:root[data-ui-style="macos"] .cv-modal-surface input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+:root[data-ui-style="macos"] .cv-modal-surface textarea,
+:root[data-ui-style="macos"] .cv-modal-surface select {
+  border-color: transparent;
+  border-radius: var(--cv-radius-control);
+  background-color: var(--cv-toolbar);
+}
+
+:root[data-ui-style="macos"] .cv-modal-surface input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+:root[data-ui-style="macos"] .cv-modal-surface textarea:focus,
+:root[data-ui-style="macos"] .cv-modal-surface select:focus {
+  border-color: var(--cv-action);
+  background-color: var(--cv-surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cv-action) 18%, transparent);
+}
+
+/* Frameless Elevated Data Table */
+:root[data-ui-style="macos"] .cv-data-table {
+  border-color: transparent;
+  border-radius: 18px;
+  box-shadow: var(--cv-shadow-card);
+}
+
+:root[data-ui-style="macos"] .cv-data-table-toolbar {
+  background-color: transparent;
+  border-bottom-color: var(--cv-hairline);
+}
+
+:root[data-ui-style="macos"] .cv-data-table-head {
+  background-color: rgba(118, 118, 128, 0.045);
+  border-bottom-color: var(--cv-hairline);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-data-table-head,
+:root[data-ui-style="macos"].dark .cv-data-table-head {
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
+:root[data-ui-style="macos"] .cv-data-table tbody {
+  --tw-divide-color: var(--cv-hairline);
+}
+
+:root[data-ui-style="macos"] .cv-data-table tbody > tr + tr {
+  border-top-color: var(--cv-hairline);
+}
+
+:root[data-ui-style="macos"] .cv-toast-item {
+  border-radius: 16px;
+  border-color: transparent;
+  box-shadow: var(--cv-shadow-float);
+}
+
+/* ---------- 5. Settings 9-Tabs Unified Elevated Cards & Soft Inputs ---------- */
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] > div {
+  gap: 1.25rem;
+}
+
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] section,
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] > div > header,
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] > div > footer,
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] aside {
+  border-color: transparent;
+  border-radius: 18px;
+  box-shadow: var(--cv-shadow-card);
+}
+
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] textarea,
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] select,
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] button[role="combobox"] {
+  border-color: transparent;
+  border-radius: var(--cv-radius-control);
+  background-color: var(--cv-toolbar);
+}
+
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] textarea:focus,
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] select:focus,
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] button[role="combobox"][data-state="open"],
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] button[role="combobox"]:focus-visible {
+  border-color: var(--cv-action);
+  background-color: var(--cv-surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cv-action) 18%, transparent);
+}
+
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] input.border-ng,
+:root[data-ui-style="macos"] [data-testid="settings-content-guide"] select.border-ng {
+  border-color: var(--cv-ng);
+}
+
+/* ---------- 6. Workspace Inspector, Sub-rails & Production Views ---------- */
+:root[data-ui-style="macos"] .cv-mac-settings-rail {
+  background-color: rgba(255, 255, 255, 0.58);
+  border-color: rgba(0, 0, 0, 0.055);
+  box-shadow: none;
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-mac-settings-rail,
+:root[data-ui-style="macos"].dark .cv-mac-settings-rail {
+  background-color: rgba(255, 255, 255, 0.028);
+  border-color: rgba(255, 255, 255, 0.065);
+  box-shadow: none;
+}
+
+:root[data-ui-style="macos"] .cv-operator-rail {
+  background-color: rgba(255, 255, 255, 0.62);
+  border-color: rgba(0, 0, 0, 0.055);
+  box-shadow: none;
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-operator-rail,
+:root[data-ui-style="macos"].dark .cv-operator-rail {
+  background-color: rgba(255, 255, 255, 0.032);
+  border-color: rgba(255, 255, 255, 0.065);
+  box-shadow: none;
+}
+
+/* Workspace inspector & flyout soft-filled controls (exclude embedded number-field spinbuttons) */
+:root[data-ui-style="macos"] [data-testid="property-inspector-panel"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([role="spinbutton"]),
+:root[data-ui-style="macos"] [data-testid="property-inspector-panel"] select,
+:root[data-ui-style="macos"] [data-testid="property-inspector-panel"] textarea,
+:root[data-ui-style="macos"] [data-testid="operator-flyout"] input[type="search"],
+:root[data-ui-style="macos"] [data-testid="operator-flyout"] input[type="text"] {
+  border-color: transparent;
+  border-radius: var(--cv-radius-control);
+  background-color: var(--cv-toolbar);
+}
+
+:root[data-ui-style="macos"] [data-testid="property-inspector-panel"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([role="spinbutton"]):focus,
+:root[data-ui-style="macos"] [data-testid="property-inspector-panel"] select:focus,
+:root[data-ui-style="macos"] [data-testid="property-inspector-panel"] textarea:focus,
+:root[data-ui-style="macos"] [data-testid="operator-flyout"] input[type="search"]:focus,
+:root[data-ui-style="macos"] [data-testid="operator-flyout"] input[type="text"]:focus {
+  border-color: var(--cv-action);
+  background-color: var(--cv-surface);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--cv-action) 18%, transparent);
+}
+
+/* Stations, Results, Inspection & Unsupervised 18px Frameless Elevated Islands */
+:root[data-ui-style="macos"] [data-testid="stations-view"] section,
+:root[data-ui-style="macos"] [data-testid="station-fleet-grid"] > button,
+:root[data-ui-style="macos"] [data-testid="results-view"] section:not([data-testid="results-filter-bar"]),
+:root[data-ui-style="macos"] [data-testid="results-table"],
+:root[data-ui-style="macos"] [data-testid="unsupervised-evaluate-panel"] > header,
+:root[data-ui-style="macos"] [data-testid="unsupervised-evaluate-panel"] > section,
+:root[data-ui-style="macos"] [data-testid="unsupervised-train-wizard"] > section.bg-surface {
+  border-color: transparent;
+  border-radius: 18px;
+  box-shadow: var(--cv-shadow-card);
+}
+
+:root[data-ui-style="macos"] [data-testid="station-fleet-grid"] > button:hover {
+  transform: translateY(-1.5px);
+  box-shadow:
+    0 12px 28px -8px rgba(0, 0, 0, 0.12),
+    0 0 0 0.5px rgba(0, 122, 255, 0.24);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] [data-testid="station-fleet-grid"] > button:hover,
+:root[data-ui-style="macos"].dark [data-testid="station-fleet-grid"] > button:hover {
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.14),
+    0 16px 34px -10px rgba(0, 0, 0, 0.62),
+    0 0 0 0.5px rgba(10, 132, 255, 0.34);
+}
+
+:root[data-ui-style="macos"] [data-testid="unsupervised-models-view"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+:root[data-ui-style="macos"] [data-testid="unsupervised-models-view"] textarea,
+:root[data-ui-style="macos"] [data-testid="unsupervised-models-view"] select {
+  border-color: transparent;
+  border-radius: var(--cv-radius-control);
+  background-color: var(--cv-toolbar);
+}
+
+:root[data-ui-style="macos"] [data-testid="unsupervised-models-view"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+:root[data-ui-style="macos"] [data-testid="unsupervised-models-view"] textarea:focus,
+:root[data-ui-style="macos"] [data-testid="unsupervised-models-view"] select:focus {
+  border-color: var(--cv-action);
+  background-color: var(--cv-surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cv-action) 18%, transparent);
+}
+
+:root[data-ui-style="macos"] [data-testid="inspection-canvas-panel"] {
+  border-radius: 18px;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 12px 32px -12px rgba(0, 0, 0, 0.28),
+    0 0 0 0.5px rgba(0, 0, 0, 0.14);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] [data-testid="inspection-canvas-panel"],
+:root[data-ui-style="macos"].dark [data-testid="inspection-canvas-panel"] {
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.08),
+    0 14px 36px -12px rgba(0, 0, 0, 0.56);
+}
+
+:root[data-ui-style="macos"] [data-testid="analysis-cards-list"] {
+  border-radius: 18px;
+  border-color: transparent;
+  box-shadow: var(--cv-shadow-card);
+}
+
+:root[data-ui-style="macos"] [data-testid="results-filter-bar"] [data-testid="btn-results-filters"],
+:root[data-ui-style="macos"] [data-testid="results-filter-bar"] [data-testid="btn-results-query"],
+:root[data-ui-style="macos"] [data-testid="results-filter-bar"] [data-testid="btn-export-menu"] {
+  border-radius: 999px;
+}
+
+:root[data-ui-style="macos"] [data-testid="results-trend-charts"] .divide-border\/70,
+:root[data-ui-style="macos"] [data-testid="results-trend-charts"] .border-border\/70,
+:root[data-ui-style="macos"] [data-testid="stations-view"] .divide-border\/70,
+:root[data-ui-style="macos"] [data-testid="results-view"] .divide-border\/70 {
+  border-color: var(--cv-hairline);
+}

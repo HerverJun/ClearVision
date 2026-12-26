@@ -154,33 +154,33 @@ function handleSubmit(): void {
 </script>
 
 <template>
-  <section class="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4 cv-shadow-card" data-testid="ai-provider-catalog-picker">
-    <div class="flex items-center justify-between gap-2 border-b border-border pb-3">
+  <section class="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5 cv-shadow-card" data-testid="ai-provider-catalog-picker">
+    <div class="flex items-center justify-between gap-2 border-b border-[var(--cv-hairline)] pb-3.5">
       <div>
-        <h3 class="text-sm font-semibold text-fg">添加模型服务商</h3>
+        <h3 class="text-[14px] font-semibold text-fg">添加模型服务商</h3>
         <p class="mt-0.5 text-xs text-fg-muted">选择常用服务商粘贴 API Key 即可使用，或添加自定义兼容接口。</p>
       </div>
       <UiButton v-if="canCancel !== false" variant="ghost" size="xs" @click="emit('cancel')">取消</UiButton>
     </div>
 
-    <div class="space-y-3">
-      <div v-if="cloudPresets.length > 0" class="space-y-1.5">
+    <div class="space-y-4">
+      <div v-if="cloudPresets.length > 0" class="space-y-2">
         <div class="flex items-center gap-1.5 text-xs font-medium text-fg-muted">
           <Cloud class="size-3.5 text-action" /><span>常用云端服务商</span>
         </div>
-        <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+        <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
           <button
             v-for="preset in cloudPresets"
             :key="preset.id"
             type="button"
-            class="flex flex-col items-start gap-1 rounded-md border px-3 py-2 text-left transition-colors cursor-pointer"
+            class="cv-mac-tactile flex flex-col items-start gap-1 rounded-xl border border-transparent px-3.5 py-2.5 text-left transition-all cursor-pointer"
             :class="selection?.kind === 'preset' && selection.preset.id === preset.id
-              ? 'border-action bg-action-soft/60 text-fg'
-              : 'border-border bg-surface hover:border-border-strong hover:bg-toolbar/50 text-fg'"
+              ? 'ring-2 ring-action/75 bg-action-soft/35 text-fg'
+              : 'bg-toolbar/55 hover:bg-surface-2 text-fg'"
             :data-testid="`ai-preset-card-${preset.id}`"
             @click="pickPreset(preset)"
           >
-            <span class="text-[13px] font-medium leading-tight">{{ preset.name }}</span>
+            <span class="text-[13px] font-semibold leading-tight">{{ preset.name }}</span>
             <span class="text-[11px] text-fg-subtle">
               {{ preset.supportsAgentV2 ? '支持 AI 助手' : '暂不支持 AI 助手' }}
             </span>
@@ -188,36 +188,36 @@ function handleSubmit(): void {
         </div>
       </div>
 
-      <div class="space-y-1.5">
+      <div class="space-y-2">
         <div class="flex items-center gap-1.5 text-xs font-medium text-fg-muted">
           <Cpu class="size-3.5 text-action" /><span>本地与自定义服务</span>
         </div>
-        <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+        <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
           <button
             v-for="preset in localPresets"
             :key="preset.id"
             type="button"
-            class="flex flex-col items-start gap-1 rounded-md border px-3 py-2 text-left transition-colors cursor-pointer"
+            class="cv-mac-tactile flex flex-col items-start gap-1 rounded-xl border border-transparent px-3.5 py-2.5 text-left transition-all cursor-pointer"
             :class="selection?.kind === 'preset' && selection.preset.id === preset.id
-              ? 'border-action bg-action-soft/60 text-fg'
-              : 'border-border bg-surface hover:border-border-strong hover:bg-toolbar/50 text-fg'"
+              ? 'ring-2 ring-action/75 bg-action-soft/35 text-fg'
+              : 'bg-toolbar/55 hover:bg-surface-2 text-fg'"
             :data-testid="`ai-preset-card-${preset.id}`"
             @click="pickPreset(preset)"
           >
-            <span class="text-[13px] font-medium leading-tight">{{ preset.name }}</span>
+            <span class="text-[13px] font-semibold leading-tight">{{ preset.name }}</span>
             <span class="text-[11px] text-fg-subtle">免密钥 · 本地运行</span>
           </button>
 
           <button
             type="button"
-            class="flex flex-col items-start gap-1 rounded-md border border-dashed px-3 py-2 text-left transition-colors cursor-pointer"
+            class="cv-mac-tactile flex flex-col items-start gap-1 rounded-xl border border-transparent px-3.5 py-2.5 text-left transition-all cursor-pointer"
             :class="selection?.kind === 'custom'
-              ? 'border-action bg-action-soft/60 text-fg'
-              : 'border-border bg-toolbar/30 hover:border-border-strong hover:bg-toolbar/60 text-fg'"
+              ? 'ring-2 ring-action/75 bg-action-soft/35 text-fg'
+              : 'bg-toolbar/55 hover:bg-surface-2 text-fg'"
             data-testid="ai-preset-card-custom"
             @click="pickCustom"
           >
-            <span class="inline-flex items-center gap-1 text-[13px] font-medium leading-tight">
+            <span class="inline-flex items-center gap-1 text-[13px] font-semibold leading-tight">
               <Server class="size-3.5 text-action" />自定义 API
             </span>
             <span class="text-[11px] text-fg-subtle">中转站 / 私有网关</span>
@@ -229,11 +229,11 @@ function handleSubmit(): void {
     <!-- 选中后的极简表单 -->
     <form
       v-if="selection"
-      class="flex flex-col gap-3 rounded-md border border-border bg-toolbar/40 p-3.5"
+      class="flex flex-col gap-3.5 rounded-xl bg-toolbar/45 p-4"
       data-testid="ai-provider-create-form"
       @submit.prevent="handleSubmit"
     >
-      <div v-if="validationError" class="flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg" role="alert" data-testid="ai-create-validation-error">
+      <div v-if="validationError" class="flex items-start gap-2 rounded-xl border border-transparent bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg" role="alert" data-testid="ai-create-validation-error">
         <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-ng" /><span>{{ validationError }}</span>
       </div>
 
@@ -263,11 +263,11 @@ function handleSubmit(): void {
       </div>
 
       <!-- 单个 write-only API Key 输入 -->
-      <div v-if="requiresApiKey" class="grid gap-1">
+      <div v-if="requiresApiKey" class="grid gap-1.5">
         <label for="ai-create-apikey" class="flex items-center gap-1.5 text-xs font-medium text-fg-muted">
           <KeyRound class="size-3.5 text-action" /><span>API Key</span>
         </label>
-        <div class="flex items-center gap-2">
+        <div class="relative">
           <input
             id="ai-create-apikey"
             v-model="apiKey"
@@ -276,27 +276,33 @@ function handleSubmit(): void {
             autocomplete="off"
             :disabled="!canCreate || saving"
             data-testid="ai-create-apikey"
-            :class="[INPUT_CLS, 'font-mono']"
+            :class="[INPUT_CLS, 'pr-10 font-mono']"
           />
-          <UiButton variant="secondary" size="sm" :aria-label="showKey ? '隐藏密钥' : '显示密钥'" @click="showKey = !showKey">
+          <button
+            type="button"
+            tabindex="-1"
+            :aria-label="showKey ? '隐藏密钥' : '显示密钥'"
+            class="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg cursor-pointer"
+            @click="showKey = !showKey"
+          >
             <EyeOff v-if="showKey" class="size-3.5" /><Eye v-else class="size-3.5" />
-          </UiButton>
+          </button>
         </div>
       </div>
       <p v-else class="text-xs text-fg-muted">当前服务类型无需 API Key，点击下方按钮即可完成添加。</p>
 
       <!-- 目录推荐模型一键附带 -->
-      <div v-if="selection.kind === 'preset' && selection.preset.suggestedModels.length > 0" class="space-y-1.5">
+      <div v-if="selection.kind === 'preset' && selection.preset.suggestedModels.length > 0" class="space-y-2">
         <span class="text-xs font-medium text-fg-muted">同时添加常用模型（可选）</span>
         <div class="flex flex-wrap gap-1.5">
           <button
             v-for="modelId in selection.preset.suggestedModels"
             :key="modelId"
             type="button"
-            class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-mono transition-colors cursor-pointer"
+            class="inline-flex items-center gap-1 rounded-full border border-transparent px-2.5 py-1 text-xs font-mono transition-colors cursor-pointer"
             :class="selectedModels.includes(modelId)
-              ? 'border-action bg-action-soft text-action-soft-fg'
-              : 'border-border bg-surface text-fg-muted hover:text-fg'"
+              ? 'bg-action-soft text-action-soft-fg font-medium'
+              : 'bg-surface text-fg-muted hover:text-fg'"
             :data-testid="`ai-suggested-model-${modelId}`"
             @click="toggleSuggestedModel(modelId)"
           >

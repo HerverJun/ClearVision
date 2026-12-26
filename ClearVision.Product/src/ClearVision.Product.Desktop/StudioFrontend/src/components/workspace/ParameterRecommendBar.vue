@@ -124,25 +124,25 @@ function handleRevert(): void {
 <template>
   <div
     v-if="isSupported && node"
-    class="rounded-md border border-border bg-toolbar/70 p-2 space-y-2"
+    class="rounded-xl border border-action/15 bg-action-soft/45 p-2.5 space-y-2"
     data-testid="parameter-recommend-bar"
   >
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-1.5 min-w-0">
         <Sparkles class="size-3.5 shrink-0 text-action" />
-        <span class="text-xs font-medium text-fg truncate">参数智能推荐</span>
+        <span class="text-xs font-semibold text-fg truncate">智能参数调优</span>
       </div>
       <UiButton
         variant="secondary"
         size="xs"
+        class="h-7 rounded-full px-2.5"
         :disabled="readOnly || loading"
         :title="readOnly ? '只读模式不可修改参数' : '基于当前输入图像智能推荐参数'"
         data-testid="btn-recommend-parameters"
         @click="handleRecommend"
       >
         <Loader2 v-if="loading" class="size-3 animate-spin" />
-        <Sparkles v-else class="size-3 text-action" />
-        <span>{{ loading ? '推荐中...' : '智能推荐' }}</span>
+        <span>{{ loading ? '推荐中...' : '一键推荐' }}</span>
       </UiButton>
     </div>
 
@@ -157,7 +157,7 @@ function handleRevert(): void {
 
     <div
       v-if="pending"
-      class="flex flex-wrap items-center justify-between gap-2 rounded border border-ok/30 bg-ok-soft px-2 py-1.5"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ok/30 bg-ok-soft px-2.5 py-1.5"
       data-testid="recommendation-undo-bar"
     >
       <div class="min-w-0 text-xs text-ok-soft-fg">
@@ -197,7 +197,7 @@ function handleRevert(): void {
 
     <div
       v-if="errorMessage"
-      class="flex items-start gap-1.5 rounded border border-ng/30 bg-ng-soft px-2 py-1.5 text-xs text-ng-soft-fg"
+      class="flex items-start gap-1.5 rounded-lg border border-ng/30 bg-ng-soft px-2.5 py-1.5 text-xs text-ng-soft-fg"
       data-testid="recommend-error-message"
     >
       <AlertCircle class="mt-0.5 size-3 shrink-0 text-ng" />

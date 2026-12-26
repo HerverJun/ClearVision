@@ -104,25 +104,25 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
     data-testid="property-inspector-panel"
   >
     <!-- Panel Header -->
-    <div class="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-toolbar/55 px-3.5">
+    <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--cv-hairline)] bg-transparent px-3.5">
       <div class="flex items-center gap-2 min-w-0">
         <SlidersHorizontal class="size-3.5 shrink-0 text-action" />
         <span class="text-[13px] font-semibold text-fg">属性检查器</span>
         <span
           v-if="readOnly"
-          class="rounded border border-info/30 bg-info-soft px-1.5 py-0.5 text-[11px] font-medium text-info-soft-fg"
+          class="rounded-full border-0 bg-info-soft px-2 py-0.5 text-[11px] font-medium text-info-soft-fg"
           data-testid="property-readonly-badge"
         >
           只读
         </span>
       </div>
-      <span v-if="node" class="truncate font-mono text-[11.5px] text-fg-subtle max-w-28" :title="node.id">
+      <span v-if="node" class="truncate font-mono text-[10.5px] text-fg-subtle/60 max-w-28" :title="node.id">
         #{{ node.id.slice(0, 8) }}
       </span>
     </div>
 
     <!-- Empty State -->
-    <div v-if="!node" class="flex flex-1 flex-col items-center justify-start pt-14 px-5 text-center">
+    <div v-if="!node" class="flex flex-1 flex-col items-center justify-center pb-12 px-5 text-center">
       <svg viewBox="0 0 56 56" class="size-14 text-fg-subtle/75" fill="none" aria-hidden="true">
         <circle cx="28" cy="28" r="21" stroke="currentColor" stroke-width="1" stroke-dasharray="3 3" opacity="0.55" />
         <circle cx="28" cy="28" r="12" stroke="currentColor" stroke-width="1.15" opacity="0.8" />
@@ -133,7 +133,7 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
       <div class="mt-3 text-[14px] font-semibold text-fg">未选择算子</div>
       <p class="mt-1.5 max-w-[230px] text-[12.5px] leading-relaxed text-fg-subtle">
         点击画布中的算子节点编辑参数，或按
-        <kbd class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-[11px] text-fg-muted">Ctrl+K</kbd>
+        <kbd class="mx-0.5 inline-flex items-center rounded-md border border-border/80 bg-surface px-1.5 py-0.5 font-mono text-[11px] font-medium text-fg-muted shadow-[0_1px_0_rgba(0,0,0,0.08)] dark:shadow-[0_1px_0_rgba(0,0,0,0.45)]">Ctrl+K</kbd>
         快速添加
       </p>
     </div>
@@ -141,7 +141,7 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
     <!-- Property Form -->
     <div v-else class="flex-1 min-h-0 overflow-y-auto px-4 py-3.5">
       <!-- Unified Operator Identity Header (borderless hairline section, zero box-in-box) -->
-      <div class="mb-4 flex items-center gap-3 border-b border-border/75 pb-3.5">
+      <div class="mb-4 flex items-center gap-3 border-b border-[var(--cv-hairline)] pb-3.5">
         <OperatorIcon
           :type="node.type"
           :category="metadata?.category"
@@ -176,13 +176,13 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
             type="text"
             placeholder="筛选参数名或说明..."
             data-testid="param-filter-input"
-            class="h-8.5 w-full rounded-md border border-border bg-toolbar pl-8 pr-7 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+            class="h-8 w-full rounded-[10px] border border-transparent bg-toolbar pl-8 pr-7 text-xs text-fg placeholder:text-fg-subtle hover:bg-surface-2/80 focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors"
           />
           <button
             v-if="paramFilter"
             type="button"
             aria-label="清空参数筛选"
-            class="absolute top-1/2 right-1.5 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded text-fg-subtle hover:bg-surface-2 hover:text-fg cursor-pointer"
+            class="absolute top-1/2 right-1.5 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-full text-fg-subtle hover:bg-surface-2 hover:text-fg cursor-pointer"
             @click="paramFilter = ''"
           >
             <X class="size-3.5" />
@@ -217,7 +217,7 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
           />
         </template>
 
-        <div v-else class="divide-y divide-border/70 border-t border-border/70">
+        <div v-else class="divide-y divide-[var(--cv-hairline)] border-t border-[var(--cv-hairline)]">
           <CollapsibleRoot
             v-for="group in paramGroups"
             :key="group.name"

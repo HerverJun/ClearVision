@@ -79,7 +79,7 @@ function buildPayloadSegments(rec: AgentV2CommunicationSimulationRecord): Payloa
 <template>
   <div
     v-if="records.length > 0"
-    class="min-w-0 space-y-1.5 rounded-md border border-border/80 bg-toolbar/40 p-2"
+    class="min-w-0 space-y-1.5 rounded-xl border border-[var(--cv-hairline)] bg-toolbar/45 p-2.5"
     data-testid="agent-comm-sim-card"
   >
     <div v-if="showHeader" class="flex items-center justify-between gap-2 text-[11px] text-fg-muted">
@@ -94,13 +94,13 @@ function buildPayloadSegments(rec: AgentV2CommunicationSimulationRecord): Payloa
       <div
         v-for="(rec, idx) in records"
         :key="`${rec.nodeAlias}-${rec.profileId}-${rec.target}-${idx}`"
-        class="min-w-0 space-y-1 rounded border border-border/70 bg-surface/90 px-2 py-1.5 text-xs"
+        class="min-w-0 space-y-1 rounded-lg border border-[var(--cv-hairline)] bg-surface/90 px-2.5 py-1.5 text-xs"
         :data-mode="rec.mode"
         data-testid="comm-sim-item"
       >
         <div class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
           <span
-            class="inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none"
+            class="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-medium leading-none"
             :class="resolveModeMeta(rec.mode).badgeClass"
             data-testid="comm-sim-mode-badge"
           >

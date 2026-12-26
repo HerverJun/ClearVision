@@ -80,6 +80,15 @@
       html[data-ui-style="macos"][data-theme="dark"] .cv-boot-bar::after {
         background: #0a84ff;
       }
+      .cv-boot-dot {
+        fill: #c85349;
+      }
+      html[data-ui-style="macos"] .cv-boot-dot {
+        fill: #007aff;
+      }
+      html[data-ui-style="macos"][data-theme="dark"] .cv-boot-dot {
+        fill: #0a84ff;
+      }
       @keyframes cv-boot-slide {
         0% { transform: translateX(-110%); }
         100% { transform: translateX(270%); }
@@ -113,7 +122,7 @@
         <svg viewBox="0 0 100 100" width="32" height="32" fill="none" xmlns="http://www.w3.org/2000/svg">
           <polygon points="50,24 72.5,37 72.5,63 50,76 27.5,63 27.5,37" stroke="#5e9bc2" stroke-width="4" stroke-linejoin="round" />
           <polygon points="50,35 63,42.5 63,57.5 50,65 37,57.5 37,42.5" stroke="#5e9bc2" stroke-width="2.2" stroke-linejoin="round" opacity="0.65" />
-          <circle cx="50" cy="50" r="7" fill="#c85349" />
+          <circle cx="50" cy="50" r="7" class="cv-boot-dot" />
           <circle cx="50" cy="50" r="2.6" fill="currentColor" opacity="0.2" />
         </svg>
       </div>

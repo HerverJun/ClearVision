@@ -167,12 +167,12 @@ function handleRowClick(event: MouseEvent, row: T): void {
 
 <template>
   <div
-    class="rounded-lg border border-border bg-surface cv-shadow-card overflow-hidden"
+    class="cv-data-table rounded-lg border border-border bg-surface cv-shadow-card overflow-hidden"
     :data-testid="testId"
   >
     <div
       v-if="$slots['toolbar-left'] || $slots['toolbar-right'] || (showColumnToggle && hideableColumns.length > 0)"
-      class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-toolbar/60 px-4 py-2.5"
+      class="cv-data-table-toolbar flex flex-wrap items-center justify-between gap-2 border-b border-border bg-toolbar/60 px-4 py-2.5"
     >
       <div class="min-w-0">
         <slot name="toolbar-left" />
@@ -185,7 +185,7 @@ function handleRowClick(event: MouseEvent, row: T): void {
           <PopoverTrigger
             type="button"
             data-testid="btn-table-columns"
-            class="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-fg-muted transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-fg cursor-pointer"
+            class="inline-flex h-8 items-center gap-1.5 rounded-[var(--cv-radius-control)] border border-border bg-surface px-2.5 text-xs font-medium text-fg-muted transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-fg cursor-pointer"
           >
             <Columns3 class="size-3.5" />
             <span>显示列</span>
@@ -195,7 +195,7 @@ function handleRowClick(event: MouseEvent, row: T): void {
               align="end"
               :side-offset="4"
               data-testid="table-columns-popover"
-              class="cv-popover-anim cv-glass-popover z-[var(--cv-z-modal-popover)] w-44 rounded-xl border border-border-strong/75 p-1.5 focus:outline-none"
+              class="cv-popover-anim cv-glass-popover z-[var(--cv-z-modal-popover)] w-44 rounded-[14px] border border-border-strong/75 p-1.5 focus:outline-none"
             >
               <div class="px-2 py-1 text-[11px] font-semibold text-fg-subtle">
                 切换可见列
@@ -203,7 +203,7 @@ function handleRowClick(event: MouseEvent, row: T): void {
               <label
                 v-for="col in hideableColumns"
                 :key="col.id"
-                class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs text-fg transition-colors hover:bg-surface-2"
+                class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-fg transition-colors hover:bg-surface-2"
               >
                 <input
                   type="checkbox"
@@ -223,8 +223,8 @@ function handleRowClick(event: MouseEvent, row: T): void {
     <div class="overflow-x-auto">
       <table class="w-full border-collapse text-left text-[13px]" :class="tableClass">
         <thead
-          class="border-b border-border bg-toolbar/50 text-xs font-semibold text-fg-muted"
-          :class="stickyHeader && 'sticky top-0 z-10 backdrop-blur-[2px]'"
+          class="cv-data-table-head border-b border-border bg-toolbar/50 text-[11.5px] font-semibold text-fg-subtle"
+          :class="stickyHeader && 'sticky top-0 z-10'"
         >
           <tr v-for="headerGroup in table.getHeaderGroups()" :key="headerGroup.id">
             <th
@@ -291,7 +291,7 @@ function handleRowClick(event: MouseEvent, row: T): void {
             <td
               v-for="cell in row.getVisibleCells()"
               :key="cell.id"
-              class="px-3.5 py-2.5 align-middle"
+              class="px-3.5 py-3 align-middle"
               :class="[
                 alignClass(columnMap.get(cell.column.id)?.align),
                 columnMap.get(cell.column.id)?.cellClass,

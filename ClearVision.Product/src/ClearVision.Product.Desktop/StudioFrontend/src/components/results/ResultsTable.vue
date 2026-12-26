@@ -98,15 +98,15 @@ const visiblePages = computed(() => {
 function outcomeBadgeClass(tone: ResultListRow['outcomeTone']): string {
   switch (tone) {
     case 'ok':
-      return 'border-ok/35 bg-ok-soft text-ok-soft-fg';
+      return 'border-transparent bg-ok-soft text-ok-soft-fg';
     case 'ng':
     case 'error':
-      return 'border-ng/35 bg-ng-soft text-ng-soft-fg';
+      return 'border-transparent bg-ng-soft text-ng-soft-fg';
     case 'warning':
     case 'invalid':
-      return 'border-warn/35 bg-warn-soft text-warn-soft-fg';
+      return 'border-transparent bg-warn-soft text-warn-soft-fg';
     default:
-      return 'border-border bg-toolbar text-fg-muted';
+      return 'border-transparent bg-toolbar text-fg-muted';
   }
 }
 
@@ -170,7 +170,7 @@ function shortHash(value?: string | null): string {
       <div class="flex items-center gap-2">
         <span
           class="size-1.5 shrink-0 rounded-full"
-          :class="row.source === 'project' ? 'bg-info' : 'bg-brand'"
+          :class="row.source === 'project' ? 'bg-action' : 'bg-brand'"
           :title="row.source === 'project' ? '工程来源' : '工站来源'"
           aria-hidden="true"
         />
@@ -185,7 +185,7 @@ function shortHash(value?: string | null): string {
 
     <template #cell-outcome="{ row }">
       <span
-        class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold"
+        class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold"
         :class="outcomeBadgeClass(row.outcomeTone)"
       >
         {{ row.outcomeLabel }}
@@ -206,14 +206,14 @@ function shortHash(value?: string | null): string {
     <template #cell-details="{ row }">
       <div v-if="row.source === 'project'" class="flex items-center gap-1.5">
         <span
-          class="rounded px-1.5 py-0.5 text-xs tabular-nums"
+          class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs tabular-nums"
           :class="row.defectCount > 0 ? 'bg-ng-soft text-ng-soft-fg font-semibold' : 'bg-toolbar text-fg-subtle'"
         >
           {{ row.defectCount }} 缺陷
         </span>
         <span
           v-if="row.hasImage"
-          class="inline-flex items-center gap-0.5 text-xs text-info-soft-fg"
+          class="inline-flex items-center gap-0.5 rounded-full bg-action-soft px-2 py-0.5 text-xs font-medium text-action-soft-fg"
           title="含受鉴权检测图像"
         >
           <ImageIcon class="size-3" />
@@ -237,6 +237,7 @@ function shortHash(value?: string | null): string {
         <UiButton
           variant="secondary"
           size="xs"
+          class="rounded-full px-2.5"
           :data-testid="`btn-row-detail-${row.id}`"
           @click="emit('selectDetail', row)"
         >
@@ -247,6 +248,7 @@ function shortHash(value?: string | null): string {
           v-if="row.source === 'project'"
           variant="ghost"
           size="xs"
+          class="rounded-full px-2.5"
           :data-testid="`btn-row-compare-${row.id}`"
           @click="emit('selectCompare', row)"
         >
@@ -259,7 +261,7 @@ function shortHash(value?: string | null): string {
     <template #footer>
       <!-- 服务端分页栏 -->
       <div
-        class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-toolbar/40 px-4 py-2.5 text-[13px]"
+        class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--cv-hairline)] bg-transparent px-4 py-2.5 text-[13px]"
         data-testid="results-pagination"
       >
         <span class="text-xs text-fg-subtle tabular-nums">
@@ -270,6 +272,7 @@ function shortHash(value?: string | null): string {
           <UiButton
             variant="secondary"
             size="xs"
+            class="rounded-full px-3"
             :disabled="loading || pageIndex <= 0"
             data-testid="btn-page-prev"
             @click="emit('changePage', pageIndex - 1)"
@@ -283,11 +286,11 @@ function shortHash(value?: string | null): string {
             :key="p"
             type="button"
             :disabled="loading"
-            class="h-7.5 min-w-8 rounded-md border px-2 text-xs tabular-nums transition-colors cursor-pointer"
+            class="h-7.5 min-w-8 rounded-full border border-transparent px-2 text-xs tabular-nums transition-colors cursor-pointer"
             :class="
               p === pageIndex
-                ? 'border-action/65 bg-action-soft font-semibold text-action-soft-fg'
-                : 'border-border bg-surface text-fg-muted hover:bg-surface-2 hover:text-fg'
+                ? 'bg-action-soft font-semibold text-action-soft-fg'
+                : 'bg-toolbar/70 text-fg-muted hover:bg-surface-2 hover:text-fg'
             "
             @click="emit('changePage', p)"
           >
@@ -297,6 +300,7 @@ function shortHash(value?: string | null): string {
           <UiButton
             variant="secondary"
             size="xs"
+            class="rounded-full px-3"
             :disabled="loading || pageIndex + 1 >= totalPages"
             data-testid="btn-page-next"
             @click="emit('changePage', pageIndex + 1)"

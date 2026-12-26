@@ -198,9 +198,9 @@ function handleSaveModelOptions(model: AiModelItem): void {
 </script>
 
 <template>
-  <div class="space-y-3">
+  <div class="space-y-3.5 border-t border-[var(--cv-hairline)] pt-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h4 class="text-xs font-semibold uppercase tracking-wide text-fg-muted">模型列表（{{ models.length }}）</h4>
+      <h4 class="text-[13px] font-semibold text-fg">模型列表（{{ models.length }}）</h4>
       <UiButton
         v-if="provider.supportsModelDiscovery"
         variant="secondary"
@@ -215,10 +215,10 @@ function handleSaveModelOptions(model: AiModelItem): void {
     </div>
 
     <!-- 内联发现候选区 -->
-    <div v-if="discoverOpen" class="rounded-md border border-action/30 bg-action-soft/25 p-3 space-y-2.5" data-testid="ai-inline-discover-box">
+    <div v-if="discoverOpen" class="space-y-2.5 rounded-xl bg-action-soft/35 p-3.5" data-testid="ai-inline-discover-box">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-medium text-fg">从端点获取候选模型</span>
-        <button type="button" class="text-fg-muted hover:text-fg cursor-pointer" @click="emit('close-discover')">
+        <span class="text-xs font-semibold text-fg">从端点获取候选模型</span>
+        <button type="button" class="grid size-6 place-items-center rounded-full text-fg-muted hover:bg-surface/70 hover:text-fg cursor-pointer" @click="emit('close-discover')">
           <X class="size-3.5" />
         </button>
       </div>
@@ -228,17 +228,18 @@ function handleSaveModelOptions(model: AiModelItem): void {
       <template v-else-if="discoverResult">
         <div
           v-if="!discoverResult.ok"
-          class="rounded border border-ng/30 bg-ng-soft px-2.5 py-2 text-xs text-ng-soft-fg"
+          class="rounded-lg bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
           data-testid="ai-discover-error"
         >
           获取失败（{{ discoverResult.errorCode || 'error' }}）：{{ discoverResult.message || '请检查地址与密钥，或在下方手动填写模型 ID。' }}
         </div>
         <template v-else>
           <div class="flex items-center gap-2">
-            <input v-model="discoverSearch" type="text" placeholder="筛选模型 ID..." data-testid="ai-discover-search" :class="[INPUT_CLS, 'h-8 text-xs']" />
+            <input v-model="discoverSearch" type="text" placeholder="筛选模型 ID..." data-testid="ai-discover-search" :class="[INPUT_CLS, 'h-8.5 text-xs']" />
             <UiButton
               variant="primary"
-              size="xs"
+              size="sm"
+              class="shrink-0"
               :disabled="selectedDiscovered.length === 0 || mutating"
               data-testid="btn-add-discovered-models"
               @click="handleAddDiscovered"
@@ -246,11 +247,11 @@ function handleSaveModelOptions(model: AiModelItem): void {
               <Plus class="size-3.5" /><span>添加 ({{ selectedDiscovered.length }})</span>
             </UiButton>
           </div>
-          <div class="max-h-48 overflow-y-auto rounded border border-border bg-surface divide-y divide-border">
+          <div class="max-h-48 divide-y divide-[var(--cv-hairline)] overflow-y-auto rounded-xl bg-surface/90">
             <label
               v-for="item in filteredDiscoveredModels"
               :key="item.id"
-              class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs"
+              class="flex items-center justify-between gap-2 px-3 py-2 text-xs"
               :class="existingModelIds.has(item.id.toLowerCase()) ? 'opacity-50' : 'hover:bg-toolbar/50 cursor-pointer'"
             >
               <span class="flex items-center gap-2 min-w-0">
@@ -266,14 +267,14 @@ function handleSaveModelOptions(model: AiModelItem): void {
               </span>
               <span v-if="existingModelIds.has(item.id.toLowerCase())" class="shrink-0 text-[11px] text-fg-subtle">已添加</span>
             </label>
-            <p v-if="filteredDiscoveredModels.length === 0" class="px-3 py-3 text-center text-xs text-fg-subtle">未匹配到模型</p>
+            <p v-if="filteredDiscoveredModels.length === 0" class="px-3 py-4 text-center text-xs text-fg-subtle">未匹配到模型</p>
           </div>
         </template>
       </template>
     </div>
 
     <!-- 手动添加 + 推荐芯片 -->
-    <div class="space-y-2">
+    <div class="space-y-2.5">
       <div class="flex items-center gap-2">
         <input
           v-model="manualModelId"
@@ -284,7 +285,7 @@ function handleSaveModelOptions(model: AiModelItem): void {
           :class="[INPUT_CLS, 'font-mono']"
           @keydown.enter.prevent="handleAddManualModel"
         />
-        <UiButton variant="secondary" size="sm" :disabled="!canUpdate || mutating || !manualModelId.trim()" data-testid="btn-add-manual-model" @click="handleAddManualModel">
+        <UiButton variant="secondary" size="sm" class="h-9 shrink-0" :disabled="!canUpdate || mutating || !manualModelId.trim()" data-testid="btn-add-manual-model" @click="handleAddManualModel">
           <Plus class="size-3.5" /><span>添加</span>
         </UiButton>
       </div>
@@ -294,7 +295,7 @@ function handleSaveModelOptions(model: AiModelItem): void {
           v-for="id in availableSuggestions"
           :key="id"
           type="button"
-          class="inline-flex items-center gap-1 rounded-full border border-border bg-toolbar/50 px-2 py-0.5 font-mono text-[11px] text-fg-muted hover:border-action hover:text-fg cursor-pointer"
+          class="inline-flex items-center gap-1 rounded-full border border-transparent bg-toolbar/75 px-2.5 py-0.5 font-mono text-[11px] text-fg-muted transition-colors hover:bg-action-soft hover:text-action-soft-fg cursor-pointer"
           :disabled="!canUpdate || mutating"
           @click="emit('add-models', [{ model: id, name: id }])"
         >
@@ -304,16 +305,16 @@ function handleSaveModelOptions(model: AiModelItem): void {
     </div>
 
     <!-- 已添加模型列表 -->
-    <div v-if="models.length === 0" class="rounded-md border border-dashed border-border px-4 py-6 text-center text-xs text-fg-subtle">
+    <div v-if="models.length === 0" class="rounded-xl bg-toolbar/40 px-4 py-8 text-center text-xs text-fg-subtle">
       该服务商尚未添加模型，请点击「从端点获取」或在上方输入模型 ID 添加。
     </div>
-    <div v-else class="divide-y divide-border rounded-md border border-border bg-surface">
-      <div v-for="m in models" :key="m.id" class="p-2.5" :data-testid="`ai-model-row-${m.id}`">
+    <div v-else class="divide-y divide-[var(--cv-hairline)] rounded-xl bg-toolbar/35">
+      <div v-for="m in models" :key="m.id" class="px-3.5 py-3" :data-testid="`ai-model-row-${m.id}`">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2 min-w-0">
+          <div class="flex min-w-0 items-center gap-2.5">
             <input
               type="checkbox"
-              class="accent-action cursor-pointer"
+              class="cv-mac-switch cv-mac-switch-sm shrink-0 accent-action cursor-pointer"
               :checked="m.isEnabled !== false"
               :disabled="!canUpdate || mutating"
               :aria-label="`启用 ${m.model}`"
@@ -324,11 +325,11 @@ function handleSaveModelOptions(model: AiModelItem): void {
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="truncate font-mono text-[13px] font-medium text-fg">{{ m.model }}</span>
                 <span v-if="getAiModelDisplayLabel(m) !== m.model" class="truncate text-xs text-fg-muted">({{ getAiModelDisplayLabel(m) }})</span>
-                <span v-if="m.id === activeModelId" class="rounded-full bg-action-soft px-2 py-0.5 text-[11px] font-medium text-action-soft-fg">默认</span>
-                <span v-if="m.lastTestStatus === 'ok'" class="inline-flex items-center gap-0.5 rounded bg-ok-soft px-1.5 py-0.5 font-mono text-[11px] text-ok-soft-fg">
+                <span v-if="m.id === activeModelId" class="rounded-full border border-transparent bg-action-soft px-2.5 py-0.5 text-[11px] font-medium text-action-soft-fg">默认</span>
+                <span v-if="m.lastTestStatus === 'ok'" class="inline-flex items-center gap-0.5 rounded-full border border-transparent bg-ok-soft px-2 py-0.5 font-mono text-[11px] text-ok-soft-fg">
                   <Check class="size-3" />{{ m.lastTestLatencyMs ?? 0 }}ms
                 </span>
-                <span v-else-if="m.lastTestStatus === 'failed'" class="rounded bg-ng-soft px-1.5 py-0.5 text-[11px] text-ng-soft-fg">连通失败</span>
+                <span v-else-if="m.lastTestStatus === 'failed'" class="rounded-full border border-transparent bg-ng-soft px-2 py-0.5 text-[11px] text-ng-soft-fg">连通失败</span>
               </div>
               <div
                 v-if="lastTestResultById[m.id]"
@@ -352,13 +353,13 @@ function handleSaveModelOptions(model: AiModelItem): void {
             <UiButton variant="ghost" size="xs" :disabled="!canUpdate || mutating" :data-testid="`btn-expand-model-${m.id}`" @click="toggleExpandModel(m)">
               <SlidersHorizontal class="size-3.5" />
             </UiButton>
-            <UiButton variant="ghost" size="xs" :disabled="!canDelete || mutating" :data-testid="`btn-delete-model-${m.id}`" @click="emit('delete-model', m.id)">
-              <Trash2 class="size-3.5 text-fg-muted hover:text-ng" />
+            <UiButton variant="ghost" size="xs" class="text-fg-muted hover:bg-ng-soft hover:text-ng" :disabled="!canDelete || mutating" :data-testid="`btn-delete-model-${m.id}`" @click="emit('delete-model', m.id)">
+              <Trash2 class="size-3.5" />
             </UiButton>
           </div>
         </div>
 
-        <div v-if="expandedModelId === m.id" class="mt-2.5 grid grid-cols-1 gap-2.5 rounded-md border border-border bg-toolbar/40 p-3 sm:grid-cols-2" :data-testid="`ai-model-options-${m.id}`">
+        <div v-if="expandedModelId === m.id" class="mt-3 grid grid-cols-1 gap-3 rounded-xl bg-toolbar/55 p-3.5 sm:grid-cols-2" :data-testid="`ai-model-options-${m.id}`">
           <label class="grid gap-1">
             <span class="text-xs text-fg-muted">显示名称</span>
             <input v-model="modelDisplayNameDraft" type="text" data-testid="ai-model-opt-display-name" :class="INPUT_CLS" />
@@ -393,7 +394,7 @@ function handleSaveModelOptions(model: AiModelItem): void {
               rows="2"
               placeholder='例如：{"top_p": 0.9, "thinking": {"type": "enabled"}}'
               data-testid="ai-model-opt-extra-body"
-              class="min-h-[60px] w-full resize-y rounded-md border border-border bg-surface px-3 py-2 font-mono text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="min-h-[60px] w-full resize-y rounded-[10px] border border-border bg-surface px-3 py-2 font-mono text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
             />
             <span v-if="modelExtraBodyError" class="text-[11px] text-ng-soft-fg" data-testid="ai-model-opt-extra-body-error">{{ modelExtraBodyError }}</span>
           </label>

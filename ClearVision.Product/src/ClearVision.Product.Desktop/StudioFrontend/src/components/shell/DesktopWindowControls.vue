@@ -16,7 +16,8 @@ const { state: desktop, minimize, toggleMaximize, close } = useDesktopWindow();
 <template>
   <div
     v-if="desktop.isDesktopHost"
-    class="cv-window-no-drag flex h-full shrink-0 items-stretch select-none"
+    class="cv-window-no-drag flex shrink-0 items-stretch select-none"
+    :class="variant === 'overlay' ? 'h-[36px] self-start' : 'h-full'"
     data-testid="desktop-window-controls"
   >
     <!-- Minimize -->

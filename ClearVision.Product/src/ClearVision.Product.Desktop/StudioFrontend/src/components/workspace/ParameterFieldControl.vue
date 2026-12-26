@@ -334,7 +334,7 @@ watch(
     <div
       v-if="param.globalVariableBinding"
       :data-testid="`param-gv-badge-${param.name}`"
-      class="flex items-center justify-between gap-1.5 rounded-md border px-2 py-1 text-xs font-medium"
+      class="flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium"
       :class="
         param.globalVariableBinding.missing
           ? 'border-ng/35 bg-ng-soft text-ng-soft-fg'
@@ -409,7 +409,7 @@ watch(
         <SelectTrigger
           :disabled="isControlDisabled"
           :data-testid="`param-select-${param.name}`"
-          class="group flex h-9 w-full min-w-0 items-center justify-between rounded-md border border-border bg-toolbar px-3 text-[13px] text-fg hover:border-border-strong disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer transition-colors"
+          class="group flex h-8 w-full min-w-0 items-center justify-between rounded-[10px] border border-transparent bg-toolbar px-2.5 text-[13px] text-fg hover:bg-surface-2/80 disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 data-[state=open]:border-action data-[state=open]:bg-surface data-[state=open]:ring-2 data-[state=open]:ring-action/18 cursor-pointer transition-colors"
         >
           <SelectValue :placeholder="selectPlaceholder" class="truncate">
             <template v-if="selectedOptionLabel">{{ selectedOptionLabel }}</template>
@@ -440,7 +440,7 @@ watch(
                 v-for="opt in selectOptions"
                 :key="opt.value"
                 :value="opt.value"
-                class="relative flex h-8.5 cursor-pointer select-none items-center rounded-md px-2.5 pr-8 text-[13px] text-fg outline-none data-[highlighted]:bg-action-soft data-[highlighted]:text-action-soft-fg"
+                class="relative flex h-8 cursor-pointer select-none items-center rounded-lg px-2.5 pr-8 text-[13px] text-fg outline-none data-[highlighted]:bg-action-soft data-[highlighted]:text-action-soft-fg"
               >
                 <SelectItemText>{{ opt.label }}</SelectItemText>
                 <SelectItemIndicator class="absolute right-2 inline-flex items-center"><Check class="size-4 text-action" /></SelectItemIndicator>
@@ -464,14 +464,14 @@ watch(
       <NumberFieldRoot
         :model-value="toNumericValue(param)"
         :min="param.min" :max="param.max" :step="param.step" :disabled="isControlDisabled"
-        class="flex h-9 w-full items-center overflow-hidden rounded-md border border-border bg-toolbar data-[disabled]:opacity-60 focus-within:border-action focus-within:bg-surface focus-within:ring-2 focus-within:ring-action/15 transition-colors"
+        class="flex h-8 w-full items-center overflow-hidden rounded-[10px] border border-transparent bg-toolbar hover:bg-surface-2/80 data-[disabled]:opacity-60 focus-within:border-action focus-within:bg-surface focus-within:ring-2 focus-within:ring-action/18 transition-colors"
         @update:model-value="(val) => { if (typeof val === 'number' && Number.isFinite(val)) emitSingle(param.kind === 'int' || isNumericPlcAddress ? Math.round(val) : val); }"
       >
-        <NumberFieldDecrement class="flex h-full w-8.5 shrink-0 items-center justify-center border-r border-border text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-40 cursor-pointer transition-colors">
+        <NumberFieldDecrement class="m-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-fg-muted hover:bg-surface hover:text-fg disabled:opacity-40 cursor-pointer transition-colors">
           <Minus class="size-3.5" />
         </NumberFieldDecrement>
         <NumberFieldInput :data-testid="`param-input-${param.name}`" class="h-full w-full min-w-0 bg-transparent px-2 text-center font-mono text-[13px] font-medium tabular-nums text-fg focus:outline-none" />
-        <NumberFieldIncrement class="flex h-full w-8.5 shrink-0 items-center justify-center border-l border-border text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-40 cursor-pointer transition-colors">
+        <NumberFieldIncrement class="m-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-fg-muted hover:bg-surface hover:text-fg disabled:opacity-40 cursor-pointer transition-colors">
           <Plus class="size-3.5" />
         </NumberFieldIncrement>
       </NumberFieldRoot>
@@ -479,13 +479,13 @@ watch(
         <SliderRoot
           :model-value="[toNumericValue(param)]"
           :min="param.min" :max="param.max" :step="param.step" :disabled="isControlDisabled"
-          class="relative flex h-5 w-full touch-none select-none items-center data-[disabled]:opacity-50"
+          class="relative flex h-4.5 w-full touch-none select-none items-center data-[disabled]:opacity-50"
           @update:model-value="(vals) => { if (vals && typeof vals[0] === 'number') emitSingle(param.kind === 'int' ? Math.round(vals[0]) : vals[0]); }"
         >
-          <SliderTrack class="relative h-1.5 grow rounded-full bg-surface-2"><SliderRange class="absolute h-full rounded-full bg-action" /></SliderTrack>
-          <SliderThumb class="block size-4 rounded-full border-2 border-action bg-white shadow-xs focus:outline-none focus:ring-2 focus:ring-action/25 cursor-pointer" />
+          <SliderTrack class="relative h-1 grow rounded-full bg-surface-2"><SliderRange class="absolute h-full rounded-full bg-action" /></SliderTrack>
+          <SliderThumb class="block size-3.5 rounded-full border-0 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.28),0_0_0_0.5px_rgba(0,0,0,0.08)] focus:outline-none focus:ring-2 focus:ring-action/25 cursor-pointer" />
         </SliderRoot>
-        <div class="flex items-center justify-between font-mono text-xs tabular-nums text-fg-subtle"><span>{{ param.min }}</span><span>{{ param.max }}</span></div>
+        <div class="flex items-center justify-between font-mono text-[10.5px] tabular-nums text-fg-subtle"><span>{{ param.min }}</span><span>{{ param.max }}</span></div>
       </div>
     </div>
 
@@ -494,14 +494,14 @@ watch(
       <input
         type="text" :value="stringValue" :title="stringValue" :disabled="isControlDisabled"
         placeholder="输入文件路径或点击右侧浏览..." :data-testid="`param-input-${param.name}`"
-        class="h-9 flex-1 min-w-0 rounded-md border border-border bg-toolbar px-3 font-mono text-[13px] text-fg placeholder:font-sans placeholder:text-fg-subtle disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+        class="h-8 flex-1 min-w-0 rounded-[10px] border border-transparent bg-toolbar px-2.5 font-mono text-[13px] text-fg placeholder:font-sans placeholder:text-fg-subtle hover:bg-surface-2/80 disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors"
         @change="(e) => emitSingle((e.target as HTMLInputElement).value)"
       />
       <button
         type="button" :disabled="isControlDisabled || Boolean(pendingPick)" :aria-busy="isPicking"
         :title="isControlDisabled ? '当前参数不可编辑' : isPicking ? '等待文件选择...' : '浏览选择文件'"
         :data-testid="`param-pick-file-${param.name}`"
-        class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-[13px] font-semibold text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-colors"
+        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-transparent bg-toolbar text-[13px] font-semibold text-fg-muted hover:bg-surface-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-colors"
         @click="handlePickFile"
       >
         <Loader2 v-if="isPicking" class="size-4 animate-spin text-action" /><span v-else class="leading-none tracking-wider">...</span>
@@ -511,7 +511,7 @@ watch(
     <!-- String -->
     <input
       v-else type="text" :value="stringValue" :disabled="isControlDisabled" :data-testid="`param-input-${param.name}`"
-      class="h-9 w-full min-w-0 rounded-md border border-border bg-toolbar px-3 text-[13px] text-fg disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+      class="h-8 w-full min-w-0 rounded-[10px] border border-transparent bg-toolbar px-2.5 text-[13px] text-fg hover:bg-surface-2/80 disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors"
       @change="(e) => emitSingle((e.target as HTMLInputElement).value)"
     />
 

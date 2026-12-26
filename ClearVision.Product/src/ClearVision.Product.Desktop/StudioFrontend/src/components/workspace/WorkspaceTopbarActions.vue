@@ -19,7 +19,7 @@ import {
   LayoutTemplate,
   Package,
   MoreHorizontal,
-  PanelLeft,
+  SlidersHorizontal,
   PanelRight,
   Focus,
 } from 'lucide-vue-next';
@@ -85,10 +85,10 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           :aria-pressed="!inspectorCollapsed"
           data-testid="btn-toggle-inspector-panel"
           class="inline-flex size-7 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
-          :class="!inspectorCollapsed ? 'bg-surface text-action cv-shadow-card' : 'text-fg-muted hover:text-fg'"
+          :class="!inspectorCollapsed ? 'bg-surface text-action cv-shadow-card dark:bg-white/14 dark:text-fg' : 'text-fg-muted hover:text-fg'"
           @click="emit('toggle-inspector')"
         >
-          <PanelLeft class="size-3.5" />
+          <SlidersHorizontal class="size-3.5" />
         </button>
       </UiTooltip>
       <UiTooltip :content="focusMode ? '退出专注模式（恢复侧栏）' : canToggleFocusMode ? '专注模式（收起两侧面板）' : '两侧面板已收起'">
@@ -100,7 +100,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           :aria-pressed="focusMode"
           data-testid="btn-toggle-focus-mode"
           class="inline-flex size-7 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40 disabled:opacity-40 disabled:cursor-not-allowed"
-          :class="focusMode ? 'bg-surface text-action cv-shadow-card' : 'text-fg-muted hover:text-fg'"
+          :class="focusMode ? 'bg-surface text-action cv-shadow-card dark:bg-white/14 dark:text-fg' : 'text-fg-muted hover:text-fg'"
           @click="emit('toggle-focus-mode')"
         >
           <Focus class="size-3.5" />
@@ -114,7 +114,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           :aria-pressed="!previewCollapsed"
           data-testid="btn-toggle-preview-panel"
           class="inline-flex size-7 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
-          :class="!previewCollapsed ? 'bg-surface text-action cv-shadow-card' : 'text-fg-muted hover:text-fg'"
+          :class="!previewCollapsed ? 'bg-surface text-action cv-shadow-card dark:bg-white/14 dark:text-fg' : 'text-fg-muted hover:text-fg'"
           @click="emit('toggle-preview')"
         >
           <PanelRight class="size-3.5" />
@@ -248,12 +248,12 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       </DropdownMenuPortal>
     </DropdownMenuRoot>
 
-    <span class="h-4 w-px bg-border shrink-0" aria-hidden="true" />
+    <span class="h-4 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
 
     <!-- Core Execution & Persistence Actions (Always visible) -->
     <UiTooltip content="从服务端重新加载最新权威工程">
       <UiButton
-        variant="secondary"
+        variant="ghost"
         size="xs"
         class="rounded-full px-2.5"
         aria-label="重载工程"
@@ -269,7 +269,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 
     <UiTooltip :content="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '预览当前选中节点'">
       <UiButton
-        variant="secondary"
+        variant="ghost"
         size="xs"
         class="rounded-full px-2.5"
         aria-label="预览选中节点"
@@ -285,9 +285,9 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 
     <UiTooltip :content="isReadOnly ? '只读模式：保存工程需要工程师或管理员权限' : dirty ? '保存未提交的工程修改' : '当前工程已保存'" shortcut="Ctrl+S">
       <UiButton
-        :variant="dirty ? 'primary' : 'secondary'"
+        :variant="dirty ? 'primary' : 'ghost'"
         size="xs"
-        class="rounded-full px-3"
+        :class="dirty ? 'rounded-full px-3' : 'rounded-full px-3 bg-toolbar/70 text-fg-muted hover:text-fg'"
         :disabled="isReadOnly || saving || !hasProject"
         data-testid="btn-save-project"
         @click="emit('save')"

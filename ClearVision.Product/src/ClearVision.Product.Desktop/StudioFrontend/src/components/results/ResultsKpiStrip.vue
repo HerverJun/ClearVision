@@ -53,32 +53,41 @@ const ngPct = computed(() => {
 
     <div class="grid grid-cols-2 divide-y divide-border/70 sm:grid-cols-3 lg:grid-cols-5 lg:divide-y-0 lg:divide-x">
       <!-- 1. 总检测次数 -->
-      <div class="px-5 py-4 transition-colors hover:bg-toolbar/45">
+      <div class="flex flex-col justify-between px-5 py-4 transition-colors hover:bg-toolbar/45">
         <div class="text-xs font-medium text-fg-subtle">总检测次数</div>
-        <div class="mt-1.5 text-[26px] leading-none font-semibold tracking-tight text-fg tabular-nums">
+        <div class="mt-2 font-sans text-[28px] leading-none font-semibold tracking-[-0.03em] text-fg tabular-nums">
           {{ Math.round(animTotal).toLocaleString() }}
+        </div>
+        <div class="mt-2.5 text-[11px] text-fg-subtle tabular-nums">
+          {{ statistics.total > 0 ? `有效判定 ${statistics.validDecisions.toLocaleString()} 次` : '当前筛选窗口累计' }}
         </div>
       </div>
 
       <!-- 2. 有效良率 + 动态进度细条 -->
-      <div class="px-5 py-4 transition-colors hover:bg-toolbar/45">
+      <div class="flex flex-col justify-between px-5 py-4 transition-colors hover:bg-toolbar/45">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-medium text-fg-subtle">有效判定良率</span>
           <span
             v-if="hasValidDecisions"
-            class="text-[11px] font-medium"
-            :class="statistics.yieldRate >= 0.95 ? 'text-ok-soft-fg' : statistics.yieldRate >= 0.7 ? 'text-warn-soft-fg' : 'text-ng-soft-fg'"
+            class="rounded-full px-2 py-0.5 text-[11px] font-medium"
+            :class="
+              statistics.yieldRate >= 0.95
+                ? 'bg-ok-soft text-ok-soft-fg'
+                : statistics.yieldRate >= 0.7
+                  ? 'bg-warn-soft text-warn-soft-fg'
+                  : 'bg-ng-soft text-ng-soft-fg'
+            "
           >
             {{ statistics.yieldRate >= 0.95 ? '达标' : '偏低' }}
           </span>
         </div>
         <div
-          class="mt-1.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums"
+          class="mt-2 font-sans text-[28px] leading-none font-semibold tracking-[-0.03em] tabular-nums"
           :class="hasValidDecisions ? (statistics.yieldRate >= 0.95 ? 'text-ok-soft-fg' : statistics.yieldRate >= 0.7 ? 'text-warn-soft-fg' : 'text-ng-soft-fg') : 'text-fg-subtle'"
         >
           {{ yieldDisplay }}
         </div>
-        <div class="mt-2.5 h-[3px] w-full overflow-hidden rounded-full bg-surface-2">
+        <div class="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
           <div
             class="h-full rounded-full transition-[width] duration-500 ease-out"
             :class="yieldBarClass"
@@ -88,29 +97,31 @@ const ngPct = computed(() => {
       </div>
 
       <!-- 3. OK / NG + 动态分段占比条 -->
-      <div class="px-5 py-4 transition-colors hover:bg-toolbar/45">
+      <div class="flex flex-col justify-between px-5 py-4 transition-colors hover:bg-toolbar/45">
         <div class="text-xs font-medium text-fg-subtle">OK / NG</div>
-        <div class="mt-1.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums">
+        <div class="mt-2 font-sans text-[28px] leading-none font-semibold tracking-[-0.03em] tabular-nums">
           <span class="text-ok-soft-fg">{{ Math.round(animOk).toLocaleString() }}</span>
           <span class="mx-1.5 text-lg font-normal text-fg-subtle/60">/</span>
           <span class="text-ng-soft-fg">{{ Math.round(animNg).toLocaleString() }}</span>
         </div>
-        <div class="mt-2.5 flex h-[3px] w-full overflow-hidden rounded-full bg-surface-2">
+        <div class="mt-2.5 flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-surface-2">
           <div
-            class="h-full bg-ok transition-[width] duration-500 ease-out"
+            v-if="statistics.ok > 0"
+            class="h-full rounded-full bg-ok transition-[width] duration-500 ease-out"
             :style="{ width: `${okPct}%` }"
           />
           <div
-            class="h-full bg-ng transition-[width] duration-500 ease-out"
+            v-if="statistics.ng > 0"
+            class="h-full min-w-[4px] rounded-full bg-ng transition-[width] duration-500 ease-out"
             :style="{ width: `${ngPct}%` }"
           />
         </div>
       </div>
 
       <!-- 4. 执行失败 / 无效 -->
-      <div class="px-5 py-4 transition-colors hover:bg-toolbar/45">
+      <div class="flex flex-col justify-between px-5 py-4 transition-colors hover:bg-toolbar/45">
         <div class="text-xs font-medium text-fg-subtle">执行失败 / 无效</div>
-        <div class="mt-1.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums">
+        <div class="mt-2 font-sans text-[28px] leading-none font-semibold tracking-[-0.03em] tabular-nums">
           <span :class="statistics.executionFailures > 0 ? 'text-warn-soft-fg' : 'text-fg'">
             {{ Math.round(animFailures).toLocaleString() }}
           </span>
@@ -118,15 +129,17 @@ const ngPct = computed(() => {
             / {{ Math.round(animInvalid).toLocaleString() }}
           </span>
         </div>
+        <div class="mt-2.5 text-[11px] text-fg-subtle">单次执行异常与未判定汇总</div>
       </div>
 
       <!-- 5. 平均耗时 -->
-      <div class="px-5 py-4 transition-colors hover:bg-toolbar/45">
+      <div class="flex flex-col justify-between px-5 py-4 transition-colors hover:bg-toolbar/45">
         <div class="text-xs font-medium text-fg-subtle">平均耗时</div>
-        <div class="mt-1.5 text-[26px] leading-none font-semibold tracking-tight text-fg tabular-nums">
+        <div class="mt-2 font-sans text-[28px] leading-none font-semibold tracking-[-0.03em] text-fg tabular-nums">
           {{ Math.round(animAvgTime) }}
           <span class="ml-0.5 text-sm font-normal text-fg-subtle">ms</span>
         </div>
+        <div class="mt-2.5 text-[11px] text-fg-subtle">单次检测平均处理节拍</div>
       </div>
     </div>
   </section>

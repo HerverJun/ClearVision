@@ -145,9 +145,9 @@ function focusNextIncompatibleEdge(): void {
     </div>
   </div>
 
-  <!-- 底部悬浮工具条（层级低于算子抽屉；外 12px + p-1 4px 对应内按钮 8px 同心圆角；窄画布自动折叠次级工具避免与小地图冲突） -->
+  <!-- 底部悬浮工具条（Liquid Glass 全圆胶囊；窄画布自动折叠次级工具避免与小地图冲突） -->
   <div
-    class="cv-glass-popover absolute left-3.5 bottom-3.5 z-[var(--cv-z-canvas-float)] inline-flex items-center gap-0.5 rounded-xl border border-border-strong/75 p-1"
+    class="cv-glass-popover absolute left-3.5 bottom-3.5 z-[var(--cv-z-canvas-float)] inline-flex items-center gap-0.5 rounded-full border border-border/75 px-1.5 py-1"
     data-testid="canvas-zoom-controls"
   >
     <template v-if="!readOnly">
@@ -157,7 +157,7 @@ function focusNextIncompatibleEdge(): void {
           aria-label="撤销"
           data-testid="canvas-btn-undo"
           :disabled="!canUndo"
-          class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+          class="inline-flex size-7.5 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
           @click="emit('undo')"
         >
           <Undo2 class="size-4" />
@@ -169,13 +169,13 @@ function focusNextIncompatibleEdge(): void {
           aria-label="重做"
           data-testid="canvas-btn-redo"
           :disabled="!canRedo"
-          class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+          class="inline-flex size-7.5 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
           @click="emit('redo')"
         >
           <Redo2 class="size-4" />
         </button>
       </UiTooltip>
-      <span class="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
+      <span class="mx-0.5 h-4 w-px bg-[var(--cv-hairline)]" aria-hidden="true" />
     </template>
 
     <UiTooltip :content="boxSelectMode ? '当前：框选模式（点击切回拖拽平移）' : '切换框选多选模式（或按住 Shift 拖选）'" side="top">
@@ -184,7 +184,7 @@ function focusNextIncompatibleEdge(): void {
         aria-label="切换框选模式"
         data-testid="canvas-btn-box-select"
         :aria-pressed="boxSelectMode"
-        class="inline-flex size-7.5 items-center justify-center rounded-lg transition-colors cursor-pointer"
+        class="inline-flex size-7.5 items-center justify-center rounded-full transition-colors cursor-pointer"
         :class="boxSelectMode ? 'bg-action-soft text-action' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'"
         @click="emit('toggle-box-select')"
       >
@@ -192,13 +192,13 @@ function focusNextIncompatibleEdge(): void {
       </button>
     </UiTooltip>
 
-    <span class="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
+    <span class="mx-0.5 h-4 w-px bg-[var(--cv-hairline)]" aria-hidden="true" />
 
     <UiTooltip content="缩小视图" side="top">
       <button
         type="button"
         aria-label="缩小视图"
-        class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+        class="inline-flex size-7.5 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
         @click="emit('zoom-out')"
       >
         <Minus class="size-4" />
@@ -208,7 +208,7 @@ function focusNextIncompatibleEdge(): void {
       <button
         type="button"
         aria-label="重置为 100%"
-        class="inline-flex h-7.5 min-w-13 items-center justify-center rounded-lg px-2 font-mono text-xs font-medium tabular-nums text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+        class="inline-flex h-7.5 min-w-11 items-center justify-center rounded-full px-2 font-mono text-xs font-medium tabular-nums text-fg hover:bg-surface-2 transition-colors cursor-pointer"
         data-testid="canvas-zoom-value"
         @click="emit('reset-zoom')"
       >
@@ -219,19 +219,19 @@ function focusNextIncompatibleEdge(): void {
       <button
         type="button"
         aria-label="放大视图"
-        class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+        class="inline-flex size-7.5 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
         @click="emit('zoom-in')"
       >
         <Plus class="size-4" />
       </button>
     </UiTooltip>
-    <span class="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
+    <span class="mx-0.5 h-4 w-px bg-[var(--cv-hairline)]" aria-hidden="true" />
     <template v-if="!isCompactBar">
       <UiTooltip content="适应画布视口" side="top">
         <button
           type="button"
           aria-label="适应画布视口"
-          class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-action-soft hover:text-action transition-colors cursor-pointer"
+          class="inline-flex size-7.5 items-center justify-center rounded-full text-fg-muted hover:bg-action-soft hover:text-action transition-colors cursor-pointer"
           @click="emit('fit-view')"
         >
           <Maximize2 class="size-4" />
@@ -243,7 +243,7 @@ function focusNextIncompatibleEdge(): void {
           aria-label="自动整理布局"
           data-testid="canvas-btn-auto-layout"
           :disabled="!canAutoLayout"
-          class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-action-soft hover:text-action disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+          class="inline-flex size-7.5 items-center justify-center rounded-full text-fg-muted hover:bg-action-soft hover:text-action disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
           @click="emit('auto-layout')"
         >
           <Network class="size-4" />
@@ -254,7 +254,7 @@ function focusNextIncompatibleEdge(): void {
           type="button"
           aria-label="切换小地图"
           data-testid="canvas-btn-minimap"
-          class="inline-flex size-7.5 items-center justify-center rounded-lg transition-colors cursor-pointer"
+          class="inline-flex size-7.5 items-center justify-center rounded-full transition-colors cursor-pointer"
           :class="showMinimap ? 'bg-surface-2 text-fg' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'"
           @click="emit('toggle-minimap')"
         >
@@ -269,7 +269,7 @@ function focusNextIncompatibleEdge(): void {
             type="button"
             aria-label="更多画布工具"
             data-testid="canvas-btn-more-tools"
-            class="inline-flex size-7.5 items-center justify-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+            class="inline-flex size-7.5 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
           >
             <MoreHorizontal class="size-4" />
           </button>

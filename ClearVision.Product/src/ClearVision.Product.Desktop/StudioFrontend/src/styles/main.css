@@ -4,6 +4,7 @@
 @import "./fonts.css";
 @import "./tokens.css";
 @import "./macos-theme.css";
+@import "./macos-controls.css";
 @import "./macos-motion.css";
 
 @theme inline {
@@ -104,18 +105,24 @@
   ::-webkit-scrollbar-thumb:hover {
     background: var(--cv-fg-subtle);
   }
+
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-.cv-shadow-card {
-  box-shadow: var(--cv-shadow-card);
-}
+@layer components {
+  .cv-shadow-card {
+    box-shadow: var(--cv-shadow-card);
+  }
 
-.cv-shadow-float {
-  box-shadow: var(--cv-shadow-float);
+  .cv-shadow-float {
+    box-shadow: var(--cv-shadow-float);
+  }
 }
 
 /* GPU-accelerated precision surfaces: Liquid Glass strictly for floating control/navigation layers */
@@ -801,11 +808,11 @@ select.cv-native-select-compact,
 }
 /* 未连接：骑边居中空心类型色环（无外层灰环，消除漂浮贴纸感） */
 .cv-vf-handle.vue-flow__handle {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 9999px;
   background-color: var(--cv-surface);
-  border: 2px solid var(--cv-port-color, var(--cv-border-strong));
+  border: 1.75px solid var(--cv-port-color, var(--cv-border-strong));
   transition: transform 120ms ease, background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease, opacity 120ms ease;
 }
 /* 透明热区基于 padding box（7~8px），inset: -8px 保证约 23~24px 点击范围 */

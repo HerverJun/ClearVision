@@ -77,6 +77,7 @@ const { state: desktop, invokeAppAction } = useDesktopWindow();
 const query = ref('');
 const activeIndex = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
+const listRef = ref<HTMLElement | null>(null);
 const currentTheme = ref<'dark' | 'light'>(getCurrentTheme());
 const currentUiStyle = ref<StudioUiStyle>(getCurrentUiStyle());
 
@@ -378,6 +379,13 @@ watch(query, () => {
   activeIndex.value = 0;
 });
 
+watch(activeIndex, async (idx) => {
+  if (!props.open) return;
+  await nextTick();
+  const target = listRef.value?.querySelector<HTMLElement>(`[data-cmd-index="${idx}"]`);
+  target?.scrollIntoView?.({ block: 'nearest' });
+});
+
 function executeEntry(entry: CommandEntry): void {
   close();
   void nextTick(() => entry.run());
@@ -412,8 +420,10 @@ function handleInputKeydown(event: KeyboardEvent): void {
         <DialogDescription class="sr-only">搜索页面、设置、工程或算子并通过键盘快速执行</DialogDescription>
 
         <!-- macOS Spotlight Search Header -->
-        <div class="flex items-center gap-3 border-b border-border/70 px-5 py-3.5">
-          <Search class="size-5 shrink-0 text-action" />
+        <div class="flex items-center gap-3 border-b border-[var(--cv-hairline)] px-4 py-3.5">
+          <span class="grid w-5 shrink-0 place-items-center">
+            <Search class="size-[18px] text-action" />
+          </span>
           <input
             ref="inputRef"
             v-model="query"
@@ -423,18 +433,18 @@ function handleInputKeydown(event: KeyboardEvent): void {
             class="flex-1 bg-transparent text-[15.5px] text-fg placeholder:text-fg-subtle focus:outline-none"
             @keydown="handleInputKeydown"
           />
-          <kbd class="rounded-md bg-toolbar px-1.5 py-0.5 font-mono text-[11px] text-fg-subtle">Esc</kbd>
+          <kbd class="rounded-[6px] bg-surface/90 px-1.5 py-0.5 font-mono text-[10.5px] text-fg-muted shadow-[0_1px_1px_rgba(0,0,0,0.06),0_0_0_0.5px_rgba(0,0,0,0.1)] dark:bg-white/10 dark:shadow-[0_0_0_0.5px_rgba(255,255,255,0.12)]">Esc</kbd>
         </div>
 
         <!-- Results List -->
-        <div class="flex-1 min-h-0 overflow-y-auto p-2.5" data-testid="command-palette-list">
+        <div ref="listRef" class="flex-1 min-h-0 overflow-y-auto p-2" data-testid="command-palette-list">
           <div v-if="filteredEntries.length === 0" class="py-12 text-center text-[13px] text-fg-subtle">
             未找到匹配「{{ query }}」的命令或算子
           </div>
 
           <div v-else class="space-y-3">
             <div v-for="section in groupedEntries" :key="section.group">
-              <div class="px-3 py-1 text-[11px] font-semibold tracking-wide text-fg-subtle">
+              <div class="px-2.5 py-1 text-[11px] font-semibold tracking-wide text-fg-subtle">
                 {{ section.group }}
               </div>
               <div class="space-y-0.5">
@@ -442,8 +452,9 @@ function handleInputKeydown(event: KeyboardEvent): void {
                   v-for="{ entry, flatIndex } in section.items"
                   :key="entry.id"
                   type="button"
+                  :data-cmd-index="flatIndex"
                   :data-testid="`cmd-item-${entry.id}`"
-                  class="relative flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer"
+                  class="relative flex w-full items-center justify-between gap-3 rounded-[12px] px-2.5 py-2 text-left transition-colors cursor-pointer"
                   :class="
                     flatIndex === activeIndex
                       ? 'text-action-soft-fg'
@@ -457,22 +468,24 @@ function handleInputKeydown(event: KeyboardEvent): void {
                     layout-id="spotlight-active-row"
                     :transition="SPRING_MAC_FLUID"
                     aria-hidden="true"
-                    class="pointer-events-none absolute inset-0 rounded-xl bg-action-soft"
+                    class="pointer-events-none absolute inset-0 rounded-[12px] bg-action/14 ring-[0.5px] ring-inset ring-action/25 dark:bg-action/22"
                   />
-                  <div class="relative z-10 flex min-w-0 items-center gap-2.5">
-                    <OperatorIcon
-                      v-if="entry.operatorType"
-                      :type="entry.operatorType"
-                      :category="entry.operatorCategory"
-                      size="sm"
-                      badged
-                    />
-                    <component
-                      v-else-if="entry.icon"
-                      :is="entry.icon"
-                      class="size-4 shrink-0"
-                      :class="flatIndex === activeIndex ? 'text-action' : 'text-fg-muted'"
-                    />
+                  <div class="relative z-10 flex min-w-0 items-center gap-3">
+                    <span class="grid w-5 shrink-0 place-items-center">
+                      <OperatorIcon
+                        v-if="entry.operatorType"
+                        :type="entry.operatorType"
+                        :category="entry.operatorCategory"
+                        size="sm"
+                        badged
+                      />
+                      <component
+                        v-else-if="entry.icon"
+                        :is="entry.icon"
+                        class="size-4 shrink-0"
+                        :class="flatIndex === activeIndex ? 'text-action' : 'text-fg-muted'"
+                      />
+                    </span>
                     <div class="min-w-0">
                       <div class="truncate text-[13.5px] font-medium">{{ entry.label }}</div>
                       <div v-if="entry.subtitle" class="truncate text-xs text-fg-subtle">
@@ -483,7 +496,7 @@ function handleInputKeydown(event: KeyboardEvent): void {
                   <div class="relative z-10 flex shrink-0 items-center gap-1.5">
                     <kbd
                       v-if="entry.shortcut"
-                      class="rounded-md bg-toolbar px-1.5 py-0.5 font-mono text-[11px] text-fg-muted"
+                      class="rounded-[6px] bg-surface/90 px-1.5 py-0.5 font-mono text-[10.5px] text-fg-muted shadow-[0_1px_1px_rgba(0,0,0,0.06),0_0_0_0.5px_rgba(0,0,0,0.1)] dark:bg-white/10 dark:shadow-[0_0_0_0.5px_rgba(255,255,255,0.12)]"
                     >
                       {{ entry.shortcut }}
                     </kbd>
@@ -496,12 +509,12 @@ function handleInputKeydown(event: KeyboardEvent): void {
         </div>
 
         <!-- Keyboard Footer Hint -->
-        <footer class="flex shrink-0 items-center justify-between border-t border-border bg-toolbar/60 px-4 py-2 text-xs text-fg-subtle">
+        <footer class="flex shrink-0 items-center justify-between border-t border-[var(--cv-hairline)] bg-toolbar/45 px-4 py-2 text-xs text-fg-subtle">
           <div class="flex items-center gap-3">
-            <span><kbd class="rounded border border-border bg-surface px-1 py-0.25 font-mono">↑↓</kbd> 选择</span>
-            <span><kbd class="rounded border border-border bg-surface px-1 py-0.25 font-mono">Enter</kbd> 执行</span>
+            <span class="inline-flex items-center gap-1.5"><kbd class="rounded-[6px] bg-surface/90 px-1.5 py-0.5 font-mono text-[10.5px] text-fg-muted shadow-[0_1px_1px_rgba(0,0,0,0.06),0_0_0_0.5px_rgba(0,0,0,0.1)] dark:bg-white/10 dark:shadow-[0_0_0_0.5px_rgba(255,255,255,0.12)]">↑↓</kbd> 选择</span>
+            <span class="inline-flex items-center gap-1.5"><kbd class="rounded-[6px] bg-surface/90 px-1.5 py-0.5 font-mono text-[10.5px] text-fg-muted shadow-[0_1px_1px_rgba(0,0,0,0.06),0_0_0_0.5px_rgba(0,0,0,0.1)] dark:bg-white/10 dark:shadow-[0_0_0_0.5px_rgba(255,255,255,0.12)]">Enter</kbd> 执行</span>
           </div>
-          <span>{{ filteredEntries.length }} 项匹配</span>
+          <span class="tabular-nums">{{ filteredEntries.length }} 项匹配</span>
         </footer>
       </DialogContent>
     </DialogPortal>

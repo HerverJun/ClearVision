@@ -126,7 +126,7 @@ function resetToDefault(): void {
 </script>
 
 <template>
-  <div class="grid gap-2.5 rounded-md border border-border bg-toolbar/50 p-3" data-testid="station-ui-profile-editor">
+  <div class="grid gap-2.5 rounded-[14px] bg-toolbar/55 p-3.5" data-testid="station-ui-profile-editor">
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-1.5 text-xs font-medium text-fg">
         <LayoutPanelLeft class="size-3.5 text-action" />
@@ -137,7 +137,7 @@ function resetToDefault(): void {
         type="button"
         :disabled="disabled"
         data-testid="station-ui-reset-btn"
-        class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-fg-subtle hover:bg-surface hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
+        class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-fg-subtle hover:bg-surface hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
         @click="resetToDefault"
       >
         <RotateCcw class="size-3" />
@@ -146,7 +146,7 @@ function resetToDefault(): void {
     </div>
 
     <!-- Preset segmented control -->
-    <div class="grid grid-cols-3 gap-1 rounded-md border border-border bg-surface p-0.5">
+    <div class="cv-mac-segment-track grid grid-cols-3 gap-1 rounded-full bg-surface/80 p-1">
       <button
         v-for="opt in PRESET_OPTIONS"
         :key="opt.value"
@@ -154,10 +154,10 @@ function resetToDefault(): void {
         :disabled="disabled"
         :data-testid="`station-ui-preset-${opt.value.toLowerCase()}`"
         :class="[
-          'rounded px-2 py-1.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50',
+          'rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50',
           modelValue.preset === opt.value
-            ? 'bg-action text-action-fg shadow-xs'
-            : 'text-fg-muted hover:bg-toolbar hover:text-fg',
+            ? 'cv-mac-segment-thumb bg-action text-action-fg shadow-xs'
+            : 'text-fg-muted hover:text-fg',
         ]"
         @click="setPreset(opt.value)"
       >
@@ -184,7 +184,7 @@ function resetToDefault(): void {
 
       <div
         v-if="advancedOpen"
-        class="mt-2.5 grid gap-3 border-t border-border/70 pt-2.5"
+        class="mt-2.5 grid gap-3 border-t border-[var(--cv-hairline)] pt-2.5"
         data-testid="station-ui-advanced-panel"
       >
         <div class="grid gap-1.5">
@@ -193,19 +193,19 @@ function resetToDefault(): void {
             <label
               v-for="card in CARD_ITEMS"
               :key="card.key"
-              class="flex items-center justify-between gap-2 rounded border border-border/80 bg-surface px-2 py-1 text-xs"
+              class="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--cv-hairline)] bg-surface/90 px-2.5 py-1.5 text-xs"
             >
               <span class="truncate text-fg-muted">{{ card.label }}</span>
               <select
                 :value="modelValue.cards?.[card.key] ?? 'Auto'"
                 :disabled="disabled"
                 :data-testid="`station-ui-card-${card.key}`"
-                class="cv-native-select cv-native-select-compact appearance-none rounded border border-border bg-toolbar pl-1.5 pr-6 py-0.5 text-[11px] text-fg focus:border-action focus:outline-none"
+                class="cv-native-select cv-native-select-compact appearance-none rounded-lg border border-border bg-toolbar pl-2 pr-6 py-0.5 text-[11px] text-fg focus:border-action focus:outline-none"
                 @change="setCardVisibility(card.key, ($event.target as HTMLSelectElement).value as StationCardVisibility)"
               >
-                <option value="Auto">自动</option>
-                <option value="Show">强制显示</option>
-                <option value="Hide">强制隐藏</option>
+                <option value="Auto" class="bg-surface text-fg">自动</option>
+                <option value="Show" class="bg-surface text-fg">强制显示</option>
+                <option value="Hide" class="bg-surface text-fg">强制隐藏</option>
               </select>
             </label>
           </div>
@@ -217,19 +217,19 @@ function resetToDefault(): void {
             <label
               v-for="item in TOOLBAR_ITEMS"
               :key="item.key"
-              class="flex items-center justify-between gap-2 rounded border border-border/80 bg-surface px-2 py-1 text-xs"
+              class="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--cv-hairline)] bg-surface/90 px-2.5 py-1.5 text-xs"
             >
               <span class="text-fg-muted">{{ item.label }}</span>
               <select
                 :value="getToolbarSelectValue(item.key)"
                 :disabled="disabled"
                 :data-testid="`station-ui-toolbar-${item.key}`"
-                class="cv-native-select cv-native-select-compact appearance-none rounded border border-border bg-toolbar pl-1.5 pr-6 py-0.5 text-[11px] text-fg focus:border-action focus:outline-none"
+                class="cv-native-select cv-native-select-compact appearance-none rounded-lg border border-border bg-toolbar pl-2 pr-6 py-0.5 text-[11px] text-fg focus:border-action focus:outline-none"
                 @change="setToolbarPolicy(item.key, ($event.target as HTMLSelectElement).value)"
               >
-                <option value="preset">跟随预设</option>
-                <option value="allow">允许</option>
-                <option value="deny">隐藏锁定</option>
+                <option value="preset" class="bg-surface text-fg">跟随预设</option>
+                <option value="allow" class="bg-surface text-fg">允许</option>
+                <option value="deny" class="bg-surface text-fg">隐藏锁定</option>
               </select>
             </label>
           </div>
@@ -247,7 +247,7 @@ function resetToDefault(): void {
             :disabled="disabled"
             placeholder="例如：WidthMm, Barcode, Confidence（留空则自动展示全部）"
             data-testid="station-ui-highlighted-outputs-input"
-            class="h-8 w-full rounded-md border border-border bg-surface px-2.5 font-mono text-xs text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+            class="h-9 w-full rounded-[10px] border border-border bg-surface px-3 font-mono text-[13px] text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
             @input="handleHighlightedOutputsInput"
             @blur="handleHighlightedOutputsBlur"
           />

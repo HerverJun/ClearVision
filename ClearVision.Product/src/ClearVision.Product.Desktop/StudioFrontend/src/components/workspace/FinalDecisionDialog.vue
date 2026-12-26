@@ -70,11 +70,11 @@ const ISSUE_MESSAGES: Readonly<Record<string, string>> = {
 };
 
 const INPUT_CLASS =
-  'h-8 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
+  'h-8 w-full rounded-[10px] border border-transparent bg-toolbar px-2.5 text-xs text-fg placeholder:text-fg-subtle hover:bg-surface-2/75 focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 disabled:opacity-50 transition-colors';
 const SELECT_SM_CLASS =
-  'cv-native-select appearance-none h-8 w-full rounded-md border border-border bg-surface pl-2.5 pr-8 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
+  'cv-native-select appearance-none h-8 w-full rounded-[10px] border border-transparent bg-toolbar pl-2.5 pr-8 text-xs text-fg hover:bg-surface-2/75 focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 disabled:opacity-50 transition-colors';
 const SELECT_LG_CLASS =
-  'cv-native-select appearance-none h-9 w-full rounded-md border border-border bg-surface pl-3 pr-8 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
+  'cv-native-select appearance-none h-9 w-full rounded-[10px] border border-transparent bg-toolbar pl-3 pr-8 text-xs text-fg hover:bg-surface-2/75 focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 disabled:opacity-50 transition-colors';
 
 const bindingDraft = ref<FinalDecisionBindingDto | null>(null);
 const missingDecisionPolicy = ref<MissingDecisionPolicy>('Undetermined');
@@ -300,21 +300,21 @@ async function handleApply(): Promise<void> {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)] opacity-65" />
+      <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)]" />
       <DialogContent
         class="cv-drawer-right-anim cv-modal-surface fixed top-0 right-0 bottom-0 z-[var(--cv-z-modal)] flex w-[min(560px,100vw)] flex-col border-l focus:outline-none"
         data-testid="final-decision-dialog"
         :data-project-id="projectId"
       >
-        <div class="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-4">
-          <div class="flex items-center gap-2.5">
-            <div class="grid size-8 shrink-0 place-items-center rounded-md border border-action/25 bg-action-soft text-action">
-              <ShieldCheck class="size-4" />
+        <div class="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--cv-hairline)] px-5 py-4">
+          <div class="flex items-center gap-3">
+            <div class="grid size-9 shrink-0 place-items-center rounded-xl border-0 bg-action-soft text-action">
+              <ShieldCheck class="size-4.5" />
             </div>
             <div>
               <div class="flex items-center gap-2">
                 <DialogTitle class="text-sm font-semibold text-fg">最终判定配置</DialogTitle>
-                <span v-if="readOnly" class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg" data-testid="decision-readonly-badge">
+                <span v-if="readOnly" class="rounded-full border-0 bg-warn-soft px-2 py-0.5 text-xs font-medium text-warn-soft-fg" data-testid="decision-readonly-badge">
                   只读模式
                 </span>
               </div>
@@ -325,22 +325,22 @@ async function handleApply(): Promise<void> {
           </div>
           <button
             type="button" aria-label="关闭" :disabled="validating"
-            class="grid size-7 place-items-center rounded-md text-fg-subtle transition-colors hover:bg-toolbar hover:text-fg disabled:opacity-40 cursor-pointer"
+            class="cv-modal-close-btn grid size-7 shrink-0 place-items-center rounded-full text-fg-subtle transition-colors hover:bg-toolbar hover:text-fg disabled:opacity-40 cursor-pointer"
             @click="handleOpenChange(false)"
           >
             <X class="size-4" />
           </button>
         </div>
 
-        <div class="grid min-h-0 flex-1 grid-cols-1 gap-3.5 overflow-y-auto px-5 py-4">
-          <div v-if="requestError" class="flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg" role="alert" data-testid="decision-request-error">
+        <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-5">
+          <div v-if="requestError" class="flex shrink-0 items-start gap-2 rounded-xl border border-ng/30 bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg" role="alert" data-testid="decision-request-error">
             <AlertCircle class="mt-0.5 size-3.5 shrink-0 text-ng" />
             <span>{{ requestError }}</span>
           </div>
 
           <div
             v-if="validationResult"
-            class="grid gap-1.5 rounded-md border px-3 py-2.5 text-xs"
+            class="flex shrink-0 flex-col gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs"
             :class="validationResult.isValid ? 'border-ok/35 bg-ok-soft text-ok-soft-fg' : 'border-ng/35 bg-ng-soft text-ng-soft-fg'"
             role="status" data-testid="decision-validation-status"
           >
@@ -349,18 +349,18 @@ async function handleApply(): Promise<void> {
               <AlertCircle v-else class="size-3.5 text-ng" />
               <span>{{ validationResult.isValid ? '校验通过，满足正式运行准入要求' : '校验未通过，请按提示修复后再应用' }}</span>
             </div>
-            <ul v-if="validationResult.issues.length > 0" class="grid gap-1 pl-5 list-disc" data-testid="decision-validation-error">
+            <ul v-if="validationResult.issues.length > 0" class="flex flex-col gap-1 pl-5 list-disc" data-testid="decision-validation-error">
               <li v-for="(issue, idx) in validationResult.issues" :key="`${issue.code}-${idx}`">
                 <code v-if="issue.code" class="mr-1.5 font-mono text-xs opacity-85">{{ issue.code }}</code>
                 <span>{{ describeIssue(issue) }}</span>
               </li>
             </ul>
-            <ul v-if="validationResult.warnings.length > 0" class="grid gap-1 pl-5 list-disc text-warn-soft-fg" data-testid="decision-validation-warning">
+            <ul v-if="validationResult.warnings.length > 0" class="flex flex-col gap-1 pl-5 list-disc text-warn-soft-fg" data-testid="decision-validation-warning">
               <li v-for="(warn, idx) in validationResult.warnings" :key="`warn-${warn.code}-${idx}`">{{ describeIssue(warn) }}</li>
             </ul>
           </div>
 
-          <div class="grid min-w-0 grid-cols-1 gap-1.5">
+          <div class="flex min-w-0 shrink-0 flex-col gap-1.5">
             <div class="flex items-center justify-between gap-2">
               <label for="decision-source-select" class="text-xs font-medium text-fg-muted">最终判定来源绑定</label>
               <UiButton type="button" variant="ghost" size="xs" :disabled="readOnly || validating || !bindingDraft" data-testid="decision-clear-btn" @click="handleClearBinding">
@@ -384,8 +384,8 @@ async function handleApply(): Promise<void> {
             <p v-else-if="candidates.length === 0" class="text-xs text-fg-subtle">当前流程暂无可提取的启用算子标量输出端口。</p>
           </div>
 
-          <div v-if="bindingDraft" class="grid gap-3 rounded-md border border-border bg-toolbar/50 p-3">
-            <div class="grid gap-1">
+          <div v-if="bindingDraft" class="flex shrink-0 flex-col gap-3 rounded-xl border border-[var(--cv-hairline)] bg-toolbar/50 p-3.5">
+            <div class="flex flex-col gap-1.5">
               <div class="flex items-center justify-between gap-2">
                 <label for="decision-rule-select" class="text-xs font-medium text-fg-muted">判定规则</label>
                 <span class="font-mono text-xs text-fg-subtle">输出类型：{{ bindingDraft.dataType }}</span>
@@ -399,7 +399,7 @@ async function handleApply(): Promise<void> {
               </select>
             </div>
 
-            <div v-if="bindingDraft.rule === 'Boolean'" class="grid gap-1">
+            <div v-if="bindingDraft.rule === 'Boolean'" class="flex flex-col gap-1.5">
               <label for="decision-boolean-select" class="text-xs font-medium text-fg-muted">布尔极性</label>
               <select
                 id="decision-boolean-select" :value="String(bindingDraft.trueMeansOk !== false)" :disabled="readOnly || validating"
@@ -411,13 +411,13 @@ async function handleApply(): Promise<void> {
               </select>
             </div>
 
-            <div v-else-if="bindingDraft.rule === 'StringMap'" class="grid gap-2">
+            <div v-else-if="bindingDraft.rule === 'StringMap'" class="flex flex-col gap-2">
               <div class="grid grid-cols-2 gap-2.5">
-                <div class="grid gap-1">
+                <div class="flex flex-col gap-1.5">
                   <label for="decision-ok-value" class="text-xs font-medium text-fg-muted">OK 映射值</label>
                   <input id="decision-ok-value" v-model="okValueText" type="text" placeholder="例如：OK 或 1" :disabled="readOnly || validating" data-testid="decision-ok-value-input" :class="INPUT_CLASS" @input="clearValidationFeedback" />
                 </div>
-                <div class="grid gap-1">
+                <div class="flex flex-col gap-1.5">
                   <label for="decision-ng-value" class="text-xs font-medium text-fg-muted">NG 映射值</label>
                   <input id="decision-ng-value" v-model="ngValueText" type="text" placeholder="例如：NG 或 0" :disabled="readOnly || validating" data-testid="decision-ng-value-input" :class="INPUT_CLASS" @input="clearValidationFeedback" />
                 </div>
@@ -428,7 +428,7 @@ async function handleApply(): Promise<void> {
             </div>
 
             <div v-else class="grid grid-cols-2 gap-2.5">
-              <div class="grid gap-1">
+              <div class="flex flex-col gap-1.5">
                 <label for="decision-comparator-select" class="text-xs font-medium text-fg-muted">OK 比较符</label>
                 <select
                   id="decision-comparator-select" :value="bindingDraft.comparator ?? ''" :disabled="readOnly || validating"
@@ -439,29 +439,29 @@ async function handleApply(): Promise<void> {
                   <option v-for="opt in COMPARATOR_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
                 </select>
               </div>
-              <div class="grid gap-1">
+              <div class="flex flex-col gap-1.5">
                 <label for="decision-threshold-input" class="text-xs font-medium text-fg-muted">阈值</label>
                 <input id="decision-threshold-input" v-model="thresholdText" type="number" step="any" placeholder="输入数值阈值" :disabled="readOnly || validating" data-testid="decision-threshold-input" :class="INPUT_CLASS" @input="clearValidationFeedback" />
               </div>
             </div>
           </div>
 
-          <div class="grid gap-1">
-            <label for="decision-missing-policy" class="text-xs font-medium text-fg-muted">缺失判定策略 (missingDecisionPolicy)</label>
+          <div class="flex shrink-0 flex-col gap-1.5">
+            <label for="decision-missing-policy" class="text-xs font-medium text-fg-muted">缺失判定策略</label>
             <select id="decision-missing-policy" v-model="missingDecisionPolicy" :disabled="readOnly || validating" data-testid="decision-missing-policy-select" :class="SELECT_LG_CLASS" @change="clearValidationFeedback">
               <option v-for="opt in POLICY_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
             </select>
             <p class="text-xs text-fg-subtle">当来源算子未产出绑定输出值时采用的缺失处理策略。</p>
           </div>
 
-          <div class="grid gap-0.5 rounded-md border border-info/25 bg-info-soft px-3 py-2 text-xs text-info-soft-fg" data-testid="decision-rule-summary">
-            <div class="font-medium text-fg">当前规则摘要</div>
+          <div class="flex shrink-0 flex-col gap-1 rounded-xl border border-[var(--cv-hairline)] bg-toolbar/60 p-3.5 text-xs text-fg-muted" data-testid="decision-rule-summary">
+            <div class="font-semibold text-fg">当前规则摘要</div>
             <div>{{ ruleSummary.ruleText }}</div>
-            <div class="text-xs opacity-85">缺失信号策略：{{ ruleSummary.policyLabel }}</div>
+            <div class="text-fg-subtle">缺失信号策略：{{ ruleSummary.policyLabel }}</div>
           </div>
         </div>
 
-        <div class="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-toolbar/40 px-5 py-3.5">
+        <div class="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--cv-hairline)] bg-toolbar/40 px-5 py-3.5">
           <UiButton type="button" variant="secondary" size="sm" :disabled="validating" data-testid="decision-validate-btn" @click="handleValidateOnly">
             <Loader2 v-if="validating" class="size-3.5 animate-spin" /><span>{{ validating ? '校验中...' : '校验配置' }}</span>
           </UiButton>

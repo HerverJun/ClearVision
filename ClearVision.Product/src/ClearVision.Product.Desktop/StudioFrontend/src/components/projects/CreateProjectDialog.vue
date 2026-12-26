@@ -8,7 +8,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from 'reka-ui';
-import { FolderPlus, Sparkles, Layers, BookOpen, Loader2, X, AlertCircle } from 'lucide-vue-next';
+import { FolderPlus, Sparkles, Layers, BookOpen, Loader2, X, AlertCircle, Check } from 'lucide-vue-next';
 import { useProjectsStore } from '@/stores/projects';
 import { describeApiError, isDuplicateProjectNameError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
@@ -137,17 +137,17 @@ async function handleSubmit(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)]" />
       <DialogContent
-        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] max-h-[88vh] w-[min(480px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border p-5 focus:outline-none"
+        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] max-h-[88vh] w-[min(500px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[var(--cv-radius-sheet)] border p-6 focus:outline-none"
         data-testid="create-project-dialog"
       >
         <div class="flex items-start justify-between gap-3">
-          <div class="flex items-center gap-2.5">
-            <div class="grid size-8 place-items-center rounded-md border border-action/25 bg-action-soft text-action">
-              <FolderPlus class="size-4" />
+          <div class="flex items-center gap-3">
+            <div class="grid size-10 shrink-0 place-items-center rounded-[12px] bg-action-soft text-action">
+              <FolderPlus class="size-5" />
             </div>
             <div>
-              <DialogTitle class="text-sm font-semibold text-fg">新建工程</DialogTitle>
-              <DialogDescription class="text-xs text-fg-subtle">
+              <DialogTitle class="text-[16px] font-semibold tracking-[-0.015em] text-fg">新建工程</DialogTitle>
+              <DialogDescription class="mt-0.5 text-[12.5px] text-fg-muted">
                 创建空白标准工程，或一键生成内置示例工程
               </DialogDescription>
             </div>
@@ -156,24 +156,24 @@ async function handleSubmit(): Promise<void> {
             type="button"
             aria-label="关闭"
             :disabled="submitting"
-            class="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
+            class="cv-modal-close-btn grid size-7 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
             @click="handleOpenChange(false)"
           >
             <X class="size-4" />
           </button>
         </div>
 
-        <form class="mt-4 grid gap-3.5" novalidate data-testid="create-project-form" @submit.prevent="handleSubmit">
+        <form class="mt-5 grid gap-4" novalidate data-testid="create-project-form" @submit.prevent="handleSubmit">
           <!-- Mode Selector (Only real backend-backed options, zero dead Blob demo) -->
-          <div class="grid gap-1.5">
+          <div class="grid gap-2">
             <span class="text-xs font-medium text-fg-muted">创建方式</span>
             <div class="grid gap-2">
               <label
-                class="flex items-start gap-2.5 rounded-md border px-3 py-2 text-xs cursor-pointer transition-colors"
+                class="relative flex items-start gap-3 rounded-[14px] px-3.5 py-3 text-xs cursor-pointer transition-all"
                 :class="
                   mode === 'standard'
-                    ? 'border-action/65 bg-action-soft/60 text-fg'
-                    : 'border-border bg-toolbar/50 text-fg-muted hover:border-border-strong'
+                    ? 'bg-action-soft/80 text-fg ring-[1.5px] ring-action/65'
+                    : 'bg-toolbar/65 text-fg-muted hover:bg-surface-2/80'
                 "
               >
                 <input
@@ -182,20 +182,33 @@ async function handleSubmit(): Promise<void> {
                   value="standard"
                   name="create-project-mode"
                   data-testid="create-mode-standard"
-                  class="mt-0.5 accent-action"
+                  class="sr-only"
                 />
-                <div class="min-w-0">
-                  <div class="font-medium text-fg">标准空白工程</div>
-                  <div class="text-xs text-fg-subtle">自定义工程名称与描述，从空白流程画布开始搭建</div>
+                <span
+                  class="mt-0.5 grid size-8.5 shrink-0 place-items-center rounded-[10px] transition-colors"
+                  :class="mode === 'standard' ? 'bg-action text-action-fg' : 'bg-action-soft text-action'"
+                >
+                  <FolderPlus class="size-4" />
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="text-[13px] font-semibold text-fg">标准空白工程</div>
+                  <div class="mt-0.5 text-xs leading-relaxed text-fg-muted">自定义工程名称与描述，从空白流程画布开始搭建</div>
                 </div>
+                <span
+                  class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full transition-colors"
+                  :class="mode === 'standard' ? 'bg-action text-action-fg' : 'border border-border-strong bg-surface'"
+                  aria-hidden="true"
+                >
+                  <Check v-if="mode === 'standard'" class="size-3" :stroke-width="2.6" />
+                </span>
               </label>
 
               <label
-                class="flex items-start gap-2.5 rounded-md border px-3 py-2 text-xs cursor-pointer transition-colors"
+                class="relative flex items-start gap-3 rounded-[14px] px-3.5 py-3 text-xs cursor-pointer transition-all"
                 :class="
                   mode === 'demo-full'
-                    ? 'border-action/65 bg-action-soft/60 text-fg'
-                    : 'border-border bg-toolbar/50 text-fg-muted hover:border-border-strong'
+                    ? 'bg-action-soft/80 text-fg ring-[1.5px] ring-action/65'
+                    : 'bg-toolbar/65 text-fg-muted hover:bg-surface-2/80'
                 "
               >
                 <input
@@ -204,25 +217,35 @@ async function handleSubmit(): Promise<void> {
                   value="demo-full"
                   name="create-project-mode"
                   data-testid="create-mode-demo-full"
-                  class="mt-0.5 accent-action"
+                  class="sr-only"
                 />
-                <div class="min-w-0">
-                  <div class="flex items-center gap-1.5 font-medium text-fg">
-                    <Sparkles class="size-3.5 text-action" />
-                    <span>完整示例工程（PCB 缺陷检测演示）</span>
-                  </div>
-                  <div class="text-xs text-fg-subtle">
+                <span
+                  class="mt-0.5 grid size-8.5 shrink-0 place-items-center rounded-[10px] transition-colors"
+                  :class="mode === 'demo-full' ? 'bg-action text-action-fg' : 'bg-info-soft text-info-soft-fg'"
+                >
+                  <Sparkles class="size-4" />
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="text-[13px] font-semibold text-fg">完整示例工程（PCB 缺陷检测演示）</div>
+                  <div class="mt-0.5 text-xs leading-relaxed text-fg-muted">
                     含 7 个算子与 6 条连线（图像采集 → 高斯滤波 → 边缘检测 → 阈值 → 轮廓查找 → 结果输出 / 结果判定）
                   </div>
                 </div>
+                <span
+                  class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full transition-colors"
+                  :class="mode === 'demo-full' ? 'bg-action text-action-fg' : 'border border-border-strong bg-surface'"
+                  aria-hidden="true"
+                >
+                  <Check v-if="mode === 'demo-full'" class="size-3" :stroke-width="2.6" />
+                </span>
               </label>
 
               <label
-                class="flex items-start gap-2.5 rounded-md border px-3 py-2 text-xs cursor-pointer transition-colors"
+                class="relative flex items-start gap-3 rounded-[14px] px-3.5 py-3 text-xs cursor-pointer transition-all"
                 :class="
                   mode === 'demo-simple'
-                    ? 'border-action/65 bg-action-soft/60 text-fg'
-                    : 'border-border bg-toolbar/50 text-fg-muted hover:border-border-strong'
+                    ? 'bg-action-soft/80 text-fg ring-[1.5px] ring-action/65'
+                    : 'bg-toolbar/65 text-fg-muted hover:bg-surface-2/80'
                 "
               >
                 <input
@@ -231,24 +254,34 @@ async function handleSubmit(): Promise<void> {
                   value="demo-simple"
                   name="create-project-mode"
                   data-testid="create-mode-demo-simple"
-                  class="mt-0.5 accent-action"
+                  class="sr-only"
                 />
-                <div class="min-w-0">
-                  <div class="flex items-center gap-1.5 font-medium text-fg">
-                    <Layers class="size-3.5 text-fg-muted" />
-                    <span>简化示例工程（简单检测演示）</span>
-                  </div>
-                  <div class="text-xs text-fg-subtle">
+                <span
+                  class="mt-0.5 grid size-8.5 shrink-0 place-items-center rounded-[10px] transition-colors"
+                  :class="mode === 'demo-simple' ? 'bg-action text-action-fg' : 'bg-ok-soft text-ok-soft-fg'"
+                >
+                  <Layers class="size-4" />
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="text-[13px] font-semibold text-fg">简化示例工程（简单检测演示）</div>
+                  <div class="mt-0.5 text-xs leading-relaxed text-fg-muted">
                     最简 3 算子 2 连线示例（图像采集 → 结果输出 → 结果判定），含默认最终判定配置
                   </div>
                 </div>
+                <span
+                  class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full transition-colors"
+                  :class="mode === 'demo-simple' ? 'bg-action text-action-fg' : 'border border-border-strong bg-surface'"
+                  aria-hidden="true"
+                >
+                  <Check v-if="mode === 'demo-simple'" class="size-3" :stroke-width="2.6" />
+                </span>
               </label>
             </div>
           </div>
 
           <!-- Standard Project Inputs -->
           <template v-if="isStandard">
-            <div class="group grid gap-1">
+            <div class="group grid gap-1.5">
               <div class="flex items-baseline justify-between gap-2">
                 <label for="create-project-name" class="text-xs font-medium text-fg-muted group-focus-within:text-action">
                   工程名称 <span class="text-ng">*</span>
@@ -264,11 +297,11 @@ async function handleSubmit(): Promise<void> {
                 autocomplete="off"
                 placeholder="例如：焊点缺陷检测_工位1"
                 data-testid="create-project-name-input"
-                class="h-9 w-full rounded-md border border-border bg-surface px-3 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+                class="h-9.5 w-full rounded-[10px] border border-border bg-surface px-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
               />
             </div>
 
-            <div class="group grid gap-1">
+            <div class="group grid gap-1.5">
               <div class="flex items-baseline justify-between gap-2">
                 <label for="create-project-desc" class="text-xs font-medium text-fg-muted group-focus-within:text-action">
                   工程描述
@@ -282,12 +315,12 @@ async function handleSubmit(): Promise<void> {
                 maxlength="1000"
                 placeholder="可选：说明产线、检测目标或相机工位信息"
                 data-testid="create-project-desc-input"
-                class="w-full resize-none rounded-md border border-border bg-surface px-3 py-2 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+                class="w-full resize-none rounded-[10px] border border-border bg-surface px-3 py-2 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
               />
             </div>
           </template>
 
-          <label class="inline-flex items-center gap-2 text-xs text-fg-muted select-none cursor-pointer">
+          <label class="inline-flex items-center gap-2 text-[12.5px] text-fg-muted select-none cursor-pointer">
             <input
               v-model="openAfterCreate"
               type="checkbox"
@@ -299,7 +332,7 @@ async function handleSubmit(): Promise<void> {
 
           <div
             v-if="errorMessage"
-            class="flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
+            class="flex items-start gap-2 rounded-xl border border-transparent bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
             role="alert"
             data-testid="create-project-error"
           >
@@ -307,11 +340,12 @@ async function handleSubmit(): Promise<void> {
             <span>{{ errorMessage }}</span>
           </div>
 
-          <div class="mt-1 flex items-center justify-between gap-2">
+          <div class="flex items-center justify-between gap-2 border-t border-[var(--cv-hairline)] pt-4">
             <UiButton
               type="button"
               variant="ghost"
               size="sm"
+              class="rounded-full px-3"
               :disabled="submitting"
               data-testid="create-open-demo-guide-btn"
               @click="emit('open-guide')"
@@ -325,6 +359,7 @@ async function handleSubmit(): Promise<void> {
                 type="button"
                 variant="secondary"
                 size="sm"
+                class="rounded-full px-4"
                 :disabled="submitting"
                 data-testid="create-project-cancel-btn"
                 @click="handleOpenChange(false)"
@@ -335,6 +370,7 @@ async function handleSubmit(): Promise<void> {
                 type="submit"
                 variant="primary"
                 size="sm"
+                class="rounded-full px-4"
                 :disabled="submitting"
                 data-testid="create-project-submit-btn"
               >

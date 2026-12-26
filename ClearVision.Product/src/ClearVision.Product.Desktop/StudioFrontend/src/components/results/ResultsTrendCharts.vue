@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { use } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { BarChart, LineChart } from 'echarts/charts';
@@ -48,21 +48,41 @@ const props = defineProps<{
 const chartsExpanded = ref(true);
 const themePalette = ref<ChartThemePalette>(readChartThemePalette());
 const prefersReducedMotion = ref(false);
+let themeRefreshRaf: number | null = null;
 
 function refreshThemePalette(): void {
   themePalette.value = readChartThemePalette();
 }
 
-onMounted(() => {
+function scheduleThemePaletteRefresh(): void {
   refreshThemePalette();
+  void nextTick(() => {
+    refreshThemePalette();
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
+    if (themeRefreshRaf !== null) window.cancelAnimationFrame(themeRefreshRaf);
+    themeRefreshRaf = window.requestAnimationFrame(() => {
+      themeRefreshRaf = null;
+      refreshThemePalette();
+    });
+  });
+}
+
+onMounted(() => {
+  scheduleThemePaletteRefresh();
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
     prefersReducedMotion.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
-  window.addEventListener('cv:theme-changed', refreshThemePalette);
+  window.addEventListener('cv:theme-changed', scheduleThemePaletteRefresh);
+  window.addEventListener('cv:ui-style-changed', scheduleThemePaletteRefresh);
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('cv:theme-changed', refreshThemePalette);
+  if (themeRefreshRaf !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+    window.cancelAnimationFrame(themeRefreshRaf);
+    themeRefreshRaf = null;
+  }
+  window.removeEventListener('cv:theme-changed', scheduleThemePaletteRefresh);
+  window.removeEventListener('cv:ui-style-changed', scheduleThemePaletteRefresh);
 });
 
 const hasAnyChartData = computed(
@@ -104,7 +124,7 @@ const topDefectCount = computed(() => Math.min(8, props.defectDistribution.lengt
       @click="chartsExpanded = !chartsExpanded"
     >
       <span class="flex items-center gap-2 text-xs font-semibold text-fg">
-        <TrendingUp class="size-3.5 text-info" />
+        <TrendingUp class="size-3.5 text-action" />
         <span>趋势与分布</span>
         <span v-if="!hasAnyChartData && !loading" class="font-normal text-fg-subtle">
           · 当前窗口暂无图表数据
@@ -165,7 +185,7 @@ const topDefectCount = computed(() => Math.min(8, props.defectDistribution.lengt
           <div class="xl:col-span-5 px-4 py-3.5">
             <div class="mb-2 flex items-center justify-between gap-2">
               <h2 class="inline-flex items-center gap-1.5 text-xs font-semibold text-fg-muted">
-                <BarChart3 class="size-3.5 text-brand" />
+                <BarChart3 class="size-3.5 text-action" />
                 <span>{{ source === 'project' ? '缺陷类型分布' : '诊断码分布' }}</span>
               </h2>
               <span v-if="topDefectCount > 0" class="font-mono text-[11px] text-fg-subtle tabular-nums">

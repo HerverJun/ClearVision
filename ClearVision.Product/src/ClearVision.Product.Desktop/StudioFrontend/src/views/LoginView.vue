@@ -214,7 +214,7 @@ async function handleSetupSubmit(): Promise<void> {
 
     <!-- Seamless transparent frameless titlebar overlay (native drag + window controls on desktop) -->
     <div
-      class="fixed inset-x-0 top-0 z-20 flex h-10 items-center justify-between select-none"
+      class="fixed inset-x-0 top-0 z-20 flex h-[50px] items-center justify-between select-none"
       :class="desktop.isDesktopHost ? 'cv-window-drag pl-4 pr-0' : 'px-4'"
       data-testid="login-titlebar"
       @mousedown="onDragMouseDown"
@@ -245,7 +245,7 @@ async function handleSetupSubmit(): Promise<void> {
       <!-- Centered ClearVision Snowflake Brand Header -->
       <div class="flex flex-col items-center gap-1.5 text-center" :class="isSetupMode ? 'mb-4' : 'mb-8'">
         <div
-          class="grid place-items-center rounded-[20px] bg-surface cv-shadow-card"
+          class="grid place-items-center rounded-[20px] bg-gradient-to-b from-white to-[#f2f4f8] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_10px_24px_-8px_rgba(0,122,255,0.2),0_0_0_0.5px_rgba(0,0,0,0.08)] dark:from-[#262934] dark:to-[#1a1d24] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_12px_28px_-8px_rgba(10,132,255,0.28),0_0_0_0.5px_rgba(255,255,255,0.1)]"
           :class="isSetupMode ? 'mb-1 size-13' : 'mb-2 size-16'"
           data-testid="login-brand-logo"
         >
@@ -288,7 +288,7 @@ async function handleSetupSubmit(): Promise<void> {
             autocomplete="username"
             placeholder="请输入用户名"
             data-testid="login-username-input"
-            class="h-[44px] w-full rounded-xl border border-transparent bg-toolbar px-3.5 text-[14.5px] text-fg placeholder:text-fg-subtle hover:bg-surface-2 focus:border-action focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-action/20 transition-all"
+            class="h-[44px] w-full rounded-xl border border-transparent bg-toolbar px-3.5 text-[14.5px] text-fg shadow-[inset_0_0_0_0.5px_rgba(0,0,0,0.055)] placeholder:text-fg-subtle hover:bg-surface-2 focus:border-action focus:bg-surface focus:shadow-none focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.06)] transition-all"
           />
         </div>
 
@@ -307,14 +307,14 @@ async function handleSetupSubmit(): Promise<void> {
               autocomplete="current-password"
               placeholder="请输入密码"
               data-testid="login-password-input"
-              class="cv-password-input h-[44px] w-full rounded-xl border border-transparent bg-toolbar pl-3.5 pr-[44px] text-[14.5px] text-fg placeholder:text-fg-subtle hover:bg-surface-2 focus:border-action focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-action/20 transition-all"
+              class="cv-password-input h-[44px] w-full rounded-xl border border-transparent bg-toolbar pl-3.5 pr-[44px] text-[14.5px] text-fg shadow-[inset_0_0_0_0.5px_rgba(0,0,0,0.055)] placeholder:text-fg-subtle hover:bg-surface-2 focus:border-action focus:bg-surface focus:shadow-none focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.06)] transition-all"
             />
             <button
               type="button"
               tabindex="-1"
               :aria-label="showLoginPassword ? '隐藏密码' : '显示密码'"
               data-testid="login-password-toggle"
-              class="absolute top-1/2 right-1.5 grid size-[30px] -translate-y-1/2 place-items-center rounded text-fg-subtle hover:bg-toolbar hover:text-fg-muted cursor-pointer transition-colors"
+              class="absolute top-1/2 right-1.5 grid size-[30px] -translate-y-1/2 place-items-center rounded-lg text-fg-subtle hover:bg-surface-hover hover:text-fg cursor-pointer transition-colors"
               @click="showLoginPassword = !showLoginPassword"
             >
               <EyeOff v-if="showLoginPassword" class="size-[17px]" />
@@ -354,7 +354,7 @@ async function handleSetupSubmit(): Promise<void> {
         data-testid="setup-form"
         @submit.prevent="handleSetupSubmit"
       >
-        <div class="rounded-md border border-border bg-toolbar px-3 py-2">
+        <div class="rounded-xl bg-toolbar px-3.5 py-2.5">
           <h2 class="mb-0.5 text-[14px] font-semibold text-fg">创建系统管理员</h2>
           <p class="text-[12px] leading-snug text-fg-muted">
             当前系统还没有任何账号。请先创建首个管理员后进入软件。
@@ -375,7 +375,7 @@ async function handleSetupSubmit(): Promise<void> {
             autocomplete="username"
             placeholder="请输入管理员登录名"
             data-testid="setup-username-input"
-            class="h-[42px] w-full rounded-md border border-border bg-surface px-3 text-sm text-fg placeholder:text-fg-subtle hover:border-border-strong focus:border-action focus:outline-none focus:ring-[3px] focus:ring-action/15 transition-colors"
+            class="h-[42px] w-full rounded-xl border border-transparent bg-toolbar px-3.5 text-sm text-fg shadow-[inset_0_0_0_0.5px_rgba(0,0,0,0.055)] placeholder:text-fg-subtle hover:bg-surface-2 focus:border-action focus:bg-surface focus:shadow-none focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.06)] transition-all"
           />
         </div>
 
@@ -393,7 +393,7 @@ async function handleSetupSubmit(): Promise<void> {
             autocomplete="name"
             placeholder="留空默认使用登录名，如 系统管理员"
             data-testid="setup-display-name-input"
-            class="h-[42px] w-full rounded-md border border-border bg-surface px-3 text-sm text-fg placeholder:text-fg-subtle hover:border-border-strong focus:border-action focus:outline-none focus:ring-[3px] focus:ring-action/15 transition-colors"
+            class="h-[42px] w-full rounded-xl border border-transparent bg-toolbar px-3.5 text-sm text-fg shadow-[inset_0_0_0_0.5px_rgba(0,0,0,0.055)] placeholder:text-fg-subtle hover:bg-surface-2 focus:border-action focus:bg-surface focus:shadow-none focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.06)] transition-all"
           />
         </div>
 
@@ -412,14 +412,14 @@ async function handleSetupSubmit(): Promise<void> {
               autocomplete="new-password"
               placeholder="请输入管理员密码"
               data-testid="setup-password-input"
-              class="cv-password-input h-[42px] w-full rounded-md border border-border bg-surface pl-3 pr-[42px] text-sm text-fg placeholder:text-fg-subtle hover:border-border-strong focus:border-action focus:outline-none focus:ring-[3px] focus:ring-action/15 transition-colors"
+              class="cv-password-input h-[42px] w-full rounded-xl border border-transparent bg-toolbar pl-3.5 pr-[42px] text-sm text-fg shadow-[inset_0_0_0_0.5px_rgba(0,0,0,0.055)] placeholder:text-fg-subtle hover:bg-surface-2 focus:border-action focus:bg-surface focus:shadow-none focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.06)] transition-all"
             />
             <button
               type="button"
               tabindex="-1"
               :aria-label="showSetupPassword ? '隐藏密码' : '显示密码'"
               data-testid="setup-password-toggle"
-              class="absolute top-1/2 right-1.5 grid size-[30px] -translate-y-1/2 place-items-center rounded text-fg-subtle hover:bg-toolbar hover:text-fg-muted cursor-pointer transition-colors"
+              class="absolute top-1/2 right-1.5 grid size-[30px] -translate-y-1/2 place-items-center rounded-lg text-fg-subtle hover:bg-surface-hover hover:text-fg cursor-pointer transition-colors"
               @click="showSetupPassword = !showSetupPassword"
             >
               <EyeOff v-if="showSetupPassword" class="size-[17px]" />
@@ -443,14 +443,14 @@ async function handleSetupSubmit(): Promise<void> {
               autocomplete="new-password"
               placeholder="请再次输入密码"
               data-testid="setup-confirm-password-input"
-              class="cv-password-input h-[42px] w-full rounded-md border border-border bg-surface pl-3 pr-[42px] text-sm text-fg placeholder:text-fg-subtle hover:border-border-strong focus:border-action focus:outline-none focus:ring-[3px] focus:ring-action/15 transition-colors"
+              class="cv-password-input h-[42px] w-full rounded-xl border border-transparent bg-toolbar pl-3.5 pr-[42px] text-sm text-fg shadow-[inset_0_0_0_0.5px_rgba(0,0,0,0.055)] placeholder:text-fg-subtle hover:bg-surface-2 focus:border-action focus:bg-surface focus:shadow-none focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.06)] transition-all"
             />
             <button
               type="button"
               tabindex="-1"
               :aria-label="showSetupConfirmPassword ? '隐藏确认密码' : '显示确认密码'"
               data-testid="setup-confirm-password-toggle"
-              class="absolute top-1/2 right-1.5 grid size-[30px] -translate-y-1/2 place-items-center rounded text-fg-subtle hover:bg-toolbar hover:text-fg-muted cursor-pointer transition-colors"
+              class="absolute top-1/2 right-1.5 grid size-[30px] -translate-y-1/2 place-items-center rounded-lg text-fg-subtle hover:bg-surface-hover hover:text-fg cursor-pointer transition-colors"
               @click="showSetupConfirmPassword = !showSetupConfirmPassword"
             >
               <EyeOff v-if="showSetupConfirmPassword" class="size-[17px]" />
@@ -459,7 +459,7 @@ async function handleSetupSubmit(): Promise<void> {
           </div>
         </div>
 
-        <div class="rounded-md border border-border bg-toolbar p-3" data-testid="setup-rules-box">
+        <div class="rounded-xl bg-toolbar p-3.5" data-testid="setup-rules-box">
           <div class="mb-1.5 text-xs font-semibold text-fg-muted">账号要求</div>
           <ul class="grid list-disc gap-1 pl-4 text-xs text-fg-subtle">
             <li v-for="rule in setupRules" :key="rule">{{ rule }}</li>
@@ -480,12 +480,12 @@ async function handleSetupSubmit(): Promise<void> {
       <!-- Semantic Notice / Error Banner (supports success/info/warning/error from session events) -->
       <div
         v-if="noticeMessage"
-        class="mt-4 rounded-md border px-3 py-2.5 text-center text-[13px] leading-snug"
+        class="mt-4 rounded-xl border border-transparent px-3.5 py-2.5 text-center text-[13px] leading-snug"
         :class="{
-          'border-ok/35 bg-ok-soft text-ok-soft-fg': noticeTone === 'success',
-          'border-info/35 bg-info-soft text-info-soft-fg': noticeTone === 'info',
-          'border-warn/35 bg-warn-soft text-warn-soft-fg': noticeTone === 'warning',
-          'border-ng/30 bg-ng-soft text-ng-soft-fg': noticeTone === 'error',
+          'bg-ok-soft text-ok-soft-fg': noticeTone === 'success',
+          'bg-info-soft text-info-soft-fg': noticeTone === 'info',
+          'bg-warn-soft text-warn-soft-fg': noticeTone === 'warning',
+          'bg-ng-soft text-ng-soft-fg': noticeTone === 'error',
         }"
         role="alert"
         :data-notice-tone="noticeTone"
@@ -495,7 +495,7 @@ async function handleSetupSubmit(): Promise<void> {
       </div>
 
       <!-- Footer -->
-      <div class="border-t border-border text-center" :class="isSetupMode ? 'mt-3.5 pt-3' : 'mt-5 pt-4'">
+      <div class="border-t border-[var(--cv-hairline)] text-center" :class="isSetupMode ? 'mt-3.5 pt-3' : 'mt-5 pt-4'">
         <p class="text-xs text-fg-subtle" data-testid="login-footer-text">
           {{ isSetupMode ? '初始化完成后将自动登录并进入系统。' : '请输入现有账号登录系统。' }}
         </p>

@@ -157,17 +157,17 @@ async function handleSubmit(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)]" />
       <DialogContent
-        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] max-h-[88vh] w-[min(500px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border p-5 focus:outline-none"
+        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] max-h-[88vh] w-[min(510px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[var(--cv-radius-sheet)] border p-6 focus:outline-none"
         data-testid="import-project-dialog"
       >
         <div class="flex items-start justify-between gap-3">
-          <div class="flex items-center gap-2.5">
-            <div class="grid size-8 place-items-center rounded-md border border-action/25 bg-action-soft text-action">
-              <Upload class="size-4" />
+          <div class="flex items-center gap-3">
+            <div class="grid size-10 shrink-0 place-items-center rounded-[12px] bg-action-soft text-action">
+              <Upload class="size-5" />
             </div>
             <div>
-              <DialogTitle class="text-sm font-semibold text-fg">导入工程 JSON</DialogTitle>
-              <DialogDescription class="text-xs text-fg-subtle">
+              <DialogTitle class="text-[16px] font-semibold tracking-[-0.015em] text-fg">导入工程 JSON</DialogTitle>
+              <DialogDescription class="mt-0.5 text-[12.5px] text-fg-muted">
                 导入为全新独立工程副本（自动分配新工程 ID，不影响原工程）
               </DialogDescription>
             </div>
@@ -176,7 +176,7 @@ async function handleSubmit(): Promise<void> {
             type="button"
             aria-label="关闭"
             :disabled="submitting"
-            class="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
+            class="cv-modal-close-btn grid size-7 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
             @click="handleOpenChange(false)"
           >
             <X class="size-4" />
@@ -192,16 +192,18 @@ async function handleSubmit(): Promise<void> {
           @change="handleFileChange"
         />
 
-        <form class="mt-4 grid gap-3.5" novalidate data-testid="import-project-form" @submit.prevent="handleSubmit">
+        <form class="mt-5 grid gap-4" novalidate data-testid="import-project-form" @submit.prevent="handleSubmit">
           <!-- File Picker Box -->
-          <div class="flex items-center justify-between gap-3 rounded-md border border-dashed border-border-strong bg-toolbar/70 px-3.5 py-3">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <FileJson2 class="size-5 shrink-0 text-action" />
+          <div class="flex items-center justify-between gap-3 rounded-[14px] border border-dashed border-border-strong/75 bg-toolbar/65 px-4 py-3.5">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="grid size-9 shrink-0 place-items-center rounded-[10px] bg-action-soft text-action">
+                <FileJson2 class="size-4.5" />
+              </span>
               <div class="min-w-0">
-                <div class="truncate text-xs font-medium text-fg" data-testid="import-selected-filename">
+                <div class="truncate text-[13px] font-medium text-fg" data-testid="import-selected-filename">
                   {{ selectedFileName || '请选择 .cvproj.json 或 .json 工程文件' }}
                 </div>
-                <div class="text-xs text-fg-subtle">
+                <div class="mt-0.5 text-xs text-fg-muted">
                   兼容新版与旧入口导出的工程快照文件
                 </div>
               </div>
@@ -210,6 +212,7 @@ async function handleSubmit(): Promise<void> {
               type="button"
               variant="secondary"
               size="xs"
+              class="shrink-0 rounded-full px-3"
               :disabled="submitting"
               data-testid="import-pick-file-btn"
               @click="triggerFilePick"
@@ -221,7 +224,7 @@ async function handleSubmit(): Promise<void> {
           <!-- Parsed Summary & Editable Fields -->
           <template v-if="parsedImport">
             <div
-              class="grid grid-cols-2 gap-2 rounded-md border border-border bg-toolbar px-3 py-2.5 text-xs sm:grid-cols-4"
+              class="grid grid-cols-2 gap-2.5 rounded-[14px] bg-toolbar/65 px-3.5 py-3 text-xs sm:grid-cols-4"
               data-testid="import-summary-card"
             >
               <div>
@@ -253,7 +256,7 @@ async function handleSubmit(): Promise<void> {
             <!-- Asset / GlobalSettings Boundary Notice -->
             <div
               v-if="parsedImport.hasAssets || parsedImport.hasGlobalSettings"
-              class="flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-xs leading-relaxed text-warn-soft-fg"
+              class="flex items-start gap-2 rounded-xl border border-transparent bg-warn-soft px-3.5 py-2.5 text-xs leading-relaxed text-warn-soft-fg"
               data-testid="import-boundary-warning"
             >
               <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
@@ -268,7 +271,7 @@ async function handleSubmit(): Promise<void> {
               </span>
             </div>
 
-            <div class="group grid gap-1">
+            <div class="group grid gap-1.5">
               <div class="flex items-baseline justify-between gap-2">
                 <label for="import-project-name" class="text-xs font-medium text-fg-muted group-focus-within:text-action">
                   导入后工程名称 <span class="text-ng">*</span>
@@ -282,11 +285,11 @@ async function handleSubmit(): Promise<void> {
                 maxlength="200"
                 autocomplete="off"
                 data-testid="import-project-name-input"
-                class="h-9 w-full rounded-md border border-border bg-surface px-3 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+                class="h-9.5 w-full rounded-[10px] border border-border bg-surface px-3 text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
               />
             </div>
 
-            <div class="group grid gap-1">
+            <div class="group grid gap-1.5">
               <label for="import-project-desc" class="text-xs font-medium text-fg-muted group-focus-within:text-action">
                 工程描述
               </label>
@@ -296,11 +299,11 @@ async function handleSubmit(): Promise<void> {
                 rows="2"
                 maxlength="1000"
                 data-testid="import-project-desc-input"
-                class="w-full resize-none rounded-md border border-border bg-surface px-3 py-2 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+                class="w-full resize-none rounded-[10px] border border-border bg-surface px-3 py-2 text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
               />
             </div>
 
-            <label class="inline-flex items-center gap-2 text-xs text-fg-muted select-none cursor-pointer">
+            <label class="inline-flex items-center gap-2 text-[12.5px] text-fg-muted select-none cursor-pointer">
               <input
                 v-model="openAfterImport"
                 type="checkbox"
@@ -313,7 +316,7 @@ async function handleSubmit(): Promise<void> {
 
           <div
             v-if="errorMessage"
-            class="flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
+            class="flex items-start gap-2 rounded-xl border border-transparent bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
             role="alert"
             data-testid="import-project-error"
           >
@@ -321,11 +324,12 @@ async function handleSubmit(): Promise<void> {
             <span>{{ errorMessage }}</span>
           </div>
 
-          <div class="mt-1 flex items-center justify-end gap-2">
+          <div class="flex items-center justify-end gap-2 border-t border-[var(--cv-hairline)] pt-4">
             <UiButton
               type="button"
               variant="secondary"
               size="sm"
+              class="rounded-full px-4"
               :disabled="submitting"
               data-testid="import-cancel-btn"
               @click="handleOpenChange(false)"
@@ -336,6 +340,7 @@ async function handleSubmit(): Promise<void> {
               type="submit"
               variant="primary"
               size="sm"
+              class="rounded-full px-4"
               :disabled="!parsedImport || submitting"
               data-testid="import-submit-btn"
             >
