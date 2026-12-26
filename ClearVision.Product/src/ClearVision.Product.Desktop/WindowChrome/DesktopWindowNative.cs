@@ -42,9 +42,7 @@ internal static class DesktopWindowNative
 
     private const uint MonitorDefaultToNearest = 2;
 
-    private const uint AbmGetState = 0x00000004;
-    private const uint AbmGetTaskbarPos = 0x00000005;
-    private const int AbsAutoHide = 0x00000001;
+    private const uint AbmGetAutoHideBarEx = 0x0000000B;
     private const uint AbeLeft = 0;
     private const uint AbeTop = 1;
     private const uint AbeRight = 2;
@@ -63,8 +61,6 @@ internal static class DesktopWindowNative
         public int Top;
         public int Right;
         public int Bottom;
-
-        public Rectangle ToRectangle() => Rectangle.FromLTRB(Left, Top, Right, Bottom);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -273,7 +269,7 @@ internal static class DesktopWindowNative
     }
 
     /// <summary>
-    /// 检测当前窗口所在显示器是否启用了自动隐藏任务栏及其贴靠边。
+    /// 通过 ABM_GETAUTOHIDEBAREX 按当前窗口所在显示器矩形精准检测四边自动隐藏任务栏，兼容多屏不同排布。
     /// </summary>
     public static AutoHideTaskbarEdges DetectAutoHideTaskbarEdges(IntPtr hwnd)
     {
@@ -284,16 +280,6 @@ internal static class DesktopWindowNative
 
         try
         {
-            var stateData = new AppBarData
-            {
-                CbSize = Marshal.SizeOf<AppBarData>()
-            };
-            var state = SHAppBarMessage(AbmGetState, ref stateData).ToInt64();
-            if ((state & AbsAutoHide) == 0)
-            {
-                return AutoHideTaskbarEdges.None;
-            }
-
             var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
             if (monitor == IntPtr.Zero)
             {
@@ -309,36 +295,44 @@ internal static class DesktopWindowNative
                 return AutoHideTaskbarEdges.None;
             }
 
-            var posData = new AppBarData
+            var edges = AutoHideTaskbarEdges.None;
+            if (HasAutoHideBarOnMonitorEdge(monitorInfo.RcMonitor, AbeLeft))
             {
-                CbSize = Marshal.SizeOf<AppBarData>()
-            };
-            if (SHAppBarMessage(AbmGetTaskbarPos, ref posData) == IntPtr.Zero)
-            {
-                return AutoHideTaskbarEdges.None;
+                edges |= AutoHideTaskbarEdges.Left;
             }
 
-            var monitorRect = monitorInfo.RcMonitor.ToRectangle();
-            var taskbarRect = posData.Rc.ToRectangle();
-            var expandedMonitor = Rectangle.Inflate(monitorRect, 4, 4);
-            if (!expandedMonitor.IntersectsWith(taskbarRect))
+            if (HasAutoHideBarOnMonitorEdge(monitorInfo.RcMonitor, AbeTop))
             {
-                return AutoHideTaskbarEdges.None;
+                edges |= AutoHideTaskbarEdges.Top;
             }
 
-            return posData.UEdge switch
+            if (HasAutoHideBarOnMonitorEdge(monitorInfo.RcMonitor, AbeRight))
             {
-                AbeLeft => AutoHideTaskbarEdges.Left,
-                AbeTop => AutoHideTaskbarEdges.Top,
-                AbeRight => AutoHideTaskbarEdges.Right,
-                AbeBottom => AutoHideTaskbarEdges.Bottom,
-                _ => AutoHideTaskbarEdges.None
-            };
+                edges |= AutoHideTaskbarEdges.Right;
+            }
+
+            if (HasAutoHideBarOnMonitorEdge(monitorInfo.RcMonitor, AbeBottom))
+            {
+                edges |= AutoHideTaskbarEdges.Bottom;
+            }
+
+            return edges;
         }
         catch
         {
             return AutoHideTaskbarEdges.None;
         }
+    }
+
+    private static bool HasAutoHideBarOnMonitorEdge(Rect monitorRect, uint edge)
+    {
+        var data = new AppBarData
+        {
+            CbSize = Marshal.SizeOf<AppBarData>(),
+            UEdge = edge,
+            Rc = monitorRect
+        };
+        return SHAppBarMessage(AbmGetAutoHideBarEx, ref data) != IntPtr.Zero;
     }
 
     /// <summary>
