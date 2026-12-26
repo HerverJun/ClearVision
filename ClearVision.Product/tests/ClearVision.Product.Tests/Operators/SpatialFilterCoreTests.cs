@@ -395,4 +395,33 @@ public sealed class SpatialFilterCoreTests
 
         return op;
     }
+
+    [Fact]
+    public void ValidateParameters_WithNonStringJsonFilterModeJsonIntegralFloatPipeBorderAndDuplicateParams_ShouldHandleCleanly()
+    {
+        // 1. 非字符串 JsonElement FilterMode 不再抛 InvalidOperationException，而是平稳返回 Invalid
+        using var numDoc = System.Text.Json.JsonDocument.Parse("123");
+        var nonStringModeOp = CreateOperator(OperatorType.Filtering, ("FilterMode", numDoc.RootElement.Clone()));
+        SpatialFilterCore.ValidateParameters(nonStringModeOp).IsValid.Should().BeFalse();
+
+        // 2. JSON 整浮点 5.0 与 Value|Label 边界枚举 "4|默认边界" 均应被正确接受
+        using var floatIntDoc = System.Text.Json.JsonDocument.Parse("5.0");
+        var jsonFloatKernelOp = CreateOperator(
+            OperatorType.MeanFilter,
+            ("KernelSize", floatIntDoc.RootElement.Clone()),
+            ("BorderType", "4|默认边界"));
+        SpatialFilterCore.TryBuildAndValidateSettings(jsonFloatKernelOp, SpatialFilterMode.Mean, out var meanSettings, out var meanErr)
+            .Should().BeTrue(meanErr);
+        meanSettings.KernelSize.Should().Be(5);
+        meanSettings.BorderType.Should().Be(4);
+
+        // 3. FilterMode 支持 Value|Label 枚举选项格式
+        var pipeModeOp = CreateOperator(OperatorType.Filtering, ("FilterMode", "Bilateral|双边滤波"));
+        SpatialFilterCore.TryBuildAndValidateSettings(pipeModeOp, null, out var biSettings, out var biErr).Should().BeTrue(biErr);
+        biSettings.Mode.Should().Be(SpatialFilterMode.Bilateral);
+
+        // 4. 重复/大小写冲突参数应 fail-closed
+        var dupCaseOp = CreateOperator(OperatorType.MedianBlur, ("KernelSize", 3), ("kernelsize", 5));
+        SpatialFilterCore.ValidateParameters(dupCaseOp, SpatialFilterMode.Median).IsValid.Should().BeFalse();
+    }
 }

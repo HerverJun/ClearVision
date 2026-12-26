@@ -38,14 +38,17 @@ internal static class AffineTransformCore
 
     public static AffineTransformMode? ResolveMode(object? raw)
     {
-        if (raw is null) return AffineTransformMode.RotateScaleTranslate;
+        if (raw is null or JsonElement { ValueKind: JsonValueKind.Null }) return AffineTransformMode.RotateScaleTranslate;
         var text = raw switch
         {
             string s => s,
             JsonElement { ValueKind: JsonValueKind.String } je => je.GetString(),
             _ => null
         };
-        return text?.Trim().ToLowerInvariant() switch
+        if (text is null) return null;
+        var pipeIdx = text.IndexOf('|', StringComparison.Ordinal);
+        if (pipeIdx >= 0) text = text[..pipeIdx];
+        return text.Trim().ToLowerInvariant() switch
         {
             "rotatescaletranslate" => AffineTransformMode.RotateScaleTranslate,
             "threepoint" => AffineTransformMode.ThreePoint,
@@ -66,6 +69,9 @@ internal static class AffineTransformCore
         ArgumentNullException.ThrowIfNull(@operator);
         settings = null!;
         error = string.Empty;
+
+        if (!TryValidateUniqueParameters(@operator, out error))
+            return false;
 
         var resolvedMode = ResolveMode(FindRawParameterValue(@operator, "Mode"));
         if (resolvedMode is null)
@@ -295,20 +301,43 @@ internal static class AffineTransformCore
     private static bool AssignFiniteDouble(double source, out double target) { target = source; return double.IsFinite(source); }
     private static bool AssignInt(int source, out int target) { target = source; return true; }
 
+    private static bool TryValidateUniqueParameters(Operator @operator, out string error)
+    {
+        error = string.Empty;
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (param is null || string.IsNullOrEmpty(param.Name))
+            {
+                continue;
+            }
+
+            if (seen.TryGetValue(param.Name, out var existing))
+            {
+                error = $"Duplicate or case-colliding parameter '{existing}' and '{param.Name}'.";
+                return false;
+            }
+
+            seen[param.Name] = param.Name;
+        }
+
+        return true;
+    }
+
     private static object? FindRawParameterValue(Operator @operator, string name) =>
-        @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Value;
+        @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.GetValue();
 
     private static bool TryReadStrictDoubleParam(Operator @operator, string name, double defaultValue, out double value)
     {
         var raw = FindRawParameterValue(@operator, name);
-        if (raw is null) { value = defaultValue; return true; }
+        if (raw is null or JsonElement { ValueKind: JsonValueKind.Null }) { value = defaultValue; return true; }
         return TryParseStrictDouble(raw, out value);
     }
 
     private static bool TryReadStrictIntParam(Operator @operator, string name, int defaultValue, out int value)
     {
         var raw = FindRawParameterValue(@operator, name);
-        if (raw is null) { value = defaultValue; return true; }
+        if (raw is null or JsonElement { ValueKind: JsonValueKind.Null }) { value = defaultValue; return true; }
         return TryParseStrictInt(raw, out value);
     }
 

@@ -360,4 +360,22 @@ public class AffineTransformCoreTests
 
         return op;
     }
+
+    [Fact]
+    public void TryResolveSettings_WithJsonNullPipeLabelModeAndDuplicateCaseParams_ShouldHandleCleanly()
+    {
+        using var nullDoc = System.Text.Json.JsonDocument.Parse("null");
+        var nullParamOp = CreateOperator(
+            ("Mode", "RotateScaleTranslate|旋转缩放平移"),
+            ("Angle", nullDoc.RootElement.Clone()),
+            ("OutputWidth", nullDoc.RootElement.Clone()));
+        AffineTransformCore.TryResolveSettings(nullParamOp, out var settings, out var err).Should().BeTrue(err);
+        settings.Mode.Should().Be(AffineTransformMode.RotateScaleTranslate);
+        settings.AngleDegrees.Should().Be(0.0);
+        settings.OutputWidth.Should().Be(0);
+
+        var dupCaseOp = CreateOperator(("Angle", 15.0), ("angle", 30.0));
+        AffineTransformCore.TryResolveSettings(dupCaseOp, out _, out var dupErr).Should().BeFalse();
+        dupErr.Should().Contain("Duplicate");
+    }
 }

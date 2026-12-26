@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Text.Json;
 using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Core.Operators;
 
 namespace ClearVision.Product.Infrastructure.Operators;
@@ -97,32 +98,45 @@ internal static class SpatialFilterCore
     public static bool TryParseMode(string? raw, out SpatialFilterMode mode)
     {
         mode = SpatialFilterMode.Gaussian;
-        if (string.IsNullOrWhiteSpace(raw) ||
-            raw.Equals("Gaussian", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(raw))
         {
             return true;
         }
 
-        if (raw.Equals("Mean", StringComparison.OrdinalIgnoreCase) ||
-            raw.Equals("Box", StringComparison.OrdinalIgnoreCase))
+        var normalized = StripEnumOptionLabel(raw);
+        if (string.IsNullOrEmpty(normalized) ||
+            normalized.Equals("Gaussian", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (normalized.Equals("Mean", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Equals("Box", StringComparison.OrdinalIgnoreCase))
         {
             mode = SpatialFilterMode.Mean;
             return true;
         }
 
-        if (raw.Equals("Median", StringComparison.OrdinalIgnoreCase))
+        if (normalized.Equals("Median", StringComparison.OrdinalIgnoreCase))
         {
             mode = SpatialFilterMode.Median;
             return true;
         }
 
-        if (raw.Equals("Bilateral", StringComparison.OrdinalIgnoreCase))
+        if (normalized.Equals("Bilateral", StringComparison.OrdinalIgnoreCase))
         {
             mode = SpatialFilterMode.Bilateral;
             return true;
         }
 
         return false;
+    }
+
+    private static string StripEnumOptionLabel(string raw)
+    {
+        var trimmed = raw.Trim();
+        var pipeIdx = trimmed.IndexOf('|', StringComparison.Ordinal);
+        return pipeIdx >= 0 ? trimmed[..pipeIdx].Trim() : trimmed;
     }
 
     public static bool TryValidate(SpatialFilterSettings settings, out string error)
@@ -212,7 +226,11 @@ internal static class SpatialFilterCore
         }
         else
         {
-            var modeRaw = ReadStringParam(@operator, "FilterMode", "Gaussian");
+            if (!TryReadStringParam(@operator, "FilterMode", "Gaussian", out var modeRaw, out error))
+            {
+                return false;
+            }
+
             if (!TryParseMode(modeRaw, out mode))
             {
                 error = "滤波模式(FilterMode)仅支持 Gaussian、Mean、Box、Median 或 Bilateral。";
@@ -238,7 +256,7 @@ internal static class SpatialFilterCore
 
         if (mode != SpatialFilterMode.Median && fixedMode != SpatialFilterMode.Bilateral)
         {
-            if (!TryReadStrictIntParam(@operator, "BorderType", DefaultBorderType, out borderType, out error))
+            if (!TryReadBorderTypeParam(@operator, "BorderType", DefaultBorderType, out borderType, out error))
             {
                 return false;
             }
@@ -320,22 +338,134 @@ internal static class SpatialFilterCore
         _ => mode.ToString()
     };
 
-    private static string ReadStringParam(Operator @operator, string paramName, string defaultValue)
+    private static bool TryFindUniqueParameter(
+        Operator @operator,
+        string paramName,
+        out Parameter? parameter,
+        out string error)
     {
-        var param = @operator.Parameters.FirstOrDefault(p =>
-            string.Equals(p.Name, paramName, StringComparison.OrdinalIgnoreCase));
+        parameter = null;
+        error = string.Empty;
+        foreach (var candidate in @operator.Parameters)
+        {
+            if (candidate == null || !string.Equals(candidate.Name, paramName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (parameter != null)
+            {
+                error = $"参数 {paramName} 存在重复或大小写冲突项（\"{parameter.Name}\" 与 \"{candidate.Name}\"）。";
+                parameter = null;
+                return false;
+            }
+
+            parameter = candidate;
+        }
+
+        return true;
+    }
+
+    private static bool TryReadStringParam(
+        Operator @operator,
+        string paramName,
+        string defaultValue,
+        out string value,
+        out string error)
+    {
+        value = defaultValue;
+        if (!TryFindUniqueParameter(@operator, paramName, out var param, out error))
+        {
+            return false;
+        }
+
         if (param == null)
         {
-            return defaultValue;
+            return true;
         }
 
         var raw = param.GetValue();
-        if (raw is JsonElement je)
+        if (raw == null)
         {
-            return je.ValueKind == JsonValueKind.Null ? defaultValue : (je.GetString() ?? je.ToString());
+            return true;
         }
 
-        return raw?.ToString() ?? defaultValue;
+        if (raw is JsonElement je)
+        {
+            if (je.ValueKind == JsonValueKind.Null)
+            {
+                return true;
+            }
+
+            if (je.ValueKind == JsonValueKind.String)
+            {
+                value = je.GetString() ?? defaultValue;
+                return true;
+            }
+
+            error = $"参数 {paramName} 必须是有效的字符串。";
+            return false;
+        }
+
+        if (raw is string str)
+        {
+            value = str;
+            return true;
+        }
+
+        error = $"参数 {paramName} 必须是有效的字符串。";
+        return false;
+    }
+
+    private static bool TryReadBorderTypeParam(
+        Operator @operator,
+        string paramName,
+        int defaultValue,
+        out int result,
+        out string error)
+    {
+        result = defaultValue;
+        if (!TryFindUniqueParameter(@operator, paramName, out var param, out error))
+        {
+            return false;
+        }
+
+        if (param == null)
+        {
+            return true;
+        }
+
+        var value = param.GetValue();
+        if (value == null)
+        {
+            return true;
+        }
+
+        if (value is string rawStr)
+        {
+            var normalized = StripEnumOptionLabel(rawStr);
+            if (int.TryParse(normalized, NumberStyles.Integer, CultureInfo.InvariantCulture, out result))
+            {
+                return true;
+            }
+
+            error = $"参数 {paramName} 必须是有效的整数。";
+            return false;
+        }
+
+        if (value is JsonElement { ValueKind: JsonValueKind.String } jeStr)
+        {
+            var normalized = StripEnumOptionLabel(jeStr.GetString() ?? string.Empty);
+            if (int.TryParse(normalized, NumberStyles.Integer, CultureInfo.InvariantCulture, out result))
+            {
+                return true;
+            }
+
+            error = $"参数 {paramName} 必须是有效的整数。";
+            return false;
+        }
+
+        return TryReadStrictIntParam(@operator, paramName, defaultValue, out result, out error);
     }
 
     internal static bool TryReadStrictIntParam(
@@ -346,10 +476,11 @@ internal static class SpatialFilterCore
         out string error)
     {
         result = defaultValue;
-        error = string.Empty;
+        if (!TryFindUniqueParameter(@operator, paramName, out var param, out error))
+        {
+            return false;
+        }
 
-        var param = @operator.Parameters.FirstOrDefault(p =>
-            string.Equals(p.Name, paramName, StringComparison.OrdinalIgnoreCase));
         if (param == null)
         {
             return true;
@@ -368,9 +499,19 @@ internal static class SpatialFilterCore
                 return true;
             }
 
-            if (je.ValueKind == JsonValueKind.Number && je.TryGetInt32(out result))
+            if (je.ValueKind == JsonValueKind.Number)
             {
-                return true;
+                if (je.TryGetInt32(out result))
+                {
+                    return true;
+                }
+
+                if (je.TryGetDouble(out var jd) && double.IsFinite(jd) &&
+                    jd >= int.MinValue && jd <= int.MaxValue && Math.Truncate(jd) == jd)
+                {
+                    result = (int)jd;
+                    return true;
+                }
             }
 
             if (je.ValueKind == JsonValueKind.String &&
@@ -432,10 +573,11 @@ internal static class SpatialFilterCore
         out string error)
     {
         result = defaultValue;
-        error = string.Empty;
+        if (!TryFindUniqueParameter(@operator, paramName, out var param, out error))
+        {
+            return false;
+        }
 
-        var param = @operator.Parameters.FirstOrDefault(p =>
-            string.Equals(p.Name, paramName, StringComparison.OrdinalIgnoreCase));
         if (param == null)
         {
             return true;
