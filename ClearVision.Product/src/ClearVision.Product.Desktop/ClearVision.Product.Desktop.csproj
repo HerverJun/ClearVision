@@ -9,7 +9,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <LangVersion>12.0</LangVersion>
     <RootNamespace>ClearVision.Product.Desktop</RootNamespace>
-    <ApplicationIcon />
+    <ApplicationIcon>Assets\ClearVision.ico</ApplicationIcon>
     <StartupObject>ClearVision.Product.Desktop.Program</StartupObject>
     
     <!-- 发布配置 -->
@@ -70,11 +70,12 @@
     <ProjectReference Include="..\ClearVision.Product.Runtime\ClearVision.Product.Runtime.csproj" />
   </ItemGroup>
 
-  <!-- 配置文件 -->
+  <!-- 配置文件与应用图标资源 -->
   <ItemGroup>
     <Content Include="appsettings.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <EmbeddedResource Include="Assets\ClearVision.ico" LogicalName="ClearVision.Product.Desktop.Assets.ClearVision.ico" />
   </ItemGroup>
 
   <!-- StudioFrontend 源码由下方 Vite 构建目标管理，不直接作为普通 Content 复制 -->

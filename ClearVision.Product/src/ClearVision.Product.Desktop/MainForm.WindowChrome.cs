@@ -1,6 +1,7 @@
 // MainForm.WindowChrome.cs
 // 主窗体的 Win32 DWM 无边框帧、顶部原生缩放热区、窗口记忆与可信窗口控制桥接。
 
+using System.Reflection;
 using System.Runtime.InteropServices;
 using ClearVision.Product.Desktop.WindowChrome;
 using Microsoft.Web.WebView2.Core;
@@ -11,6 +12,8 @@ public partial class MainForm
 {
     private void InitializeWindowChrome()
     {
+        TryApplyEmbeddedWindowIcon();
+
         var savedState = _windowStateStore.Load();
         _currentPalette = DesktopWindowPalette.FromTheme(savedState?.Theme);
         _webView.DefaultBackgroundColor = _currentPalette.WindowBackColor;
@@ -18,6 +21,23 @@ public partial class MainForm
         ApplySavedOrDefaultWindowBounds(savedState);
         ApplyThemeChrome(_currentPalette, persist: false);
         SyncTopResizePadding();
+    }
+
+    private void TryApplyEmbeddedWindowIcon()
+    {
+        try
+        {
+            using var stream = Assembly.GetExecutingAssembly()
+                .GetManifestResourceStream("ClearVision.Product.Desktop.Assets.ClearVision.ico");
+            if (stream != null)
+            {
+                Icon = new Icon(stream);
+            }
+        }
+        catch
+        {
+            // 非关键增强：图标加载异常不影响主窗体启动。
+        }
     }
 
     protected override void OnMove(EventArgs e)

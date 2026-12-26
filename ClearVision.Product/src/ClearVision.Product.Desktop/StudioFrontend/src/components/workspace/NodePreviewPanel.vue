@@ -229,14 +229,14 @@ function handleImagePointerLeave(): void {
 
 <template>
   <section
-    class="flex h-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface"
+    class="cv-panel-surface flex h-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface"
     data-testid="node-preview-panel"
   >
     <!-- Preview Workbench Header (Aligned with legacy PreviewPanelCapabilityOwner) -->
-    <div class="shrink-0 border-b border-border px-3.5 py-2.5 space-y-2.5">
+    <div class="shrink-0 border-b border-border bg-toolbar/45 px-3.5 py-2 space-y-2">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
-          <span class="text-sm font-semibold text-fg shrink-0">预览工作台</span>
+          <span class="text-[13px] font-semibold text-fg shrink-0">预览工作台</span>
           <span
             class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium shrink-0"
             :class="statusPill.cls"
@@ -453,6 +453,12 @@ function handleImagePointerLeave(): void {
             "
           />
           <div v-else class="flex h-full w-full flex-col items-center justify-center px-4 text-center">
+            <svg viewBox="0 0 64 48" class="mb-2.5 h-12 w-16 text-slate-500/55" fill="none" aria-hidden="true">
+              <path d="M10 16V8h8M54 16V8h-8M10 32v8h8M54 32v8h-8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="32" cy="24" r="9.5" stroke="currentColor" stroke-width="1" stroke-dasharray="2.5 2.5" />
+              <path d="M32 11v5M32 32v5M19 24h5M40 24h5" stroke="currentColor" stroke-width="1" stroke-linecap="round" opacity="0.8" />
+              <circle cx="32" cy="24" r="1.6" fill="var(--cv-action)" opacity="0.7" />
+            </svg>
             <span class="text-xs text-slate-400">
               {{
                 !canPreview

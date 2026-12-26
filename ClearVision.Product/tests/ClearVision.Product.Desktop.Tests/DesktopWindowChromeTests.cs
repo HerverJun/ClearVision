@@ -214,4 +214,22 @@ public class DesktopWindowChromeTests
         script.Should().Contain("\"desktopChrome\":{\"enabled\":true,\"supportsNativeDragRegion\":true,\"isDebug\":true}");
         script.Should().Contain("Object.defineProperty(startup, 'desktopChrome'");
     }
+
+    [Fact]
+    public void EmbeddedApplicationIcon_ShouldBeValidMultiResolutionIcoResource()
+    {
+        using var stream = typeof(MainForm).Assembly
+            .GetManifestResourceStream("ClearVision.Product.Desktop.Assets.ClearVision.ico");
+
+        stream.Should().NotBeNull("Desktop 主程序集必须嵌入高清多分辨率应用图标以兼容单文件发布");
+
+        using var reader = new BinaryReader(stream!);
+        var reserved = reader.ReadUInt16();
+        var imageType = reader.ReadUInt16();
+        var frameCount = reader.ReadUInt16();
+
+        reserved.Should().Be(0);
+        imageType.Should().Be(1); // ICON
+        frameCount.Should().BeGreaterThanOrEqualTo(7);
+    }
 }

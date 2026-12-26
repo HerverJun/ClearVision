@@ -9,6 +9,71 @@
     />
     <title>ClearVision Studio</title>
     <link rel="icon" href="data:," />
+    <style>
+      #cv-boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: #f2f3f5;
+        color: #202226;
+        font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+        transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+        pointer-events: none;
+      }
+      html[data-theme="dark"] #cv-boot-splash {
+        background: #101114;
+        color: #eceef1;
+      }
+      #cv-boot-splash.cv-boot-done {
+        opacity: 0;
+      }
+      .cv-boot-emblem {
+        width: 52px;
+        height: 52px;
+        border-radius: 14px;
+        display: grid;
+        place-items: center;
+        background: rgba(255, 255, 255, 0.85);
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 10px 28px rgba(15, 23, 42, 0.08);
+      }
+      html[data-theme="dark"] .cv-boot-emblem {
+        background: rgba(23, 25, 31, 0.9);
+        border-color: rgba(255, 255, 255, 0.08);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 14px 32px rgba(0, 0, 0, 0.45);
+      }
+      .cv-boot-bar {
+        width: 84px;
+        height: 2px;
+        border-radius: 999px;
+        overflow: hidden;
+        background: rgba(128, 136, 148, 0.22);
+      }
+      .cv-boot-bar::after {
+        content: "";
+        display: block;
+        width: 40%;
+        height: 100%;
+        border-radius: 999px;
+        background: #b6453c;
+        animation: cv-boot-slide 1.1s ease-in-out infinite;
+      }
+      html[data-theme="dark"] .cv-boot-bar::after {
+        background: #e06a5f;
+      }
+      @keyframes cv-boot-slide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(270%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .cv-boot-bar::after { animation: none; width: 100%; opacity: 0.5; }
+      }
+    </style>
     <script>
       (function () {
         var key = 'cv_theme';
@@ -25,6 +90,17 @@
     </script>
   </head>
   <body class="bg-bg text-fg antialiased selection:bg-action/25 selection:text-fg overflow-hidden">
+    <div id="cv-boot-splash" aria-hidden="true">
+      <div class="cv-boot-emblem">
+        <svg viewBox="0 0 100 100" width="32" height="32" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <polygon points="50,24 72.5,37 72.5,63 50,76 27.5,63 27.5,37" stroke="#5e9bc2" stroke-width="4" stroke-linejoin="round" />
+          <polygon points="50,35 63,42.5 63,57.5 50,65 37,57.5 37,42.5" stroke="#5e9bc2" stroke-width="2.2" stroke-linejoin="round" opacity="0.65" />
+          <circle cx="50" cy="50" r="7" fill="#c85349" />
+          <circle cx="50" cy="50" r="2.6" fill="currentColor" opacity="0.2" />
+        </svg>
+      </div>
+      <div class="cv-boot-bar"></div>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

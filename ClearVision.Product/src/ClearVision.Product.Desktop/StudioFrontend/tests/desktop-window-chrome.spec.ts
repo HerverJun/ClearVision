@@ -7,6 +7,7 @@ import AppShell from '@/components/shell/AppShell.vue';
 import LoginView from '@/views/LoginView.vue';
 import { applyStudioTheme } from '@/lib/theme';
 import { resetDesktopWindowBridgeForTests } from '@/lib/desktopWindow';
+import { useInspectionStore } from '@/stores/inspection';
 
 function createShellRouter() {
   return createRouter({
@@ -176,6 +177,30 @@ describe('Desktop frameless window chrome & bridge contracts', () => {
     const beforeCount = mock.posted.length;
     await wrapper.get('[data-testid="login-theme-toggle"]').trigger('mousedown', { button: 0, detail: 1 });
     expect(mock.posted.slice(beforeCount)).not.toContainEqual({ messageType: 'desktopWindow:startDrag' });
+    wrapper.unmount();
+  });
+
+  it('shows live inspection breathing indicator on nav item only while realtime inspection is active', async () => {
+    const router = createShellRouter();
+    await router.push('/projects');
+    await router.isReady();
+
+    const inspection = useInspectionStore();
+    const wrapper = mount(AppShell, {
+      global: {
+        plugins: [router],
+        stubs: { AccountMenu: true, CommandPalette: true, UiTooltip: { template: '<slot />' } },
+      },
+    });
+    expect(wrapper.find('[data-testid="nav-inspection-live-dot"]').exists()).toBe(false);
+
+    inspection.runtimeState.status = 'running';
+    await nextTick();
+    expect(wrapper.find('[data-testid="nav-inspection-live-dot"]').exists()).toBe(true);
+
+    inspection.runtimeState.status = 'idle';
+    await nextTick();
+    expect(wrapper.find('[data-testid="nav-inspection-live-dot"]').exists()).toBe(false);
     wrapper.unmount();
   });
 });
