@@ -88,6 +88,11 @@ internal static class PerspectiveTransformCore
         outputHeight = 0;
         error = string.Empty;
 
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
+
         if (!TryReadStrictIntParam(@operator, "OutputWidth", DefaultOutputWidth, out outputWidth) ||
             outputWidth < MinOutputDimension || outputWidth > MaxOutputDimension)
         {
@@ -118,8 +123,11 @@ internal static class PerspectiveTransformCore
             return false;
         }
 
-        var hasSrcPortKey = TryGetInputEntry(inputs, "SrcPoints", out var rawSrcPort);
-        var hasDstPortKey = TryGetInputEntry(inputs, "DstPoints", out var rawDstPort);
+        if (!TryGetInputEntry(inputs, "SrcPoints", out var hasSrcPortKey, out var rawSrcPort, out error) ||
+            !TryGetInputEntry(inputs, "DstPoints", out var hasDstPortKey, out var rawDstPort, out error))
+        {
+            return false;
+        }
 
         PerspectivePointSourceTier tier;
         PerspectivePoint2D[] srcQuad;
@@ -541,13 +549,64 @@ internal static class PerspectiveTransformCore
         }
 
         var det = ComputeDeterminant3x3(m);
-        var frobNorm = Math.Sqrt(frobSq);
-        var scaleCube = frobNorm * frobNorm * frobNorm;
-        if (!double.IsFinite(det) || !double.IsFinite(scaleCube) ||
-            Math.Abs(det) <= MinRawDeterminant ||
-            Math.Abs(det) <= MinNormalizedDeterminant * Math.Max(1.0, scaleCube * 1e-6))
+        if (!double.IsFinite(det) || Math.Abs(det) <= 1e-15)
         {
             return Fail("透视变换矩阵奇异或近奇异。", out error);
+        }
+
+        if (srcPoints is { Count: >= RequiredPointCount } && dstPoints is { Count: >= RequiredPointCount } &&
+            TryComputeNormalizationTransform(srcPoints, out var srcScale, out var srcCx, out var srcCy) &&
+            TryComputeNormalizationTransform(dstPoints, out var dstScale, out var dstCx, out var dstCy))
+        {
+            // 在无量纲 Hartley 归一化坐标系下计算 H_norm = T_dst * H * T_src^-1，消除大坐标平移/缩放对 ||H||_F^3 的混合量纲污染
+            var invSrcScale = 1.0 / srcScale;
+            var hNorm = new double[3, 3];
+            var tmp = new double[3, 3];
+            // tmp = T_dst * H
+            for (var c = 0; c < 3; c++)
+            {
+                tmp[0, c] = dstScale * (m[0, c] - (dstCx * m[2, c]));
+                tmp[1, c] = dstScale * (m[1, c] - (dstCy * m[2, c]));
+                tmp[2, c] = m[2, c];
+            }
+
+            // hNorm = tmp * T_src^-1
+            for (var r = 0; r < 3; r++)
+            {
+                hNorm[r, 0] = tmp[r, 0] * invSrcScale;
+                hNorm[r, 1] = tmp[r, 1] * invSrcScale;
+                hNorm[r, 2] = (tmp[r, 0] * srcCx) + (tmp[r, 1] * srcCy) + tmp[r, 2];
+            }
+
+            var normFrobSq = 0.0;
+            for (var r = 0; r < 3; r++)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    normFrobSq += hNorm[r, c] * hNorm[r, c];
+                }
+            }
+
+            var normDet = ComputeDeterminant3x3(hNorm);
+            var normFrob = Math.Sqrt(normFrobSq);
+            var normScaleCube = normFrob * normFrob * normFrob;
+            if (!double.IsFinite(normDet) || !double.IsFinite(normScaleCube) ||
+                normScaleCube <= 1e-18 ||
+                Math.Abs(normDet) <= MinNormalizedDeterminant * normScaleCube)
+            {
+                return Fail("透视变换矩阵在归一化坐标系下奇异或近奇异。", out error);
+            }
+        }
+        else
+        {
+            var frobNorm = Math.Sqrt(frobSq);
+            var scaleCube = frobNorm * frobNorm * frobNorm;
+            if (!double.IsFinite(scaleCube) ||
+                Math.Abs(det) <= MinRawDeterminant ||
+                Math.Abs(det) <= MinNormalizedDeterminant * Math.Max(1.0, scaleCube * 1e-6))
+            {
+                return Fail("透视变换矩阵奇异或近奇异。", out error);
+            }
         }
 
         if (srcPoints is { Count: >= RequiredPointCount } && dstPoints is { Count: >= RequiredPointCount })
@@ -820,29 +879,62 @@ internal static class PerspectiveTransformCore
     private static object? FindRawParameterValue(Operator @operator, string name) =>
         @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Value;
 
-    private static bool TryGetInputEntry(IReadOnlyDictionary<string, object>? inputs, string portName, out object? value)
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
     {
-        value = null;
-        if (inputs is null)
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in @operator.Parameters)
         {
-            return false;
+            if (string.IsNullOrWhiteSpace(parameter.Name))
+            {
+                continue;
+            }
+
+            if (!seen.Add(parameter.Name))
+            {
+                error = $"检测到重复或大小写冲突参数 '{parameter.Name}'。";
+                return false;
+            }
         }
 
-        if (inputs.TryGetValue(portName, out value))
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool TryGetInputEntry(
+        IReadOnlyDictionary<string, object>? inputs,
+        string portName,
+        out bool found,
+        out object? value,
+        out string error)
+    {
+        found = false;
+        value = null;
+        error = string.Empty;
+        if (inputs is null)
         {
             return true;
         }
 
+        string? matchedKey = null;
         foreach (var kvp in inputs)
         {
-            if (kvp.Key.Equals(portName, StringComparison.OrdinalIgnoreCase))
+            if (!kvp.Key.Equals(portName, StringComparison.OrdinalIgnoreCase))
             {
-                value = kvp.Value;
-                return true;
+                continue;
             }
+
+            if (matchedKey is not null)
+            {
+                error = $"检测到大小写冲突输入端口键 '{matchedKey}' 与 '{kvp.Key}'，仅允许提供一个 '{portName}'。";
+                return false;
+            }
+
+            matchedKey = kvp.Key;
+            value = kvp.Value;
+            found = true;
         }
 
-        return false;
+        return true;
     }
 
     private static bool TryReadOptionalStringParam(Operator @operator, string name, out string? value, out string error)

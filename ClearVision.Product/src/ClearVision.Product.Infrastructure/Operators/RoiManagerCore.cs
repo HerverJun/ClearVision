@@ -393,8 +393,13 @@ internal static class RoiManagerCore
                         }
                     }
 
-                    // 防止边缘 [W-0.5, W] / [H-0.5, H] 交集经四舍五入后所有顶点全部塌缩到画布有效索引 [0, W-1] × [0, H-1] 之外产出全零掩膜
-                    if (!hasAnyInCanvasX || !hasAnyInCanvasY)
+                    // 防止边缘 [W-0.5, W] / [H-0.5, H] 交集或亚像素三角形经四舍五入后与光栅化错位，在有效输出边界内无任何像素命中产出全黑图
+                    var targetBounds = parameters.Operation == RoiManagerOperation.Crop
+                        ? regionBounds
+                        : new RoiManagerRect(0, 0, imageWidth, imageHeight);
+                    if (!hasAnyInCanvasX ||
+                        !hasAnyInCanvasY ||
+                        !HasAnyRasterizedPolygonPixelInBounds(imageWidth, imageHeight, rasterPoints, targetBounds))
                     {
                         return Fail(OutOfBoundsErrorMessage, out error);
                     }
@@ -794,6 +799,42 @@ internal static class RoiManagerCore
                 active[i] = edge;
             }
         }
+    }
+
+    private static bool HasAnyRasterizedPolygonPixelInBounds(
+        int imageWidth,
+        int imageHeight,
+        IReadOnlyList<RoiManagerIntPoint> rasterPolygonPoints,
+        RoiManagerRect bounds)
+    {
+        if (rasterPolygonPoints.Count < 3 || bounds.Width <= 0 || bounds.Height <= 0)
+        {
+            return false;
+        }
+
+        var hit = new bool[1];
+        RasterizePolygonSpans(
+            imageWidth,
+            imageHeight,
+            rasterPolygonPoints,
+            (hit, bounds),
+            static (ctx, y, xLeft, xRight) =>
+            {
+                if (ctx.hit[0])
+                {
+                    return;
+                }
+
+                if (y >= ctx.bounds.Y &&
+                    y < ctx.bounds.Bottom &&
+                    xRight >= ctx.bounds.X &&
+                    xLeft < ctx.bounds.Right)
+                {
+                    ctx.hit[0] = true;
+                }
+            });
+
+        return hit[0];
     }
 
     public static void RasterizePolygonMask(

@@ -326,12 +326,12 @@ internal static class ImageResizeCore
             _ => null
         };
 
-        if (string.IsNullOrWhiteSpace(text))
+        if (!TryExtractOptionToken(text, out var token))
         {
-            return Fail("Interpolation 必须是有效的插值算法名称（Nearest/Linear/Cubic/Area/Lanczos4）。", out error);
+            return Fail($"Interpolation 必须是有效的插值算法名称（Nearest/Linear/Cubic/Area/Lanczos4），当前为 '{text}'。", out error);
         }
 
-        switch (text.Trim().ToLowerInvariant())
+        switch (token.ToLowerInvariant())
         {
             case "nearest":
                 interpolation = ImageResizeInterpolation.Nearest;
@@ -356,6 +356,38 @@ internal static class ImageResizeCore
             default:
                 return Fail($"不支持的插值算法 '{text}'。允许值：Nearest、Linear、Cubic、Area、Lanczos4。", out error);
         }
+    }
+
+    private static bool TryExtractOptionToken(string? raw, out string token)
+    {
+        token = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        var pipeIdx = trimmed.IndexOf('|');
+        if (pipeIdx < 0)
+        {
+            token = trimmed;
+            return true;
+        }
+
+        if (pipeIdx == 0 || trimmed.IndexOf('|', pipeIdx + 1) >= 0)
+        {
+            return false;
+        }
+
+        var candidate = trimmed[..pipeIdx].Trim();
+        var label = trimmed[(pipeIdx + 1)..].Trim();
+        if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(label))
+        {
+            return false;
+        }
+
+        token = candidate;
+        return true;
     }
 
     private static bool TryReadStrictBoolParam(

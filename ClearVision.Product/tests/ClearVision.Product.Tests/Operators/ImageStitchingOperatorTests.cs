@@ -578,4 +578,36 @@ public class ImageStitchingOperatorTests
 
         return (src, dst);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_FeatureBasedFallbackAndUniformMultiBand_ShouldReportManualFallbackAndAvoidDarkHalo()
+    {
+        var sut = CreateSut();
+        // 1. 纯色无特征图走 FeatureBased 时必须回退并诚实报告 ManualFallback + FallbackTriggered=true
+        var fallbackOp = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "FeatureBased" },
+            { "BlendMode", "MultiBand" },
+            { "OverlapPercent", 20.0 }
+        });
+        using var flat1 = new ImageWrapper(new Mat(80, 120, MatType.CV_8UC3, new Scalar(200, 200, 200)));
+        using var flat2 = new ImageWrapper(new Mat(80, 120, MatType.CV_8UC3, new Scalar(200, 200, 200)));
+        var res = await sut.ExecuteAsync(fallbackOp, new Dictionary<string, object>
+        {
+            { "Image1", flat1 },
+            { "Image2", flat2 }
+        });
+
+        Assert.True(res.IsSuccess, res.ErrorMessage);
+        Assert.Equal("ManualFallback", res.OutputData!["MethodApplied"]);
+        Assert.Equal(true, res.OutputData["FallbackTriggered"]);
+
+        // 2. 相同常值亮图做 MultiBand 融合时，不能因掩膜外黑背景渗入而在拼缝或内部出现暗晕/振铃
+        using var outImg = Assert.IsType<ImageWrapper>(res.OutputData["Image"]);
+        using var gray = new Mat();
+        Cv2.CvtColor(outImg.GetMat(), gray, ColorConversionCodes.BGR2GRAY);
+        Cv2.MinMaxLoc(gray, out double minVal, out double maxVal);
+        Assert.InRange(minVal, 198.0, 202.0);
+        Assert.InRange(maxVal, 198.0, 202.0);
+    }
 }

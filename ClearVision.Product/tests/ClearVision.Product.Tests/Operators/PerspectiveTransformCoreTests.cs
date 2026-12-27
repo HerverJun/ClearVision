@@ -378,6 +378,48 @@ public sealed class PerspectiveTransformCoreTests
         }
     }
 
+    [Fact]
+    public void TryResolveSettings_LargeCoordinateTranslationAndScale_ShouldNotFalseRejectHomographyAndRejectDuplicates()
+    {
+        // 大坐标平移 + 缩放单应矩阵：旧版 ||H||_F^3 混合量纲容易误判奇异，Hartley 归一化后必须稳定放行
+        var largeInputs = new Dictionary<string, object>
+        {
+            ["SrcPoints"] = new[]
+            {
+                new Position(2000, 1500),
+                new Position(6000, 1500),
+                new Position(6000, 4500),
+                new Position(2000, 4500)
+            },
+            ["DstPoints"] = new[]
+            {
+                new Position(0, 0),
+                new Position(400, 0),
+                new Position(400, 300),
+                new Position(0, 300)
+            }
+        };
+        var op = CreateOperator(("OutputWidth", 400), ("OutputHeight", 300));
+        PerspectiveTransformCore.TryResolveSettings(op, largeInputs, out var settings, out var err)
+            .Should().BeTrue(err);
+        settings.TransformMatrix.Should().HaveCount(3);
+
+        // 重复参数大小写冲突拦截
+        var dupParamOp = CreateOperator(("OutputWidth", 400), ("outputwidth", 500));
+        PerspectiveTransformCore.ValidateParameters(dupParamOp).IsValid.Should().BeFalse();
+
+        // 输入端口大小写冲突拦截
+        var dupPortInputs = new Dictionary<string, object>
+        {
+            ["SrcPoints"] = largeInputs["SrcPoints"],
+            ["srcpoints"] = largeInputs["SrcPoints"],
+            ["DstPoints"] = largeInputs["DstPoints"]
+        };
+        PerspectiveTransformCore.TryResolveSettings(op, dupPortInputs, out _, out var portErr)
+            .Should().BeFalse();
+        portErr.Should().Contain("冲突");
+    }
+
     private static Operator CreateOperator(params (string Name, object? Value)[] parameters)
     {
         var op = new Operator("perspective", OperatorType.PerspectiveTransform, 0, 0);
