@@ -106,6 +106,11 @@ internal static class ImageSaveCore
             return Fail("Operator instance is required.", out error);
         }
 
+        if (HasDuplicateCaseInsensitiveParameter(@operator, out var duplicateParam))
+        {
+            return Fail($"Duplicate case-insensitive parameter '{duplicateParam}' is not allowed.", out error);
+        }
+
         var directory = ResolveDirectory(@operator);
         if (OperatorParameterValueSemantics.IsMissing(directory))
         {
@@ -666,6 +671,22 @@ internal static class ImageSaveCore
 
     private static bool HasParameter(Operator @operator, string name) =>
         FindParameter(@operator, name) is not null;
+
+    private static bool HasDuplicateCaseInsensitiveParameter(Operator @operator, out string duplicateName)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(param?.Name) && !seen.Add(param.Name))
+            {
+                duplicateName = param.Name;
+                return true;
+            }
+        }
+
+        duplicateName = string.Empty;
+        return false;
+    }
 
     private static Parameter? FindParameter(Operator @operator, string paramName) =>
         @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase));

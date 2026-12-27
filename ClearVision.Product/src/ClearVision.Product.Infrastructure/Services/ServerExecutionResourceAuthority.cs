@@ -32,10 +32,16 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         "feature_bank"
     ];
 
-    private const ExecutionSideEffect NetworkOrHardwareCapabilities =
+    private const ExecutionSideEffect GovernedDraftCapabilities =
+        ExecutionSideEffect.FileWrite |
         ExecutionSideEffect.NetworkRead |
         ExecutionSideEffect.NetworkWrite |
         ExecutionSideEffect.DeviceRead |
+        ExecutionSideEffect.DeviceWrite;
+
+    private const ExecutionSideEffect WriteCapabilities =
+        ExecutionSideEffect.FileWrite |
+        ExecutionSideEffect.NetworkWrite |
         ExecutionSideEffect.DeviceWrite;
 
     private readonly IConfigurationService? _configurationService;
@@ -63,7 +69,8 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
             snapshot.Source == ExecutionSnapshotSource.Draft &&
             snapshot.RunMode is ExecutionRunMode.Preview or ExecutionRunMode.Debug &&
             snapshot.ExternalCapabilities == ExecutionSideEffect.None &&
-            (snapshot.CapabilityManifest.Capabilities & ExecutionSideEffect.NetworkRead) != ExecutionSideEffect.None;
+            (snapshot.CapabilityManifest.Capabilities & ExecutionSideEffect.NetworkRead) != ExecutionSideEffect.None &&
+            (snapshot.CapabilityManifest.Capabilities & WriteCapabilities) == ExecutionSideEffect.None;
 
         if (snapshot.Source == ExecutionSnapshotSource.SandboxDraft &&
             snapshot.ExternalCapabilities == ExecutionSideEffect.None)
@@ -73,7 +80,7 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
 
         if (snapshot.Source == ExecutionSnapshotSource.Draft &&
             snapshot.ExternalCapabilities == ExecutionSideEffect.None &&
-            (snapshot.CapabilityManifest.Capabilities & NetworkOrHardwareCapabilities) == ExecutionSideEffect.None)
+            (snapshot.CapabilityManifest.Capabilities & GovernedDraftCapabilities) == ExecutionSideEffect.None)
         {
             return ExecutionResourceAuthorityResult.Allow();
         }
