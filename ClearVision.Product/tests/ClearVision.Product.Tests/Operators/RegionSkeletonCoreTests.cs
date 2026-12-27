@@ -501,4 +501,37 @@ public class RegionSkeletonCoreTests
 
         return components;
     }
+
+    [Fact]
+    public void TryComputeSkeleton_WithIsolated2x2BlockAndOverlappingRuns_ShouldPreserveComponentAndDeduplicateOriginalArea()
+    {
+        var block2x2 = new Region(
+        [
+            new RunLength(10, 20, 21),
+            new RunLength(10, 20, 21), // duplicate run
+            new RunLength(11, 20, 21)
+        ]);
+
+        var ok = RegionSkeletonCore.TryComputeSkeleton(
+            block2x2,
+            new RegionSkeletonParameters(100, true),
+            out var result,
+            out var error);
+
+        ok.Should().BeTrue(error);
+        result.OriginalArea.Should().Be(4);
+        result.SkeletonLength.Should().Be(1);
+        CountEightConnectedComponents(result.SkeletonRegion).Should().Be(1);
+        result.Converged.Should().BeTrue();
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Action cancelled = () => RegionSkeletonCore.TryComputeSkeleton(
+            block2x2,
+            new RegionSkeletonParameters(100, true),
+            out _,
+            out _,
+            cts.Token);
+        cancelled.Should().Throw<OperationCanceledException>();
+    }
 }

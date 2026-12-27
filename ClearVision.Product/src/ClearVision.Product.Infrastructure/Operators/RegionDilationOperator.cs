@@ -285,6 +285,11 @@ public class RegionDilationOperator : OperatorBase
     {
         int width = canvas.Width;
         int height = canvas.Height;
+        var indexer = canvas.GetGenericIndexer<Vec3b>();
+        var pixel = new Vec3b(
+            (byte)Math.Clamp((int)Math.Round(color.Val0), 0, 255),
+            (byte)Math.Clamp((int)Math.Round(color.Val1), 0, 255),
+            (byte)Math.Clamp((int)Math.Round(color.Val2), 0, 255));
 
         foreach (var run in region.RunLengths)
         {
@@ -293,8 +298,10 @@ public class RegionDilationOperator : OperatorBase
                 continue;
             }
 
-            using var rowSlice = canvas.Row(y).ColRange(startX, endX + 1);
-            rowSlice.SetTo(color);
+            for (int x = startX; x <= endX; x++)
+            {
+                indexer[y, x] = pixel;
+            }
         }
     }
 
@@ -309,6 +316,10 @@ public class RegionDilationOperator : OperatorBase
     {
         int width = canvas.Width;
         int height = canvas.Height;
+        var indexer = canvas.GetGenericIndexer<Vec3b>();
+        double addB = color.Val0 * overlayWeight;
+        double addG = color.Val1 * overlayWeight;
+        double addR = color.Val2 * overlayWeight;
 
         foreach (var run in region.RunLengths)
         {
@@ -317,9 +328,14 @@ public class RegionDilationOperator : OperatorBase
                 continue;
             }
 
-            using var rowSlice = canvas.Row(y).ColRange(startX, endX + 1);
-            using var colorSlice = new Mat(1, endX - startX + 1, MatType.CV_8UC3, color);
-            Cv2.AddWeighted(rowSlice, canvasWeight, colorSlice, overlayWeight, 0, rowSlice);
+            for (int x = startX; x <= endX; x++)
+            {
+                var px = indexer[y, x];
+                byte b = (byte)Math.Clamp((int)Math.Round(px.Item0 * canvasWeight + addB), 0, 255);
+                byte g = (byte)Math.Clamp((int)Math.Round(px.Item1 * canvasWeight + addG), 0, 255);
+                byte r = (byte)Math.Clamp((int)Math.Round(px.Item2 * canvasWeight + addR), 0, 255);
+                indexer[y, x] = new Vec3b(b, g, r);
+            }
         }
     }
 
