@@ -228,8 +228,10 @@ internal static class LineLineDistanceCore
             !double.IsFinite(closest2.X) || !double.IsFinite(closest2.Y))
             return Fail("[DegenerateGeometry] Computed line-line distance produced non-finite values.", out error);
 
+        var effectiveParallelForUncertainty = isParallel ||
+            (parameters.DistanceModel == LineLineDistanceModelKind.InfiniteLine && !hasIntersection);
         var uncertaintyPx = PropagateDistanceUncertaintyLocal(
-            local1, line1SigmaPx, local2, line2SigmaPx, parameters.DistanceModel, isParallel, distance);
+            local1, line1SigmaPx, local2, line2SigmaPx, parameters.DistanceModel, effectiveParallelForUncertainty, distance);
         if (!double.IsFinite(uncertaintyPx) || uncertaintyPx < 0.0)
             uncertaintyPx = 0.0;
 
@@ -573,11 +575,24 @@ internal static class LineLineDistanceCore
         if (d3 <= minDist + tieTol) { sumP1X += f2StartOn1.X; sumP1Y += f2StartOn1.Y; sumP2X += local2.StartX; sumP2Y += local2.StartY; optCount++; }
         if (d4 <= minDist + tieTol) { sumP1X += f2EndOn1.X; sumP1Y += f2EndOn1.Y; sumP2X += local2.EndX; sumP2Y += local2.EndY; optCount++; }
 
-        hasIntersection = false;
-        intersection = NoIntersection;
-        distance = minDist <= numericalTol ? 0.0 : minDist;
-        closest1 = new Position((sumP1X / optCount) + originX, (sumP1Y / optCount) + originY);
-        closest2 = new Position((sumP2X / optCount) + originX, (sumP2Y / optCount) + originY);
+        var c1 = new Position((sumP1X / optCount) + originX, (sumP1Y / optCount) + originY);
+        var c2 = new Position((sumP2X / optCount) + originX, (sumP2Y / optCount) + originY);
+        if (minDist <= numericalTol)
+        {
+            hasIntersection = true;
+            distance = 0.0;
+            intersection = new Position(0.5 * (c1.X + c2.X), 0.5 * (c1.Y + c2.Y));
+            closest1 = intersection;
+            closest2 = intersection;
+        }
+        else
+        {
+            hasIntersection = false;
+            intersection = NoIntersection;
+            distance = minDist;
+            closest1 = c1;
+            closest2 = c2;
+        }
     }
 
     private static void SolveInfiniteLineGeometryLocal(
@@ -615,13 +630,6 @@ internal static class LineLineDistanceCore
                     }
                 }
             }
-
-            distance = 0.0;
-            hasIntersection = false;
-            intersection = NoIntersection;
-            closest1 = new Position(local1.MidX + originX, local1.MidY + originY);
-            closest2 = new Position(local2.MidX + originX, local2.MidY + originY);
-            return;
         }
 
         hasIntersection = false;

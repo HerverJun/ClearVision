@@ -78,7 +78,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`CC2D631113B59316CCFC0DDA63A43DC975BFAECB910268CD964BACD1BBE41197`
+- 组合指纹 (Generation Fingerprint)：`9EE1537D9304E3E1ABF1B93D63038460DBA7F4FC64D5529D7095D91A144A3416`
 - `type:ClearVision.Product.Infrastructure.Operators.GeoMeasurementCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -125,4 +125,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-19 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

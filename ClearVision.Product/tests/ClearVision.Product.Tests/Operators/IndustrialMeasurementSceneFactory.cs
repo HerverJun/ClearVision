@@ -74,7 +74,9 @@ internal static class IndustrialMeasurementSceneFactory
     {
         var safeScale = Math.Max(2, supersample);
         using var hiRes = new Mat(height * safeScale, width * safeScale, MatType.CV_8UC1, Scalar.Black);
-        var scaledCenter = new Point((int)Math.Round(center.X * safeScale), (int)Math.Round(center.Y * safeScale));
+        var scaledCenter = new Point(
+            (int)Math.Round(((center.X + 0.5) * safeScale) - 0.5),
+            (int)Math.Round(((center.Y + 0.5) * safeScale) - 0.5));
         var scaledRadius = Math.Max(1, (int)Math.Round(radius * safeScale));
         Cv2.Circle(hiRes, scaledCenter, scaledRadius, Scalar.White, -1, LineTypes.AntiAlias);
         return DownsampleToColor(hiRes, width, height);
@@ -113,7 +115,9 @@ internal static class IndustrialMeasurementSceneFactory
         var safeScale = Math.Max(2, supersample);
         using var hiRes = new Mat(height * safeScale, width * safeScale, MatType.CV_8UC1, Scalar.Black);
         var rotatedRect = new RotatedRect(
-            new Point2f((float)(center.X * safeScale), (float)(center.Y * safeScale)),
+            new Point2f(
+                (float)(((center.X + 0.5) * safeScale) - 0.5),
+                (float)(((center.Y + 0.5) * safeScale) - 0.5)),
             new Size2f((float)(size.Width * safeScale), (float)(size.Height * safeScale)),
             (float)angleDeg);
         Cv2.Ellipse(hiRes, rotatedRect, Scalar.White, -1, LineTypes.AntiAlias);
