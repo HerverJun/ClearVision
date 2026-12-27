@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-27T07:24:19.9471753+08:00",
-  "generationFingerprint": "DCD4644762ABD173C27D5F59CC92D3D2608814467D3AE1108161394B16E87C71",
+  "generatedAt": "2026-12-27T08:27:36.1974775+08:00",
+  "generationFingerprint": "11583774E07D34F8AD2BC074F872AB28760073DE81FB9B56BFE2B48C09EF766B",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -65059,7 +65059,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
         "type:ClearVision.Product.Infrastructure.Operators.ScriptOperatorCore"
       ],
-      "generationFingerprint": "40E90848B6BB38AF1E001431DC1B4580070DA75ABD06F6F1068CF26176A40C73",
+      "generationFingerprint": "3F308AEB7668B410D35E45793507A0120274D384819C922A1ED611A9726C1890",
       "docPath": "docs/算子资料/算子名片/ScriptOperator.md"
     },
     {

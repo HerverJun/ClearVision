@@ -262,18 +262,12 @@ public static class ScriptOperatorCore
                 if (assignment.Target.Equals(Output1PortName, StringComparison.OrdinalIgnoreCase))
                 {
                     output1 = value;
-                    if (value is not null)
-                    {
-                        context[Output1PortName] = value;
-                    }
+                    context[Output1PortName] = value!;
                 }
                 else if (assignment.Target.Equals(Output2PortName, StringComparison.OrdinalIgnoreCase))
                 {
                     output2 = value;
-                    if (value is not null)
-                    {
-                        context[Output2PortName] = value;
-                    }
+                    context[Output2PortName] = value!;
                 }
                 else
                 {
@@ -283,10 +277,7 @@ public static class ScriptOperatorCore
             else
             {
                 output1 = value;
-                if (value is not null)
-                {
-                    context[Output1PortName] = value;
-                }
+                context[Output1PortName] = value!;
             }
         }
 
