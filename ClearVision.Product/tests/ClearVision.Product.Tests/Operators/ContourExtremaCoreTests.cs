@@ -733,4 +733,20 @@ public class ContourExtremaCoreTests
             CultureInfo.CurrentUICulture = originalUiCulture;
         }
     }
+
+    [Fact]
+    public void TryResolveRuntimeSettings_DuplicateDirectionParameters_ShouldFailClosed()
+    {
+        var op = new Operator("contour_extrema_dup_dir", OperatorType.ContourExtrema, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Direction", "horizontal", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("direction", "vertical", "enum"));
+
+        var runtimeOk = ContourExtremaCore.TryResolveRuntimeSettings(op, null, out _, out var runtimeError);
+        var staticOk = ContourExtremaCore.TryValidateStaticParameters(op, out _, out var staticError);
+
+        Assert.False(runtimeOk);
+        Assert.NotEmpty(runtimeError);
+        Assert.False(staticOk);
+        Assert.NotEmpty(staticError);
+    }
 }

@@ -164,8 +164,14 @@ internal static class ContourExtremaCore
             return false;
         }
 
+        var hasStaticDir = TryGetExplicitParameterValue(@operator, "Direction", out var rawDir, out var staticDirError);
+        if (!string.IsNullOrEmpty(staticDirError))
+        {
+            return Fail(staticDirError, out error);
+        }
+
         var isStaticAngle =
-            TryGetExplicitParameterValue(@operator, "Direction", out var rawDir, out _) &&
+            hasStaticDir &&
             !IsNullPayload(rawDir) &&
             TryParseDirectionToken(rawDir, out var staticMode, out _) &&
             staticMode == ContourExtremaDirectionMode.Angle;
@@ -204,27 +210,31 @@ internal static class ContourExtremaCore
                 return Fail("Invalid Direction input: expected 'horizontal' ('x'), 'vertical' ('y'), 'angle', or 'distance'.", out error);
             }
         }
-        else if (TryGetExplicitParameterValue(@operator, "Direction", out var rawParamDirection, out var dirLookupError))
+        else
         {
+            var hasParamDir = TryGetExplicitParameterValue(@operator, "Direction", out var rawParamDirection, out var dirLookupError);
             if (!string.IsNullOrEmpty(dirLookupError))
             {
                 return Fail(dirLookupError, out error);
             }
 
-            if (IsNullPayload(rawParamDirection))
+            if (hasParamDir)
+            {
+                if (IsNullPayload(rawParamDirection))
+                {
+                    directionMode = ContourExtremaDirectionMode.Horizontal;
+                    canonicalDirection = DefaultDirection;
+                }
+                else if (!TryParseDirectionToken(rawParamDirection, out directionMode, out canonicalDirection))
+                {
+                    return Fail("Invalid Direction parameter: expected 'horizontal' ('x'), 'vertical' ('y'), 'angle', or 'distance'.", out error);
+                }
+            }
+            else
             {
                 directionMode = ContourExtremaDirectionMode.Horizontal;
                 canonicalDirection = DefaultDirection;
             }
-            else if (!TryParseDirectionToken(rawParamDirection, out directionMode, out canonicalDirection))
-            {
-                return Fail("Invalid Direction parameter: expected 'horizontal' ('x'), 'vertical' ('y'), 'angle', or 'distance'.", out error);
-            }
-        }
-        else
-        {
-            directionMode = ContourExtremaDirectionMode.Horizontal;
-            canonicalDirection = DefaultDirection;
         }
 
         var angleDeg = DefaultAngleDeg;
@@ -246,28 +256,32 @@ internal static class ContourExtremaCore
 
                 activeReferencePoint = parsedRef;
             }
-            else if (TryGetExplicitParameterValue(@operator, "ReferencePoint", out var rawParamRef, out var refLookupError))
+            else
             {
+                var hasParamRef = TryGetExplicitParameterValue(@operator, "ReferencePoint", out var rawParamRef, out var refLookupError);
                 if (!string.IsNullOrEmpty(refLookupError))
                 {
                     return Fail(refLookupError, out error);
                 }
 
-                if (IsNullOrEmptyStringPayload(rawParamRef))
+                if (hasParamRef)
+                {
+                    if (IsNullOrEmptyStringPayload(rawParamRef))
+                    {
+                        return Fail("ReferencePoint is required when Direction is 'distance'.", out error);
+                    }
+
+                    if (!TryParsePointStrict(rawParamRef, "ReferencePoint", out var parsedFallbackRef, out error))
+                    {
+                        return false;
+                    }
+
+                    activeReferencePoint = parsedFallbackRef;
+                }
+                else
                 {
                     return Fail("ReferencePoint is required when Direction is 'distance'.", out error);
                 }
-
-                if (!TryParsePointStrict(rawParamRef, "ReferencePoint", out var parsedFallbackRef, out error))
-                {
-                    return false;
-                }
-
-                activeReferencePoint = parsedFallbackRef;
-            }
-            else
-            {
-                return Fail("ReferencePoint is required when Direction is 'distance'.", out error);
             }
         }
 
