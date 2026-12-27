@@ -455,7 +455,7 @@ public static class JsonExtractorCore
         var normalizedType = outputType.Trim().ToLowerInvariant();
         if (normalizedType == "any")
         {
-            convertedValue = value;
+            convertedValue = UnwrapAnyValue(value);
             return true;
         }
 
@@ -524,5 +524,62 @@ public static class JsonExtractorCore
             default:
                 return false;
         }
+    }
+
+    private static object? UnwrapAnyValue(object value)
+    {
+        if (value is JsonValue jsonValue)
+        {
+            if (jsonValue.TryGetValue<bool>(out var b))
+            {
+                return b;
+            }
+
+            if (jsonValue.TryGetValue<long>(out var l))
+            {
+                return l;
+            }
+
+            if (jsonValue.TryGetValue<ulong>(out var ul))
+            {
+                return ul;
+            }
+
+            if (jsonValue.TryGetValue<double>(out var d))
+            {
+                return d;
+            }
+
+            if (jsonValue.TryGetValue<string>(out var s))
+            {
+                return s;
+            }
+
+            if (jsonValue.TryGetValue<JsonElement>(out var je))
+            {
+                return UnwrapJsonElement(je);
+            }
+        }
+        else if (value is JsonElement element)
+        {
+            return UnwrapJsonElement(element);
+        }
+
+        return value;
+    }
+
+    private static object? UnwrapJsonElement(JsonElement element)
+    {
+        return element.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.String => element.GetString(),
+            JsonValueKind.Number when element.TryGetInt64(out var l) => l,
+            JsonValueKind.Number when element.TryGetUInt64(out var ul) => ul,
+            JsonValueKind.Number when element.TryGetDouble(out var d) => d,
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            _ => element.Clone()
+        };
     }
 }
