@@ -470,4 +470,25 @@ public class DualModalVotingCoreTests
         type.GetCustomAttributes<OperatorImageContractProviderAttribute>().Should().BeEmpty();
         type.GetCustomAttribute<OperatorMetaAttribute>()!.Version.Should().Be("1.1.0");
     }
+
+    [Fact]
+    public void TryExecute_WithBooleanInputsAndNestedNaNDetectionList_ShouldSupportBoolAndRejectNonFiniteConfidence()
+    {
+        var parameters = new DualModalVotingParameters(DualModalVotingStrategy.WeightedAverage, 0.6, 0.4, 0.5, "1", "0");
+
+        // Native bool inputs must be accepted as documented
+        DualModalVotingCore.TryExecute(parameters, new DualModalVotingNormalizedInputs(true, false), out var boolOutcome, out var boolErr)
+            .Should().BeTrue(boolErr);
+        boolOutcome.IsOk.Should().BeTrue();
+        boolOutcome.Confidence.Should().BeApproximately(0.6, 1e-6);
+
+        // DetectionList containing a NaN confidence must fail closed instead of silently degrading to missing
+        var nanList = new ClearVision.Product.Core.ValueObjects.DetectionList(new[]
+        {
+            new ClearVision.Product.Core.ValueObjects.DetectionResult("defect", float.NaN, 10, 10, 20, 20)
+        });
+        DualModalVotingCore.TryExecute(parameters, new DualModalVotingNormalizedInputs(nanList, true), out _, out var nanErr)
+            .Should().BeFalse();
+        nanErr.Should().Contain("non-finite");
+    }
 }

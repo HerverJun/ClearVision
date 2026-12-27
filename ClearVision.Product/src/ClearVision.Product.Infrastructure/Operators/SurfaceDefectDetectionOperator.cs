@@ -498,6 +498,15 @@ public class SurfaceDefectDetectionOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
+        var seenParams = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!seenParams.Add(param.Name))
+            {
+                return ValidationResult.Invalid($"Duplicate parameter '{param.Name}' with differing casing is not allowed.");
+            }
+        }
+
         var method = GetStringParam(@operator, "Method", "GradientMagnitude");
         var validMethods = new[] { "GradientMagnitude", "ReferenceDiff", "LocalContrast" };
         if (!validMethods.Contains(method, StringComparer.OrdinalIgnoreCase))
@@ -717,6 +726,11 @@ public class SurfaceDefectDetectionOperator : OperatorBase
 
                     result = MatPool.Shared.Rent(normalizedSource.Width, normalizedSource.Height, normalizedSource.Type());
                     Cv2.Absdiff(normalizedSource, normalizedReference, result);
+                    if (alignmentMode.Equals("PhaseCorrelation", StringComparison.OrdinalIgnoreCase) &&
+                        (Math.Abs(alignmentShift.X) > 0.5 || Math.Abs(alignmentShift.Y) > 0.5))
+                    {
+                        ClearReplicatedAlignmentBorders(result, alignmentShift.X, alignmentShift.Y);
+                    }
                     var output = result;
                     result = null;
                     return output;
@@ -1163,6 +1177,40 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             ReturnMat(aligned);
             ReturnMat(reference32);
             ReturnMat(source32);
+        }
+    }
+
+    private static void ClearReplicatedAlignmentBorders(Mat target, double shiftX, double shiftY)
+    {
+        var width = target.Width;
+        var height = target.Height;
+        var left = Math.Clamp((int)Math.Ceiling(Math.Max(0.0, shiftX)), 0, width);
+        var right = Math.Clamp((int)Math.Ceiling(Math.Max(0.0, -shiftX)), 0, width);
+        var top = Math.Clamp((int)Math.Ceiling(Math.Max(0.0, shiftY)), 0, height);
+        var bottom = Math.Clamp((int)Math.Ceiling(Math.Max(0.0, -shiftY)), 0, height);
+
+        if (left > 0)
+        {
+            using var strip = new Mat(target, new Rect(0, 0, left, height));
+            strip.SetTo(Scalar.All(0));
+        }
+
+        if (right > 0)
+        {
+            using var strip = new Mat(target, new Rect(width - right, 0, right, height));
+            strip.SetTo(Scalar.All(0));
+        }
+
+        if (top > 0)
+        {
+            using var strip = new Mat(target, new Rect(0, 0, width, top));
+            strip.SetTo(Scalar.All(0));
+        }
+
+        if (bottom > 0)
+        {
+            using var strip = new Mat(target, new Rect(0, height - bottom, width, bottom));
+            strip.SetTo(Scalar.All(0));
         }
     }
 
