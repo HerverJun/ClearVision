@@ -2001,7 +2001,7 @@ public sealed class AgentV2CompletionAndValidationTests
         var sharpnessOverlay = factory.CreateOperator(OperatorType.SharpnessEvaluation, "清晰度叠加", 0, 0);
         sharpnessOverlay.UpdateParameter("OutputImagePolicy", "FullOverlay");
         AgentV2SandboxRunner.ClassifyOutputImage(OperatorType.SharpnessEvaluation, "Image", sharpnessOverlay).Role
-            .Should().Be(AgentV2ImageRole.ActualOutput);
+            .Should().Be(AgentV2ImageRole.RenderedOverlay);
 
         // 常规算法过程图与检测叠加图保持原语义
         AgentV2SandboxRunner.ClassifyOutputImage(OperatorType.Thresholding, "Image").Role
@@ -2018,6 +2018,10 @@ public sealed class AgentV2CompletionAndValidationTests
             .Should().BeFalse();
         AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.FisheyeUndistort, "UndistortedImage", hasPrimaryImageOutput: true)
             .Should().BeTrue();
+        AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.ImageDiff, "Image", hasPrimaryImageOutput: true)
+            .Should().BeTrue();
+        AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.ImageDiff, "DiffImage", hasPrimaryImageOutput: true)
+            .Should().BeFalse();
         AgentV2SandboxRunner.ShouldSkipOutputImage(OperatorType.SurfaceDefectDetection, "DefectMask", hasPrimaryImageOutput: true)
             .Should().BeFalse();
 

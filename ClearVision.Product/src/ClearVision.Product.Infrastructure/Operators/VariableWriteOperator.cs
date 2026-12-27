@@ -79,7 +79,7 @@ public class VariableWriteOperator : OperatorBase
                 out var scope,
                 out var variableIdText,
                 out var variableName,
-                out _,
+                out var normalizedDataType,
                 out var conversionMode,
                 out var validationError))
         {
@@ -91,7 +91,11 @@ public class VariableWriteOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure(portError));
         }
 
-        var dataType = GetStringParam(@operator, "DataType", "String").Trim();
+        var dataType = (@operator.Parameters.FirstOrDefault(p => string.Equals(p.Name, "DataType", StringComparison.OrdinalIgnoreCase))?.GetValue()?.ToString() ?? "String").Trim();
+        if (string.IsNullOrEmpty(dataType))
+        {
+            dataType = "String";
+        }
         var expression = GetStringParam(@operator, "Expression", "");
         var statusGate = EvaluateInputStatusGate(@operator, inputs);
         if (!statusGate.Allowed)
@@ -119,7 +123,9 @@ public class VariableWriteOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure($"Variable '{variableName}' cannot be written as {dataType}: {convertError}"));
         }
 
-        _variableContext.SetValue(variableName, converted);
+        var storedValue = converted is ImageWrapper storedImg ? PreserveFlowValue(storedImg) : converted;
+        _variableContext.SetValue(variableName, storedValue);
+        var outputValue = converted is ImageWrapper outputImg ? PreserveFlowValue(outputImg) : converted;
 
         Logger.LogDebug("[VariableWrite] Write {VariableName} = {Value}", variableName, converted);
 
@@ -128,7 +134,7 @@ public class VariableWriteOperator : OperatorBase
             ["VariableName"] = variableName,
             ["VariableId"] = string.Empty,
             ["ValueType"] = dataType,
-            ["Value"] = converted,
+            ["Value"] = outputValue,
             ["Version"] = 0L,
             ["UpdatedAtUtc"] = string.Empty,
             ["UpdatedBy"] = "Run",
@@ -372,9 +378,12 @@ public class VariableWriteOperator : OperatorBase
             return true;
         }
 
-        var property = source.GetType().GetProperty(
-            memberName,
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
+        var property = source.GetType()
+            .GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(p =>
+                p.GetIndexParameters().Length == 0 &&
+                p.CanRead &&
+                string.Equals(p.Name, memberName, StringComparison.OrdinalIgnoreCase));
         if (property == null)
         {
             return false;

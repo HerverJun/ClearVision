@@ -406,4 +406,18 @@ public class SurfaceDefectDetectionCoreTests
             .ResolveStates(metadata, overrides)
             .ToDictionary(state => state.Constraint.Parameter, StringComparer.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void EvaluatePhaseCorrelationAlignment_ZeroBaselineDegradedByShift_ShouldReject()
+    {
+        var reason = SurfaceDefectDetectionCore.EvaluatePhaseCorrelationAlignment(
+            shiftX: 4.0,
+            shiftY: 0.0,
+            response: 0.9,
+            imageWidth: 200,
+            imageHeight: 200,
+            baselineDifference: 0.0,
+            alignedDifference: 1.2);
+        Assert.False(string.IsNullOrEmpty(reason));
+    }
 }

@@ -566,14 +566,34 @@ public class DeepLearningOperator : OperatorBase
         }
 
         confidenceThreshold = Math.Clamp(confidenceThreshold, 0.0f, 1.0f);
-        if (!DeepLearningCore.TryReadStrictIntParam(@operator, "InputSize", DeepLearningCore.DefaultInputSize, out var inputSize))
+        if (!DeepLearningCore.TryReadStrictIntParam(@operator, "InputSize", DeepLearningCore.DefaultInputSize, out var inputSize) ||
+            inputSize <= 0 || inputSize > DeepLearningCore.MaxLegacyInputSize)
         {
-            return OperatorExecutionOutput.Failure("InputSize must be a valid integer.");
+            return OperatorExecutionOutput.Failure($"InputSize must be an integer between 1 and {DeepLearningCore.MaxLegacyInputSize}.");
         }
 
         if (!DeepLearningCore.TryReadStrictStringParam(@operator, "ModelVersion", DeepLearningCore.DefaultModelVersion, out var yoloVersionStr))
         {
             return OperatorExecutionOutput.Failure("ModelVersion must be a valid string.");
+        }
+
+        var normalizedVersionText = yoloVersionStr.Trim();
+        if (!string.IsNullOrEmpty(normalizedVersionText) &&
+            !normalizedVersionText.Equals("Auto", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("YOLOv5", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("YOLOv6", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("YOLOv8", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("YOLOv11", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("v5", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("v6", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("v8", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("v11", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("5", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("6", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("8", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedVersionText.Equals("11", StringComparison.OrdinalIgnoreCase))
+        {
+            return OperatorExecutionOutput.Failure($"Unsupported ModelVersion '{yoloVersionStr}'. Expected Auto, YOLOv5, YOLOv6, YOLOv8, or YOLOv11.");
         }
 
         var yoloVersion = ParseYoloVersion(yoloVersionStr);
@@ -641,11 +661,13 @@ public class DeepLearningOperator : OperatorBase
             labelContract.ResolvedLabelSource,
             labelContract.ValidationStatus);
 
+        cancellationToken.ThrowIfCancellationRequested();
         using var inputTensor = PreprocessImageLease(src, inputSize);
         Logger.LogDebug("[DeepLearning] 输入张量形状: [1, 3, {InputSize}, {InputSize}]", inputSize, inputSize);
 
         // 7. 执行推理
-        var inferenceOutput = RunInference(session, inputTensor.Tensor, labels.Length);
+        cancellationToken.ThrowIfCancellationRequested();
+        var inferenceOutput = RunInference(session, inputTensor.Tensor, labels.Length, outputFormat);
         var outputTensor = inferenceOutput.Tensor;
         Logger.LogInformation(
             "[DeepLearning] Output tensor selected. OutputTensorName={OutputTensorName}, OutputTensorShape={OutputTensorShape}, SelectionRule={SelectionRule}",
@@ -663,85 +685,106 @@ public class DeepLearningOperator : OperatorBase
         Logger.LogInformation("[DeepLearning] 最终使用YOLO版本: {YoloVersion}, 置信度阈值: {Confidence}", yoloVersion, confidenceThreshold);
 
         // 9. 后处理
+        cancellationToken.ThrowIfCancellationRequested();
         var postprocessResult = PostprocessResultsWithDiagnostics(outputTensor, confidenceThreshold, originalWidth, originalHeight, inputSize, yoloVersion, outputFormat, labels.Length, targetClasses, enableInternalNms, nmsIouThreshold);
         var detections = postprocessResult.Detections;
         Logger.LogInformation("[DeepLearning] 检测到目标数量: {DetectionCount}", detections.Count);
 
-        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "DetectionMode", DeepLearningCore.DefaultDetectionMode, out var detectionMode))
+        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "DetectionMode", DeepLearningCore.DefaultDetectionMode, out var detectionMode) ||
+            (!detectionMode.Equals("Defect", StringComparison.OrdinalIgnoreCase) &&
+             !detectionMode.Equals("Object", StringComparison.OrdinalIgnoreCase)))
         {
-            return OperatorExecutionOutput.Failure("DetectionMode must be a valid string.");
+            return OperatorExecutionOutput.Failure("DetectionMode must be Defect or Object.");
         }
         var isObjectMode = detectionMode.Equals("Object", StringComparison.OrdinalIgnoreCase);
 
-        // 10. 绘制结果
+        // 10. 绘制结果并防异常路径 Mat 泄漏
         var visualizationDetections = BuildVisualizationDetections(
             detections,
             confidenceThreshold,
             enableInternalNms || postprocessResult.ResolvedOutputFormat == DetectionOutputFormat.EndToEndNms,
             nmsIouThreshold);
-        var outputImage = DrawResults(src, visualizationDetections, labels, detectionMode);
-
-        // 11. 构建输出 - Sprint 1 Task 1.2: 使用 DetectionList 类型
-        var outputDetections = new List<Core.ValueObjects.DetectionResult>(detections.Count);
-        foreach (var detection in detections)
+        Mat? outputImage = null;
+        Mat? originalImage = null;
+        ImageWrapper? originalImageWrapper = null;
+        try
         {
-            outputDetections.Add(new Core.ValueObjects.DetectionResult
+            cancellationToken.ThrowIfCancellationRequested();
+            outputImage = DrawResults(src, visualizationDetections, labels, detectionMode);
+
+            // 11. 构建输出 - Sprint 1 Task 1.2: 使用 DetectionList 类型
+            var outputDetections = new List<Core.ValueObjects.DetectionResult>(detections.Count);
+            foreach (var detection in detections)
             {
-                Label = GetClassName(detection.ClassId, labels),
-                Confidence = detection.Confidence,
-                X = detection.X,
-                Y = detection.Y,
-                Width = detection.Width,
-                Height = detection.Height
-            });
+                outputDetections.Add(new Core.ValueObjects.DetectionResult
+                {
+                    Label = GetClassName(detection.ClassId, labels),
+                    Confidence = detection.Confidence,
+                    X = detection.X,
+                    Y = detection.Y,
+                    Width = detection.Width,
+                    Height = detection.Height
+                });
+            }
+
+            var detectionList = new DetectionList(outputDetections);
+            // 输出原始图像（不带任何绘制），供下游节点重新绘制
+            originalImage = src.Clone();
+            originalImageWrapper = new ImageWrapper(originalImage);
+            originalImage = null;
+
+            var additionalData = new Dictionary<string, object>
+            {
+                { "DetectionMode", detectionMode },
+                { "TaskType", DeepLearningTaskType.ObjectDetection.ToString() },
+                { "RequestedTaskType", requestedTaskType.ToString() },
+                { "TaskResolutionSource", taskResolution.Source },
+                { "TaskResolutionEvidence", taskResolution.Evidence },
+                { "StatusCode", "OK" },
+                { "StatusMessage", "Success" },
+                { "InternalNmsEnabled", enableInternalNms || postprocessResult.ResolvedOutputFormat == DetectionOutputFormat.EndToEndNms },
+                { "NmsIouThreshold", nmsIouThreshold },
+                { "OutputFormat", postprocessResult.ResolvedOutputFormat.ToString() },
+                { "RawCandidateCount", postprocessResult.Diagnostics.RawCandidateCount },
+                { "PostprocessDiagnostics", postprocessResult.Diagnostics.ToPayload() },
+                { "VisualizationDetectionCount", visualizationDetections.Count },
+                { "DetectionList", detectionList },
+                { "OriginalImage", originalImageWrapper },
+                { "LabelSource", labelContract.ResolvedLabelSource },
+                { "ResolvedLabels", labelContract.ResolvedLabels },
+                { "ModelMetadataLabels", labelContract.MetadataLabels },
+                { "LabelsPath", labelContract.ResolvedLabelPath },
+                { "LabelValidationStatus", labelContract.ValidationStatus },
+                { "ResolvedModelPath", modelTarget.ResolvedPath },
+                { "ResolvedModelId", modelTarget.ModelId },
+                { "ResolvedModelCatalogPath", modelTarget.CatalogPath },
+                { "ModelSource", modelTarget.Source },
+                { "ModelProvenance", modelTarget.ToProvenancePayload() }
+            };
+            if (isObjectMode)
+            {
+                additionalData["Objects"] = detectionList;
+                additionalData["ObjectCount"] = detections.Count;
+            }
+            else
+            {
+                additionalData["Defects"] = detectionList;
+                additionalData["DefectCount"] = detections.Count;
+            }
+
+            Logger.LogInformation("[DeepLearning] 执行完毕. 检测总数: {Count}, 过滤后输出: {DefectCount}", detections.Count, detections.Count);
+
+            var imageOutput = CreateImageOutput(outputImage, additionalData);
+            outputImage = null;
+            originalImageWrapper = null;
+            return OperatorExecutionOutput.Success(imageOutput);
         }
-
-        var detectionList = new DetectionList(outputDetections);
-        // 输出原始图像（不带任何绘制），供下游节点重新绘制
-        var originalImage = src.Clone();
-
-        var additionalData = new Dictionary<string, object>
+        finally
         {
-            { "DetectionMode", detectionMode },
-            { "TaskType", DeepLearningTaskType.ObjectDetection.ToString() },
-            { "RequestedTaskType", requestedTaskType.ToString() },
-            { "TaskResolutionSource", taskResolution.Source },
-            { "TaskResolutionEvidence", taskResolution.Evidence },
-            { "StatusCode", "OK" },
-            { "StatusMessage", "Success" },
-            { "InternalNmsEnabled", enableInternalNms || postprocessResult.ResolvedOutputFormat == DetectionOutputFormat.EndToEndNms },
-            { "NmsIouThreshold", nmsIouThreshold },
-            { "OutputFormat", postprocessResult.ResolvedOutputFormat.ToString() },
-            { "RawCandidateCount", postprocessResult.Diagnostics.RawCandidateCount },
-            { "PostprocessDiagnostics", postprocessResult.Diagnostics.ToPayload() },
-            { "VisualizationDetectionCount", visualizationDetections.Count },
-            { "DetectionList", detectionList },
-            { "OriginalImage", new ImageWrapper(originalImage) },
-            { "LabelSource", labelContract.ResolvedLabelSource },
-            { "ResolvedLabels", labelContract.ResolvedLabels },
-            { "ModelMetadataLabels", labelContract.MetadataLabels },
-            { "LabelsPath", labelContract.ResolvedLabelPath },
-            { "LabelValidationStatus", labelContract.ValidationStatus },
-            { "ResolvedModelPath", modelTarget.ResolvedPath },
-            { "ResolvedModelId", modelTarget.ModelId },
-            { "ResolvedModelCatalogPath", modelTarget.CatalogPath },
-            { "ModelSource", modelTarget.Source },
-            { "ModelProvenance", modelTarget.ToProvenancePayload() }
-        };
-        if (isObjectMode)
-        {
-            additionalData["Objects"] = detectionList;
-            additionalData["ObjectCount"] = detections.Count;
+            outputImage?.Dispose();
+            originalImage?.Dispose();
+            originalImageWrapper?.Dispose();
         }
-        else
-        {
-            additionalData["Defects"] = detectionList;
-            additionalData["DefectCount"] = detections.Count;
-        }
-
-        Logger.LogInformation("[DeepLearning] 执行完毕. 检测总数: {Count}, 过滤后输出: {DefectCount}", detections.Count, detections.Count);
-
-        return OperatorExecutionOutput.Success(CreateImageOutput(outputImage, additionalData));
     }
 
     private static IReadOnlyList<OnnxOutputSignature> GetOutputSignatures(InferenceSession session)
@@ -1528,8 +1571,14 @@ public class DeepLearningOperator : OperatorBase
                 var session = new InferenceSession(snapshot.Content, sessionOptions);
                 var cacheEntry = new CachedModelSession(session);
 
+                CachedModelSession.ModelSessionLease? createdLease = null;
                 lock (_modelCacheEvictionLock)
                 {
+                    if (!cacheEntry.TryAcquire(out createdLease))
+                    {
+                        throw new InvalidOperationException("Newly created model session could not be acquired.");
+                    }
+
                     RetireSupersededModelVersions(variantPrefix, cacheKey);
                     EvictModelsIfNeeded();
                     _modelCache[cacheKey] = cacheEntry;
@@ -1540,10 +1589,6 @@ public class DeepLearningOperator : OperatorBase
                     "[DeepLearning] Model version {ModelSha256} loaded successfully with execution provider: {ExecutionProvider}",
                     snapshot.Identity.ContentSha256,
                     activeExecutionProvider);
-                if (!cacheEntry.TryAcquire(out var createdLease))
-                {
-                    throw new InvalidOperationException("Newly created model session could not be acquired.");
-                }
 
                 return createdLease;
             }
@@ -1755,14 +1800,34 @@ public class DeepLearningOperator : OperatorBase
         return new DenseTensor<float>(lease.Tensor.ToArray(), GetInputTensorDimensions(inputSize).ToArray());
     }
 
+    internal readonly record struct LetterboxGeometry(
+        int NewWidth,
+        int NewHeight,
+        int XOffset,
+        int YOffset,
+        float ScaleX,
+        float ScaleY);
+
+    internal static LetterboxGeometry ComputeLetterboxGeometry(int originalWidth, int originalHeight, int inputSize)
+    {
+        var scale = Math.Min((float)inputSize / originalWidth, (float)inputSize / originalHeight);
+        var newWidth = Math.Clamp((int)MathF.Round(originalWidth * scale), 1, inputSize);
+        var newHeight = Math.Clamp((int)MathF.Round(originalHeight * scale), 1, inputSize);
+        var xOffset = (inputSize - newWidth) / 2;
+        var yOffset = (inputSize - newHeight) / 2;
+        var scaleX = (float)newWidth / originalWidth;
+        var scaleY = (float)newHeight / originalHeight;
+        return new LetterboxGeometry(newWidth, newHeight, xOffset, yOffset, scaleX, scaleY);
+    }
+
     private InputTensorLease PreprocessImageLease(Mat src, int inputSize)
     {
         using var normalizedSrc = NormalizeToBgr8(src);
 
-        // 1. 计算缩放比例（保持宽高比）
-        var scale = Math.Min((float)inputSize / normalizedSrc.Width, (float)inputSize / normalizedSrc.Height);
-        var newWidth = (int)(normalizedSrc.Width * scale);
-        var newHeight = (int)(normalizedSrc.Height * scale);
+        // 1. 计算缩放与 Letterbox 几何（与后处理反投影严格互逆，且极端细长图保底 >= 1px 防 Resize 崩溃）
+        var letterbox = ComputeLetterboxGeometry(normalizedSrc.Width, normalizedSrc.Height, inputSize);
+        var newWidth = letterbox.NewWidth;
+        var newHeight = letterbox.NewHeight;
 
         // 2. Resize
         using var resized = new Mat();
@@ -1770,8 +1835,8 @@ public class DeepLearningOperator : OperatorBase
 
         // 3. 创建填充画布（640x640）
         using var padded = new Mat(inputSize, inputSize, MatType.CV_8UC3, new Scalar(114, 114, 114));
-        var xOffset = (inputSize - newWidth) / 2;
-        var yOffset = (inputSize - newHeight) / 2;
+        var xOffset = letterbox.XOffset;
+        var yOffset = letterbox.YOffset;
 
         // 将 resized 图像复制到画布中央
         var roi = new Rect(xOffset, yOffset, newWidth, newHeight);
@@ -2015,7 +2080,11 @@ public class DeepLearningOperator : OperatorBase
     /// <summary>
     /// 执行推理
     /// </summary>
-    private InferenceTensorSelection RunInference(InferenceSession session, DenseTensor<float> inputTensor, int knownLabelCount)
+    private InferenceTensorSelection RunInference(
+        InferenceSession session,
+        DenseTensor<float> inputTensor,
+        int knownLabelCount,
+        DetectionOutputFormat requestedOutputFormat = DetectionOutputFormat.Auto)
     {
         var inputName = session.InputMetadata.Keys.First();
         var inputs = new[]
@@ -2048,7 +2117,7 @@ public class DeepLearningOperator : OperatorBase
             throw new InvalidOperationException("No float output tensor was produced by the model.");
         }
 
-        var selection = SelectDetectionOutputIndex(outputNames, outputShapes, knownLabelCount);
+        var selection = SelectDetectionOutputIndexForFormat(outputNames, outputShapes, knownLabelCount, requestedOutputFormat);
         var selectedShape = outputShapes[selection.SelectedIndex];
         var selectedTensor = outputTensors[selection.SelectedIndex];
         // OnnxRuntime AsTensor<float>() returns a DenseTensor<float> backed by native OrtValue memory
@@ -2074,14 +2143,36 @@ public class DeepLearningOperator : OperatorBase
         return new DenseTensor<float>(values, shape);
     }
 
-    private static (int SelectedIndex, string SelectionRule) SelectDetectionOutputIndex(
+    internal static (int SelectedIndex, string SelectionRule) SelectDetectionOutputIndex(
         IReadOnlyList<string> outputNames,
         IReadOnlyList<int[]> outputShapes,
         int knownLabelCount)
     {
+        return SelectDetectionOutputIndexForFormat(
+            outputNames,
+            outputShapes,
+            knownLabelCount,
+            DetectionOutputFormat.Auto);
+    }
+
+    internal static (int SelectedIndex, string SelectionRule) SelectDetectionOutputIndexForFormat(
+        IReadOnlyList<string> outputNames,
+        IReadOnlyList<int[]> outputShapes,
+        int knownLabelCount,
+        DetectionOutputFormat requestedOutputFormat)
+    {
         if (outputNames.Count == 0 || outputShapes.Count == 0 || outputNames.Count != outputShapes.Count)
         {
             throw new ArgumentException("Output tensor names and shapes must be non-empty and aligned.");
+        }
+
+        // 显式指定 EndToEndNms 时，优先选择 2D/3D 端到端 NMS 输出 [1,N,6/7] 或 [N,6/7]，不受 knownLabelCount+4/5 限制
+        if (requestedOutputFormat == DetectionOutputFormat.EndToEndNms)
+        {
+            if (TrySelectEndToEndOutputIndex(outputShapes, requireCompactCount: false, out var e2eIndex))
+            {
+                return (e2eIndex, "EndToEndNmsExplicit");
+            }
         }
 
         if (knownLabelCount > 0)
@@ -2110,6 +2201,13 @@ public class DeepLearningOperator : OperatorBase
                 return (bestIndex, bestRule);
             }
 
+            // Auto 模式下，若所有输出均不匹配 raw anchor (labelCount+4/5)，仅兜底识别紧凑型 2D/3D EndToEndNms 输出（排除 raw YOLO [1,6,8400] 锚点张量）
+            if (requestedOutputFormat != DetectionOutputFormat.RawYolo &&
+                TrySelectEndToEndOutputIndex(outputShapes, requireCompactCount: true, out var fallbackE2eIndex))
+            {
+                return (fallbackE2eIndex, "EndToEndNmsFallback");
+            }
+
             throw new InvalidOperationException(
                 $"No output tensor matched the configured label count ({knownLabelCount}).");
         }
@@ -2135,7 +2233,36 @@ public class DeepLearningOperator : OperatorBase
             return (heuristicIndex, "Rank3Heuristic");
         }
 
-        throw new InvalidOperationException("Could not identify a rank-3 detection output tensor.");
+        if (requestedOutputFormat != DetectionOutputFormat.RawYolo &&
+            TrySelectEndToEndOutputIndex(outputShapes, requireCompactCount: true, out var autoE2eIndex))
+        {
+            return (autoE2eIndex, "EndToEndNmsHeuristic");
+        }
+
+        throw new InvalidOperationException("Could not identify a detection output tensor.");
+    }
+
+    private const int MaxAutoEndToEndDetectionCount = 1000;
+
+    private static bool TrySelectEndToEndOutputIndex(
+        IReadOnlyList<int[]> outputShapes,
+        bool requireCompactCount,
+        out int selectedIndex)
+    {
+        selectedIndex = -1;
+        var bestDetCount = -1;
+        for (var i = 0; i < outputShapes.Count; i++)
+        {
+            if (TryGetEndToEndNmsLayout(outputShapes[i], out var layout) &&
+                (!requireCompactCount || layout.DetectionCount <= MaxAutoEndToEndDetectionCount) &&
+                layout.DetectionCount > bestDetCount)
+            {
+                bestDetCount = layout.DetectionCount;
+                selectedIndex = i;
+            }
+        }
+
+        return selectedIndex >= 0;
     }
 
     private static bool TryMatchKnownLabelShape(int[] shape, int knownLabelCount, out int anchorDim, out string rule)
@@ -2439,7 +2566,7 @@ public class DeepLearningOperator : OperatorBase
             return false;
         }
 
-        if (layout.DetectionCount > 1000)
+        if (layout.DetectionCount > MaxAutoEndToEndDetectionCount)
         {
             return false;
         }
@@ -2502,19 +2629,22 @@ public class DeepLearningOperator : OperatorBase
             return detections;
         }
 
-        var scale = Math.Min((float)inputSize / originalWidth, (float)inputSize / originalHeight);
-        var xPad = (inputSize - originalWidth * scale) / 2;
-        var yPad = (inputSize - originalHeight * scale) / 2;
+        var letterbox = ComputeLetterboxGeometry(originalWidth, originalHeight, inputSize);
 
         for (var i = 0; i < layout.DetectionCount; i++)
         {
             var score = ReadEndToEndFeature(outputTensor, layout, i, layout.ScoreIndex);
-            if (score < confidenceThreshold || score <= 0f)
+            if (!float.IsFinite(score) || score < confidenceThreshold || score <= 0f)
             {
                 continue;
             }
 
             var classValue = ReadEndToEndFeature(outputTensor, layout, i, layout.ClassIndex);
+            if (!float.IsFinite(classValue))
+            {
+                continue;
+            }
+
             var classId = (int)MathF.Round(classValue);
             if (classId < 0)
             {
@@ -2526,7 +2656,8 @@ public class DeepLearningOperator : OperatorBase
             var x2 = ReadEndToEndFeature(outputTensor, layout, i, layout.BoxOffset + 2);
             var y2 = ReadEndToEndFeature(outputTensor, layout, i, layout.BoxOffset + 3);
 
-            if (x2 <= x1 || y2 <= y1)
+            if (!float.IsFinite(x1) || !float.IsFinite(y1) || !float.IsFinite(x2) || !float.IsFinite(y2) ||
+                x2 <= x1 || y2 <= y1)
             {
                 continue;
             }
@@ -2538,13 +2669,14 @@ public class DeepLearningOperator : OperatorBase
                 y2,
                 originalWidth,
                 originalHeight,
-                scale,
-                xPad,
-                yPad);
+                letterbox.ScaleX,
+                letterbox.ScaleY,
+                letterbox.XOffset,
+                letterbox.YOffset);
 
             var width = x2 - x1;
             var height = y2 - y1;
-            if (width <= 0f || height <= 0f)
+            if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0f || height <= 0f)
             {
                 continue;
             }
@@ -2571,7 +2703,8 @@ public class DeepLearningOperator : OperatorBase
         float y2,
         int originalWidth,
         int originalHeight,
-        float scale,
+        float scaleX,
+        float scaleY,
         float xPad,
         float yPad)
     {
@@ -2585,10 +2718,10 @@ public class DeepLearningOperator : OperatorBase
         }
         else
         {
-            x1 = (x1 - xPad) / scale;
-            x2 = (x2 - xPad) / scale;
-            y1 = (y1 - yPad) / scale;
-            y2 = (y2 - yPad) / scale;
+            x1 = (x1 - xPad) / scaleX;
+            x2 = (x2 - xPad) / scaleX;
+            y1 = (y1 - yPad) / scaleY;
+            y2 = (y2 - yPad) / scaleY;
         }
 
         x1 = Math.Clamp(x1, 0, originalWidth);
@@ -2714,9 +2847,7 @@ public class DeepLearningOperator : OperatorBase
         int numClasses = numFeatures - 4; // 84 - 4 = 80
         float globalMaxConf = 0f;
 
-        var scale = Math.Min((float)inputSize / originalWidth, (float)inputSize / originalHeight);
-        var xPad = (inputSize - originalWidth * scale) / 2;
-        var yPad = (inputSize - originalHeight * scale) / 2;
+        var letterbox = ComputeLetterboxGeometry(originalWidth, originalHeight, inputSize);
 
         for (int i = 0; i < numAnchors; i++)
         {
@@ -2739,6 +2870,12 @@ public class DeepLearningOperator : OperatorBase
                 h = outputTensor[0, 3, i];
             }
 
+            if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(w) || !float.IsFinite(h) ||
+                w <= 0f || h <= 0f)
+            {
+                continue;
+            }
+
             float maxClassProb = 0;
             int maxClassId = 0;
 
@@ -2754,7 +2891,7 @@ public class DeepLearningOperator : OperatorBase
                     prob = outputTensor[0, 4 + c, i];
                 }
 
-                if (prob > maxClassProb)
+                if (float.IsFinite(prob) && prob > maxClassProb)
                 {
                     maxClassProb = prob;
                     maxClassId = c;
@@ -2766,20 +2903,25 @@ public class DeepLearningOperator : OperatorBase
                 globalMaxConf = maxClassProb;
             }
 
-            if (maxClassProb < confidenceThreshold)
+            if (!float.IsFinite(maxClassProb) || maxClassProb < confidenceThreshold)
             {
                 continue;
             }
 
-            float x1 = (x - w / 2 - xPad) / scale;
-            float y1 = (y - h / 2 - yPad) / scale;
-            float x2 = (x + w / 2 - xPad) / scale;
-            float y2 = (y + h / 2 - yPad) / scale;
+            float x1 = (x - w / 2 - letterbox.XOffset) / letterbox.ScaleX;
+            float y1 = (y - h / 2 - letterbox.YOffset) / letterbox.ScaleY;
+            float x2 = (x + w / 2 - letterbox.XOffset) / letterbox.ScaleX;
+            float y2 = (y + h / 2 - letterbox.YOffset) / letterbox.ScaleY;
 
-            x1 = Math.Max(0, Math.Min(x1, originalWidth));
-            y1 = Math.Max(0, Math.Min(y1, originalHeight));
-            x2 = Math.Max(0, Math.Min(x2, originalWidth));
-            y2 = Math.Max(0, Math.Min(y2, originalHeight));
+            x1 = Math.Clamp(x1, 0f, originalWidth);
+            y1 = Math.Clamp(y1, 0f, originalHeight);
+            x2 = Math.Clamp(x2, 0f, originalWidth);
+            y2 = Math.Clamp(y2, 0f, originalHeight);
+
+            if (x2 <= x1 || y2 <= y1)
+            {
+                continue;
+            }
 
             detections.Add(new DetectionResult
             {
@@ -2827,22 +2969,23 @@ public class DeepLearningOperator : OperatorBase
         int numFeatures = isTransposed ? shape[1] : shape[2];
         int numClasses = numFeatures - 5;
         float globalMaxConf = 0f;
-        var scale = Math.Min((float)inputSize / originalWidth, (float)inputSize / originalHeight);
-        var xPad = (inputSize - originalWidth * scale) / 2;
-        var yPad = (inputSize - originalHeight * scale) / 2;
+        var letterbox = ComputeLetterboxGeometry(originalWidth, originalHeight, inputSize);
 
         for (int i = 0; i < numAnchors; i++)
         {
             float objConf = isTransposed
                 ? outputTensor[0, 4, i]
                 : outputTensor[0, i, 4];
-            if (objConf < confidenceThreshold)
+            if (!float.IsFinite(objConf) || objConf < confidenceThreshold)
                 continue;
 
             float x = isTransposed ? outputTensor[0, 0, i] : outputTensor[0, i, 0];
             float y = isTransposed ? outputTensor[0, 1, i] : outputTensor[0, i, 1];
             float w = isTransposed ? outputTensor[0, 2, i] : outputTensor[0, i, 2];
             float h = isTransposed ? outputTensor[0, 3, i] : outputTensor[0, i, 3];
+            if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(w) || !float.IsFinite(h) ||
+                w <= 0f || h <= 0f)
+                continue;
 
             float maxClassProb = 0;
             int maxClassId = 0;
@@ -2852,25 +2995,30 @@ public class DeepLearningOperator : OperatorBase
                 float prob = isTransposed
                     ? outputTensor[0, 5 + c, i]
                     : outputTensor[0, i, 5 + c];
-                if (prob > maxClassProb)
+                if (float.IsFinite(prob) && prob > maxClassProb)
                 { maxClassProb = prob; maxClassId = c; }
             }
 
             float finalConf = objConf * maxClassProb;
+            if (!float.IsFinite(finalConf))
+                continue;
             if (finalConf > globalMaxConf)
                 globalMaxConf = finalConf;
             if (finalConf < confidenceThreshold)
                 continue;
 
-            float x1 = (x - w / 2 - xPad) / scale;
-            float y1 = (y - h / 2 - yPad) / scale;
-            float x2 = (x + w / 2 - xPad) / scale;
-            float y2 = (y + h / 2 - yPad) / scale;
+            float x1 = (x - w / 2 - letterbox.XOffset) / letterbox.ScaleX;
+            float y1 = (y - h / 2 - letterbox.YOffset) / letterbox.ScaleY;
+            float x2 = (x + w / 2 - letterbox.XOffset) / letterbox.ScaleX;
+            float y2 = (y + h / 2 - letterbox.YOffset) / letterbox.ScaleY;
 
-            x1 = Math.Max(0, Math.Min(x1, originalWidth));
-            y1 = Math.Max(0, Math.Min(y1, originalHeight));
-            x2 = Math.Max(0, Math.Min(x2, originalWidth));
-            y2 = Math.Max(0, Math.Min(y2, originalHeight));
+            x1 = Math.Clamp(x1, 0f, originalWidth);
+            y1 = Math.Clamp(y1, 0f, originalHeight);
+            x2 = Math.Clamp(x2, 0f, originalWidth);
+            y2 = Math.Clamp(y2, 0f, originalHeight);
+
+            if (x2 <= x1 || y2 <= y1)
+                continue;
 
             detections.Add(new DetectionResult { X = x1, Y = y1, Width = x2 - x1, Height = y2 - y1, Confidence = finalConf, ClassId = maxClassId });
         }

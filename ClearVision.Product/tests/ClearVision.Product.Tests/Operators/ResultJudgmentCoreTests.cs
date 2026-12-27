@@ -454,4 +454,30 @@ public class ResultJudgmentCoreTests
         ResultJudgmentCore.TryResolveParameters(op, out var parameters, out var error).Should().BeTrue(error);
         return ResultJudgmentCore.Evaluate(parameters, new Dictionary<string, object> { ["Value"] = actual });
     }
+
+    [Theory]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("-Infinity")]
+    [InlineData(" nan ")]
+    public void Evaluate_WithNonFiniteTextOrJsonValueUnderNotEqual_ShouldFailClosedAsNg(string nonFiniteText)
+    {
+        var textRes = Evaluate("NotEqual", "0", nonFiniteText);
+        textRes.IsOk.Should().BeFalse();
+        textRes.Details.Should().Contain("finite");
+
+        var jsonTextRes = Evaluate("NotEqual", "0", System.Text.Json.Nodes.JsonValue.Create(nonFiniteText)!);
+        jsonTextRes.IsOk.Should().BeFalse();
+        jsonTextRes.Details.Should().Contain("finite");
+    }
+
+    [Fact]
+    public void Evaluate_WithJsonValueDoubleNaNAndValidNumber_ShouldUnwrapCorrectly()
+    {
+        var nanRes = Evaluate("NotEqual", "0", System.Text.Json.Nodes.JsonValue.Create(double.NaN)!);
+        nanRes.IsOk.Should().BeFalse();
+
+        var okRes = Evaluate("Equal", "42", System.Text.Json.Nodes.JsonValue.Create(42L)!);
+        okRes.IsOk.Should().BeTrue();
+    }
 }

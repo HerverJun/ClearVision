@@ -113,7 +113,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`0D65A2DFC4772A5B6F95589EB5C2F0D5B846D869A6F06AA95911589A208436EE`
+- 组合指纹 (Generation Fingerprint)：`6FD927C8EAC80E9AD387A74CF226428216528A3BBDAD1457B3C5F0F266FC164C`
 - `type:ClearVision.Product.Infrastructure.Operators.DevernaySubpixelEdgeEngine`
 - `type:ClearVision.Product.Infrastructure.Operators.GeometricFittingCircleSolver`
 - `type:ClearVision.Product.Infrastructure.Operators.GeometricFittingCore`
@@ -161,4 +161,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.3.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

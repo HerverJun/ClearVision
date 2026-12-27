@@ -93,7 +93,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`EBBB6189570EEB35D50B81925BCDCA886411A2FADB2FC2304165E767ADEB4930`
+- 组合指纹 (Generation Fingerprint)：`B7196F4A71CDDFDDD3054C64E93B231F519A6AD061ADD8A601A0CB533337E6CC`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.LawsTextureFilter`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.LawsTextureFilterCore`
@@ -131,4 +131,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

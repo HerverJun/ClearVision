@@ -120,7 +120,7 @@
 | `SigmaDegenerate` | - | `IMAGE_NORMALIZE_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`2765B5EF9C1B55DE53434B413EECFACDB276E76308B4481EA60080678CA5836D`
+- 组合指纹 (Generation Fingerprint)：`5529E583514D6FF5EBCCF6BEF0C56586A4EE8CBC1F13C2FBD8CD4B2C7DD7089A`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageNormalizeCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageNormalizeImageContractProvider`
@@ -160,4 +160,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.3 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.3 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

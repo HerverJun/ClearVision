@@ -72,19 +72,38 @@ public class CycleCounterOperator : OperatorBase
                 break;
 
             case FlowTimingCore.CycleIncrementAction:
-                if (maxCycles > 0 && currentCount >= maxCycles)
+                try
                 {
-                    Logger.LogWarning("[CycleCounter] 循环计数器已达到最大次数 {MaxCycles}", maxCycles);
-                    break;
+                    if (_variableContext is VariableContext concreteContext)
+                    {
+                        if (!concreteContext.TryIncrementCycleCount(maxCycles, out currentCount))
+                        {
+                            Logger.LogWarning("[CycleCounter] 循环计数器已达到最大次数 {MaxCycles}", maxCycles);
+                            break;
+                        }
+                    }
+                    else
+                    {
+                        if (maxCycles > 0 && currentCount >= maxCycles)
+                        {
+                            Logger.LogWarning("[CycleCounter] 循环计数器已达到最大次数 {MaxCycles}", maxCycles);
+                            break;
+                        }
+
+                        if (currentCount == long.MaxValue)
+                        {
+                            return Task.FromResult(OperatorExecutionOutput.Failure("CycleCount cannot be incremented beyond Int64.MaxValue."));
+                        }
+
+                        _variableContext.IncrementCycleCount();
+                        currentCount = _variableContext.CycleCount;
+                    }
+                }
+                catch (OverflowException ex)
+                {
+                    return Task.FromResult(OperatorExecutionOutput.Failure(ex.Message));
                 }
 
-                if (currentCount == long.MaxValue)
-                {
-                    return Task.FromResult(OperatorExecutionOutput.Failure("CycleCount cannot be incremented beyond Int64.MaxValue."));
-                }
-
-                _variableContext.IncrementCycleCount();
-                currentCount = _variableContext.CycleCount;
                 if (currentCount < 0)
                 {
                     return Task.FromResult(OperatorExecutionOutput.Failure("CycleCount overflow detected after increment."));

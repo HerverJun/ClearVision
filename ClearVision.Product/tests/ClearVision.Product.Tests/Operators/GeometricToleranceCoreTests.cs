@@ -626,6 +626,45 @@ public sealed class GeometricToleranceCoreTests
         return op;
     }
 
+    [Fact]
+    public void ComputeConfidence_AcrossToleranceBoundary_ShouldBeContinuousAndMonotonic()
+    {
+        var atBoundaryPass = GeometricToleranceCore.ComputeConfidence(acceptanceLimit: 2.0, deviation: 2.0, uncertaintyPx: 0.05);
+        var barelyFail = GeometricToleranceCore.ComputeConfidence(acceptanceLimit: 2.0, deviation: 2.0 + 1e-6, uncertaintyPx: 0.05);
+        var farFail = GeometricToleranceCore.ComputeConfidence(acceptanceLimit: 2.0, deviation: 10.0, uncertaintyPx: 0.05);
+
+        atBoundaryPass.Should().BeApproximately(0.5, 1e-9);
+        barelyFail.Should().BeApproximately(0.5, 1e-4);
+        farFail.Should().BeLessThan(barelyFail);
+        farFail.Should().BeGreaterThan(0.0);
+    }
+
+    [Fact]
+    public void EvaluatePosition_NearZeroSubStepDeviation_ShouldNotCollapseUncertainty()
+    {
+        var op = CreateOperator(new Dictionary<string, object?>
+        {
+            ["ToleranceType"] = "Position",
+            ["ZoneSize"] = 2.0,
+            ["NominalX"] = 100.0,
+            ["NominalY"] = 100.0
+        });
+
+        GeometricToleranceCore.TryEvaluate(
+            op,
+            new Dictionary<string, object>
+            {
+                ["FeaturePrimary"] = new Dictionary<string, object> { ["X"] = 100.0 + 1e-7, ["Y"] = 100.0, ["UncertaintyPx"] = 0.05 },
+                ["DatumA"] = new Dictionary<string, object> { ["StartX"] = 0.0, ["StartY"] = 0.0, ["EndX"] = 200.0, ["EndY"] = 0.0, ["UncertaintyPx"] = 0.05 },
+                ["DatumB"] = new Dictionary<string, object> { ["StartX"] = 0.0, ["StartY"] = 0.0, ["EndX"] = 0.0, ["EndY"] = 200.0, ["UncertaintyPx"] = 0.05 }
+            },
+            out var eval,
+            out var err).Should().BeTrue(err);
+
+        eval.Accepted.Should().BeTrue();
+        eval.UncertaintyPx.Should().BeGreaterThan(0.01);
+    }
+
     private static void RunWithCulture(string cultureName, Action assertion)
     {
         var originalCulture = CultureInfo.CurrentCulture;

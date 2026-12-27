@@ -399,7 +399,7 @@ public class GapMeasurementOperator : OperatorBase
         }
 
         var profileLength = horizontal ? gray.Cols : gray.Rows;
-        var accumulated = new double[profileLength];
+        var bandProfiles = new double[ranges.Count][];
         for (var i = 0; i < ranges.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -409,12 +409,38 @@ public class GapMeasurementOperator : OperatorBase
                 : new Rect(range.Start, 0, range.Length, gray.Rows);
 
             using var band = new Mat(gray, roi);
-            var projection = GetProjection(band, horizontal);
-            for (var p = 0; p < projection.Length; p++) accumulated[p] += projection[p];
+            bandProfiles[i] = GetProjection(band, horizontal);
         }
 
-        for (var i = 0; i < accumulated.Length; i++) accumulated[i] /= ranges.Count;
-        return accumulated;
+        var aggregated = new double[profileLength];
+        if (ranges.Count >= 3)
+        {
+            var columnSamples = new double[ranges.Count];
+            for (var p = 0; p < profileLength; p++)
+            {
+                for (var i = 0; i < ranges.Count; i++)
+                {
+                    columnSamples[i] = bandProfiles[i][p];
+                }
+
+                aggregated[p] = MeasurementStatisticsHelper.ComputeMedian(columnSamples);
+            }
+        }
+        else
+        {
+            for (var p = 0; p < profileLength; p++)
+            {
+                var sum = 0.0;
+                for (var i = 0; i < ranges.Count; i++)
+                {
+                    sum += bandProfiles[i][p];
+                }
+
+                aggregated[p] = sum / ranges.Count;
+            }
+        }
+
+        return aggregated;
     }
 
     private static double[] GetProjection(Mat gray, bool horizontal)

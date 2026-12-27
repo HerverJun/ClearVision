@@ -41,6 +41,7 @@
 - `EvaluateInputStatusGate + ProjectVariableValueTransform + IVariableContext.SetValue / IProjectVariableSession.SetValue`
 - `OperatorBase.Get*Param(...)`
 - `JsonDocument.Parse`
+- `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -93,7 +94,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`0733C9836D28B77D622B0167748C3981BD2D5646EF3F42F202823FF61061A9F5`
+- 组合指纹 (Generation Fingerprint)：`D8ACA086F43CF67321553A8DD6CC73C6F65E36314299CE5179E7D49DF4B47CCB`
 - `type:ClearVision.Product.Infrastructure.Operators.VariableOperatorCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -126,4 +127,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

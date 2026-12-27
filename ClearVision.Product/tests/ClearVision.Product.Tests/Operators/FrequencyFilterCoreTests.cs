@@ -443,4 +443,54 @@ public class FrequencyFilterCoreTests
         // Row y=0 (fy=0), col x=4 (fx=0.40) -> radius = 0.40 -> exact 0.5 gain
         mask2D[4].Should().BeApproximately(0.5f, 1e-6f);
     }
+
+    [Fact]
+    public void NarrowbandButterworthBandstopAndBandpass_ShouldFullyNotchCenterAndPreserveSymmetricHalfPowerEdges()
+    {
+        const double low = 0.14;
+        const double high = 0.16;
+        var center = Math.Sqrt(low * high);
+
+        // 标准 Butterworth 带阻：中心完全抑制 (=0)，直流完全保留 (=1)，两侧截止频率精确 -3dB (=0.5)
+        FrequencyFilterCore.EvaluateFilter("bandstop", center, low, high, 2).Should().BeApproximately(0.0, 1e-9);
+        FrequencyFilterCore.EvaluateFilter("bandstop", 0.0, low, high, 2).Should().BeApproximately(1.0, 1e-9);
+        FrequencyFilterCore.EvaluateFilter("bandstop", low, low, high, 2).Should().BeApproximately(0.5, 1e-9);
+        FrequencyFilterCore.EvaluateFilter("bandstop", high, low, high, 2).Should().BeApproximately(0.5, 1e-9);
+
+        // 标准 Butterworth 带通：中心无衰减 (=1)，直流归零 (=0)，两侧截止频率精确 -3dB (=0.5)
+        FrequencyFilterCore.EvaluateFilter("bandpass", center, low, high, 2).Should().BeApproximately(1.0, 1e-9);
+        FrequencyFilterCore.EvaluateFilter("bandpass", 0.0, low, high, 2).Should().BeApproximately(0.0, 1e-9);
+        FrequencyFilterCore.EvaluateFilter("bandpass", low, low, high, 2).Should().BeApproximately(0.5, 1e-9);
+        FrequencyFilterCore.EvaluateFilter("bandpass", high, low, high, 2).Should().BeApproximately(0.5, 1e-9);
+
+        // Pipe-labeled FilterType & duplicate parameter/port conflict fail-closed
+        var pipeOp = CreateOperator(("FilterType", "bandstop|带阻滤波"), ("CutoffLow", 0.1), ("CutoffHigh", 0.2));
+        FrequencyFilterCore.TryParseParameters(pipeOp, out var parsed, out var err).Should().BeTrue(err);
+        parsed.FilterType.Should().Be("bandstop");
+
+        var dupOp = CreateOperator(("Order", 2), ("order", 4));
+        FrequencyFilterCore.TryParseParameters(dupOp, out _, out _).Should().BeFalse();
+
+        var dupInputs = new Dictionary<string, object> { ["CutoffLow"] = 0.1, ["cutofflow"] = 0.2 };
+        FrequencyFilterCore.TryResolveRuntimeOptions(CreateOperator(), dupInputs, out _, out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void LowFrequencyNarrowbandButterworth_NearMinCutoff_ShouldKeepHalfPowerCutoffEdges()
+    {
+        // Regression for PR #147 Codex finding: absolute 1e-15 center tolerance treated cutoff edge near MinCutoff as center.
+        const double low = 1e-6;
+        const double high = 1.0001e-6;
+        var center = Math.Sqrt(low * high);
+
+        var maskStop = FrequencyFilterCore.CreateFilterMask1D("bandstop", 1_000_000, low, high, 2);
+        maskStop[1].Should().BeApproximately(0.5, 1e-6);
+        FrequencyFilterCore.EvaluateFilter("bandstop", center, low, high, 2).Should().BeApproximately(0.0, 1e-9);
+        FrequencyFilterCore.EvaluateFilter("bandstop", high, low, high, 2).Should().BeApproximately(0.5, 1e-6);
+
+        var maskPass = FrequencyFilterCore.CreateFilterMask1D("bandpass", 1_000_000, low, high, 2);
+        maskPass[1].Should().BeApproximately(0.5, 1e-6);
+        FrequencyFilterCore.EvaluateFilter("bandpass", center, low, high, 2).Should().BeApproximately(1.0, 1e-9);
+        FrequencyFilterCore.EvaluateFilter("bandpass", high, low, high, 2).Should().BeApproximately(0.5, 1e-6);
+    }
 }

@@ -739,6 +739,20 @@ public sealed class RoiManagerCoreTests
         maskCw.Should().Equal(maskRev);
     }
 
+    [Fact]
+    public void TryBuildExecutionPlan_SubpixelPolygonWithZeroRasterizedPixelsInCropBounds_ShouldFailClosed()
+    {
+        // 亚像素三角形完全落在 [1.6, 1.9]×[1.6, 1.9]：外包裁剪框 (1,1,1,1) 仅含像素 (1,1)，但顶点舍入到 (2,2) 落在裁剪框外，必须 fail-closed
+        var op = CreateRawOperator(
+            ("Shape", "Polygon"),
+            ("Operation", "Crop"),
+            ("PolygonPoints", "[[1.6,1.6],[1.9,1.6],[1.9,1.9]]"));
+
+        RoiManagerCore.TryResolveParameters(op, out var parameters, out var err).Should().BeTrue(err);
+        RoiManagerCore.TryBuildExecutionPlan(parameters, 10, 10, out _, out var planErr).Should().BeFalse();
+        planErr.Should().Contain("ROI区域超出图像边界");
+    }
+
     private static Dictionary<string, OperatorParameterConstraintState> EvaluateStates(
         OperatorMetadata metadata,
         string shape) =>

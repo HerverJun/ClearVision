@@ -78,7 +78,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`D573873AD41CD4224C2AC3E8ADD6286DC40A39C6F76112D4849EDCECE404B64A`
+- 组合指纹 (Generation Fingerprint)：`C8A6C92451C1EFD1433EEC78F1220E69CC16CCD57C1708F33D39152C10B02D77`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Services/DetectionResultAdapter.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.DualModalVotingCore`
 
@@ -114,4 +114,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

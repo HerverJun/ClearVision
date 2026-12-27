@@ -169,9 +169,26 @@ public class ImageDiffOperator : OperatorBase
                 ["DiffRate"] = diffRate
             });
 
-            if (output.TryGetValue("Image", out var imgObj) && imgObj is ImageWrapper primaryWrapper)
+            if (output.TryGetValue("Image", out var imgObj) && imgObj is ImageWrapper rootOwner)
             {
-                output["DiffImage"] = primaryWrapper.AddRef();
+                var primaryView = rootOwner.CreateSharedView();
+                ImageWrapper? diffView = null;
+                try
+                {
+                    diffView = rootOwner.CreateSharedView();
+                    output["Image"] = primaryView;
+                    output["DiffImage"] = diffView;
+                }
+                catch
+                {
+                    diffView?.Dispose();
+                    primaryView.Dispose();
+                    throw;
+                }
+                finally
+                {
+                    rootOwner.Release();
+                }
             }
 
             return Task.FromResult(OperatorExecutionOutput.Success(output));

@@ -122,7 +122,10 @@ public class ImageCropOperatorTests
         using var inputCorner = TestHelpers.CreateGrayTestImage(10, 8, 77);
         var cornerResult = await _operator.ExecuteAsync(opCorner, TestHelpers.CreateImageInputs(inputCorner));
         cornerResult.IsSuccess.Should().BeTrue(cornerResult.ErrorMessage);
-        using var cornerOutput = (ImageWrapper)cornerResult.OutputData!["Image"];
+        cornerResult.OutputData!["WasClamped"].Should().Be(true);
+        cornerResult.OutputData["ClampedWidth"].Should().Be(1);
+        cornerResult.OutputData["ClampedHeight"].Should().Be(1);
+        using var cornerOutput = (ImageWrapper)cornerResult.OutputData["Image"];
         cornerOutput.GetMat().Cols.Should().Be(1);
         cornerOutput.GetMat().Rows.Should().Be(1);
 

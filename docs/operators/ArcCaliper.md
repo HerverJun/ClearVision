@@ -30,9 +30,9 @@
 
 ## 实现策略 / Implementation Strategy
 - 核心实现策略：按可配置角度步长沿圆弧路径生成径向法线扫描线（360° 闭合整圆自动消除 0°/360° 接缝重复点），校验径向搜索半长与切向平均厚度四角包络完整落在有效双线性插值域内后，对 8U 原生灰度或 16U/32F 仿射映射至 [0, 255] 的 CV_32FC1 工作图提取径向灰度剖面，执行高斯导数极性边缘检测与多策略（最强/最内/最外/最贴近标称半径）择优插值，输出图像亚像素坐标与实测亚像素半径。
-- 先校验必填输入：`Image`、`CenterX`、`CenterY`、`Radius`；缺失时通常返回失败结果。
-- 可选输入用于覆盖或补充参数配置：`StartAngle`、`EndAngle`、`Transition`。
-- 参数解析覆盖 5 个当前元数据字段，默认值、范围和枚举项以参数表为准。
+- 先校验必填输入：`Image`；缺失时通常返回失败结果。
+- 可选输入用于覆盖或补充参数配置：`CenterX`、`CenterY`、`Radius`、`StartAngle`、`EndAngle`、`Transition`。
+- 参数解析覆盖 11 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
@@ -56,6 +56,12 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
+| `CenterX` | 圆弧中心 X(px) | `int` | 0 | - | Yes | 未连接 CenterX 端口且 Radius 参数大于 0 时使用的圆弧圆心 X 像素坐标（px）。 |
+| `CenterY` | 圆弧中心 Y(px) | `int` | 0 | - | Yes | 未连接 CenterY 端口且 Radius 参数大于 0 时使用的圆弧圆心 Y 像素坐标（px）。 |
+| `Radius` | 标称半径(px) | `int` | 0 | >= 0 | Yes | 未连接 Radius 端口时使用的圆弧标称半径（px）；设为 0 表示自动回退取图像中心及短边 1/4 半径，大于 0 时启用参数 CenterX/CenterY/Radius。 |
+| `StartAngle` | 起始角度(度) | `double` | 0 | - | Yes | 未连接 StartAngle 端口时的圆弧扫描起始角度（deg，默认 0°）。 |
+| `EndAngle` | 终止角度(度) | `double` | 360 | - | Yes | 未连接 EndAngle 端口时的圆弧扫描终止角度（deg，默认 360°）。 |
+| `Transition` | 极性过渡 | `enum` | all | all/双向(任意极性)；positive/暗到亮(Positive)；negative/亮到暗(Negative) | Yes | 未连接 Transition 端口时沿径向由圆心向外的边缘灰度过渡极性。 |
 | `AngleStep` | 角度步长(度) | `double` | 1 | [0.1, 90] | Yes | 沿圆弧路径生成径向卡尺扫描线的角度步长（deg，范围 0.1~90.0，默认 1.0°）。 |
 | `SearchHalfLength` | 径向搜索半长(px) | `double` | 6 | [2, 200] | Yes | 以标称圆弧半径为中心沿径向内外延伸的法线搜索半长（px，范围 2.0~200.0，默认 6.0 px）。 |
 | `AveragingThickness` | 切向平均厚度(px) | `double` | 5 | [1, 50] | Yes | 垂直于径向扫描线的切向投影条带平均厚度（px，范围 1.0~50.0，默认 5.0 px）。 |
@@ -67,12 +73,12 @@
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
 | `Image` | 输入图像 | `Image` | Yes | 待沿圆弧路径扫描边缘的输入图像（支持 CV_8U、CV_16U、CV_32F 的 1/3/4 通道图像）。 |
-| `CenterX` | 圆弧中心 X | `Integer` | Yes | 圆弧扫描路径的圆心 X 像素坐标（px），未提供时回退取图像宽度中心。 |
-| `CenterY` | 圆弧中心 Y | `Integer` | Yes | 圆弧扫描路径的圆心 Y 像素坐标（px），未提供时回退取图像高度中心。 |
-| `Radius` | 圆弧半径 | `Integer` | Yes | 圆弧扫描路径的标称半径（px，须大于 0），径向搜索区间为该半径内外 ±SearchHalfLength。 |
-| `StartAngle` | 起始角度 | `Float` | No | 圆弧扫描起始角度（deg，默认 0°），内部自动归一化至 [0°, 360°)。 |
-| `EndAngle` | 终止角度 | `Float` | No | 圆弧扫描终止角度（deg，默认 360°），与起始角度构成正方向圆弧扫描跨度。 |
-| `Transition` | 极性过渡 | `String` | No | 沿径向由圆心向外的边缘灰度过渡类型：positive/darktolight（暗到亮）、negative/lighttodark（亮到暗）或 all/both（双向，默认）。 |
+| `CenterX` | 圆弧中心 X | `Integer` | No | 圆弧扫描路径的圆心 X 像素坐标（px），未连接时优先使用节点参数 CenterX（当参数 Radius > 0 时），否则回退取图像宽度中心。 |
+| `CenterY` | 圆弧中心 Y | `Integer` | No | 圆弧扫描路径的圆心 Y 像素坐标（px），未连接时优先使用节点参数 CenterY（当参数 Radius > 0 时），否则回退取图像高度中心。 |
+| `Radius` | 圆弧半径 | `Integer` | No | 圆弧扫描路径的标称半径（px，须大于 0），未连接时优先使用节点参数 Radius（>0 时生效，0 表示回退取图像短边的 1/4）。 |
+| `StartAngle` | 起始角度 | `Float` | No | 圆弧扫描起始角度（deg，默认 0°），未连接时回退使用节点参数 StartAngle 并自动归一化至 [0°, 360°)。 |
+| `EndAngle` | 终止角度 | `Float` | No | 圆弧扫描终止角度（deg，默认 360°），未连接时回退使用节点参数 EndAngle 并与起始角度构成正方向圆弧扫描跨度。 |
+| `Transition` | 极性过渡 | `String` | No | 沿径向由圆心向外的边缘灰度过渡类型：positive/darktolight（暗到亮）、negative/lighttodark（亮到暗）或 all/both（双向，默认），未连接时回退使用节点参数 Transition。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
@@ -84,7 +90,12 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `CenterX` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | CenterX | `ARC_CALIPER_GEOMETRY_FALLBACK_PARAM` |
+| `CenterY` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | CenterY | `ARC_CALIPER_GEOMETRY_FALLBACK_PARAM` |
+| `EndAngle` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | EndAngle | `ARC_CALIPER_GEOMETRY_FALLBACK_PARAM` |
+| `Radius` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | Radius | `ARC_CALIPER_GEOMETRY_FALLBACK_PARAM` |
+| `StartAngle` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | StartAngle | `ARC_CALIPER_GEOMETRY_FALLBACK_PARAM` |
+| `Transition` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | Transition | `ARC_CALIPER_GEOMETRY_FALLBACK_PARAM` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
@@ -106,7 +117,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`0824782F0D742FFD3E3302C504B5861F0BECDD5EC03D22838E28F275F9505676`
+- 组合指纹 (Generation Fingerprint)：`61D05E7041392D3CFDCA21B16C689CDA48290153601F0AA0780F9CA65EB4AC9F`
 - `type:ClearVision.Product.Infrastructure.Operators.ArcCaliperCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ArcCaliperImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine`
@@ -151,4 +162,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

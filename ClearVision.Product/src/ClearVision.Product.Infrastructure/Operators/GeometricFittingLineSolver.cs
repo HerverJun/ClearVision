@@ -190,6 +190,11 @@ internal static class GeometricFittingLineSolver
         var angleDeg = Math.Atan2(vy, vx) * 180.0 / Math.PI;
 
         var stats = ComputeResidualSummary(residuals, weights, dof: 2);
+        if (stats.InlierCount < 2)
+        {
+            return GeoLineFitResult.Failure("Insufficient line inliers remained after robust filtering.");
+        }
+
         return new GeoLineFitResult(
             true,
             vx,

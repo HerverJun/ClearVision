@@ -12,6 +12,18 @@ public interface IVariableContext
 
     T? GetValue<T>(string variableName, T? defaultValue = default);
 
+    bool TryGetValue(string variableName, out object? value)
+    {
+        if (Contains(variableName))
+        {
+            value = GetValue<object?>(variableName, null);
+            return true;
+        }
+
+        value = null;
+        return false;
+    }
+
     void SetValue<T>(string variableName, T value);
 
     long Increment(string variableName, long delta = 1);
@@ -34,6 +46,25 @@ public interface IVariableContext
     long CycleCount { get; }
 
     void IncrementCycleCount();
+
+    bool TryIncrementCycleCount(long maxCycles, out long newCount)
+    {
+        var current = CycleCount;
+        if (maxCycles > 0 && current >= maxCycles)
+        {
+            newCount = current;
+            return false;
+        }
+
+        if (current == long.MaxValue)
+        {
+            throw new OverflowException("CycleCount cannot be incremented beyond Int64.MaxValue.");
+        }
+
+        IncrementCycleCount();
+        newCount = CycleCount;
+        return true;
+    }
 
     void ResetCycleCount();
 }
@@ -91,6 +122,11 @@ public class VariableContext : IVariableContext
         }
 
         return defaultValue;
+    }
+
+    public bool TryGetValue(string variableName, out object? value)
+    {
+        return Current.Variables.TryGetValue(variableName, out value);
     }
 
     public void SetValue<T>(string variableName, T value)
@@ -160,30 +196,39 @@ public class VariableContext : IVariableContext
             return 0L;
         }
 
-        if (existingValue is long longValue)
+        if (existingValue is bool)
         {
-            return longValue;
+            return 0L;
         }
 
-        if (existingValue is int intValue)
+        switch (existingValue)
         {
-            return intValue;
-        }
-
-        try
-        {
-            return (long)Convert.ChangeType(existingValue, typeof(long), CultureInfo.InvariantCulture);
-        }
-        catch
-        {
-            try
-            {
-                return (long)Convert.ChangeType(existingValue, typeof(long));
-            }
-            catch
-            {
+            case long longValue:
+                return longValue;
+            case int intValue:
+                return intValue;
+            case short shortValue:
+                return shortValue;
+            case sbyte sbyteValue:
+                return sbyteValue;
+            case byte byteValue:
+                return byteValue;
+            case ushort ushortValue:
+                return ushortValue;
+            case uint uintValue:
+                return uintValue;
+            case ulong ulongValue when ulongValue <= long.MaxValue:
+                return (long)ulongValue;
+            case string text when long.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedLong):
+                return parsedLong;
+            case double d when double.IsFinite(d) && Math.Truncate(d) == d && d >= long.MinValue && d < 9223372036854775808.0:
+                return (long)d;
+            case float f when float.IsFinite(f) && MathF.Truncate(f) == f && f >= long.MinValue && f < 9223372036854775808f:
+                return (long)f;
+            case decimal m when decimal.Truncate(m) == m && m >= long.MinValue && m <= long.MaxValue:
+                return decimal.ToInt64(m);
+            default:
                 return 0L;
-            }
         }
     }
 
@@ -220,6 +265,32 @@ public class VariableContext : IVariableContext
     public void IncrementCycleCount()
     {
         Interlocked.Increment(ref Current.CycleCount);
+    }
+
+    public bool TryIncrementCycleCount(long maxCycles, out long newCount)
+    {
+        var state = Current;
+        while (true)
+        {
+            var current = Interlocked.Read(ref state.CycleCount);
+            if (maxCycles > 0 && current >= maxCycles)
+            {
+                newCount = current;
+                return false;
+            }
+
+            if (current == long.MaxValue)
+            {
+                throw new OverflowException("CycleCount cannot be incremented beyond Int64.MaxValue.");
+            }
+
+            var candidate = current + 1;
+            if (Interlocked.CompareExchange(ref state.CycleCount, candidate, current) == current)
+            {
+                newCount = candidate;
+                return true;
+            }
+        }
     }
 
     public void ResetCycleCount()

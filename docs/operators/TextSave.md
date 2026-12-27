@@ -55,7 +55,7 @@
 | `FilePath` | 文件路径 | `file` | output_{date}_{time}.txt | - | Yes | 目标保存文件路径模板（必填），支持 {date}（yyyyMMdd）与 {time}（HHmmss）动态占位符，父目录自动创建。 |
 | `Format` | 格式 | `enum` | Text | Text/纯文本；CSV/CSV表格；JSON/JSON格式 | Yes | 落盘文件的数据组织格式：Text 按行输出文本，CSV 按单元格防注入转义拼接，JSON 输出缩进序列化对象。 |
 | `AppendMode` | 追加模式 | `bool` | true | - | Yes | 为 true 时在已有文件末尾追加新行（适合连续日志与 CSV 台账）；为 false 时每次覆盖重写整个文件。 |
-| `AddTimestamp` | 添加时间戳 | `bool` | true | - | Yes | 为 true 时自动附加本地时间（yyyy-MM-dd HH:mm:ss）：Text/CSV 加在行首方括号，JSON 包裹在顶层 Timestamp 字段。 |
+| `AddTimestamp` | 添加时间戳 | `bool` | true | - | Yes | 为 true 时自动附加本地时间（yyyy-MM-dd HH:mm:ss）：Text 加在行首方括号，CSV 作为首列写入，JSON 包裹在顶层 Timestamp 字段。 |
 | `Encoding` | 编码 | `enum` | UTF8 | UTF8/UTF-8编码；GBK/GBK中文编码 | Yes | 文件写入字符编码：跨平台通用推荐 UTF8，需在简体中文 Windows 旧版 Excel 直接双击打开 CSV 时可选 GBK。 |
 
 ## 输入/输出端口 / Input/Output Ports
@@ -83,7 +83,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`379628433443BF3F5960F4B30A2DFE498C299899CDA1F903C4F0847CE268B855`
+- 组合指纹 (Generation Fingerprint)：`D5B59FAA4558303763598D50248416E7ABCE41E6C264AE924BE016B8DEE8065E`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -117,4 +117,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.3 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.3 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

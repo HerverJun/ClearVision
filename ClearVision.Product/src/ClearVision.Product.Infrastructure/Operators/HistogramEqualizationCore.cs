@@ -85,6 +85,11 @@ internal static class HistogramEqualizationCore
         ArgumentNullException.ThrowIfNull(@operator);
         parameters = default;
 
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
+
         if (!TryReadStrictStringParam(@operator, "Method", DefaultMethod, out var rawMethod) ||
             !TryNormalizeMethod(rawMethod, out var method, out var normalizedMethod))
         {
@@ -197,7 +202,14 @@ internal static class HistogramEqualizationCore
         out HistogramEqualizationMethod method,
         out string normalizedMethod)
     {
-        switch (rawMethod?.Trim().ToLowerInvariant())
+        if (!TryExtractOptionToken(rawMethod, out var token))
+        {
+            method = HistogramEqualizationMethod.Global;
+            normalizedMethod = string.Empty;
+            return false;
+        }
+
+        switch (token.ToLowerInvariant())
         {
             case "global":
                 method = HistogramEqualizationMethod.Global;
@@ -212,6 +224,59 @@ internal static class HistogramEqualizationCore
                 normalizedMethod = string.Empty;
                 return false;
         }
+    }
+
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in @operator.Parameters)
+        {
+            if (string.IsNullOrWhiteSpace(parameter.Name))
+            {
+                continue;
+            }
+
+            if (!seen.Add(parameter.Name))
+            {
+                error = $"Duplicate or case-conflicting parameter '{parameter.Name}' is not allowed.";
+                return false;
+            }
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool TryExtractOptionToken(string? raw, out string token)
+    {
+        token = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        var pipeIdx = trimmed.IndexOf('|');
+        if (pipeIdx < 0)
+        {
+            token = trimmed;
+            return true;
+        }
+
+        if (pipeIdx == 0 || trimmed.IndexOf('|', pipeIdx + 1) >= 0)
+        {
+            return false;
+        }
+
+        var candidate = trimmed[..pipeIdx].Trim();
+        var label = trimmed[(pipeIdx + 1)..].Trim();
+        if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(label))
+        {
+            return false;
+        }
+
+        token = candidate;
+        return true;
     }
 
     public static bool TryResolveTileGridSize(Operator @operator, out int tileGridSize, out string error)

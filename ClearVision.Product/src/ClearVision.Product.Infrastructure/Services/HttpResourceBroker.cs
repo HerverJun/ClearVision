@@ -234,8 +234,31 @@ public sealed class ServerHttpResourceBroker : IHttpResourceBroker
     private static readonly HashSet<string> SensitiveRedirectHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
         "Authorization",
-        "Cookie"
+        "Proxy-Authorization",
+        "Cookie",
+        "X-API-Key",
+        "Api-Key",
+        "X-Auth-Token",
+        "X-Access-Token",
+        "X-Secret-Key",
+        "X-Session-Token"
     };
+
+    private static bool IsSensitiveCrossOriginHeader(string headerName)
+    {
+        if (SensitiveRedirectHeaders.Contains(headerName))
+        {
+            return true;
+        }
+
+        return headerName.Contains("token", StringComparison.OrdinalIgnoreCase) ||
+               headerName.Contains("secret", StringComparison.OrdinalIgnoreCase) ||
+               headerName.Contains("apikey", StringComparison.OrdinalIgnoreCase) ||
+               headerName.Contains("api-key", StringComparison.OrdinalIgnoreCase) ||
+               headerName.Contains("auth", StringComparison.OrdinalIgnoreCase) ||
+               headerName.Contains("credential", StringComparison.OrdinalIgnoreCase) ||
+               headerName.Contains("cookie", StringComparison.OrdinalIgnoreCase);
+    }
 
     private readonly IHttpResourceDnsResolver _resolver;
     private readonly IHttpResourceTransport _transport;
@@ -344,9 +367,23 @@ public sealed class ServerHttpResourceBroker : IHttpResourceBroker
                         $"HTTP {(int)statusCode} redirect from HTTPS to HTTP is forbidden.");
                 }
 
+                if (isSchemeDowngrade)
+                {
+                    // 先完成目标地址 CIDR/DNS 校验以维持安全优先级，再拒绝任意 HTTPS->HTTP 降级重定向
+                    await HttpResourceDestinationValidator.ResolveAndValidateAsync(
+                            nextUri,
+                            _resolver,
+                            _policy,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                    throw new HttpResourceBrokerException(
+                        "HTTP_REDIRECT_DOWNGRADE_FORBIDDEN",
+                        $"HTTP {(int)statusCode} redirect from HTTPS to HTTP is forbidden.");
+                }
+
                 if (!HasSameOrigin(currentUri, nextUri))
                 {
-                    foreach (var header in SensitiveRedirectHeaders)
+                    foreach (var header in currentHeaders.Keys.Where(IsSensitiveCrossOriginHeader).ToArray())
                     {
                         currentHeaders.Remove(header);
                     }

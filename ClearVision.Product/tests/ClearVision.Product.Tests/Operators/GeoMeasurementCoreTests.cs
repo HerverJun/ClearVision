@@ -874,6 +874,65 @@ public sealed class GeoMeasurementCoreTests
         res2.Distance.Should().Be(0.0);
     }
 
+    [Fact]
+    public void LineCircle_LongSegmentSecantSmallCircle_ShouldKeepBothDistinctIntersections()
+    {
+        var circle = new Dictionary<string, object>
+        {
+            ["CenterX"] = 0.0,
+            ["CenterY"] = 0.0,
+            ["Radius"] = 5e-7
+        };
+        var longSeg = new Dictionary<string, object>
+        {
+            ["StartX"] = -1000.0,
+            ["StartY"] = 0.0,
+            ["EndX"] = 1000.0,
+            ["EndY"] = 0.0
+        };
+
+        var op = CreateOperator(new Dictionary<string, object> { ["DistanceModel"] = "Segment" });
+        GeoMeasurementCore.TryExecute(
+            op,
+            new Dictionary<string, object> { ["Element1"] = longSeg, ["Element2"] = circle },
+            out var res,
+            out var err).Should().BeTrue(err);
+
+        res.Distance.Should().Be(0.0);
+        res.IntersectionCount.Should().Be(2);
+        res.Intersection1.X.Should().BeApproximately(-5e-7, 1e-12);
+        res.Intersection2.X.Should().BeApproximately(5e-7, 1e-12);
+    }
+
+    [Fact]
+    public void LineCircle_LargeCoordinateTangency_ShouldPreserveNonZeroUncertainty()
+    {
+        const double offset = 1.0e11;
+        var circle = new Dictionary<string, object>
+        {
+            ["CenterX"] = offset,
+            ["CenterY"] = offset,
+            ["Radius"] = 50.0
+        };
+        var tangentLine = new Dictionary<string, object>
+        {
+            ["StartX"] = offset - 100.0,
+            ["StartY"] = offset + 50.0,
+            ["EndX"] = offset + 100.0,
+            ["EndY"] = offset + 50.0
+        };
+
+        var op = CreateOperator(new Dictionary<string, object> { ["DistanceModel"] = "InfiniteLine" });
+        GeoMeasurementCore.TryExecute(
+            op,
+            new Dictionary<string, object> { ["Element1"] = tangentLine, ["Element2"] = circle },
+            out var res,
+            out var err).Should().BeTrue(err);
+
+        res.Distance.Should().BeApproximately(0.0, 1e-6);
+        res.UncertaintyPx.Should().BeGreaterThan(1e-3);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator("GeoMeasurement", OperatorType.GeoMeasurement, 0, 0);

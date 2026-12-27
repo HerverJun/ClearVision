@@ -218,8 +218,8 @@ internal static class ImageRotateCore
             return false;
         }
 
-        var cx = parameters.CenterX < 0 ? sourceWidth / 2.0 : parameters.CenterX;
-        var cy = parameters.CenterY < 0 ? sourceHeight / 2.0 : parameters.CenterY;
+        var cx = parameters.CenterX == DefaultCenter ? (sourceWidth - 1) / 2.0 : parameters.CenterX;
+        var cy = parameters.CenterY == DefaultCenter ? (sourceHeight - 1) / 2.0 : parameters.CenterY;
 
         var (normalizedAngle, cos, sin) = ComputeExactRotationTrig(parameters.AngleDegrees);
         var alpha = parameters.Scale * cos;
@@ -255,12 +255,13 @@ internal static class ImageRotateCore
                 return false;
             }
 
-            // 变换四个源图像外轮廓角点，取最小包围盒坐标做平移补偿。
-            // 对于默认中心 (W/2, H/2)，该补偿等价于 (targetW - srcW)/2、(targetH - srcH)/2；
-            // 对于自定义偏心旋转中心，可避免旋转后图像被错误截断出新画布。
+            // 变换四个源图像像素中心角点 [0, W-1] × [0, H-1]，按目标像素中心网格 [0, targetW-1] × [0, targetH-1] 做居中平移补偿，
+            // 确保 90°/-90°/180° 旋转严丝合缝、无 1px 偏移与纯黑伪边，且支持偏心旋转中心。
             ComputeCornerBounds(sourceWidth, sourceHeight, matrix, out var minX, out var minY);
-            matrix[0, 2] += -minX + (targetWidth - spanX) / 2.0;
-            matrix[1, 2] += -minY + (targetHeight - spanY) / 2.0;
+            var centerSpanX = parameters.Scale * ((sourceWidth - 1) * absCos + (sourceHeight - 1) * absSin);
+            var centerSpanY = parameters.Scale * ((sourceWidth - 1) * absSin + (sourceHeight - 1) * absCos);
+            matrix[0, 2] += -minX + ((targetWidth - 1) - centerSpanX) / 2.0;
+            matrix[1, 2] += -minY + ((targetHeight - 1) - centerSpanY) / 2.0;
         }
         else
         {
@@ -517,8 +518,10 @@ internal static class ImageRotateCore
         out double minX,
         out double minY)
     {
-        double[] xs = [0.0, width, width, 0.0];
-        double[] ys = [0.0, 0.0, height, height];
+        var maxX = Math.Max(0, width - 1);
+        var maxY = Math.Max(0, height - 1);
+        double[] xs = [0.0, maxX, maxX, 0.0];
+        double[] ys = [0.0, 0.0, maxY, maxY];
 
         minX = double.PositiveInfinity;
         minY = double.PositiveInfinity;

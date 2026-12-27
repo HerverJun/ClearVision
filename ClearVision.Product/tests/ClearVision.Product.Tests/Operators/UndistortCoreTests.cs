@@ -548,4 +548,45 @@ public class UndistortCoreTests
             "RuntimeQualityWorstThresholdUsage",
             "RuntimeQualityGateThresholds");
     }
+
+    [Fact]
+    public void CalibrationSharedGuards_AndUndistortJsonPortAndNonFiniteContract_ShouldFailClosedCleanly()
+    {
+        // 1. UndistortImageContractProvider float variants must declare IMAGE_NONFINITE_INPUT
+        var contract = OperatorImageContractResolver.Resolve(typeof(UndistortOperator), OperatorType.Undistort).Single();
+        contract.Variants
+            .Where(v => v.Admission == ImageContractAdmission.Allowed && v.Depth is "CV_32F" or "CV_64F")
+            .Should().OnlyContain(v => v.FailureCode == "IMAGE_NONFINITE_INPUT");
+
+        // 2. JsonElement string CalibrationData on input port must be accepted
+        var json = CalibrationBundleV2Json.Serialize(CreateValidPinholeBundle());
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(json));
+        var op = new Operator("Undistort", OperatorType.Undistort, 0, 0);
+        var inputs = new Dictionary<string, object> { ["CalibrationData"] = doc.RootElement.Clone() };
+        UndistortCore.TryResolveCalibrationData(op, inputs, out var resolved, out var err).Should().BeTrue(err);
+        resolved.Should().Be(json);
+
+        // 3. Shared calibration guards: null matrix, float overflow, NaN quality error, invalid Pose3D JSON
+        CalibrationBundleV2Json.HasMatrix(null, 3, 3).Should().BeFalse();
+
+        double[][] overflow4x4 =
+        [
+            [1e300, 0, 0, 0],
+            [0, 1, 0, 0],
+            [0, 0, 1, 0],
+            [0, 0, 0, 1]
+        ];
+        CalibrationBundleV2PoseHelpers.TryToMatrix4x4(overflow4x4, out _, out var ovfErr).Should().BeFalse();
+        ovfErr.Should().Contain("overflows");
+
+        var nanBundle = CreateValidPinholeBundle();
+        nanBundle.Quality.MeanError = double.NaN;
+        var nanAssess = IntrinsicsCalibrationRuntimeFactory.AssessRuntimeQuality(nanBundle);
+        nanAssess.GatePassed.Should().BeFalse();
+        nanAssess.Status.Should().Be("fail");
+        double.IsFinite(nanAssess.MeanThresholdUsage).Should().BeTrue();
+
+        Pose3DSerialization.TryParsePose("[[1,0,0,0],[0,\"bad\",0,0],[0,0,1,0],[0,0,0,1]]", out _, out _).Should().BeFalse();
+        Pose3DSerialization.TryParsePose("{\"rotation\":[1,0,0,0,1,0,0,0,\"x\"],\"translation\":[0,0,0]}", out _, out _).Should().BeFalse();
+    }
 }

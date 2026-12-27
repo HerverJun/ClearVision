@@ -42,10 +42,11 @@ public class TriggerModuleOperator : OperatorBase
 {
     private static readonly TimeSpan StateTtl = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan CleanupInterval = TimeSpan.FromMinutes(5);
+    private const int MaxStates = 10_000;
 
     private readonly ConcurrentDictionary<ExecutionStateKey, TriggerModuleState> _states = new();
     private readonly object _cleanupSync = new();
-    private long _lastCleanupUtcTicks = DateTime.MinValue.Ticks;
+    private long _lastCleanupTimestamp;
 
     public override OperatorType OperatorType => OperatorType.TriggerModule;
 
@@ -85,13 +86,14 @@ public class TriggerModuleOperator : OperatorBase
         }
 
         var now = DateTime.UtcNow;
+        var nowTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
         var triggered = false;
         var count = 0;
         var stateKey = ExecutionStateKey.ForOperator(@operator.Id);
 
         while (true)
         {
-            var state = _states.GetOrAdd(stateKey, static _ => new TriggerModuleState());
+            var state = _states.GetOrAdd(stateKey, _ => new TriggerModuleState(nowTimestamp));
             lock (state.SyncRoot)
             {
                 if (state.IsEvicted)
@@ -102,10 +104,10 @@ public class TriggerModuleOperator : OperatorBase
                 triggered = mode switch
                 {
                     TriggerModuleMode.Software => true,
-                    TriggerModuleMode.Timer => FlowTimingCore.ShouldTriggerByTimer(
+                    TriggerModuleMode.Timer => ShouldTriggerByMonotonicTimer(
                         state.TriggerCount,
-                        state.LastTriggerUtc,
-                        now,
+                        state.LastTriggerTimestamp,
+                        nowTimestamp,
                         intervalMs,
                         autoRepeat),
                     TriggerModuleMode.ExternalSignal => signalValue,
@@ -114,17 +116,22 @@ public class TriggerModuleOperator : OperatorBase
 
                 if (triggered)
                 {
-                    state.LastTriggerUtc = now;
+                    if (state.TriggerCount == int.MaxValue)
+                    {
+                        return Task.FromResult(OperatorExecutionOutput.Failure("TriggerCount overflowed Int32.MaxValue."));
+                    }
+
+                    state.LastTriggerTimestamp = nowTimestamp;
                     state.TriggerCount++;
                 }
 
                 count = state.TriggerCount;
-                state.UpdateLastAccessedTicks(now.Ticks);
+                state.UpdateLastAccessedTimestamp(nowTimestamp);
                 break;
             }
         }
 
-        TryCleanupStaleStates(now);
+        TryCleanupStaleStates(nowTimestamp, force: _states.Count > MaxStates);
 
         var output = new Dictionary<string, object>
         {
@@ -155,27 +162,46 @@ public class TriggerModuleOperator : OperatorBase
         return ValidationResult.Valid();
     }
 
-    private void TryCleanupStaleStates(DateTime nowUtc)
+    private static bool ShouldTriggerByMonotonicTimer(
+        int triggerCount,
+        long lastTriggerTimestamp,
+        long nowTimestamp,
+        int intervalMs,
+        bool autoRepeat)
     {
-        var lastCleanupTicks = Interlocked.Read(ref _lastCleanupUtcTicks);
-        if ((nowUtc.Ticks - lastCleanupTicks) < CleanupInterval.Ticks)
+        if (triggerCount == 0)
+        {
+            return true;
+        }
+
+        if (!autoRepeat)
+        {
+            return false;
+        }
+
+        return System.Diagnostics.Stopwatch.GetElapsedTime(lastTriggerTimestamp, nowTimestamp).TotalMilliseconds >= intervalMs;
+    }
+
+    private void TryCleanupStaleStates(long nowTimestamp, bool force)
+    {
+        var lastCleanup = Interlocked.Read(ref _lastCleanupTimestamp);
+        if (!force && lastCleanup != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(lastCleanup, nowTimestamp) < CleanupInterval)
         {
             return;
         }
 
         lock (_cleanupSync)
         {
-            lastCleanupTicks = Interlocked.Read(ref _lastCleanupUtcTicks);
-            if ((nowUtc.Ticks - lastCleanupTicks) < CleanupInterval.Ticks)
+            lastCleanup = Interlocked.Read(ref _lastCleanupTimestamp);
+            if (!force && lastCleanup != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(lastCleanup, nowTimestamp) < CleanupInterval)
             {
                 return;
             }
 
-            var staleBeforeTicks = (nowUtc - StateTtl).Ticks;
             foreach (var entry in _states)
             {
                 var state = entry.Value;
-                if (state.ReadLastAccessedTicks() >= staleBeforeTicks)
+                if (System.Diagnostics.Stopwatch.GetElapsedTime(state.ReadLastAccessedTimestamp(), nowTimestamp) <= StateTtl)
                 {
                     continue;
                 }
@@ -183,7 +209,8 @@ public class TriggerModuleOperator : OperatorBase
                 var shouldRemove = false;
                 lock (state.SyncRoot)
                 {
-                    if (!state.IsEvicted && state.ReadLastAccessedTicks() < staleBeforeTicks)
+                    if (!state.IsEvicted &&
+                        System.Diagnostics.Stopwatch.GetElapsedTime(state.ReadLastAccessedTimestamp(), nowTimestamp) > StateTtl)
                     {
                         state.IsEvicted = true;
                         shouldRemove = true;
@@ -196,7 +223,37 @@ public class TriggerModuleOperator : OperatorBase
                 }
             }
 
-            Interlocked.Exchange(ref _lastCleanupUtcTicks, nowUtc.Ticks);
+            // 仍超出容量上限时按最久未访问快照淘汰，避免高基数 StateKey 无界增长
+            if (_states.Count > MaxStates)
+            {
+                var excess = _states.Count - MaxStates;
+                var oldest = _states
+                    .Select(e => (Entry: e, LastAccessed: e.Value.ReadLastAccessedTimestamp()))
+                    .OrderBy(x => x.LastAccessed)
+                    .Take(excess)
+                    .ToArray();
+
+                foreach (var candidate in oldest)
+                {
+                    var state = candidate.Entry.Value;
+                    var shouldRemove = false;
+                    lock (state.SyncRoot)
+                    {
+                        if (!state.IsEvicted)
+                        {
+                            state.IsEvicted = true;
+                            shouldRemove = true;
+                        }
+                    }
+
+                    if (shouldRemove)
+                    {
+                        _states.TryRemove(KeyValuePair.Create(candidate.Entry.Key, state));
+                    }
+                }
+            }
+
+            Interlocked.Exchange(ref _lastCleanupTimestamp, nowTimestamp);
         }
     }
 
@@ -224,16 +281,21 @@ public class TriggerModuleOperator : OperatorBase
 
     private sealed class TriggerModuleState
     {
-        private long _lastAccessedTicks = DateTime.UtcNow.Ticks;
+        private long _lastAccessedTimestamp;
+
+        public TriggerModuleState(long initialTimestamp)
+        {
+            _lastAccessedTimestamp = initialTimestamp;
+        }
 
         public object SyncRoot { get; } = new();
-        public DateTime LastTriggerUtc { get; set; } = DateTime.MinValue;
+        public long LastTriggerTimestamp { get; set; }
         public int TriggerCount { get; set; }
         public bool IsEvicted { get; set; }
 
-        public long ReadLastAccessedTicks() => Interlocked.Read(ref _lastAccessedTicks);
+        public long ReadLastAccessedTimestamp() => Interlocked.Read(ref _lastAccessedTimestamp);
 
-        public void UpdateLastAccessedTicks(long ticks) => Interlocked.Exchange(ref _lastAccessedTicks, ticks);
+        public void UpdateLastAccessedTimestamp(long timestamp) => Interlocked.Exchange(ref _lastAccessedTimestamp, timestamp);
     }
 }
 

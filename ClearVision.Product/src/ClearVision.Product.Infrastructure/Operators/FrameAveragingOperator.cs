@@ -136,6 +136,8 @@ public class FrameAveragingOperator : OperatorBase, IDisposable
         }
 
         Mat? result = null;
+        var previousToken = FrameAveragingCore.ActiveCancellationToken.Value;
+        FrameAveragingCore.ActiveCancellationToken.Value = cancellationToken;
         try
         {
             var stateKey = ExecutionStateKey.ForOperator(@operator.Id);
@@ -182,6 +184,7 @@ public class FrameAveragingOperator : OperatorBase, IDisposable
         }
         finally
         {
+            FrameAveragingCore.ActiveCancellationToken.Value = previousToken;
             result?.Dispose();
         }
     }

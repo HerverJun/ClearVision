@@ -66,6 +66,9 @@ public static class DetectionResultAdapter
     {
         switch (payload)
         {
+            case bool okFlag:
+                decision = new CanonicalDetectionDecision(okFlag, 1.0);
+                return true;
             case DetectionResult result when result.IsSuccess:
                 decision = new CanonicalDetectionDecision(result.IsOk, ClampConfidence(result.Confidence));
                 return true;
@@ -144,6 +147,12 @@ public static class DetectionResultAdapter
 
     private static bool TryCreateDecisionFromJson(JsonElement element, out CanonicalDetectionDecision decision)
     {
+        if (element.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            decision = new CanonicalDetectionDecision(element.ValueKind == JsonValueKind.True, 1.0);
+            return true;
+        }
+
         if (element.ValueKind == JsonValueKind.Array)
         {
             return TryCreateDecisionFromPayload(element, out decision);

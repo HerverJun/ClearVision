@@ -42,6 +42,7 @@ public sealed class CalibrationPlanarTransformRuntime
         }
 
         if (transform.Model != TransformModelV2.ScaleOffset &&
+            transform.Model != TransformModelV2.Rigid &&
             transform.Model != TransformModelV2.Similarity &&
             transform.Model != TransformModelV2.Affine &&
             transform.Model != TransformModelV2.Homography)

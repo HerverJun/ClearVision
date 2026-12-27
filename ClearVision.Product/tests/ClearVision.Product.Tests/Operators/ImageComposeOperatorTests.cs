@@ -252,6 +252,63 @@ public class ImageComposeOperatorTests
         Assert.Equal(50, Convert.ToInt32(result.OutputData["Height"]));
     }
 
+    [Fact]
+    public async Task ExecuteAsync_Horizontal_16UAnd32FColorAndFlatConstant_ShouldPreserveColorAndNonZeroIntensity()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Mode", "Horizontal|水平拼接" },
+            { "Padding", 0 }
+        });
+
+        // 16U 纯蓝彩色图与 32F 纯平非零图（0.5f），验证既不丢色也不把纯平图坍缩为全黑 0
+        using var blue16 = new ImageWrapper(new Mat(16, 16, MatType.CV_16UC3, new Scalar(60000, 0, 0)));
+        using var flat32 = new ImageWrapper(new Mat(16, 16, MatType.CV_32FC1, new Scalar(0.5f)));
+        var inputs = new Dictionary<string, object> { { "Image1", blue16 }, { "Image2", flat32 } };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        using var output = Assert.IsType<ImageWrapper>(result.OutputData!["Image"]);
+        var mat = output.GetMat();
+        Assert.Equal(MatType.CV_8UC3, mat.Type());
+
+        var leftPixel = mat.At<Vec3b>(8, 8);
+        Assert.Equal(255, leftPixel.Item0);
+        Assert.Equal(0, leftPixel.Item1);
+        Assert.Equal(0, leftPixel.Item2);
+
+        var rightPixel = mat.At<Vec3b>(8, 24);
+        Assert.InRange(rightPixel.Item0, 127, 129);
+        Assert.Equal(rightPixel.Item0, rightPixel.Item1);
+        Assert.Equal(rightPixel.Item0, rightPixel.Item2);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ChannelMerge_MixedDepthsWithFlat16U_ShouldPreserveMidGrayNotCollapseToZero()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { { "Mode", "ChannelMerge|多通道合并" } });
+
+        using var flat16 = new ImageWrapper(new Mat(10, 10, MatType.CV_16UC1, new Scalar(32768)));
+        using var byte8 = new ImageWrapper(new Mat(10, 10, MatType.CV_8UC1, new Scalar(120)));
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { { "Image1", flat16 }, { "Image2", byte8 } });
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        using var output = Assert.IsType<ImageWrapper>(result.OutputData!["Image"]);
+        var px = output.GetMat().At<Vec3b>(5, 5);
+        Assert.InRange(px.Item0, 127, 129);
+        Assert.Equal(120, px.Item1);
+        Assert.Equal(0, px.Item2);
+    }
+
+    [Fact]
+    public void ValidateParameters_WithMalformedPipeMode_ShouldFailClosed()
+    {
+        var sut = CreateSut();
+        Assert.False(sut.ValidateParameters(CreateOperator(new Dictionary<string, object> { { "Mode", "Horizontal|" } })).IsValid);
+    }
+
     private static ImageComposeOperator CreateSut()
     {
         return new ImageComposeOperator(Substitute.For<ILogger<ImageComposeOperator>>());

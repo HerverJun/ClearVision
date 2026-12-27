@@ -195,6 +195,11 @@ public static class PPFMatchCore
         return PPFEstimationCore.TryQuantizeKey(f, distanceStep, angleStepRad, out key);
     }
 
+    public static bool TryQuantizeKey64(PPFFeature f, float distanceStep, float angleStepRad, out long key)
+    {
+        return PPFEstimationCore.TryQuantizeKey64(f, distanceStep, angleStepRad, out key);
+    }
+
     public static int QuantizeKey(PPFFeature f, float distanceStep, float angleStepRad)
     {
         if (!TryQuantizeKey(f, distanceStep, angleStepRad, out var key))
@@ -479,11 +484,11 @@ public static class PPFMatchCore
 
     internal sealed class ManagedModelHash
     {
-        public Dictionary<int, List<ModelPair>> Table { get; }
+        public Dictionary<long, List<ModelPair>> Table { get; }
         public float DistanceStep { get; }
         public float AngleStepRad { get; }
 
-        public ManagedModelHash(Dictionary<int, List<ModelPair>> table, float distanceStep, float angleStepRad)
+        public ManagedModelHash(Dictionary<long, List<ModelPair>> table, float distanceStep, float angleStepRad)
         {
             Table = table;
             DistanceStep = distanceStep;
@@ -562,7 +567,7 @@ public static class PPFMatchCore
         CancellationToken cancellationToken = default)
     {
         var n = modelPoints.Length;
-        var table = new Dictionary<int, List<ModelPair>>(capacity: Math.Min(n * 2, 2_000_000));
+        var table = new Dictionary<long, List<ModelPair>>(capacity: Math.Min(n * 2, 2_000_000));
         if (n < 2 || !PPFEstimationCore.TryBuildSpatialGrid(modelPoints, featureRadius, out var grid))
         {
             return new ManagedModelHash(table, distanceStep, angleStepRad);
@@ -601,7 +606,7 @@ public static class PPFMatchCore
 
                 if (PPFEstimationCore.TryComputeCanonicalFeature(p1, n1, p2, n2, out var f) &&
                     f.Distance > 0f &&
-                    TryQuantizeKey(f, distanceStep, angleStepRad, out var key))
+                    TryQuantizeKey64(f, distanceStep, angleStepRad, out var key))
                 {
                     AddModelPair(table, key, new ModelPair(i, j), maxPairsPerKey);
                 }
@@ -609,7 +614,7 @@ public static class PPFMatchCore
                 // 同步写入反向有序点对，避免参考点跳采丢弃反向配对
                 if (PPFEstimationCore.TryComputeCanonicalFeature(p2, n2, p1, n1, out var fr) &&
                     fr.Distance > 0f &&
-                    TryQuantizeKey(fr, distanceStep, angleStepRad, out var kr))
+                    TryQuantizeKey64(fr, distanceStep, angleStepRad, out var kr))
                 {
                     AddModelPair(table, kr, new ModelPair(j, i), maxPairsPerKey);
                 }
@@ -811,7 +816,7 @@ public static class PPFMatchCore
                 0.0);
         }
 
-        var coarseThreshold = MathF.Min(0.10f, MathF.Max(inlierThreshold * 4f, 0.03f));
+        var coarseThreshold = inlierThreshold * 4f;
         if (!PPFEstimationCore.TryBuildSpatialGrid(scenePoints, coarseThreshold, out var coarseGrid))
         {
             coarseGrid = nnGrid;
@@ -916,7 +921,7 @@ public static class PPFMatchCore
                 cancellationToken);
         }
 
-        var candidateTranslationTolerance = Math.Max(inlierThreshold * 6f, 0.01f);
+        var candidateTranslationTolerance = Math.Max(inlierThreshold * 6.0, 1e-6);
         const double candidateRotationToleranceDeg = 8.0;
         var candidates = new List<PoseCandidate>(capacity: 3);
         if (refinedInliers.Length >= minInliers)
@@ -944,7 +949,8 @@ public static class PPFMatchCore
 
         candidates.Sort(ComparePoseCandidates);
         var distinctCandidates = new List<PoseCandidate>(capacity: 2);
-        var samePlacementTranslationTolerance = Math.Max(inlierThreshold * 12f, 0.03f);
+        var samePlacementTranslationTolerance = Math.Max(inlierThreshold * 12.0, 1e-6);
+        var decisiveRmsMargin = Math.Max(inlierThreshold * 0.1, 1e-6);
         foreach (var candidate in candidates)
         {
             var merged = false;
@@ -965,11 +971,11 @@ public static class PPFMatchCore
                 var requiredSupportGain = Math.Max(200, (int)Math.Round(existing.Inliers.Length * 0.20));
                 var candidateIsDecisivelyBetter =
                     candidate.Inliers.Length >= existing.Inliers.Length + requiredSupportGain &&
-                    candidate.Rms <= existing.Rms + 0.001 &&
+                    candidate.Rms <= existing.Rms + decisiveRmsMargin &&
                     candidate.NormalConsistency >= existing.NormalConsistency - 0.03;
                 var existingIsDecisivelyBetter =
                     existing.Inliers.Length >= candidate.Inliers.Length + requiredSupportGain &&
-                    existing.Rms <= candidate.Rms + 0.001 &&
+                    existing.Rms <= candidate.Rms + decisiveRmsMargin &&
                     existing.NormalConsistency >= candidate.NormalConsistency - 0.03;
 
                 if (candidateIsDecisivelyBetter)
@@ -1060,9 +1066,10 @@ public static class PPFMatchCore
             normalConsistency,
             secondaryNormalConsistency,
             hypothesisLandscape);
+        var poseSeparationThreshold = Math.Max(inlierThreshold * 20.0, 1e-6);
         if (pointAmbiguityScore >= 0.95 ||
-            (pointAmbiguous && pointPoseSeparation >= Math.Max(inlierThreshold * 20f, 0.05f)) ||
-            (pointPoseSeparation >= Math.Max(inlierThreshold * 20f, 0.05f) && pointAmbiguityScore >= 0.80))
+            (pointAmbiguous && pointPoseSeparation >= poseSeparationThreshold) ||
+            (pointPoseSeparation >= poseSeparationThreshold && pointAmbiguityScore >= 0.80))
         {
             ambiguous = true;
             ambiguityScore = Math.Max(ambiguityScore, pointAmbiguityScore);
@@ -1095,7 +1102,7 @@ public static class PPFMatchCore
             stabilityScore);
     }
 
-    private static void AddModelPair(Dictionary<int, List<ModelPair>> table, int key, ModelPair pair, int maxPairsPerKey)
+    private static void AddModelPair(Dictionary<long, List<ModelPair>> table, long key, ModelPair pair, int maxPairsPerKey)
     {
         ref var list = ref CollectionsMarshal.GetValueRefOrAddDefault(table, key, out var exists);
         if (!exists || list is null)
@@ -1154,7 +1161,7 @@ public static class PPFMatchCore
                 var n2 = sceneNormals[j];
                 if (!PPFEstimationCore.TryComputeCanonicalFeature(p1, n1, p2, n2, out var f) ||
                     f.Distance <= 0f ||
-                    !TryQuantizeKey(f, distanceStep, angleStepRad, out var key) ||
+                    !TryQuantizeKey64(f, distanceStep, angleStepRad, out var key) ||
                     !modelHash.Table.TryGetValue(key, out var candidates))
                 {
                     continue;
@@ -1237,7 +1244,7 @@ public static class PPFMatchCore
                 var n2 = sceneNormals[j];
                 if (!PPFEstimationCore.TryComputeCanonicalFeature(p1, n1, p2, n2, out var f) ||
                     f.Distance <= 0f ||
-                    !TryQuantizeKey(f, distanceStep, angleStepRad, out var key) ||
+                    !TryQuantizeKey64(f, distanceStep, angleStepRad, out var key) ||
                     !modelHash.Table.TryGetValue(key, out var candidates))
                 {
                     continue;
@@ -1333,7 +1340,7 @@ public static class PPFMatchCore
         CancellationToken cancellationToken)
     {
         var threshold2 = (double)inlierThreshold * inlierThreshold;
-        var translationMergeTolerance = Math.Max(inlierThreshold * 4f, 0.006f);
+        var translationMergeTolerance = Math.Max(inlierThreshold * 4.0, 1e-6);
         const double rotationMergeToleranceDeg = 4.0;
         var hypotheses = new List<Hypothesis>(capacity: 6);
 
@@ -1439,6 +1446,31 @@ public static class PPFMatchCore
                 }
 
                 var (count, sum2) = ScoreTransform(modelPoints, scenePoints, sceneGrid, evalModelIndices, transform, threshold2);
+
+                // 共面点对（n·d ≈ 0）存在 180° 法线反号二义性，补充评估反向法线候选取更优解
+                if (PPFEstimationCore.TryNormalize(modelNormals[pc.ModelRefIndex], out var nmUnit) &&
+                    PPFEstimationCore.TryNormalize(sceneNormals[pc.SceneRefIndex], out var nsUnit) &&
+                    PPFEstimationCore.TryNormalize(modelPoints[pc.ModelNeighborIndex] - modelPoints[pc.ModelRefIndex], out var dmUnit) &&
+                    PPFEstimationCore.TryNormalize(scenePoints[pc.SceneNeighborIndex] - scenePoints[pc.SceneRefIndex], out var dsUnit) &&
+                    (MathF.Abs(Vector3.Dot(nmUnit, dmUnit)) <= 1e-4f || MathF.Abs(Vector3.Dot(nsUnit, dsUnit)) <= 1e-4f) &&
+                    TryEstimateTransformFromPair(
+                        modelPoints[pc.ModelRefIndex],
+                        modelNormals[pc.ModelRefIndex],
+                        modelPoints[pc.ModelNeighborIndex],
+                        scenePoints[pc.SceneRefIndex],
+                        -sceneNormals[pc.SceneRefIndex],
+                        scenePoints[pc.SceneNeighborIndex],
+                        out var flippedTransform))
+                {
+                    var (flippedCount, flippedSum2) = ScoreTransform(modelPoints, scenePoints, sceneGrid, evalModelIndices, flippedTransform, threshold2);
+                    if (flippedCount > count || (flippedCount == count && flippedCount > 0 && flippedSum2 < sum2))
+                    {
+                        transform = flippedTransform;
+                        count = flippedCount;
+                        sum2 = flippedSum2;
+                    }
+                }
+
                 if (count == 0)
                 {
                     continue;
@@ -1620,7 +1652,7 @@ public static class PPFMatchCore
         var totalVotes = Math.Max(1, hypotheses.Sum(h => h.VoteCount));
         var bestVotes = Math.Max(1, best.VoteCount);
         var bestSupport = Math.Max(1, best.Support);
-        var poseTranslationScale = Math.Max(inlierThreshold * 6f, 0.01f);
+        var poseTranslationScale = Math.Max(inlierThreshold * 6.0, 1e-6);
         const double poseRotationScaleDeg = 15.0;
 
         double maxSupportRatio = 0.0;
@@ -1869,7 +1901,7 @@ public static class PPFMatchCore
 
         var translationDelta = TranslationDistance(bestTransform, secondaryTransform);
         var rotationDeltaDeg = RotationDifferenceDegrees(bestTransform, secondaryTransform);
-        var translationTolerance = Math.Max(inlierThreshold * 6f, 0.01f);
+        var translationTolerance = Math.Max(inlierThreshold * 6.0, 1e-6);
         var supportRatio = secondarySupport / (double)bestSupport;
         var hasStrongGeometricSymmetry = symmetry.SphericalScore >= 0.82 || symmetry.AxialScore >= 0.86;
         var rmsComparable = double.IsFinite(bestRms) &&
@@ -2153,7 +2185,7 @@ public static class PPFMatchCore
         if (!Matrix4x4.Decompose(a, out _, out var rotA, out _) ||
             !Matrix4x4.Decompose(b, out _, out var rotB, out _))
         {
-            return 0;
+            return 180.0;
         }
 
         rotA = Quaternion.Normalize(rotA);
@@ -2237,8 +2269,17 @@ public static class PPFMatchCore
             var inliers0 = CollectInliers(modelPoints, scenePoints, sceneGrid, modelIndices, t, threshold2, cancellationToken);
             if (inliers0.Length < minInliers)
             {
-                rms = double.PositiveInfinity;
                 break;
+            }
+
+            if (inliers.Length == 0)
+            {
+                var rms0 = ComputeRms(modelPoints, scenePoints, inliers0, t);
+                if (double.IsFinite(rms0))
+                {
+                    inliers = inliers0;
+                    rms = rms0;
+                }
             }
 
             if (!TryEstimateRigidTransformFromCorrespondences(modelPoints, scenePoints, inliers0, out var tNew))
@@ -2249,13 +2290,18 @@ public static class PPFMatchCore
             var inliers1 = CollectInliers(modelPoints, scenePoints, sceneGrid, modelIndices, tNew, threshold2, cancellationToken);
             if (inliers1.Length < minInliers)
             {
-                rms = double.PositiveInfinity;
+                break;
+            }
+
+            var rms1 = ComputeRms(modelPoints, scenePoints, inliers1, tNew);
+            if (!double.IsFinite(rms1))
+            {
                 break;
             }
 
             t = tNew;
             inliers = inliers1;
-            rms = ComputeRms(modelPoints, scenePoints, inliers, t);
+            rms = rms1;
         }
 
         return (t, inliers, rms);
@@ -2526,8 +2572,17 @@ public static class PPFMatchCore
 
         var v1 = p1 - p0;
         var v2 = p2 - p0;
+        var len1Sq = (double)v1.LengthSquared();
+        var len2Sq = (double)v2.LengthSquared();
+        var areaScale = len1Sq * len2Sq;
+        if (areaScale <= 1e-24 || !double.IsFinite(areaScale))
+        {
+            return false;
+        }
+
         var cross = Vector3.Cross(v1, v2);
-        return cross.LengthSquared() > 1e-10f;
+        var minCrossSq = Math.Min(1e-10, Math.Max(1e-24, areaScale * 1e-4));
+        return (double)cross.LengthSquared() > minCrossSq;
     }
 
     private static bool TryFindNearest(

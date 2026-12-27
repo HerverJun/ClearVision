@@ -58,6 +58,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("CalibrationAssetId", "标定资产ID", PortDataType.String, Description = "关联的二维平面标定资产标识符，用于工程级标定资产归档。")]
 [OutputPort("CalibrationAssetCandidate", "可作候选资产", PortDataType.Boolean, Description = "指示本次输出是否符合候选标定资产契约，可供受控工程资产归档服务消费。")]
 [OutputPort("CalibrationContentHash", "标定内容哈希", PortDataType.String, Description = "CalibrationData JSON 内容的 SHA-256 哈希摘要。")]
+[OutputPort("Image", "可视化图像", PortDataType.Image, Description = "叠加了标定内点/离群点位置、序号与重投影误差标注的 CV_8UC3 可视化结果图像（仅在提供输入图像时输出）。")]
 [OperatorParam("CalibrationMode", "Calibration Mode", "enum", DefaultValue = "Affine", Options = new[] { "Affine|仿射变换", "Perspective|透视单应变换" }, Description = "二维变换模型：Affine 求解 6 自由度仿射矩阵（需>=3个非共线点，适合相机正视平面）；Perspective 求解 8 自由度单应矩阵（需>=4个射影一般位置点，适合倾斜视角）。")]
 [OperatorParam("PointPairs", "Point Pairs", "string", DefaultValue = "", Description = "图像像素与物理世界坐标点对集合（JSON 数组，支持 ImageX/ImageY/WorldX/WorldY、ImagePoint/WorldPoint 或 PixelX/PixelY/PhysicalX/PhysicalY 字段及 Enabled 开关）。")]
 [OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "", IsRequired = false, Description = "可选的标定资产唯一标识字符串，用于输出候选资产标记与内容哈希。")]

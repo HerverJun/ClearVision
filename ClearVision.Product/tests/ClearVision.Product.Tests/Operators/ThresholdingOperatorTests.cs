@@ -423,6 +423,21 @@ public class ThresholdingOperatorTests
         invOut.MatReadOnly.At<byte>(0, 0).Should().Be(255);
     }
 
+    [Theory]
+    [InlineData(8)]  // Binary | Otsu
+    [InlineData(9)]  // BinaryInv | Otsu
+    [InlineData(16)] // Binary | Triangle
+    [InlineData(17)] // BinaryInv | Triangle
+    public async Task ExecuteAsync_AutoThresholdOnConstantNonZeroFlatImage_ShouldReturnEmptyMask(int typeCode)
+    {
+        var op = CreateConfiguredOperator(("Type", typeCode), ("MaxValue", 255.0));
+        using var flat = new ImageWrapper(new Mat(48, 48, MatType.CV_8UC1, Scalar.All(128)));
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = flat });
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var output = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        Cv2.CountNonZero(output.MatReadOnly).Should().Be(0);
+    }
+
     private static double ReadPixelAsDouble(Mat mat, int row, int col)
     {
         var depth = mat.Depth();

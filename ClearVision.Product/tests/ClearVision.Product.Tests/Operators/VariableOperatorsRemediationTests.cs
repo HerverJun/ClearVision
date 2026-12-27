@@ -604,4 +604,61 @@ public sealed class VariableOperatorsRemediationTests
         plainResult.OutputData["WasReset"].Should().Be(false);
         plainResult.OutputData["NewValue"].Should().Be(2L);
     }
+
+    [Fact]
+    public async Task VariableReadAndWrite_WithIndexerPropertyLowercaseDataTypeAndImageWrapper_ShouldHandleSafely()
+    {
+        var context = new VariableContext();
+        context.SetValue("indexed_list", new List<string> { "alpha", "beta" });
+
+        // 1. Accessing "Item" on List<string> must not throw TargetParameterCountException
+        var readSut = new VariableReadOperator(NullLogger<VariableReadOperator>.Instance, context);
+        var readIndexedOp = new Operator("read-idx", OperatorType.VariableRead, 0, 0);
+        readIndexedOp.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        readIndexedOp.AddParameter(TestHelpers.CreateParameter("VariableName", "indexed_list", "string"));
+        readIndexedOp.AddParameter(TestHelpers.CreateParameter("datatype", "String", "enum"));
+        readIndexedOp.AddParameter(TestHelpers.CreateParameter("OutputFieldName", "Item", "string"));
+        readIndexedOp.AddParameter(TestHelpers.CreateParameter("FailOnMissingOutputField", true, "bool"));
+
+        var idxRes = await readSut.ExecuteAsync(readIndexedOp);
+        idxRes.IsSuccess.Should().BeFalse();
+        idxRes.ErrorMessage.Should().Contain("was not found");
+
+        // 2. Lowercase DataType parameter should take effect in Run scope
+        context.SetValue("num_val", "42");
+        var readLowerOp = new Operator("read-lower", OperatorType.VariableRead, 0, 0);
+        readLowerOp.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        readLowerOp.AddParameter(TestHelpers.CreateParameter("VariableName", "num_val", "string"));
+        readLowerOp.AddParameter(TestHelpers.CreateParameter("datatype", "Int", "enum"));
+        var lowerRes = await readSut.ExecuteAsync(readLowerOp);
+        lowerRes.IsSuccess.Should().BeTrue(lowerRes.ErrorMessage);
+        lowerRes.OutputData!["Value"].Should().Be(42L);
+
+        // 3. Writing and reading an ImageWrapper in Object mode preserves native handle lifetime
+        var writeSut = new VariableWriteOperator(NullLogger<VariableWriteOperator>.Instance, context);
+        using var img = new ImageWrapper(new OpenCvSharp.Mat(8, 8, OpenCvSharp.MatType.CV_8UC1, OpenCvSharp.Scalar.All(77)));
+        img.AddRef(); // lifecycle releases one input ref
+        var writeImgOp = new Operator("write-img", OperatorType.VariableWrite, 0, 0);
+        writeImgOp.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        writeImgOp.AddParameter(TestHelpers.CreateParameter("VariableName", "cached_img", "string"));
+        writeImgOp.AddParameter(TestHelpers.CreateParameter("DataType", "Object", "enum"));
+        var wRes = await writeSut.ExecuteAsync(writeImgOp, new Dictionary<string, object> { ["Value"] = img });
+        wRes.IsSuccess.Should().BeTrue(wRes.ErrorMessage);
+        var wOut = wRes.OutputData!["Value"].Should().BeOfType<ImageWrapper>().Subject;
+        wOut.MatReadOnly.Empty().Should().BeFalse();
+
+        var readImgOp = new Operator("read-img", OperatorType.VariableRead, 0, 0);
+        readImgOp.AddParameter(TestHelpers.CreateParameter("Scope", "Run", "enum"));
+        readImgOp.AddParameter(TestHelpers.CreateParameter("VariableName", "cached_img", "string"));
+        readImgOp.AddParameter(TestHelpers.CreateParameter("DataType", "Object", "enum"));
+        var rRes = await readSut.ExecuteAsync(readImgOp);
+        rRes.IsSuccess.Should().BeTrue(rRes.ErrorMessage);
+        var rOut = rRes.OutputData!["Value"].Should().BeOfType<ImageWrapper>().Subject;
+        rOut.MatReadOnly.Empty().Should().BeFalse();
+
+        wOut.Release();
+        rOut.Release();
+        ((ImageWrapper)context.GetValue<object>("cached_img")!).Release();
+        img.RefCount.Should().Be(1);
+    }
 }

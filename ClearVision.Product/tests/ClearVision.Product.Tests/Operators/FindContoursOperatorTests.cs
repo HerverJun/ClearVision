@@ -262,4 +262,22 @@ public class FindContoursOperatorTests
 
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
+
+    [Theory]
+    [InlineData("Binary")]
+    [InlineData("BinaryInv")]
+    public async Task ExecuteAsync_OtsuOnConstantNonZeroFlatImage_ShouldReturnZeroContours(string thresholdType)
+    {
+        var op = new Operator($"contours-otsu-flat-{thresholdType}", OperatorType.ContourDetection, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("ThresholdMode", "Otsu", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("ThresholdType", thresholdType, "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 10, "double"));
+
+        using var flat = new Mat(80, 80, MatType.CV_8UC1, Scalar.All(128));
+        using var wrapper = new ImageWrapper(flat.Clone());
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToInt32(result.OutputData!["ContourCount"]).Should().Be(0);
+    }
 }

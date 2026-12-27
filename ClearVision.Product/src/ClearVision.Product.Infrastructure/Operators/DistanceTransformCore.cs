@@ -72,6 +72,16 @@ internal static class DistanceTransformCore
         parameters = default;
         error = string.Empty;
 
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!seenNames.Add(param.Name))
+            {
+                error = $"Duplicate parameter '{param.Name}' with differing casing is not allowed.";
+                return false;
+            }
+        }
+
         if (!TryReadStrictStringParam(@operator, "DistanceType", DefaultDistanceType, out var rawDistanceType))
         {
             error = "DistanceType must be a valid string ('Euclidean', 'Manhattan', 'Chessboard', or 'C').";

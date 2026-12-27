@@ -79,6 +79,20 @@ public class ScriptOperator : OperatorBase
                 return Task.FromResult(OperatorExecutionOutput.Failure(executionError));
             }
 
+            // 透传输入 ImageWrapper 时按实例去重执行 PreserveFlowValue，避免生命周期退出释放输入后悬空
+            HashSet<ImageWrapper>? preservedImages = null;
+            foreach (var key in outputs.Keys.ToArray())
+            {
+                if (outputs[key] is ImageWrapper img)
+                {
+                    preservedImages ??= new HashSet<ImageWrapper>(ReferenceEqualityComparer.Instance);
+                    if (preservedImages.Add(img))
+                    {
+                        outputs[key] = PreserveFlowValue(img);
+                    }
+                }
+            }
+
             return Task.FromResult(OperatorExecutionOutput.Success(outputs));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && cts.IsCancellationRequested)

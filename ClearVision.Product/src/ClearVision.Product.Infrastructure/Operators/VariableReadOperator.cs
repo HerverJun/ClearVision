@@ -85,7 +85,11 @@ public class VariableReadOperator : OperatorBase
         }
 
         var defaultValue = GetStringParam(@operator, "DefaultValue", "0");
-        var dataType = GetStringParam(@operator, "DataType", "String").Trim();
+        var dataType = (@operator.Parameters.FirstOrDefault(p => string.Equals(p.Name, "DataType", StringComparison.OrdinalIgnoreCase))?.GetValue()?.ToString() ?? "String").Trim();
+        if (string.IsNullOrEmpty(dataType))
+        {
+            dataType = "String";
+        }
         var outputFieldName = GetStringParam(@operator, "OutputFieldName", "");
         var failOnMissingOutputField = GetBoolParam(@operator, "FailOnMissingOutputField", true);
         var expression = GetStringParam(@operator, "Expression", "");
@@ -105,18 +109,28 @@ public class VariableReadOperator : OperatorBase
                 failOnMissingVariable));
         }
 
-        var exists = _variableContext.Contains(variableName);
+        var exists = _variableContext.TryGetValue(variableName, out var storedValue);
         if (!exists && failOnMissingVariable)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure($"Run variable '{variableName}' does not exist."));
         }
 
         var rawValue = exists
-            ? _variableContext.GetValue<object?>(variableName, null) ?? string.Empty
+            ? storedValue ?? string.Empty
             : defaultValue;
         if (!TryResolveReadValue(rawValue, variableName, defaultValue, dataType, outputFieldName, failOnMissingOutputField, conversionMode, out var value, out var outputFieldFound, out var readSourceSuffix, out var readError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(readError));
+        }
+
+        // 若读出的是 ImageWrapper，为下游输出增加引用计数，避免污染变量上下文中持有的对象生命周期
+        if (value is ImageWrapper valueImg)
+        {
+            value = PreserveFlowValue(valueImg);
+        }
+        else if (rawValue is ImageWrapper rawImg)
+        {
+            rawValue = PreserveFlowValue(rawImg);
         }
 
         Logger.LogDebug("[VariableRead] Read {VariableName} = {Value} (exists: {Exists})",
@@ -442,9 +456,12 @@ public class VariableReadOperator : OperatorBase
             return true;
         }
 
-        var property = source.GetType().GetProperty(
-            memberName,
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
+        var property = source.GetType()
+            .GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(p =>
+                p.GetIndexParameters().Length == 0 &&
+                p.CanRead &&
+                string.Equals(p.Name, memberName, StringComparison.OrdinalIgnoreCase));
         if (property == null)
         {
             return false;
@@ -606,6 +623,13 @@ public class VariableReadOperator : OperatorBase
                 }
 
                 value = converted ?? "";
+            }
+        }
+        else
+        {
+            if (!TryConvertReadValue(defaultValue, dataType, defaultValue, conversionMode, out value, out var defaultError))
+            {
+                return OperatorExecutionOutput.Failure($"Project variable '{definition.Name}' default value cannot be read as {dataType}: {defaultError}");
             }
         }
 

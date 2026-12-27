@@ -225,14 +225,28 @@ public class PixelStatisticsOperator : OperatorBase
         binaryMask = null;
         error = string.Empty;
 
-        if (inputs == null ||
-            !inputs.TryGetValue("Mask", out var rawMask) ||
-            rawMask is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
+        if (inputs == null)
         {
             return true;
         }
 
-        if (!TryGetInputImage(inputs, "Mask", out var maskWrapper) || maskWrapper == null)
+        if (!TryLookupInputCaseInsensitive(inputs, "Mask", out var matchedKey, out var rawMask, out var hasConflict, out var conflictKeys))
+        {
+            if (hasConflict)
+            {
+                error = $"Mask input key conflict with differing casing: {conflictKeys}.";
+                return false;
+            }
+
+            return true;
+        }
+
+        if (rawMask is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
+        {
+            return true;
+        }
+
+        if (!TryGetInputImage(inputs, matchedKey, out var maskWrapper) || maskWrapper == null)
         {
             error = "Mask input is invalid.";
             return false;

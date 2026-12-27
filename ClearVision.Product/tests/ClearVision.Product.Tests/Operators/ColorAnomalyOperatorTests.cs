@@ -89,4 +89,31 @@ public sealed class ColorAnomalyOperatorTests
             if (v is IDisposable d) d.Dispose();
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNaNThresholdAndCorruptAsset_ShouldFailClosed()
+    {
+        var op = CreateOperator("dummy.cvcolor.json", 0.35);
+        var scoreParam = op.Parameters.Single(p => p.Name == "ScoreThreshold");
+        op.Parameters.Remove(scoreParam);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "ScoreThreshold", "ScoreThreshold", "", "double", "NaN"));
+        using var img = new ImageWrapper(new Mat(16, 16, MatType.CV_8UC3, new Scalar(100, 120, 140)));
+        var sut = new ColorAnomalyOperator(Substitute.For<ILogger<ColorAnomalyOperator>>());
+        var res = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = img });
+        Assert.False(res.IsSuccess);
+        Assert.Contains("ScoreThreshold", res.ErrorMessage);
+
+        var corruptAsset = new ColorAnomalyModelAsset
+        {
+            FeatureDim = 6,
+            PatchSize = 8,
+            PatchStride = 4,
+            MeanVector = new double[] { 50, 128, 128, 1, 1, 1 },
+            InvCovariance = Enumerable.Repeat(double.NaN, 36).ToArray(),
+            MeanDistance = 1.0,
+            StdDistance = 0.5,
+            P99Distance = 2.0
+        };
+        Assert.Throws<InvalidDataException>(() => ColorAnomalyCore.ValidateAsset(corruptAsset));
+    }
 }
