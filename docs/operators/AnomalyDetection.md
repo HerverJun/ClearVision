@@ -122,7 +122,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`C247C4C7612783A43731A59C64219E613E911A0D28D271A2A074BBAEB1F0AB01`
+- 组合指纹 (Generation Fingerprint)：`6E76950C5D8A513AD69D0ABB879B51A1F17C650F66085E2AA8C5E53A3864F411`
 - `type:ClearVision.Product.Infrastructure.AI.Anomaly.OnnxPatchEmbeddingExtractor`
 - `type:ClearVision.Product.Infrastructure.AI.Anomaly.SimplePatchCoreDetector`
 - `type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionCore`
@@ -162,4 +162,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.4.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.4.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -93,20 +93,24 @@
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:13, Rejected:0, Unknown:0 | Verified production support is present. | CV_8U, CV_8S, CV_16U, CV_16S, CV_32S, CV_32F, CV_64F | CV_8U, CV_8S, CV_16U, CV_16S, CV_32S, CV_32F, CV_64F | 1, 3, 4 | Exact support is declared per depth/channel pair. | No implicit depth normalization; explicit channel selection only. | No image output. | Statistics retain the admitted input numeric domain. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
-| `Mask` | Allowed:3, Rejected:0, Unknown:0 | Verified production support is present. | CV_8U | CV_8U | 1, 3, 4 | Mask is an 8-bit selection image. | Optional color-to-gray conversion followed by binary thresholding. | No image output. | Non-zero mask domain. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:13, Rejected:15, Unknown:0 | Verified production support is present. | CV_8U, CV_8S, CV_16U, CV_16S, CV_32S, CV_32F, CV_64F | CV_8U, CV_8S, CV_16U, CV_16S, CV_32S, CV_32F, CV_64F | 1, 3, 4 | Exact support is declared per depth/channel pair. | No implicit depth normalization; explicit channel selection only. | No image output. | Statistics retain the admitted input numeric domain. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Mask` | Allowed:3, Rejected:25, Unknown:0 | Verified production support is present. | CV_8U | CV_8U | 1, 3, 4 | Mask is an 8-bit selection image. | Optional color-to-gray conversion followed by binary thresholding. | No image output. | Non-zero mask domain. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
+| `Image` | Default | CV_8UC2, CV_16UC2, CV_32FC2 | PixelStatistics does not support 2-channel images. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_8SC2, CV_8SC3, CV_8SC4, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC2, CV_32SC3, CV_32SC4, CV_64FC2, CV_64FC3, CV_64FC4 | Signed integer and 64-bit floating-point inputs are supported only as single-channel images. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
 | `Image` | Default | CV_8SC1, CV_16SC1, CV_32SC1 | Single-channel statistics use typed scalar reads without depth conversion. | `Allowed` | `VerifiedSupport` | None. | No image output. | Exact source numeric values are accumulated as double. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
 | `Image` | Default | CV_64FC1 | Single-channel statistics use typed scalar reads without depth conversion. | `Allowed` | `VerifiedSupport` | None. | No image output. | Exact source numeric values are accumulated as double. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
 | `Image` | Default | CV_8UC1, CV_16UC1 | Statistics are computed in the admitted input numeric domain; Channel selects Gray/R/G/B/All at runtime. | `Allowed` | `VerifiedSupport` | Channel split or supported color-to-gray conversion; no depth scaling. | No image output. | Exact source numeric values are accumulated as double. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_NUMERICAL_ORACLE` |
 | `Image` | Default | CV_32FC1 | Statistics are computed in the admitted input numeric domain; Channel selects Gray/R/G/B/All at runtime. | `Allowed` | `VerifiedSupport` | Channel split or supported color-to-gray conversion; no depth scaling. | No image output. | Exact source numeric values are accumulated as double. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_NUMERICAL_ORACLE` |
 | `Image` | Default | CV_8UC3, CV_8UC4, CV_16UC3, CV_16UC4 | Statistics are computed in the admitted input numeric domain; Channel selects Gray/R/G/B/All at runtime. | `Allowed` | `VerifiedConversion` | Channel split or supported color-to-gray conversion; no depth scaling. | No image output. | Exact source numeric values are accumulated as double. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_NUMERICAL_ORACLE` |
 | `Image` | Default | CV_32FC3, CV_32FC4 | Statistics are computed in the admitted input numeric domain; Channel selects Gray/R/G/B/All at runtime. | `Allowed` | `VerifiedConversion` | Channel split or supported color-to-gray conversion; no depth scaling. | No image output. | Exact source numeric values are accumulated as double. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_NUMERICAL_ORACLE` |
+| `Mask` | Default | CV_8UC2 | Mask does not support 2-channel images. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
 | `Mask` | Default | CV_8UC1 | Mask is converted to single-channel binary 8U before sampling. | `Allowed` | `VerifiedSupport` | C3/C4 mask -> Gray -> binary 8U; C1 is thresholded directly. | No image output. | Non-zero mask values select samples. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
 | `Mask` | Default | CV_8UC3, CV_8UC4 | Mask is converted to single-channel binary 8U before sampling. | `Allowed` | `VerifiedConversion` | C3/C4 mask -> Gray -> binary 8U; C1 is thresholded directly. | No image output. | Non-zero mask values select samples. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `Mask` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | Mask supports only CV_8U depth. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -114,7 +118,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`30EA20BED2808E0EEE2EFABB018879A87449D29BD0EAFD89DC62AA8E690CAE9F`
+- 组合指纹 (Generation Fingerprint)：`5466C11E758FCB2B4E093126E2F24FE89C778F030390C3B73C907DC7CD9BF996`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasurementRoiHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper`
@@ -151,4 +155,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

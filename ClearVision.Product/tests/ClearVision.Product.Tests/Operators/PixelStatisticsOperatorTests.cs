@@ -354,6 +354,37 @@ public class PixelStatisticsOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithLowercaseMaskKey_ShouldApplyMaskAndRejectConflictingCasing()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { ["Channel"] = "Gray" });
+
+        using var src = new Mat(2, 2, MatType.CV_8UC1);
+        src.Set(0, 0, (byte)10);
+        src.Set(0, 1, (byte)10);
+        src.Set(1, 0, (byte)200);
+        src.Set(1, 1, (byte)200);
+
+        using var mask = new Mat(2, 2, MatType.CV_8UC1, Scalar.Black);
+        mask.Set(1, 0, (byte)255);
+        mask.Set(1, 1, (byte)255);
+
+        var inputs = TestHelpers.CreateImageInputs(new ImageWrapper(src.Clone()));
+        inputs["mask"] = new ImageWrapper(mask.Clone());
+        var result = await sut.ExecuteAsync(op, inputs);
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToInt32(result.OutputData!["SampleCount"]).Should().Be(2);
+        Convert.ToDouble(result.OutputData["Mean"]).Should().BeApproximately(200.0, 1e-9);
+
+        var conflictInputs = TestHelpers.CreateImageInputs(new ImageWrapper(src.Clone()));
+        conflictInputs["Mask"] = new ImageWrapper(mask.Clone());
+        conflictInputs["mask"] = new ImageWrapper(mask.Clone());
+        var conflictResult = await sut.ExecuteAsync(op, conflictInputs);
+        conflictResult.IsSuccess.Should().BeFalse();
+        conflictResult.ErrorMessage.Should().ContainEquivalentOf("conflict");
+    }
+
     private static PixelStatisticsOperator CreateSut()
     {
         return new PixelStatisticsOperator(Substitute.For<ILogger<PixelStatisticsOperator>>());

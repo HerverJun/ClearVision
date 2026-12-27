@@ -98,7 +98,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`20D61DAB132BBE6EB57B13D7B75604FD0A437D73790F3E7E38593C1AC4D3B1D5`
+- 组合指纹 (Generation Fingerprint)：`ECE2BF1DEAC1684E610AF2F5DAB38ABFFF5132BB3F534F6BBB2FC828E70D4B54`
 - `type:ClearVision.Product.Infrastructure.Operators.AdaptiveThresholdCore`
 - `type:ClearVision.Product.Infrastructure.Operators.AdaptiveThresholdImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
@@ -141,4 +141,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

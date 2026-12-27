@@ -209,8 +209,15 @@ public sealed class HistogramImageContractProvider : IOperatorImageContractProvi
             "E2_NUMERICAL_ORACLE"));
         variants.AddRange(ImageContractVariantFactory.Rejected(
             "Channel=Gray",
-            ["CV_16U", "CV_16S", "CV_32F", "CV_64F"],
-            [1, 3, 4],
+            ["CV_8U"],
+            [2],
+            "HistogramAnalysis does not support 2-channel images.",
+            "IMAGE_CHANNELS_UNSUPPORTED",
+            "E2_STAGE2_CLOSURE"));
+        variants.AddRange(ImageContractVariantFactory.Rejected(
+            "Channel=Gray",
+            ["CV_8S", "CV_16U", "CV_16S", "CV_32S", "CV_32F", "CV_64F"],
+            [1, 2, 3, 4],
             "HistogramAnalysis is intentionally restricted to the verified 8-bit domain.",
             "IMAGE_DEPTH_UNSUPPORTED",
             "E2_STAGE2_CLOSURE"));
@@ -229,14 +236,14 @@ public sealed class HistogramImageContractProvider : IOperatorImageContractProvi
             variants.AddRange(ImageContractVariantFactory.Rejected(
                 $"Channel={channel}",
                 ["CV_8U"],
-                [1],
-                "A named B/G/R channel is unavailable on C1 input.",
+                [1, 2],
+                "A named B/G/R channel is unavailable on C1 or C2 input.",
                 "IMAGE_CHANNELS_UNSUPPORTED",
                 "E2_NUMERICAL_ORACLE"));
             variants.AddRange(ImageContractVariantFactory.Rejected(
                 $"Channel={channel}",
-                ["CV_16U", "CV_16S", "CV_32F", "CV_64F"],
-                [1, 3, 4],
+                ["CV_8S", "CV_16U", "CV_16S", "CV_32S", "CV_32F", "CV_64F"],
+                [1, 2, 3, 4],
                 "HistogramAnalysis is intentionally restricted to the verified 8-bit domain.",
                 "IMAGE_DEPTH_UNSUPPORTED",
                 "E2_STAGE2_CLOSURE"));
@@ -309,6 +316,21 @@ public sealed class SharpnessImageContractProvider : IOperatorImageContractProvi
                             "IMAGE_DYNAMIC_RANGE_UNDEFINED",
                             "E2_NUMERICAL_ORACLE"));
                     }
+
+                    variants.AddRange(ImageContractVariantFactory.Rejected(
+                        mode,
+                        SupportedDepths,
+                        [2],
+                        "SharpnessEvaluation does not support 2-channel images.",
+                        "IMAGE_CHANNELS_UNSUPPORTED",
+                        "E2_STAGE2_CLOSURE"));
+                    variants.AddRange(ImageContractVariantFactory.Rejected(
+                        mode,
+                        ["CV_8S", "CV_16S", "CV_32S", "CV_64F"],
+                        [1, 2, 3, 4],
+                        "SharpnessEvaluation supports only CV_8U, CV_16U, and CV_32F inputs.",
+                        "IMAGE_DEPTH_UNSUPPORTED",
+                        "E2_STAGE2_CLOSURE"));
                 }
             }
         }
