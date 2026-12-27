@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-27T07:48:01.0936092+08:00",
-  "generationFingerprint": "CBCAC28BD59D6A6E48D55E8E62BCE0CB5BA2E6E45FD7A5D254C624A2EAC4B0EF",
+  "generatedAt": "2026-12-27T08:44:30.6499251+08:00",
+  "generationFingerprint": "591F2A755328CCFFA32A261B94487506D98DA654D54779E042F7D079EE5A49E0",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -67100,7 +67100,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.ConditionalBranchCore"
       ],
-      "generationFingerprint": "0E7059C9E840A5D34CEC4D92F6EDFC1985DE47B36F02871DBCE46B8FA8AA3572",
+      "generationFingerprint": "D5384E23648E22C4B28426CAC05F56FE438E6A76DDEC7E8154641164A5F1D454",
       "docPath": "docs/算子资料/算子名片/ConditionalBranch.md"
     },
     {

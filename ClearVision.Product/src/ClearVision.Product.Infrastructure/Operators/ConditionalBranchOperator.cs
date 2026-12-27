@@ -576,7 +576,17 @@ public class ConditionalBranchOperator : OperatorBase
         }
 
         var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(param.Value);
-        return unwrapped?.ToString() ?? defaultValue;
+        if (unwrapped is null)
+        {
+            return defaultValue;
+        }
+
+        return unwrapped switch
+        {
+            string s => s,
+            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture) ?? defaultValue,
+            _ => Convert.ToString(unwrapped, CultureInfo.InvariantCulture) ?? defaultValue
+        };
     }
 
     private static bool GetCaseInsensitiveBoolParam(Operator @operator, string name, bool defaultValue)

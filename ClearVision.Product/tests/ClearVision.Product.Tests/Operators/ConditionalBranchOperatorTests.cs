@@ -1032,4 +1032,27 @@ public class ConditionalBranchOperatorTests
             trueInputsObserved[0].Should().NotContainKey("ConditionResult");
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithJsonNumberCompareValueUnderDeDeCulture_ShouldPreserveInvariantFormatting()
+    {
+        var previousCulture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+            using var doc = System.Text.Json.JsonDocument.Parse("1.5");
+            var op = new Operator("branch-de", OperatorType.ConditionalBranch, 0, 0);
+            op.AddParameter(TestHelpers.CreateParameter("Condition", "GreaterThan", "string"));
+            op.AddParameter(TestHelpers.CreateParameter("CompareValue", doc.RootElement.Clone(), "string"));
+
+            var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Value"] = 2.0 });
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            result.OutputData!["Result"].Should().Be(true);
+            result.OutputData["CompareValue"].Should().Be("1.5");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = previousCulture;
+        }
+    }
 }
