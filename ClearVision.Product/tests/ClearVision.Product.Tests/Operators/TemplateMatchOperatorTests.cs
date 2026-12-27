@@ -1315,4 +1315,55 @@ public class TemplateMatchOperatorTests
         result.OutputData!["IsMatch"].Should().Be(false);
         Convert.ToInt32(result.OutputData["MatchCount"]).Should().Be(0);
     }
+
+    [Theory]
+    [InlineData("CCorr")]
+    [InlineData("CCoeff")]
+    public async Task ExecuteAsync_WithUnnormalizedMethodAndScalePoseSearch_ShouldRankFullScaleMatchAboveUpperSmallDistractor(string methodName)
+    {
+        var op = new Operator("template_pose_comparable_score", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", methodName, "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Domain", "Gray", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.5, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxMatches", 1, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("EnablePoseSearch", true, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStart", 0.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleExtent", 0.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", 5.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMin", 0.5, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMax", 1.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleStep", 0.5, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("PyramidLevels", 1, "int"));
+
+        using var template = CreatePatternTemplate(); // 32x32 rich pattern
+        using var smallDistractor = new Mat();
+        Cv2.Resize(template, smallDistractor, new Size(template.Width / 2, template.Height / 2), 0, 0, InterpolationFlags.Area);
+        using var dimmedSmallDistractor = new Mat();
+        smallDistractor.ConvertTo(dimmedSmallDistractor, MatType.CV_8UC3, 0.6);
+
+        using var search = new Mat(220, 160, MatType.CV_8UC3, Scalar.Black);
+        // Put weaker 0.5x distractor at upper Y=12 (would wrongly win Y/X tie-break if per-pose peaks both stretched to 1.0)
+        using (var topRoi = new Mat(search, new Rect(40, 12, dimmedSmallDistractor.Width, dimmedSmallDistractor.Height)))
+        {
+            dimmedSmallDistractor.CopyTo(topRoi);
+        }
+
+        // Put exact 1.0x full-scale match at lower Y=140
+        using (var bottomRoi = new Mat(search, new Rect(60, 140, template.Width, template.Height)))
+        {
+            template.CopyTo(bottomRoi);
+        }
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = search.ToBytes(".png"),
+            ["Template"] = template.ToBytes(".png")
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(true);
+        Convert.ToDouble(result.OutputData["Scale"]).Should().BeApproximately(1.0, 1e-6);
+        Convert.ToDouble(result.OutputData["Y"]).Should().BeGreaterThan(120.0);
+        Convert.ToDouble(result.OutputData["Score"]).Should().BeApproximately(1.0, 1e-6);
+    }
 }

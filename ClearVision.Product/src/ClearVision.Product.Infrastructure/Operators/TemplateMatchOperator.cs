@@ -1246,7 +1246,10 @@ public class TemplateMatchOperator : OperatorBase
             }
         }
 
-        return ApplyNms(candidates, 0.35, maxMatches);
+        var calibratedCandidates = allPoseCandidates.Count > 1
+            ? RecalibrateUnnormalizedPoseCandidates(candidates, matchMethod, threshold)
+            : candidates;
+        return ApplyNms(calibratedCandidates, 0.35, maxMatches);
     }
 
     private static List<TemplateMatchCandidate> EvaluatePoseCandidatesFullSearch(
@@ -1291,7 +1294,10 @@ public class TemplateMatchOperator : OperatorBase
                 pyramidLevels));
         }
 
-        return ApplyNms(directCandidates, 0.35, maxMatches);
+        var calibratedCandidates = poseCandidates.Count > 1
+            ? RecalibrateUnnormalizedPoseCandidates(directCandidates, matchMethod, threshold)
+            : directCandidates;
+        return ApplyNms(calibratedCandidates, 0.35, maxMatches);
     }
 
     private static List<CoarseSpatialSeed> SelectCoarseSpatialSeeds(
@@ -1358,11 +1364,109 @@ public class TemplateMatchOperator : OperatorBase
                     pose.AngleDeg,
                     pose.Scale,
                     match.Score,
-                    match.NormalizedScore));
+                    match.NormalizedScore,
+                    match.RawResponse));
             }
         }
 
-        return PruneCoarseSpatialSeeds(rawSeeds, preparedTemplate.Size(), maxMatches);
+        var calibratedSeeds = coarsePoses.Count > 1
+            ? RecalibrateUnnormalizedCoarseSeeds(rawSeeds, matchMethod, coarseThreshold)
+            : rawSeeds;
+        return PruneCoarseSpatialSeeds(calibratedSeeds, preparedTemplate.Size(), maxMatches);
+    }
+
+    private static List<TemplateMatchCandidate> RecalibrateUnnormalizedPoseCandidates(
+        List<TemplateMatchCandidate> candidates,
+        TemplateMatchModes matchMethod,
+        double threshold)
+    {
+        if (candidates.Count == 0 ||
+            matchMethod is not (TemplateMatchModes.CCorr or TemplateMatchModes.CCoeff))
+        {
+            return candidates;
+        }
+
+        var globalMaxRaw = double.NegativeInfinity;
+        foreach (var candidate in candidates)
+        {
+            if (double.IsFinite(candidate.RawResponse) && candidate.RawResponse > globalMaxRaw)
+            {
+                globalMaxRaw = candidate.RawResponse;
+            }
+        }
+
+        if (!double.IsFinite(globalMaxRaw) || globalMaxRaw <= 0.0)
+        {
+            return [];
+        }
+
+        var recalibrated = new List<TemplateMatchCandidate>(candidates.Count);
+        foreach (var candidate in candidates)
+        {
+            if (!double.IsFinite(candidate.RawResponse) || candidate.RawResponse <= 0.0)
+            {
+                continue;
+            }
+
+            var comparableScore = Math.Clamp(candidate.RawResponse / globalMaxRaw, 0.0, 1.0);
+            if (comparableScore >= threshold)
+            {
+                recalibrated.Add(candidate with
+                {
+                    Score = comparableScore,
+                    NormalizedScore = comparableScore
+                });
+            }
+        }
+
+        return recalibrated;
+    }
+
+    private static List<CoarseSpatialSeed> RecalibrateUnnormalizedCoarseSeeds(
+        List<CoarseSpatialSeed> seeds,
+        TemplateMatchModes matchMethod,
+        double threshold)
+    {
+        if (seeds.Count == 0 ||
+            matchMethod is not (TemplateMatchModes.CCorr or TemplateMatchModes.CCoeff))
+        {
+            return seeds;
+        }
+
+        var globalMaxRaw = double.NegativeInfinity;
+        foreach (var seed in seeds)
+        {
+            if (double.IsFinite(seed.RawResponse) && seed.RawResponse > globalMaxRaw)
+            {
+                globalMaxRaw = seed.RawResponse;
+            }
+        }
+
+        if (!double.IsFinite(globalMaxRaw) || globalMaxRaw <= 0.0)
+        {
+            return [];
+        }
+
+        var recalibrated = new List<CoarseSpatialSeed>(seeds.Count);
+        foreach (var seed in seeds)
+        {
+            if (!double.IsFinite(seed.RawResponse) || seed.RawResponse <= 0.0)
+            {
+                continue;
+            }
+
+            var comparableScore = Math.Clamp(seed.RawResponse / globalMaxRaw, 0.0, 1.0);
+            if (comparableScore >= threshold)
+            {
+                recalibrated.Add(seed with
+                {
+                    Score = comparableScore,
+                    NormalizedScore = comparableScore
+                });
+            }
+        }
+
+        return recalibrated;
     }
 
     private static int ResolveEffectiveCoarseLevel(int pyramidLevels, Size templateSize)
@@ -2210,7 +2314,7 @@ public class TemplateMatchOperator : OperatorBase
 
     private sealed record SubpixelPeak(double OffsetX, double OffsetY, double Curvature);
     private sealed record PoseCandidate(double AngleDeg, double Scale);
-    private sealed record CoarseSpatialSeed(double CenterXFull, double CenterYFull, double AngleDeg, double Scale, double Score, double NormalizedScore);
+    private sealed record CoarseSpatialSeed(double CenterXFull, double CenterYFull, double AngleDeg, double Scale, double Score, double NormalizedScore, double RawResponse = 0.0);
 
     private sealed record UnitGradientField(Mat Gx, Mat Gy, double ActiveEdgeCount) : IDisposable
     {
