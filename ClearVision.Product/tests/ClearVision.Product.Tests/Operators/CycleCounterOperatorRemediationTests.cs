@@ -200,6 +200,26 @@ public class CycleCounterOperatorRemediationTests : IDisposable
         Assert.Equal(-1L, Convert.ToInt64(result.OutputData["RemainingCycles"]));
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ConcurrentIncrementWithMaxCycles_ShouldNeverExceedLimit()
+    {
+        var realContext = new ClearVision.Product.Core.Services.VariableContext();
+        var sut = new CycleCounterOperator(Substitute.For<ILogger<CycleCounterOperator>>(), realContext);
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Action", "Increment" },
+            { "MaxCycles", 25 }
+        });
+
+        var tasks = Enumerable.Range(0, 100)
+            .Select(_ => Task.Run(() => sut.ExecuteAsync(op, null)))
+            .ToArray();
+        var results = await Task.WhenAll(tasks);
+
+        Assert.All(results, r => Assert.True(r.IsSuccess, r.ErrorMessage));
+        Assert.Equal(25L, realContext.CycleCount);
+    }
+
     private static (CycleCounterOperator Sut, IVariableContext Context) CreateSut(long initialCount = 0)
     {
         var count = initialCount;

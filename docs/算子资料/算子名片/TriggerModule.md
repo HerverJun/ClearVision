@@ -74,7 +74,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F5F67BCC938C513F1C8B5C779C1B660D3E4C41979B71E62D721BC59EDEE0CF25`
+- 组合指纹 (Generation Fingerprint)：`B0AE6A55F9FEA33316825D3635022A22CBCA61525C73522C8BDA8E4E56B3167A`
 - `type:ClearVision.Product.Infrastructure.Operators.FlowTimingCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -94,7 +94,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：在轮询工作流中以固定最小时间间隔（Timer）节流控制采样、存图或状态上报频率。
@@ -112,4 +112,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -47,6 +47,25 @@ public interface IVariableContext
 
     void IncrementCycleCount();
 
+    bool TryIncrementCycleCount(long maxCycles, out long newCount)
+    {
+        var current = CycleCount;
+        if (maxCycles > 0 && current >= maxCycles)
+        {
+            newCount = current;
+            return false;
+        }
+
+        if (current == long.MaxValue)
+        {
+            throw new OverflowException("CycleCount cannot be incremented beyond Int64.MaxValue.");
+        }
+
+        IncrementCycleCount();
+        newCount = CycleCount;
+        return true;
+    }
+
     void ResetCycleCount();
 }
 
@@ -246,6 +265,32 @@ public class VariableContext : IVariableContext
     public void IncrementCycleCount()
     {
         Interlocked.Increment(ref Current.CycleCount);
+    }
+
+    public bool TryIncrementCycleCount(long maxCycles, out long newCount)
+    {
+        var state = Current;
+        while (true)
+        {
+            var current = Interlocked.Read(ref state.CycleCount);
+            if (maxCycles > 0 && current >= maxCycles)
+            {
+                newCount = current;
+                return false;
+            }
+
+            if (current == long.MaxValue)
+            {
+                throw new OverflowException("CycleCount cannot be incremented beyond Int64.MaxValue.");
+            }
+
+            var candidate = current + 1;
+            if (Interlocked.CompareExchange(ref state.CycleCount, candidate, current) == current)
+            {
+                newCount = candidate;
+                return true;
+            }
+        }
     }
 
     public void ResetCycleCount()

@@ -2904,18 +2904,33 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                         if (sourcePort != null)
                         {
                             var portName = sourcePort.Name;
-                            // Forward source output data only when the source port produced a non-null value.
-                            if (sourceOutputs.TryGetValue(portName, out var portData) && portData != null)
+                            var hasPort = sourceOutputs.TryGetValue(portName, out var portData);
+                            var isActiveBranch =
+                                (string.Equals(portName, "True", StringComparison.OrdinalIgnoreCase) &&
+                                 sourceOutputs.TryGetValue("Result", out var trueResult) &&
+                                 trueResult is bool tb &&
+                                 tb) ||
+                                (string.Equals(portName, "False", StringComparison.OrdinalIgnoreCase) &&
+                                 sourceOutputs.TryGetValue("Result", out var falseResult) &&
+                                 falseResult is bool fb &&
+                                 !fb);
+                            // Forward source output data when the source port produced a non-null value,
+                            // or when this True/False branch is explicitly active with a null Value (e.g. IsEmpty/IsNotEmpty).
+                            if (hasPort && (portData != null || isActiveBranch))
                             {
                                 if (targetPort != null)
                                 {
-                                    ValidateConnectedPortRuntimeValue(sourceOperator, sourcePort, op, targetPort, portData);
-                                    inputs[targetPort.Name] = portData;
+                                    if (portData != null)
+                                    {
+                                        ValidateConnectedPortRuntimeValue(sourceOperator, sourcePort, op, targetPort, portData);
+                                    }
+
+                                    inputs[targetPort.Name] = portData!;
                                 }
 
                                 if (!inputs.ContainsKey(portName))
                                 {
-                                    inputs[portName] = portData;
+                                    inputs[portName] = portData!;
                                 }
                                 // 保留条件判断详情，兼容读取这些字段的下游算子。
                                 if (sourceOutputs.TryGetValue("Result", out var result))
