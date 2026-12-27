@@ -39,6 +39,7 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `ScriptOperatorCore（词法分析 + 深度受限递归下降求值 + 严格数值/端口归一化校验）`
+- `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -76,7 +77,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`718B92C736C3D00DDBE4904670DA31DADF11078B0EB704D68AE1573E5E2BA55B`
+- 组合指纹 (Generation Fingerprint)：`3F308AEB7668B410D35E45793507A0120274D384819C922A1ED611A9726C1890`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.ScriptOperatorCore`
 
@@ -110,4 +111,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

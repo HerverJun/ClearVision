@@ -262,10 +262,12 @@ public static class ScriptOperatorCore
                 if (assignment.Target.Equals(Output1PortName, StringComparison.OrdinalIgnoreCase))
                 {
                     output1 = value;
+                    context[Output1PortName] = value!;
                 }
                 else if (assignment.Target.Equals(Output2PortName, StringComparison.OrdinalIgnoreCase))
                 {
                     output2 = value;
+                    context[Output2PortName] = value!;
                 }
                 else
                 {
@@ -275,6 +277,7 @@ public static class ScriptOperatorCore
             else
             {
                 output1 = value;
+                context[Output1PortName] = value!;
             }
         }
 
@@ -861,6 +864,7 @@ public static class ScriptOperatorCore
         private readonly CancellationToken _cancellationToken;
         private int _pos;
         private int _depth;
+        private int _shortCircuitDepth;
 
         public ExpressionEvaluator(
             List<Token> tokens,
@@ -921,7 +925,25 @@ public static class ScriptOperatorCore
             {
                 _cancellationToken.ThrowIfCancellationRequested();
                 _pos++;
-                if (!TryParseAnd(out var right, out error)) return false;
+
+                var shortCircuit = !_isValidation && value is bool lb && lb;
+                object? right;
+                if (shortCircuit)
+                {
+                    _shortCircuitDepth++;
+                    try
+                    {
+                        if (!TryParseAnd(out right, out error)) return false;
+                    }
+                    finally
+                    {
+                        _shortCircuitDepth--;
+                    }
+                }
+                else
+                {
+                    if (!TryParseAnd(out right, out error)) return false;
+                }
 
                 if (_isValidation && (value is ValidationAnyValue || right is ValidationAnyValue))
                 {
@@ -956,7 +978,25 @@ public static class ScriptOperatorCore
             {
                 _cancellationToken.ThrowIfCancellationRequested();
                 _pos++;
-                if (!TryParseNot(out var right, out error)) return false;
+
+                var shortCircuit = !_isValidation && value is bool lb && !lb;
+                object? right;
+                if (shortCircuit)
+                {
+                    _shortCircuitDepth++;
+                    try
+                    {
+                        if (!TryParseNot(out right, out error)) return false;
+                    }
+                    finally
+                    {
+                        _shortCircuitDepth--;
+                    }
+                }
+                else
+                {
+                    if (!TryParseNot(out right, out error)) return false;
+                }
 
                 if (_isValidation && (value is ValidationAnyValue || right is ValidationAnyValue))
                 {
@@ -1086,6 +1126,12 @@ public static class ScriptOperatorCore
                 var result = op == TokenKind.Plus ? leftNum + rightNum : leftNum - rightNum;
                 if (!double.IsFinite(result))
                 {
+                    if (_shortCircuitDepth > 0)
+                    {
+                        value = 0.0;
+                        continue;
+                    }
+
                     error = $"{InvalidExpressionCode}: Arithmetic overflow or non-finite result.";
                     return false;
                 }
@@ -1147,6 +1193,12 @@ public static class ScriptOperatorCore
                 {
                     if (rightNum == 0.0)
                     {
+                        if (_shortCircuitDepth > 0)
+                        {
+                            value = 0.0;
+                            continue;
+                        }
+
                         error = $"{InvalidExpressionCode}: Division by zero is not allowed.";
                         return false;
                     }
@@ -1157,6 +1209,12 @@ public static class ScriptOperatorCore
                 {
                     if (rightNum == 0.0)
                     {
+                        if (_shortCircuitDepth > 0)
+                        {
+                            value = 0.0;
+                            continue;
+                        }
+
                         error = $"{InvalidExpressionCode}: Modulo by zero is not allowed.";
                         return false;
                     }
@@ -1166,6 +1224,12 @@ public static class ScriptOperatorCore
 
                 if (!double.IsFinite(result))
                 {
+                    if (_shortCircuitDepth > 0)
+                    {
+                        value = 0.0;
+                        continue;
+                    }
+
                     error = $"{InvalidExpressionCode}: Arithmetic overflow or non-finite result.";
                     return false;
                 }
