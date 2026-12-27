@@ -135,12 +135,30 @@ internal static class PlcOperatorParameterContract
             };
         }
 
+        // 3.5 阻断 NaN / Infinity 穿透到文本回退导致 NotEqual 误判满足
+        if (IsNonFiniteValueOrText(unwrappedCurrent) || IsNonFiniteValueOrText(targetText))
+        {
+            return false;
+        }
+
         // 4. 文本比较回退
         var currentText = FormatResponseValue(unwrappedCurrent);
         return normalizedCondition switch
         {
             "Equal" => currentText.Equals(targetText, StringComparison.OrdinalIgnoreCase),
             "NotEqual" => !currentText.Equals(targetText, StringComparison.OrdinalIgnoreCase),
+            _ => false
+        };
+    }
+
+    private static bool IsNonFiniteValueOrText(object? value)
+    {
+        return value switch
+        {
+            double d => !double.IsFinite(d),
+            float f => !float.IsFinite(f),
+            string s when !string.IsNullOrWhiteSpace(s) &&
+                          double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) => !double.IsFinite(parsed),
             _ => false
         };
     }

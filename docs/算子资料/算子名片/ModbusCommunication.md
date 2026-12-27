@@ -39,7 +39,6 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `IExecutionResourceProfileResolver.ResolvePlc + KeyedConnectionPool<ModbusTcpConnection> + NModbus 异步主站 API + IByteTransform`
-- `OperatorBase.Get*Param(...)`
 - `OperatorScalarInputHelper.TryNormalizeInputPorts`
 - `OperatorEnumOptionHelper.StripLabel`
 - `OperatorScalarInputHelper.UnwrapJsonScalar`
@@ -85,7 +84,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`260082E91CC87179FE5F36E8F8D2B1B9D889AF4309F895B81FD64E6B10EC9479`
+- 组合指纹 (Generation Fingerprint)：`50EDB4EAB1F08209E27FA38FBDCECC4E3C30A9B50C1AE9B10DF34D279B3273D6`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
@@ -120,4 +119,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -121,6 +121,23 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         var allowInteractiveLocalReadPaths = snapshot.Source == ExecutionSnapshotSource.PersistedProject;
         foreach (var @operator in NestedExecutionFlowCatalog.EnumerateEnabledOperators(flow))
         {
+            var resolvedType = OperatorTypeAliasResolver.Resolve(@operator.Type);
+            if (resolvedType is OperatorType.HttpRequest or
+                OperatorType.SiemensS7Communication or
+                OperatorType.MitsubishiMcCommunication or
+                OperatorType.OmronFinsCommunication or
+                OperatorType.ModbusCommunication or
+                OperatorType.TcpCommunication or
+                OperatorType.SerialCommunication)
+            {
+                if (HasDuplicateCaseInsensitiveParameter(@operator, out var duplicateParam))
+                {
+                    return ExecutionResourceAuthorityResult.Reject(
+                        "RESOURCE_DUPLICATE_PARAMETER_CONFLICT",
+                        $"Communication operator '{@operator.Name}' ({resolvedType}) contains duplicate case-insensitive parameter '{duplicateParam}'.");
+                }
+            }
+
             var result = ValidateOperator(
                 @operator,
                 config,
@@ -543,6 +560,22 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         }
 
         return roots;
+    }
+
+    private static bool HasDuplicateCaseInsensitiveParameter(Operator @operator, out string duplicateName)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(param?.Name) && !seen.Add(param.Name))
+            {
+                duplicateName = param.Name;
+                return true;
+            }
+        }
+
+        duplicateName = string.Empty;
+        return false;
     }
 
     private static string Read(Operator @operator, string name) =>

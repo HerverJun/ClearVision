@@ -183,6 +183,11 @@ public static class ExecutionSideEffectCatalog
         {
             case OperatorType.HttpRequest:
             {
+                if (HasDuplicateCaseInsensitiveParameter(@operator, "Method"))
+                {
+                    return ExecutionSideEffect.NetworkWrite;
+                }
+
                 var method = NormalizeOption(ReadString(@operator, "Method"));
                 return ReadOnlyHttpMethods.Contains(method)
                     ? ExecutionSideEffect.NetworkRead
@@ -192,6 +197,11 @@ public static class ExecutionSideEffectCatalog
             case OperatorType.MitsubishiMcCommunication:
             case OperatorType.OmronFinsCommunication:
             {
+                if (HasDuplicateCaseInsensitiveParameter(@operator, "Operation"))
+                {
+                    return ExecutionSideEffect.NetworkWrite;
+                }
+
                 var operation = NormalizeOption(ReadString(@operator, "Operation"));
                 if (string.IsNullOrWhiteSpace(operation))
                 {
@@ -204,6 +214,11 @@ public static class ExecutionSideEffectCatalog
             }
             case OperatorType.ModbusCommunication:
             {
+                if (HasDuplicateCaseInsensitiveParameter(@operator, "FunctionCode"))
+                {
+                    return ExecutionSideEffect.NetworkWrite;
+                }
+
                 var functionCode = NormalizeOption(ReadString(@operator, "FunctionCode"));
                 if (string.IsNullOrWhiteSpace(functionCode))
                 {
@@ -217,6 +232,11 @@ public static class ExecutionSideEffectCatalog
             case OperatorType.TcpCommunication:
             case OperatorType.SerialCommunication:
             {
+                if (HasDuplicateCaseInsensitiveParameter(@operator, "Operation"))
+                {
+                    return ExecutionSideEffect.NetworkWrite;
+                }
+
                 var operation = NormalizeOption(ReadString(@operator, "Operation"));
                 return string.Equals(operation, "ReceiveOnly", StringComparison.OrdinalIgnoreCase)
                     ? ExecutionSideEffect.NetworkRead
@@ -337,6 +357,22 @@ public static class ExecutionSideEffectCatalog
         @operator.Parameters.FirstOrDefault(parameter =>
             names.Any(name => string.Equals(parameter.Name, name, StringComparison.OrdinalIgnoreCase)))
             ?.GetValue()?.ToString();
+
+    private static bool HasDuplicateCaseInsensitiveParameter(Operator @operator, string name)
+    {
+        var count = 0;
+        foreach (var parameter in @operator.Parameters)
+        {
+            if (parameter?.Name != null &&
+                string.Equals(parameter.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                ++count > 1)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static string NormalizeOption(string? value)
     {

@@ -81,7 +81,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B1823D4A7884DF4D36916BF1DC47CB9094CA0BC63616C7B8877B506366B008D7`
+- 组合指纹 (Generation Fingerprint)：`E28A02552D67268DB0B96B8B85F70D2FE25AA1C683D8A2F70FA61690EBCDF765`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Services/HttpResourceBroker.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
@@ -115,4 +115,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
