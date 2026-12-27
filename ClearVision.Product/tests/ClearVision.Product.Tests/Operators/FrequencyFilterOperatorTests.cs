@@ -318,4 +318,22 @@ public class FrequencyFilterOperatorTests
         var mask = result.OutputData["FilterMask"].Should().BeOfType<double[]>().Subject;
         mask[4].Should().BeApproximately(0.5, 1e-12);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInteger2ChannelSpectrumOrDuplicateSpectrumKey_ShouldFailClosed()
+    {
+        using var int2Ch = new Mat(8, 8, MatType.CV_8UC2, new Scalar(10, 20));
+        using var wrap = new ImageWrapper(int2Ch.Clone());
+        var intRes = await _sut.ExecuteAsync(CreateOperator(), new Dictionary<string, object> { ["Spectrum"] = wrap });
+        intRes.IsSuccess.Should().BeFalse();
+        intRes.ErrorMessage.Should().Contain("floating-point");
+
+        var dupRes = await _sut.ExecuteAsync(CreateOperator(), new Dictionary<string, object>
+        {
+            ["Spectrum"] = new[] { new Complex(1.0, 0.0) },
+            ["spectrum"] = new[] { new Complex(2.0, 0.0) }
+        });
+        dupRes.IsSuccess.Should().BeFalse();
+        dupRes.ErrorMessage.Should().Contain("Ambiguous");
+    }
 }

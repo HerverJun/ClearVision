@@ -1369,8 +1369,12 @@ internal static class FrameAveragingCore
         return length;
     }
 
+    internal static readonly AsyncLocal<CancellationToken> ActiveCancellationToken = new();
+
     private static void ExecuteElementRange(int totalLength, Action<int, int> body)
     {
+        var cancellationToken = ActiveCancellationToken.Value;
+        cancellationToken.ThrowIfCancellationRequested();
         if (totalLength < ParallelElementThreshold)
         {
             body(0, totalLength);
@@ -1378,7 +1382,7 @@ internal static class FrameAveragingCore
         }
 
         var chunkCount = (totalLength + ParallelChunkSize - 1) / ParallelChunkSize;
-        Parallel.For(0, chunkCount, chunkIndex =>
+        Parallel.For(0, chunkCount, new ParallelOptions { CancellationToken = cancellationToken }, chunkIndex =>
         {
             var start = chunkIndex * ParallelChunkSize;
             var end = Math.Min(totalLength, start + ParallelChunkSize);

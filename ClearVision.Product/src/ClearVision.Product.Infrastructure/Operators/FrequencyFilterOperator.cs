@@ -62,7 +62,10 @@ public class FrequencyFilterOperator : OperatorBase
         Operator @operator, Dictionary<string, object>? inputs, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (inputs?.TryGetValue("Spectrum", out var spectrumInput) != true || spectrumInput is null)
+        if (!FrequencyFilterCore.TryGetInputEntryCaseInsensitive(inputs, "Spectrum", out var hasSpectrum, out var spectrumInput, out var spectrumKeyError))
+            return Task.FromResult(OperatorExecutionOutput.Failure(spectrumKeyError));
+
+        if (!hasSpectrum || spectrumInput is null)
             return Task.FromResult(OperatorExecutionOutput.Failure("Spectrum required."));
 
         if (!FrequencyFilterCore.TryResolveRuntimeOptions(@operator, inputs, out var options, out var optionsError))
@@ -187,9 +190,9 @@ public class FrequencyFilterOperator : OperatorBase
                 return false;
             }
 
-            if (mat.Channels() != 2)
+            if (mat.Channels() != 2 || (mat.Depth() != MatType.CV_32F && mat.Depth() != MatType.CV_64F))
             {
-                error = "Spectrum image must be a 2-channel complex spectrum.";
+                error = $"Spectrum image must be a 2-channel floating-point complex spectrum (CV_32FC2 or CV_64FC2), got {mat.Type()}.";
                 return false;
             }
 

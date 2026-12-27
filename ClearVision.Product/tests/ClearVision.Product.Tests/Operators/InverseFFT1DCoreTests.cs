@@ -553,6 +553,20 @@ public class InverseFFT1DCoreTests
         nanErr.Should().Contain("non-finite");
     }
 
+    [Fact]
+    public void TryResolveOutputSize_AndPortCaseConflict_ShouldSupportParameterFallbackAndRejectConflicts()
+    {
+        var op = new Operator("ifft", OperatorType.InverseFFT1D, 0, 0);
+        op.AddParameter(new ClearVision.Product.Core.ValueObjects.Parameter(Guid.NewGuid(), "OutputSize", "OutputSize", string.Empty, "int", 64));
+
+        InverseFFT1DCore.TryResolveOutputSize(op, null, out var fromParam, out var paramErr).Should().BeTrue(paramErr);
+        fromParam.Should().Be(64);
+
+        var dupInputs = new Dictionary<string, object> { ["Spectrum"] = Array.Empty<Complex>(), ["spectrum"] = Array.Empty<Complex>() };
+        InverseFFT1DCore.TryGetInputEntryCaseInsensitive(dupInputs, "Spectrum", out _, out _, out var dupErr).Should().BeFalse();
+        dupErr.Should().Contain("Ambiguous");
+    }
+
     private static void AssertSegmentWithinSafeBounds(WaveformSegment2D segment, int width, int height)
     {
         segment.X1.Should().BeInRange(0, width - 1);

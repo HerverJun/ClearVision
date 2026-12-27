@@ -547,6 +547,28 @@ public sealed class PolarUnwrapCoreTests
         missingResult.ErrorMessage.Should().Contain("Input image");
     }
 
+    [Fact]
+    public void TryResolveRuntimeSettings_DuplicateParametersAndCenterPortConflictAndCancellation_ShouldBehaveFailClosed()
+    {
+        var dupParamOp = CreateOperator(("OuterRadius", 100), ("outerradius", 120));
+        PolarUnwrapCore.ValidateParameters(dupParamOp).IsValid.Should().BeFalse();
+
+        var op = CreateOperator(("InnerRadius", 10), ("OuterRadius", 60));
+        var dupPortInputs = new Dictionary<string, object>
+        {
+            ["Center"] = new Position(50, 50),
+            ["center"] = new Position(60, 60)
+        };
+        PolarUnwrapCore.TryResolveRuntimeSettings(op, dupPortInputs, out _, out var portErr).Should().BeFalse();
+        portErr.Should().Contain("Ambiguous");
+
+        PolarUnwrapCore.TryResolveRuntimeSettings(op, null, out var settings, out var okErr).Should().BeTrue(okErr);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Action act = () => PolarUnwrapCore.BuildRemapTables(settings, out _, out _, cts.Token);
+        act.Should().Throw<OperationCanceledException>();
+    }
+
     private static Operator CreateOperator(params (string Name, object? Value)[] parameters)
     {
         var op = new Operator("PolarUnwrap", OperatorType.PolarUnwrap, 0, 0);

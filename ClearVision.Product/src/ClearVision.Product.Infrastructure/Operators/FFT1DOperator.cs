@@ -53,7 +53,12 @@ public class FFT1DOperator : OperatorBase
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (inputs?.TryGetValue("Input", out var input) != true || input is null)
+        if (!TryResolveInputPort(inputs, "Input", out var input, out var inputPortError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(inputPortError));
+        }
+
+        if (input is null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input required."));
         }
@@ -322,6 +327,47 @@ public class FFT1DOperator : OperatorBase
         }
     }
 
+    private static bool TryResolveInputPort(
+        Dictionary<string, object>? inputs,
+        string portName,
+        out object? value,
+        out string error)
+    {
+        value = null;
+        error = string.Empty;
+        if (inputs is null)
+        {
+            error = $"{portName} required.";
+            return false;
+        }
+
+        string? matchedKey = null;
+        foreach (var kvp in inputs)
+        {
+            if (!kvp.Key.Equals(portName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (matchedKey is not null)
+            {
+                error = $"Ambiguous case-conflicting input keys '{matchedKey}' and '{kvp.Key}' for port '{portName}'.";
+                return false;
+            }
+
+            matchedKey = kvp.Key;
+            value = kvp.Value;
+        }
+
+        if (matchedKey is null)
+        {
+            error = $"{portName} required.";
+            return false;
+        }
+
+        return true;
+    }
+
     private static void ComputeMagnitudeAndPhase2D(Mat complexSpectrum, out Mat magnitude, out Mat phase)
     {
         Cv2.Split(complexSpectrum, out var channels);
@@ -337,8 +383,20 @@ public class FFT1DOperator : OperatorBase
             localMagnitude = new Mat();
             Cv2.Magnitude(channels[0], channels[1], localMagnitude);
 
-            localPhase = new Mat();
-            Cv2.Phase(channels[0], channels[1], localPhase);
+            // 与 1D 相位 (Math.Atan2) 统一采用 [-π, π] 弧度主值域，避免 OpenCV Cv2.Phase 输出 [0, 2π) 造成 1D/2D 契约割裂
+            var reBuf = ExtractContiguousFloatBuffer(channels[0]);
+            var imBuf = ExtractContiguousFloatBuffer(channels[1]);
+            var phaseBuf = new float[reBuf.Length];
+            for (var i = 0; i < reBuf.Length; i++)
+            {
+                phaseBuf[i] = MathF.Atan2(imBuf[i], reBuf[i]);
+            }
+
+            localPhase = new Mat(complexSpectrum.Rows, complexSpectrum.Cols, MatType.CV_32FC1);
+            if (phaseBuf.Length > 0)
+            {
+                Marshal.Copy(phaseBuf, 0, localPhase.Data, phaseBuf.Length);
+            }
 
             magnitude = localMagnitude;
             localMagnitude = null;

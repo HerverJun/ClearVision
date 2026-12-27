@@ -383,6 +383,45 @@ public class FFT1DOperatorTests
     private static Operator CreateOperator() =>
         new("FFT1D", OperatorType.FFT1D, 0, 0);
 
+    [Fact]
+    public async Task ExecuteAsync_1DJsonAndListSignals_And2DPhaseRangeAndInputConflict_ShouldMatchContract()
+    {
+        var op = CreateOperator();
+
+        using var doc = System.Text.Json.JsonDocument.Parse("[1.0, 2.0, 3.0, 4.0]");
+        var jsonRes = await _sut.ExecuteAsync(op, new Dictionary<string, object> { ["input"] = doc.RootElement.Clone() });
+        jsonRes.IsSuccess.Should().BeTrue(jsonRes.ErrorMessage);
+        ((IDisposable)jsonRes.OutputData!["Image"]).Dispose();
+
+        var listRes = await _sut.ExecuteAsync(op, new Dictionary<string, object> { ["Input"] = new List<double> { 1.0, -1.0, 1.0, -1.0 } });
+        listRes.IsSuccess.Should().BeTrue(listRes.ErrorMessage);
+        ((IDisposable)listRes.OutputData!["Image"]).Dispose();
+
+        var dupRes = await _sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Input"] = new[] { 1.0, 2.0 },
+            ["input"] = new[] { 3.0, 4.0 }
+        });
+        dupRes.IsSuccess.Should().BeFalse();
+        dupRes.ErrorMessage.Should().Contain("Ambiguous");
+
+        using var img = new Mat(16, 16, MatType.CV_32FC1);
+        for (var y = 0; y < 16; y++)
+            for (var x = 0; x < 16; x++)
+                img.Set(y, x, (float)(Math.Sin(2 * Math.PI * x / 8.0) + Math.Cos(2 * Math.PI * y / 4.0)));
+        using var wrap = new ImageWrapper(img.Clone());
+        var res2d = await _sut.ExecuteAsync(op, new Dictionary<string, object> { ["Input"] = wrap });
+        res2d.IsSuccess.Should().BeTrue(res2d.ErrorMessage);
+        using var specW = (ImageWrapper)res2d.OutputData!["Spectrum"];
+        using var magW = (ImageWrapper)res2d.OutputData["Magnitude"];
+        using var phaseW = (ImageWrapper)res2d.OutputData["Phase"];
+        using var visW = (ImageWrapper)res2d.OutputData["Image"];
+        Cv2.MinMaxLoc(phaseW.MatReadOnly, out double minPhase, out double maxPhase);
+        minPhase.Should().BeGreaterOrEqualTo(-Math.PI - 1e-5);
+        maxPhase.Should().BeLessOrEqualTo(Math.PI + 1e-5);
+        minPhase.Should().BeLessThan(0.0);
+    }
+
     private static Mat CreatePatternMat(int rows, int cols, MatType type)
     {
         var mat = new Mat(rows, cols, type);

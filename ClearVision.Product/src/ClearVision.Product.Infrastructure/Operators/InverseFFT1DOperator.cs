@@ -53,12 +53,17 @@ public class InverseFFT1DOperator : OperatorBase
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (inputs?.TryGetValue("Spectrum", out var spectrumInput) != true || spectrumInput is null)
+        if (!InverseFFT1DCore.TryGetInputEntryCaseInsensitive(inputs, "Spectrum", out var hasSpectrum, out var spectrumInput, out var spectrumKeyError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(spectrumKeyError));
+        }
+
+        if (!hasSpectrum || spectrumInput is null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Spectrum required."));
         }
 
-        if (!InverseFFT1DCore.TryResolveOutputSize(inputs, out var requestedOutputSize, out var outputSizeError))
+        if (!InverseFFT1DCore.TryResolveOutputSize(@operator, inputs, out var requestedOutputSize, out var outputSizeError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(outputSizeError));
         }
