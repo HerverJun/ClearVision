@@ -283,8 +283,9 @@ public class BlobDetectionOperator : OperatorBase
                     MatType.CV_32S);
             }
 
-            var resultImage = EnsureDepthSafeBgr8Canvas(sourceMat);
-
+            Mat? resultImage = EnsureDepthSafeBgr8Canvas(sourceMat);
+            try
+            {
             var blobs = new List<Dictionary<string, object>>();
             var blobFeatures = new List<Dictionary<string, object>>();
             var nextId = 1;
@@ -354,34 +355,80 @@ public class BlobDetectionOperator : OperatorBase
                 }
 
                 var contour = contours[externalIndex];
-                if (contour.Length < 3)
+                if (contour.Length == 0)
                 {
                     continue;
                 }
 
-                var perimeter = Math.Max(1e-6, Cv2.ArcLength(contour, true));
-                var contourArea = Math.Abs(Cv2.ContourArea(contour));
-                var hull = Cv2.ConvexHull(contour);
-                var hullArea = hull.Length >= 3 ? Math.Abs(Cv2.ContourArea(hull)) : 0.0;
-                var convexity = hullArea > 0 ? contourArea / hullArea : 0.0;
+                var holeCount = CountHoles(hierarchy, externalIndex);
+                var eulerNumber = 1 - holeCount;
+
+                double perimeter;
+                double contourArea;
+                double hullArea;
+                double convexity;
+                double rectangularity;
+                (double X, double Y)[] contourCoords;
+                double circularity;
 
                 var rectArea = (double)width * height;
-                var rectangularity = rectArea > 0 ? contourArea / rectArea : 0.0;
-
-                var contourCoords = new (double X, double Y)[contour.Length];
-                for (var idx = 0; idx < contour.Length; idx++)
+                if (contour.Length >= 3)
                 {
-                    contourCoords[idx] = (contour[idx].X + rect.X, contour[idx].Y + rect.Y);
+                    perimeter = Math.Max(1e-6, Cv2.ArcLength(contour, true));
+                    // Compute net contour area (subtracting internal holes) so rings/annuli report accurate Convexity/Rectangularity.
+                    var outerContourArea = Math.Abs(Cv2.ContourArea(contour));
+                    var holesArea = 0.0;
+                    if (hierarchy.Length > externalIndex)
+                    {
+                        var childIdx = hierarchy[externalIndex].Child;
+                        while (childIdx >= 0 && childIdx < contours.Length)
+                        {
+                            if (contours[childIdx].Length >= 3)
+                            {
+                                holesArea += Math.Abs(Cv2.ContourArea(contours[childIdx]));
+                            }
+                            childIdx = hierarchy[childIdx].Next;
+                        }
+                    }
+
+                    contourArea = Math.Max(0.0, outerContourArea - holesArea);
+                    var hull = Cv2.ConvexHull(contour);
+                    hullArea = hull.Length >= 3 ? Math.Abs(Cv2.ContourArea(hull)) : 0.0;
+                    convexity = hullArea > 0 ? Math.Clamp(contourArea / hullArea, 0.0, 1.0) : 0.0;
+                    rectangularity = rectArea > 0 ? Math.Clamp(contourArea / rectArea, 0.0, 1.0) : 0.0;
+
+                    contourCoords = new (double X, double Y)[contour.Length];
+                    for (var idx = 0; idx < contour.Length; idx++)
+                    {
+                        contourCoords[idx] = (contour[idx].X + rect.X, contour[idx].Y + rect.Y);
+                    }
+
+                    circularity = ComputeCircularity(contour, contourArea, perimeter);
+                }
+                else
+                {
+                    // 1px-wide scratches or single-pixel blobs compress to 1-2 vertices under ApproxSimple;
+                    // preserve them instead of silently dropping thin defects.
+                    var segLen = contour.Length == 2
+                        ? Math.Sqrt(Math.Pow(contour[1].X - contour[0].X, 2) + Math.Pow(contour[1].Y - contour[0].Y, 2))
+                        : 0.0;
+                    perimeter = Math.Max(4.0, (2.0 * segLen) + 2.0);
+                    contourArea = area;
+                    hullArea = area;
+                    convexity = 1.0;
+                    rectangularity = rectArea > 0 ? Math.Clamp(area / rectArea, 0.0, 1.0) : 0.0;
+                    contourCoords = new (double X, double Y)[contour.Length];
+                    for (var idx = 0; idx < contour.Length; idx++)
+                    {
+                        contourCoords[idx] = (contour[idx].X + rect.X, contour[idx].Y + rect.Y);
+                    }
+                    circularity = Math.Clamp((4.0 * Math.PI * contourArea) / (perimeter * perimeter), 0.0, 1.0);
                 }
 
                 var obb = BlobAnalysisEngine.ComputeOrientedBoundingBox(contourCoords, area);
-                var circularity = ComputeCircularity(contour, contourArea, perimeter);
 
                 var moments = Cv2.Moments(mask, true);
                 var (eccentricity, inertiaRatio) = ComputeEccentricityAndInertia(moments);
-
-                var holeCount = CountHoles(hierarchy, externalIndex);
-                var eulerNumber = 1 - holeCount;
 
                 var meanGray = 0.0;
                 var grayDeviation = 0.0;
@@ -519,7 +566,6 @@ public class BlobDetectionOperator : OperatorBase
 
             if (!string.IsNullOrWhiteSpace(filterError))
             {
-                resultImage.Dispose();
                 return Task.FromResult(OperatorExecutionOutput.Failure(
                     BlobDetectionCore.FormatFeatureFilterError(filterError)));
             }
@@ -531,7 +577,14 @@ public class BlobDetectionOperator : OperatorBase
                 { "BlobFeatures", blobFeatures }
             };
 
-            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, additionalData)));
+            var output = CreateImageOutput(resultImage, additionalData);
+            resultImage = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
+            }
+            finally
+            {
+                resultImage?.Dispose();
+            }
         }
         finally
         {
@@ -696,6 +749,14 @@ public class BlobDetectionOperator : OperatorBase
         }
 
         var dst = new Mat();
+        var isFloatingDepth = depth == MatType.CV_32F || depth == MatType.CV_64F;
+        if (isFloatingDepth && min >= 0.0 && max <= 1.0 + 1e-6)
+        {
+            // Standard [0, 1] normalized float image: scale to [0, 255] so DirectBinary (>127) and DynamicLocal do not drop 1.0f -> byte 1.
+            gray.ConvertTo(dst, MatType.CV_8U, 255.0, 0.0);
+            return dst;
+        }
+
         if (min >= 0.0 && max <= 255.0)
         {
             gray.ConvertTo(dst, MatType.CV_8U);

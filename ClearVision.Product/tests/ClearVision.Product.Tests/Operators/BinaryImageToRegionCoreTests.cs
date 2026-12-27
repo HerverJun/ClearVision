@@ -363,6 +363,10 @@ public class BinaryImageToRegionCoreTests
         // Extreme symmetric 64F range [-1e308, +1e308] must not overflow observedMax - observedMin to Infinity
         var t64 = BinaryImageToRegionCore.ResolveNativeThreshold("CV_64F", 128, observedMin: -1e308, observedMax: 1e308);
         Assert.True(double.IsFinite(t64));
+
+        // Flat constant negative floating-point image must resolve to a positive threshold so it is NOT classified as 100% foreground
+        var tNegFlat = BinaryImageToRegionCore.ResolveNativeThreshold("CV_32F", 128, observedMin: -5.0, observedMax: -5.0);
+        Assert.True(tNegFlat > 0.0);
     }
 
     private static Operator CreateOperator(Dictionary<string, object> values)

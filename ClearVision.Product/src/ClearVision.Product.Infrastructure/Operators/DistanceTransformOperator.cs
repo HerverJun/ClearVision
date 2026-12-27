@@ -52,6 +52,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("Invert", "Invert Input", "bool", DefaultValue = false, Description = "是否在距离变换前反转二值掩膜极性（开启后计算暗色目标内部到亮色背景的距离）。")]
 [OperatorParam("Normalize", "Normalize Output", "bool", DefaultValue = false, Description = "伪彩可视化前是否使用线性归一化拉伸至 0~255（有符号模式下可将负背景至正前景全量程拉伸显示）。")]
 [OperatorParam("MaxDistanceLimit", "Max Distance Limit (0=unlimited)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0, Description = "距离场数值截断上限（px，设为 0 表示不限制；大于 0 时超过该值的距离幅值将被截断为该上限）。")]
+[OperatorParam("ValidateAnalyticAccuracy", "Validate Analytic Accuracy", "bool", DefaultValue = false, Description = "是否对距离变换结果执行解析真值精度自检并附加误差诊断报告（用于计量标定验证，常规在线检测建议关闭）。")]
 public class DistanceTransformOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.DistanceTransform;
@@ -239,7 +240,7 @@ public class DistanceTransformOperator : OperatorBase
                 throw;
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogError(ex, "Distance transform failed");
             return Task.FromResult(OperatorExecutionOutput.Failure($"Distance transform failed: {ex.Message}"));

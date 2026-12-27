@@ -434,6 +434,22 @@ public class DistanceTransformCoreTests
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
+    [Fact]
+    public void TryParseParameters_DuplicateCasingAndDeclaredValidateAnalyticAccuracy_ShouldBehaveCorrectly()
+    {
+        var op = CreateOperator();
+        op.AddParameter(TestHelpers.CreateParameter("MaskSize", 3, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("masksize", 5, "int"));
+        DistanceTransformCore.TryParseParameters(op, out _, out var err).Should().BeFalse();
+        err.Should().Contain("Duplicate");
+
+        var paramNames = typeof(DistanceTransformOperator)
+            .GetCustomAttributes(typeof(ClearVision.Product.Core.Attributes.OperatorParamAttribute), false)
+            .Cast<ClearVision.Product.Core.Attributes.OperatorParamAttribute>()
+            .Select(p => p.Name);
+        paramNames.Should().Contain("ValidateAnalyticAccuracy");
+    }
+
     private static Operator CreateOperator() =>
         new("DistanceTransform", OperatorType.DistanceTransform, 0, 0);
 }
