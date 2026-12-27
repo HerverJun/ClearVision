@@ -1215,6 +1215,14 @@ public class DeepLearningOperatorTests
             DetectionOutputFormat.EndToEndNms);
         explicit2D.SelectedIndex.Should().Be(1);
         explicit2D.SelectionRule.Should().Be("EndToEndNmsExplicit");
+
+        // Auto 模式下，2 类 raw YOLOv8 [1,6,8400] 配错误 80 类标签文件不得被 EndToEndNmsFallback 放行，必须 fail-closed
+        var rawTwoClassYolo = new[] { new[] { 1, 6, 8400 } };
+        var act = () => DeepLearningOperator.SelectDetectionOutputIndex(
+            new[] { "output0" },
+            rawTwoClassYolo,
+            knownLabelCount: 80);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*80*");
     }
 
     [Fact]

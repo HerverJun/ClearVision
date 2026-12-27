@@ -2169,7 +2169,7 @@ public class DeepLearningOperator : OperatorBase
         // 显式指定 EndToEndNms 时，优先选择 2D/3D 端到端 NMS 输出 [1,N,6/7] 或 [N,6/7]，不受 knownLabelCount+4/5 限制
         if (requestedOutputFormat == DetectionOutputFormat.EndToEndNms)
         {
-            if (TrySelectEndToEndOutputIndex(outputShapes, out var e2eIndex))
+            if (TrySelectEndToEndOutputIndex(outputShapes, requireCompactCount: false, out var e2eIndex))
             {
                 return (e2eIndex, "EndToEndNmsExplicit");
             }
@@ -2201,9 +2201,9 @@ public class DeepLearningOperator : OperatorBase
                 return (bestIndex, bestRule);
             }
 
-            // Auto 模式下，若所有输出均不匹配 raw anchor (labelCount+4/5)，兜底识别 2D/3D EndToEndNms 输出
+            // Auto 模式下，若所有输出均不匹配 raw anchor (labelCount+4/5)，仅兜底识别紧凑型 2D/3D EndToEndNms 输出（排除 raw YOLO [1,6,8400] 锚点张量）
             if (requestedOutputFormat != DetectionOutputFormat.RawYolo &&
-                TrySelectEndToEndOutputIndex(outputShapes, out var fallbackE2eIndex))
+                TrySelectEndToEndOutputIndex(outputShapes, requireCompactCount: true, out var fallbackE2eIndex))
             {
                 return (fallbackE2eIndex, "EndToEndNmsFallback");
             }
@@ -2234,7 +2234,7 @@ public class DeepLearningOperator : OperatorBase
         }
 
         if (requestedOutputFormat != DetectionOutputFormat.RawYolo &&
-            TrySelectEndToEndOutputIndex(outputShapes, out var autoE2eIndex))
+            TrySelectEndToEndOutputIndex(outputShapes, requireCompactCount: true, out var autoE2eIndex))
         {
             return (autoE2eIndex, "EndToEndNmsHeuristic");
         }
@@ -2242,13 +2242,20 @@ public class DeepLearningOperator : OperatorBase
         throw new InvalidOperationException("Could not identify a detection output tensor.");
     }
 
-    private static bool TrySelectEndToEndOutputIndex(IReadOnlyList<int[]> outputShapes, out int selectedIndex)
+    private const int MaxAutoEndToEndDetectionCount = 1000;
+
+    private static bool TrySelectEndToEndOutputIndex(
+        IReadOnlyList<int[]> outputShapes,
+        bool requireCompactCount,
+        out int selectedIndex)
     {
         selectedIndex = -1;
         var bestDetCount = -1;
         for (var i = 0; i < outputShapes.Count; i++)
         {
-            if (TryGetEndToEndNmsLayout(outputShapes[i], out var layout) && layout.DetectionCount > bestDetCount)
+            if (TryGetEndToEndNmsLayout(outputShapes[i], out var layout) &&
+                (!requireCompactCount || layout.DetectionCount <= MaxAutoEndToEndDetectionCount) &&
+                layout.DetectionCount > bestDetCount)
             {
                 bestDetCount = layout.DetectionCount;
                 selectedIndex = i;
@@ -2559,7 +2566,7 @@ public class DeepLearningOperator : OperatorBase
             return false;
         }
 
-        if (layout.DetectionCount > 1000)
+        if (layout.DetectionCount > MaxAutoEndToEndDetectionCount)
         {
             return false;
         }
