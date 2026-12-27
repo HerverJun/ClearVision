@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-27 08:03:50 +08:00`
+> 生成时间 / Generated At: `2026-12-27 08:35:30 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -3451,6 +3451,7 @@
 ### OperatorType.TcpCommunication / TCP通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-27T08:35:30.6556902+08:00` | `979F881452C1` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-27T08:03:50.2505898+08:00` | `961F01B428E4` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `CC785235E9AF` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-25T15:18:24.7881571+08:00` | `05D7FCDCBE13` | `operator-runtime-metadata-v2` |

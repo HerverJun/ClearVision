@@ -167,10 +167,7 @@ public class TcpCommunicationOperator : OperatorBase
         return ValidationResult.Valid();
     }
 
-    private static readonly JsonSerializerOptions SafePayloadJsonOptions = new()
-    {
-        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals
-    };
+    private static readonly JsonSerializerOptions StrictPayloadJsonOptions = new();
 
     private static bool TryResolvePayload(
         Dictionary<string, object>? inputs,
@@ -197,10 +194,16 @@ public class TcpCommunicationOperator : OperatorBase
                 {
                     payload = unwrapped is string text
                         ? text
-                        : JsonSerializer.Serialize(unwrapped, SafePayloadJsonOptions);
+                        : JsonSerializer.Serialize(unwrapped, StrictPayloadJsonOptions);
                     return true;
                 }
-                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or JsonException)
+                catch (ArgumentException ex)
+                {
+                    payload = string.Empty;
+                    error = $"TCP_PAYLOAD_NONFINITE: 发送载荷包含非有限浮点数值或非法 JSON 数值: {ex.Message}";
+                    return false;
+                }
+                catch (Exception ex) when (ex is NotSupportedException or JsonException)
                 {
                     payload = string.Empty;
                     error = $"TCP_PAYLOAD_SERIALIZATION_FAILED: 无法序列化发送载荷: {ex.Message}";

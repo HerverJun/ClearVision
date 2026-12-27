@@ -233,6 +233,14 @@ public sealed class Wave7CommunicationAuditRegressionTests
         res.IsSuccess.Should().BeFalse();
         res.ErrorMessage.Should().Contain("TCP_PAYLOAD_NONFINITE");
 
+        // Nested non-finite float inside structured payload must also fail closed and never dispatch to TCP device
+        var nestedRes = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Data"] = new Dictionary<string, object> { ["measurement"] = double.NaN }
+        });
+        nestedRes.IsSuccess.Should().BeFalse();
+        nestedRes.ErrorMessage.Should().Contain("TCP_PAYLOAD_NONFINITE");
+
         var dupOp = new Operator("tcp-dup", OperatorType.TcpCommunication, 0, 0);
         dupOp.AddParameter(new Parameter(Guid.NewGuid(), "ProfileId", "ProfileId", "", "string", "tcp-1"));
         dupOp.AddParameter(new Parameter(Guid.NewGuid(), "operation", "operation", "", "string", "ReceiveOnly"));
