@@ -274,12 +274,26 @@ public class HttpRequestOperator : OperatorBase
             return $"HTTP {code}";
         }
 
-        if (responseBody.Length <= MaxErrorResponsePreviewLength)
+        var sanitized = SanitizeErrorResponseBody(responseBody);
+        if (sanitized.Length <= MaxErrorResponsePreviewLength)
         {
-            return $"HTTP {code}: {responseBody}";
+            return $"HTTP {code}: {sanitized}";
         }
 
-        return $"HTTP {code}: {responseBody[..MaxErrorResponsePreviewLength]}... (truncated, total {responseBody.Length} chars)";
+        return $"HTTP {code}: {sanitized[..MaxErrorResponsePreviewLength]}... (truncated, total {responseBody.Length} chars)";
+    }
+
+    private static string SanitizeErrorResponseBody(string body)
+    {
+        var redacted = System.Text.RegularExpressions.Regex.Replace(
+            body,
+            @"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/]+=*",
+            "$1 [REDACTED]");
+        redacted = System.Text.RegularExpressions.Regex.Replace(
+            redacted,
+            @"(?i)(""?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|secret|password|passwd|token)""?\s*[:=]\s*""?)[^"",}\s]+",
+            "$1[REDACTED]");
+        return redacted;
     }
 
     private static string? ExtractBodyText(object rawBody) => FormatScalarOrJsonText(rawBody);

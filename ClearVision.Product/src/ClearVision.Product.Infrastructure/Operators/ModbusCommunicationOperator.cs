@@ -185,24 +185,50 @@ public class ModbusCommunicationOperator : OperatorBase
         var (m, uid) = (conn.Master, (byte)plan.UnitId);
         return plan.FunctionCode switch
         {
-            "ReadCoils" => FormatCoils(await m.ReadCoilsAsync(uid, plan.StartAddress, plan.ReadPointCount).WaitAsync(ct)),
-            "ReadDiscreteInputs" => FormatCoils(await m.ReadInputsAsync(uid, plan.StartAddress, plan.ReadPointCount).WaitAsync(ct)),
-            "ReadHolding" => DecodeRegisters(await m.ReadHoldingRegistersAsync(uid, plan.StartAddress, plan.ReadPointCount).WaitAsync(ct), plan.DataType, plan.ByteOrder),
-            "ReadInputRegisters" => DecodeRegisters(await m.ReadInputRegistersAsync(uid, plan.StartAddress, plan.ReadPointCount).WaitAsync(ct), plan.DataType, plan.ByteOrder),
+            "ReadCoils" => FormatCoils(await AwaitWithObservedCancellationAsync(m.ReadCoilsAsync(uid, plan.StartAddress, plan.ReadPointCount), ct)),
+            "ReadDiscreteInputs" => FormatCoils(await AwaitWithObservedCancellationAsync(m.ReadInputsAsync(uid, plan.StartAddress, plan.ReadPointCount), ct)),
+            "ReadHolding" => DecodeRegisters(await AwaitWithObservedCancellationAsync(m.ReadHoldingRegistersAsync(uid, plan.StartAddress, plan.ReadPointCount), ct), plan.DataType, plan.ByteOrder),
+            "ReadInputRegisters" => DecodeRegisters(await AwaitWithObservedCancellationAsync(m.ReadInputRegistersAsync(uid, plan.StartAddress, plan.ReadPointCount), ct), plan.DataType, plan.ByteOrder),
             "WriteSingle" => await WriteAsync(m, uid, plan.StartAddress, plan.WritePayload!, true, ct),
             "WriteMultiple" => await WriteAsync(m, uid, plan.StartAddress, plan.WritePayload!, false, ct),
             _ => throw new InvalidOperationException($"Unsupported Modbus function code: {plan.FunctionCode}")
         };
     }
 
+    private static async Task<T> AwaitWithObservedCancellationAsync<T>(Task<T> task, CancellationToken ct)
+    {
+        try
+        {
+            return await task.WaitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            _ = task.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            throw;
+        }
+    }
+
+    private static async Task AwaitWithObservedCancellationAsync(Task task, CancellationToken ct)
+    {
+        try
+        {
+            await task.WaitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            _ = task.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            throw;
+        }
+    }
+
     private static ModbusExecutionResult FormatCoils(bool[] bits) => new(string.Join(", ", bits), bits.Length == 1 ? bits[0] : bits);
 
     private static async Task<ModbusExecutionResult> WriteAsync(IModbusMaster m, byte uid, ushort addr, WritePayload p, bool isSingle, CancellationToken ct)
     {
-        if (isSingle && p.Coils != null) await m.WriteSingleCoilAsync(uid, addr, p.Coils[0]).WaitAsync(ct);
-        else if (isSingle) await m.WriteSingleRegisterAsync(uid, addr, p.Registers![0]).WaitAsync(ct);
-        else if (p.Coils != null) await m.WriteMultipleCoilsAsync(uid, addr, p.Coils).WaitAsync(ct);
-        else await m.WriteMultipleRegistersAsync(uid, addr, p.Registers!).WaitAsync(ct);
+        if (isSingle && p.Coils != null) await AwaitWithObservedCancellationAsync(m.WriteSingleCoilAsync(uid, addr, p.Coils[0]), ct);
+        else if (isSingle) await AwaitWithObservedCancellationAsync(m.WriteSingleRegisterAsync(uid, addr, p.Registers![0]), ct);
+        else if (p.Coils != null) await AwaitWithObservedCancellationAsync(m.WriteMultipleCoilsAsync(uid, addr, p.Coils), ct);
+        else await AwaitWithObservedCancellationAsync(m.WriteMultipleRegistersAsync(uid, addr, p.Registers!), ct);
         return new(p.Summary, p.Value);
     }
 
@@ -232,7 +258,16 @@ public class ModbusCommunicationOperator : OperatorBase
         plan = null;
         error = string.Empty;
 
-        var protocol = OperatorEnumOptionHelper.StripLabel(GetStringParam(@operator, "Protocol", "TCP"));
+        var seenParams = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in @operator.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(p?.Name) && !seenParams.Add(p.Name))
+            {
+                return Fail(out error, $"MODBUS_DUPLICATE_PARAMETER_CONFLICT: Duplicate case-insensitive parameter '{p.Name}'.");
+            }
+        }
+
+        var protocol = OperatorEnumOptionHelper.StripLabel(GetCaseInsensitiveStringParam(@operator, "Protocol", "TCP"));
         if (!protocol.Equals("TCP", StringComparison.OrdinalIgnoreCase))
             return Fail(out error, protocol.Equals("RTU", StringComparison.OrdinalIgnoreCase)
                 ? "MODBUS_RTU_UNSUPPORTED: Modbus RTU is not supported by this package operator."
@@ -242,7 +277,7 @@ public class ModbusCommunicationOperator : OperatorBase
             p.Name.Equals("IpAddress", StringComparison.OrdinalIgnoreCase) || p.Name.Equals("Port", StringComparison.OrdinalIgnoreCase) || p.Name.Equals("SlaveId", StringComparison.OrdinalIgnoreCase))?.Name;
         if (forbidden != null) return Fail(out error, $"PLC_RAW_TARGET_FORBIDDEN: {forbidden} cannot grant execution authority; use ProfileId and an allow-listed RegisterAddress/FunctionCode binding.");
 
-        var rawFc = GetStringParam(@operator, "FunctionCode", "ReadHolding");
+        var rawFc = GetCaseInsensitiveStringParam(@operator, "FunctionCode", "ReadHolding");
         var fc = OperatorEnumOptionHelper.StripLabel(rawFc).ToUpperInvariant() switch
         {
             "READCOILS" => "ReadCoils", "READDISCRETEINPUTS" => "ReadDiscreteInputs", "READHOLDING" => "ReadHolding",
@@ -263,8 +298,8 @@ public class ModbusCommunicationOperator : OperatorBase
         if (isWrite)
         {
             if (writeInput == null && requireWriteValue) return Fail(out error, "MODBUS_WRITE_VALUE_REQUIRED: WriteValue or upstream JudgmentValue/Value/Data is required.");
-            authCount = writeInput == null || fc == "WriteSingle" ? 1 : EstimateWriteElementCount(writeInput);
-            if (authCount < 1) return Fail(out error, "MODBUS_WRITE_VALUE_REQUIRED: WriteMultiple requires at least one value.");
+            // 先按最小 1 元素解析 Profile 以获知真实 DataType（支持含逗号的 String 载荷不被误拆）
+            authCount = 1;
         }
         else
         {
@@ -274,11 +309,22 @@ public class ModbusCommunicationOperator : OperatorBase
             authCount = requestedCount;
         }
 
-        var resolution = _resolver.ResolvePlc(GetStringParam(@operator, "ProfileId", string.Empty),
+        var profileId = GetCaseInsensitiveStringParam(@operator, "ProfileId", string.Empty);
+        var resolution = _resolver.ResolvePlc(profileId,
             new PlcExecutionResourceRequest(ExecutionPlcProtocols.ModbusTcp, address.ToString(CultureInfo.InvariantCulture), fc, authCount));
         if (!resolution.Resolved || resolution.Resource == null) return Fail(out error, $"{resolution.Code}: {resolution.Message}");
 
         var res = resolution.Resource;
+        if (isWrite && fc == "WriteMultiple" && writeInput != null && res.DataType != "String")
+        {
+            var writeElemCount = EstimateWriteElementCount(writeInput);
+            if (writeElemCount < 1) return Fail(out error, "MODBUS_WRITE_VALUE_REQUIRED: WriteMultiple requires at least one value.");
+            var writeResolution = _resolver.ResolvePlc(profileId,
+                new PlcExecutionResourceRequest(ExecutionPlcProtocols.ModbusTcp, address.ToString(CultureInfo.InvariantCulture), fc, writeElemCount));
+            if (!writeResolution.Resolved || writeResolution.Resource == null) return Fail(out error, $"{writeResolution.Code}: {writeResolution.Message}");
+            res = writeResolution.Resource;
+        }
+
         var startAddress = ushort.Parse(res.Address, CultureInfo.InvariantCulture);
         ushort readPoints = 0;
         WritePayload? writePayload = null;
@@ -289,6 +335,8 @@ public class ModbusCommunicationOperator : OperatorBase
         else
         {
             var totalPoints = isBitRead ? (long)requestedCount : (long)requestedCount * GetRegistersPerElement(res.DataType);
+            if (totalPoints > res.MaxElementCount)
+                return Fail(out error, $"RESOURCE_PLC_COUNT_NOT_AUTHORIZED: Reading {requestedCount} element(s) of {res.DataType} requires {totalPoints} point(s), exceeding MaxElementCount {res.MaxElementCount}.");
             var maxLimit = isBitRead ? MaxReadCoils : MaxReadRegisters;
             if (totalPoints < 1 || totalPoints > maxLimit) return Fail(out error, $"MODBUS_REGISTER_COUNT_OUT_OF_RANGE: Reading {requestedCount} element(s) of {res.DataType} requires {totalPoints} point(s), exceeding limit {maxLimit}.");
             if (startAddress + totalPoints > 65536) return Fail(out error, $"MODBUS_REGISTER_ADDRESS_OUT_OF_RANGE: Address {startAddress} + {totalPoints} exceeds 65535.");
@@ -363,8 +411,26 @@ public class ModbusCommunicationOperator : OperatorBase
 
     private static ModbusExecutionResult DecodeText(string s) => new(s, s);
     private static ModbusExecutionResult FormatRead<T>(T[] values, Func<T, string> fmt) => new(string.Join(", ", values.Select(fmt)), values.Length == 1 ? values[0]! : values);
+    private static string GetCaseInsensitiveStringParam(Operator @operator, string name, string defaultValue)
+    {
+        var param = @operator.Parameters.FirstOrDefault(
+            p => p?.Name != null && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (param?.Value is null)
+        {
+            return defaultValue;
+        }
+
+        var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(param.Value);
+        return unwrapped?.ToString() ?? defaultValue;
+    }
+
     private static T[] DecodeSlice<T>(byte[] raw, int stride, Func<byte[], int, T> reader)
     {
+        if (raw.Length == 0 || raw.Length % stride != 0)
+        {
+            throw new InvalidDataException($"MODBUS_SHORT_FRAME: Expected byte length to be a non-zero multiple of {stride}, got {raw.Length} bytes.");
+        }
+
         var arr = new T[raw.Length / stride];
         for (var i = 0; i < arr.Length; i++) arr[i] = reader(raw, i * stride);
         return arr;

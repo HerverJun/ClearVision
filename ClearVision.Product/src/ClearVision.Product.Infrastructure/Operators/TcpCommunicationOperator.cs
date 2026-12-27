@@ -109,9 +109,15 @@ public class TcpCommunicationOperator : OperatorBase
         }
 
         var isHex = parsed.DataFormat == "Hex";
-        var payload = parsed.Operation == "ReceiveOnly"
-            ? string.Empty
-            : ResolvePayload(inputs, parsed.SendData, isHex);
+        string payload;
+        if (parsed.Operation == "ReceiveOnly")
+        {
+            payload = string.Empty;
+        }
+        else if (!TryResolvePayload(inputs, parsed.SendData, isHex, out payload, out var payloadError))
+        {
+            return OperatorExecutionOutput.Failure(payloadError);
+        }
 
         var request = new TcpDeviceSendRequest(
             Payload: payload,
@@ -161,16 +167,50 @@ public class TcpCommunicationOperator : OperatorBase
         return ValidationResult.Valid();
     }
 
-    private static string ResolvePayload(Dictionary<string, object>? inputs, string sendData, bool isHex)
+    private static readonly JsonSerializerOptions SafePayloadJsonOptions = new()
     {
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals
+    };
+
+    private static bool TryResolvePayload(
+        Dictionary<string, object>? inputs,
+        string sendData,
+        bool isHex,
+        out string payload,
+        out string error)
+    {
+        error = string.Empty;
         if (inputs != null && inputs.TryGetValue("Data", out var rawInput))
         {
             var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(rawInput);
             if (unwrapped is not null)
-                return unwrapped is string text ? text : JsonSerializer.Serialize(unwrapped);
+            {
+                if ((unwrapped is double d && !double.IsFinite(d)) ||
+                    (unwrapped is float f && !float.IsFinite(f)))
+                {
+                    payload = string.Empty;
+                    error = "TCP_PAYLOAD_NONFINITE: 发送载荷包含非有限浮点数值 (NaN/Infinity)。";
+                    return false;
+                }
+
+                try
+                {
+                    payload = unwrapped is string text
+                        ? text
+                        : JsonSerializer.Serialize(unwrapped, SafePayloadJsonOptions);
+                    return true;
+                }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or JsonException)
+                {
+                    payload = string.Empty;
+                    error = $"TCP_PAYLOAD_SERIALIZATION_FAILED: 无法序列化发送载荷: {ex.Message}";
+                    return false;
+                }
+            }
         }
 
-        return isHex ? sendData : UnescapeControlSequences(sendData);
+        payload = isHex ? sendData : UnescapeControlSequences(sendData);
+        return true;
     }
 
     private static bool TryParseParameters(Operator? @operator, out ParsedTcpParameters parsed, out string error)
@@ -180,6 +220,16 @@ public class TcpCommunicationOperator : OperatorBase
         {
             error = "算子实例不能为空。";
             return false;
+        }
+
+        var seenParams = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(param?.Name) && !seenParams.Add(param.Name))
+            {
+                error = $"TCP_DUPLICATE_PARAMETER_CONFLICT: 参数名 '{param.Name}' 存在大小写重复冲突。";
+                return false;
+            }
         }
 
         if (@operator.Parameters.Any(p =>

@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-26 17:24:34 +08:00`
+> 生成时间 / Generated At: `2026-12-27 08:03:50 +08:00`
 > 算子总数 / Total Operators: **159**
 
 ## 当前版本快照 / Current Snapshot
@@ -1593,6 +1593,7 @@
 ### OperatorType.HttpRequest / HTTP 请求
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-27T08:03:50.2505898+08:00` | `E28A02552D67` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `B1823D4A7884` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `66D2E341B4BA` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-16T07:50:08.3274492+00:00` | `90941C8C972E` | `operator-runtime-metadata-v2` |
@@ -2191,6 +2192,7 @@
 ### OperatorType.MitsubishiMcCommunication / 三菱MC通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-27T08:03:50.2505898+08:00` | `7055B0A4E606` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `2D6893845EC6` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-25T15:18:24.7881571+08:00` | `B61DAB8A1BAD` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `6EFEF696B1BA` | `operator-runtime-metadata-v2` |
@@ -2219,6 +2221,7 @@
 ### OperatorType.ModbusCommunication / Modbus TCP通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-27T08:03:50.2505898+08:00` | `50EDB4EAB1F0` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `260082E91CC8` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `93783920A74A` | `operator-runtime-metadata-v2` |
 | `1.1.1` | `2026-12-13T23:24:13.0645499+08:00` | `70A3A275048C` | `operator-runtime-metadata-v2` |
@@ -2336,6 +2339,7 @@
 ### OperatorType.OmronFinsCommunication / 欧姆龙FINS通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-27T08:03:50.2505898+08:00` | `B317AFDED770` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `55B5D14C9ACF` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-25T15:18:24.7881571+08:00` | `C71E41226052` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `36AA7EBB7708` | `operator-runtime-metadata-v2` |
@@ -3158,6 +3162,7 @@
 ### OperatorType.SerialCommunication / 串口通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-27T08:03:50.2505898+08:00` | `83CA346EF231` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `35A317DED363` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `1E75775A241C` | `operator-runtime-metadata-v2` |
 | `1.1.0` | `2026-12-13T23:24:13.0645499+08:00` | `F2EB0421F3B8` | `operator-runtime-metadata-v2` |
@@ -3270,6 +3275,7 @@
 ### OperatorType.SiemensS7Communication / 西门子S7通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-27T08:03:50.2505898+08:00` | `8DA6757B903B` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `B5FAC3CF8A3F` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-25T15:18:24.7881571+08:00` | `174DEC37E369` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T13:27:50.3636459+08:00` | `02323C74B8C1` | `operator-runtime-metadata-v2` |
@@ -3445,6 +3451,7 @@
 ### OperatorType.TcpCommunication / TCP通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-27T08:03:50.2505898+08:00` | `961F01B428E4` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-26T17:24:34.4431692+08:00` | `CC785235E9AF` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-25T15:18:24.7881571+08:00` | `05D7FCDCBE13` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-24T12:42:18.7179714+08:00` | `DD195B07D79B` | `operator-runtime-metadata-v2` |

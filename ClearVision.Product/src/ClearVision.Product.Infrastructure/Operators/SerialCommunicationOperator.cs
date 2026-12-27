@@ -402,6 +402,12 @@ public class SerialCommunicationOperator : OperatorBase
 
         if (readOutcome.Status == SerialReadStatus.TimedOutNoData)
         {
+            if (plan.Operation != SerialOperation.ReceiveOnly)
+            {
+                pooled.DiscardLeftover();
+                port.DiscardInBuffer();
+            }
+
             return OperatorExecutionOutput.Failure("串口等待响应超时，未收到数据");
         }
 
@@ -413,6 +419,12 @@ public class SerialCommunicationOperator : OperatorBase
                 // instead of misinterpreting the remaining suffix as a standalone message.
                 pooled.AppendLeftover(readOutcome.Payload);
             }
+            else
+            {
+                pooled.DiscardLeftover();
+                port.DiscardInBuffer();
+                pooled.MarkFaultedAndClose();
+            }
 
             return OperatorExecutionOutput.Failure(
                 $"串口等待接收结束符超时，未收到完整响应帧（已接收 {readOutcome.Payload.Length} 字节）");
@@ -420,6 +432,9 @@ public class SerialCommunicationOperator : OperatorBase
 
         if (readOutcome.Status == SerialReadStatus.TimedOutContinuousStream)
         {
+            pooled.DiscardLeftover();
+            port.DiscardInBuffer();
+            pooled.MarkFaultedAndClose();
             return OperatorExecutionOutput.Failure(
                 $"串口读取响应超时，连续字节流未在 {plan.TimeoutMs}ms 内结束（已接收 {readOutcome.Payload.Length} 字节）");
         }
@@ -754,6 +769,16 @@ public class SerialCommunicationOperator : OperatorBase
         {
             error = $"{ProfileRequiredCode}: 串口通信必须指定服务端预授权的 ProfileId。";
             return false;
+        }
+
+        var seenParams = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(param?.Name) && !seenParams.Add(param.Name))
+            {
+                error = $"SERIAL_DUPLICATE_PARAMETER_CONFLICT: 串口参数名 '{param.Name}' 存在大小写重复冲突。";
+                return false;
+            }
         }
 
         var forbidden = @operator.Parameters
@@ -1496,19 +1521,39 @@ public class SerialCommunicationOperator : OperatorBase
             using var opCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             opCts.CancelAfter(_timeoutMs);
 
+            var openInProgress = 1;
             Task? openTask = null;
             try
             {
+                Interlocked.Exchange(ref _openInProgress, 1);
                 openTask = Task.Run(() =>
                 {
-                    port.Open();
-                    if (Volatile.Read(ref _disposed) != 0)
+                    try
                     {
-                        TryCloseAndDisposePort(port);
+                        port.Open();
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref _openInProgress, 0);
+                        if (Volatile.Read(ref _disposed) != 0)
+                        {
+                            SerialPort? toClose = null;
+                            lock (_sync)
+                            {
+                                if (_port is not null)
+                                {
+                                    toClose = _port;
+                                    _port = null;
+                                }
+                            }
+
+                            TryCloseAndDisposePort(toClose ?? port);
+                        }
                     }
                 }, CancellationToken.None);
 
                 await openTask.WaitAsync(opCts.Token);
+                openInProgress = 0;
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -1527,7 +1572,11 @@ public class SerialCommunicationOperator : OperatorBase
                     ObserveFaultedTask(openTask);
                 }
 
-                MarkFaultedAndDispose();
+                if (openInProgress != 0)
+                {
+                    MarkFaultedAndDispose();
+                }
+
                 throw;
             }
         }
@@ -1596,9 +1645,17 @@ public class SerialCommunicationOperator : OperatorBase
             }
         }
 
+        private int _openInProgress;
+
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            // 若后台 Open() 仍在执行中，交由其 finally 安全关停，避免并发 Open/Dispose 同一 SerialPort 竞态
+            if (Volatile.Read(ref _openInProgress) != 0)
             {
                 return;
             }
