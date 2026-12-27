@@ -43,10 +43,16 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [InputPort("CalibrationData", "标定数据", PortDataType.String, IsRequired = false, Description = "FisheyeIntrinsics 类型（Kannala-Brandt 模型）的 CalibrationBundleV2 JSON 字符串；未连接时回退读取同名内联参数。")]
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "鱼眼去畸变后的主输出图像，供下游标准图像算子直接连接。")]
 [OutputPort("UndistortedImage", "去畸变图像", PortDataType.Image, Description = "与主输出共享底层图像视图的鱼眼去畸变图像端口，便于显式语义连线。")]
+[OperatorParam("CalibrationData", "Calibration Data", "string", DefaultValue = "", IsRequired = false, Description = "内联 FisheyeIntrinsics 类型（Kannala-Brandt 模型）CalibrationBundleV2 JSON 字符串；未连接标定数据输入端口时作为回退标定源。")]
 [OperatorParam("UseLut", "Use LUT Acceleration", "bool", DefaultValue = true, Description = "是否启用重映射查找表（LUT）内存缓存；开启后相同标定包与尺寸参数可直接复用映射矩阵以显著降低单帧耗时。")]
 [OperatorParam("LutCacheSize", "LUT Cache Size", "int", DefaultValue = 10, Min = 1, Max = 100, Description = "LUT 重映射表缓存的最大条目数（1~100），多相机或多组 Balance 参数切换时可适当调大。")]
 [OperatorParam("Balance", "Balance", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0, Description = "视场保留与黑边裁剪平衡系数（0.0~1.0）：0.0 裁剪全部无效黑边像素，1.0 保留全部原始鱼眼视场像素。")]
 [OperatorParam("NewImageSizeFactor", "New Image Size Factor", "double", DefaultValue = 1.0, Min = 0.1, Max = 2.0, Description = "输出去畸变图像相对于输入图像宽高的缩放倍率（0.1~2.0），1.0 表示保持原分辨率输出。")]
+[OperatorParameterRule(
+    "CalibrationData",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    SatisfiedByInputPorts = new[] { "CalibrationData" },
+    ReasonCode = "FISHEYE_UNDISTORT_CALIBRATION_FROM_PORT_OR_PARAM")]
 [OperatorParameterRule(
     "LutCacheSize",
     DisabledWhenAll = new[] { "UseLut==false" },

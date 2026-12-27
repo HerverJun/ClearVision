@@ -100,7 +100,20 @@ internal static class FisheyeUndistortCore
     {
         if (inputs != null && inputs.TryGetValue(CalibrationDataPortName, out var portObj) && portObj != null)
         {
-            if (portObj is not string portText)
+            string? portText;
+            if (portObj is string s)
+            {
+                portText = s;
+            }
+            else if (portObj is JsonElement { ValueKind: JsonValueKind.String } je)
+            {
+                portText = je.GetString();
+            }
+            else if (portObj is JsonElement { ValueKind: JsonValueKind.Null })
+            {
+                portText = null;
+            }
+            else
             {
                 calibrationData = null;
                 return Fail("CalibrationData input port must be a JSON string.", out error);

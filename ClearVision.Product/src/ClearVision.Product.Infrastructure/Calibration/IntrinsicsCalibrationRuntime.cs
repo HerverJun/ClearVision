@@ -88,12 +88,7 @@ public static class IntrinsicsCalibrationRuntimeFactory
         out IntrinsicsCalibrationRuntime runtime,
         out string error)
     {
-        runtime = new IntrinsicsCalibrationRuntime(
-            new CalibrationBundleV2(),
-            new Mat(),
-            new Mat(),
-            default,
-            string.Empty);
+        runtime = null!;
         error = string.Empty;
 
         if (!CalibrationBundleV2Json.TryDeserialize(calibrationData, out var bundle, out error))
@@ -133,14 +128,26 @@ public static class IntrinsicsCalibrationRuntimeFactory
             return false;
         }
 
-        var cameraMatrix = CalibrationBundleV2Helpers.ToMat(intrinsics.CameraMatrix);
-        var distCoeffs = CreateDistortionMat(distortion.Coefficients);
-        var imageSize = new Size(bundle.ImageSize.Width, bundle.ImageSize.Height);
-        var fingerprint = ComputeFingerprint(calibrationData);
-        var runtimeQualityAssessment = AssessRuntimeQuality(bundle);
+        Mat? cameraMatrix = null;
+        Mat? distCoeffs = null;
+        try
+        {
+            cameraMatrix = CalibrationBundleV2Helpers.ToMat(intrinsics.CameraMatrix);
+            distCoeffs = CreateDistortionMat(distortion.Coefficients);
+            var imageSize = new Size(bundle.ImageSize.Width, bundle.ImageSize.Height);
+            var fingerprint = ComputeFingerprint(calibrationData);
+            var runtimeQualityAssessment = AssessRuntimeQuality(bundle);
 
-        runtime = new IntrinsicsCalibrationRuntime(bundle, cameraMatrix, distCoeffs, imageSize, fingerprint, runtimeQualityAssessment);
-        return true;
+            runtime = new IntrinsicsCalibrationRuntime(bundle, cameraMatrix, distCoeffs, imageSize, fingerprint, runtimeQualityAssessment);
+            cameraMatrix = null;
+            distCoeffs = null;
+            return true;
+        }
+        finally
+        {
+            cameraMatrix?.Dispose();
+            distCoeffs?.Dispose();
+        }
     }
 
     public static bool TryRequireExactImageSize(IntrinsicsCalibrationRuntime runtime, Size runtimeImageSize, out string error)
@@ -357,6 +364,13 @@ public static class IntrinsicsCalibrationRuntimeFactory
         ref bool warning,
         ref bool failed)
     {
+        if (!double.IsFinite(value) || value < 0.0)
+        {
+            failed = true;
+            signals.Add($"{metricName} is invalid or non-finite ({value}).");
+            return;
+        }
+
         if (value > failureThreshold)
         {
             failed = true;
@@ -376,6 +390,11 @@ public static class IntrinsicsCalibrationRuntimeFactory
         if (threshold <= 0)
         {
             return 0;
+        }
+
+        if (!double.IsFinite(value) || value < 0.0)
+        {
+            return 1.0;
         }
 
         return value / threshold;

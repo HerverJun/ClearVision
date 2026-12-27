@@ -88,6 +88,12 @@ public static class Pose3DSerialization
 
         if (raw is Matrix4x4 matrix)
         {
+            if (!IsFiniteMatrix4x4(matrix))
+            {
+                error = "Pose matrix contains non-finite values.";
+                return false;
+            }
+
             pose = matrix;
             return true;
         }
@@ -124,9 +130,23 @@ public static class Pose3DSerialization
         if (raw is IEnumerable<object> objectValues)
         {
             var values = objectValues.ToList();
-            if (values.Count == 16 && TryCreateMatrix(values.Select(ToDouble).ToArray(), out pose))
+            if (values.Count == 16)
             {
-                return true;
+                var numeric = new double[16];
+                var allOk = true;
+                for (var i = 0; i < 16; i++)
+                {
+                    if (!TryToDouble(values[i], out numeric[i]))
+                    {
+                        allOk = false;
+                        break;
+                    }
+                }
+
+                if (allOk && TryCreateMatrix(numeric, out pose))
+                {
+                    return true;
+                }
             }
         }
 
@@ -231,14 +251,24 @@ public static class Pose3DSerialization
     {
         pose = Matrix4x4.Identity;
 
-        var numbers = new List<double>();
+        var numbers = new List<double>(16);
         if (element.GetArrayLength() == 4 && element.EnumerateArray().All(x => x.ValueKind == JsonValueKind.Array))
         {
             foreach (var row in element.EnumerateArray())
             {
+                if (row.GetArrayLength() != 4)
+                {
+                    return false;
+                }
+
                 foreach (var value in row.EnumerateArray())
                 {
-                    numbers.Add(value.GetDouble());
+                    if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out var d) || !double.IsFinite(d))
+                    {
+                        return false;
+                    }
+
+                    numbers.Add(d);
                 }
             }
         }
@@ -246,16 +276,16 @@ public static class Pose3DSerialization
         {
             foreach (var value in element.EnumerateArray())
             {
-                if (value.ValueKind != JsonValueKind.Number)
+                if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out var d) || !double.IsFinite(d))
                 {
                     return false;
                 }
 
-                numbers.Add(value.GetDouble());
+                numbers.Add(d);
             }
         }
 
-        return TryCreateMatrix(numbers.ToArray(), out pose);
+        return TryCreateMatrix(numbers, out pose);
     }
 
     private static bool TryCreateMatrix(IReadOnlyList<double> values, out Matrix4x4 matrix)
@@ -266,11 +296,17 @@ public static class Pose3DSerialization
             return false;
         }
 
-        matrix = new Matrix4x4(
+        var candidate = new Matrix4x4(
             (float)values[0], (float)values[1], (float)values[2], (float)values[3],
             (float)values[4], (float)values[5], (float)values[6], (float)values[7],
             (float)values[8], (float)values[9], (float)values[10], (float)values[11],
             (float)values[12], (float)values[13], (float)values[14], (float)values[15]);
+        if (!IsFiniteMatrix4x4(candidate))
+        {
+            return false;
+        }
+
+        matrix = candidate;
         return true;
     }
 
@@ -283,20 +319,38 @@ public static class Pose3DSerialization
             return false;
         }
 
-        var values = new List<double>();
+        var values = new List<double>(9);
         if (element.GetArrayLength() == 3 && element.EnumerateArray().All(x => x.ValueKind == JsonValueKind.Array))
         {
             foreach (var row in element.EnumerateArray())
             {
+                if (row.GetArrayLength() != 3)
+                {
+                    return false;
+                }
+
                 foreach (var value in row.EnumerateArray())
                 {
-                    values.Add(value.GetDouble());
+                    if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out var d) || !double.IsFinite(d))
+                    {
+                        return false;
+                    }
+
+                    values.Add(d);
                 }
             }
         }
         else
         {
-            values.AddRange(element.EnumerateArray().Select(x => x.GetDouble()));
+            foreach (var value in element.EnumerateArray())
+            {
+                if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out var d) || !double.IsFinite(d))
+                {
+                    return false;
+                }
+
+                values.Add(d);
+            }
         }
 
         if (values.Count != 9)
@@ -304,40 +358,79 @@ public static class Pose3DSerialization
             return false;
         }
 
-        rotation = new Matrix4x4(
+        var candidate = new Matrix4x4(
             (float)values[0], (float)values[1], (float)values[2], 0f,
             (float)values[3], (float)values[4], (float)values[5], 0f,
             (float)values[6], (float)values[7], (float)values[8], 0f,
             0f, 0f, 0f, 1f);
+        if (!IsFiniteMatrix4x4(candidate))
+        {
+            return false;
+        }
+
+        rotation = candidate;
         return true;
     }
 
     private static bool TryReadTranslation(JsonElement element, out Vector3 translation)
     {
         translation = Vector3.Zero;
-        if (element.ValueKind != JsonValueKind.Array)
+        if (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() != 3)
         {
             return false;
         }
 
-        var values = element.EnumerateArray().Select(x => x.GetDouble()).ToArray();
-        if (values.Length != 3)
+        var values = new float[3];
+        var idx = 0;
+        foreach (var item in element.EnumerateArray())
         {
-            return false;
+            if (item.ValueKind != JsonValueKind.Number || !item.TryGetDouble(out var d) || !double.IsFinite(d))
+            {
+                return false;
+            }
+
+            var f = (float)d;
+            if (!float.IsFinite(f))
+            {
+                return false;
+            }
+
+            values[idx++] = f;
         }
 
-        translation = new Vector3((float)values[0], (float)values[1], (float)values[2]);
+        translation = new Vector3(values[0], values[1], values[2]);
         return true;
     }
 
-    private static double ToDouble(object? value)
+    private static bool IsFiniteMatrix4x4(Matrix4x4 m) =>
+        float.IsFinite(m.M11) && float.IsFinite(m.M12) && float.IsFinite(m.M13) && float.IsFinite(m.M14) &&
+        float.IsFinite(m.M21) && float.IsFinite(m.M22) && float.IsFinite(m.M23) && float.IsFinite(m.M24) &&
+        float.IsFinite(m.M31) && float.IsFinite(m.M32) && float.IsFinite(m.M33) && float.IsFinite(m.M34) &&
+        float.IsFinite(m.M41) && float.IsFinite(m.M42) && float.IsFinite(m.M43) && float.IsFinite(m.M44);
+
+    private static bool TryToDouble(object? value, out double result)
     {
-        return value switch
+        result = 0d;
+        switch (value)
         {
-            null => 0d,
-            JsonElement jsonElement when jsonElement.ValueKind == JsonValueKind.Number => jsonElement.GetDouble(),
-            IConvertible convertible => convertible.ToDouble(System.Globalization.CultureInfo.InvariantCulture),
-            _ => throw new InvalidOperationException($"Unsupported numeric value type: {value.GetType().Name}")
-        };
+            case null:
+            case bool:
+                return false;
+            case JsonElement jsonElement when jsonElement.ValueKind == JsonValueKind.Number && jsonElement.TryGetDouble(out var jd):
+                result = jd;
+                return double.IsFinite(result);
+            case IConvertible convertible:
+                try
+                {
+                    result = convertible.ToDouble(System.Globalization.CultureInfo.InvariantCulture);
+                    return double.IsFinite(result);
+                }
+                catch
+                {
+                    return false;
+                }
+            default:
+                return false;
+        }
     }
 }
