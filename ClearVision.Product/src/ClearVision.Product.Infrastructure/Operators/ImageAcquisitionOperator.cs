@@ -260,6 +260,10 @@ public class ImageAcquisitionOperator : OperatorBase
                     { "CameraId", bindingConfig.Id }
                 }));
             }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 return OperatorExecutionOutput.Failure($"相机采集失败: {ex.Message}");
