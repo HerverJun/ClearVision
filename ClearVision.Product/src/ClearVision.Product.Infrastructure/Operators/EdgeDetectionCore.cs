@@ -688,17 +688,17 @@ internal static class EdgeDetectionCore
                 }
                 else if ((dx > 0.0 && dy > 0.0) || (dx < 0.0 && dy < 0.0))
                 {
-                    // 45° 主对角梯度方向：严格大于两侧对角邻居
+                    // 45° 主对角梯度方向：与 0°/90° 一致采用非对称 NMS，避免平顶斜边断裂
                     prevMag = (x > 0 && y > 0) ? magnitude[idx - width - 1] : 0.0;
                     nextMag = (x + 1 < width && y + 1 < height) ? magnitude[idx + width + 1] : 0.0;
-                    isLocalMax = mag > prevMag && mag > nextMag;
+                    isLocalMax = mag > prevMag && mag >= nextMag;
                 }
                 else
                 {
-                    // 135° 副对角梯度方向：严格大于两侧对角邻居
+                    // 135° 副对角梯度方向：与 0°/90° 一致采用非对称 NMS，避免平顶斜边断裂
                     prevMag = (x + 1 < width && y > 0) ? magnitude[idx - width + 1] : 0.0;
                     nextMag = (x > 0 && y + 1 < height) ? magnitude[idx + width - 1] : 0.0;
-                    isLocalMax = mag > prevMag && mag > nextMag;
+                    isLocalMax = mag > prevMag && mag >= nextMag;
                 }
 
                 if (!isLocalMax)

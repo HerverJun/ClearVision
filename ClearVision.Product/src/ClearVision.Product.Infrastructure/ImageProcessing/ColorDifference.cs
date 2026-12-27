@@ -27,8 +27,8 @@ public static class ColorDifference
         var c2ab = Math.Sqrt((a2 * a2) + (b2 * b2));
 
         var cBar = (c1ab + c2ab) * 0.5;
-        var cBar7 = Math.Pow(cBar, 7.0);
-        var g = 0.5 * (1.0 - Math.Sqrt(cBar7 / (cBar7 + Math.Pow(25.0, 7.0))));
+        var gRatio = cBar > 0.0 ? 1.0 / (1.0 + Math.Pow(25.0 / cBar, 7.0)) : 0.0;
+        var g = 0.5 * (1.0 - Math.Sqrt(gRatio));
 
         var a1p = (1.0 + g) * a1;
         var a2p = (1.0 + g) * a2;
@@ -61,7 +61,8 @@ public static class ColorDifference
             - 0.20 * Math.Cos(DegToRad((4.0 * hpBar) - 63.0));
 
         var dTheta = 30.0 * Math.Exp(-Math.Pow((hpBar - 275.0) / 25.0, 2.0));
-        var rC = 2.0 * Math.Sqrt(Math.Pow(CpBar, 7.0) / (Math.Pow(CpBar, 7.0) + Math.Pow(25.0, 7.0)));
+        var rCRatio = CpBar > 0.0 ? 1.0 / (1.0 + Math.Pow(25.0 / CpBar, 7.0)) : 0.0;
+        var rC = 2.0 * Math.Sqrt(rCRatio);
         var sL = 1.0 + (0.015 * Math.Pow(LpBar - 50.0, 2.0)) / Math.Sqrt(20.0 + Math.Pow(LpBar - 50.0, 2.0));
         var sC = 1.0 + 0.045 * CpBar;
         var sH = 1.0 + 0.015 * CpBar * t;
@@ -72,7 +73,7 @@ public static class ColorDifference
         var dC = dCp / (kC * sC);
         var dH = dHp / (kH * sH);
 
-        return Math.Sqrt((dL * dL) + (dC * dC) + (dH * dH) + (rT * dC * dH));
+        return Math.Sqrt(Math.Max(0.0, (dL * dL) + (dC * dC) + (dH * dH) + (rT * dC * dH)));
     }
 
     private static double Hp(double b, double ap)

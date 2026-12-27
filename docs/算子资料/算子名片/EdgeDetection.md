@@ -46,9 +46,9 @@
 - `Cv2.Threshold`
 - `Cv2.Sobel`
 - `Cv2.Magnitude`
+- `Cv2.MinMaxLoc`
 - `Cv2.Normalize`
 - `Cv2.CvtColor`
-- `Cv2.MinMaxLoc`
 - `Cv2.CalcHist`
 - `File.Exists`
 
@@ -123,7 +123,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`AB1A3E714CD20B524AB06918CB82C5702F8F8BB02BC7CFFA12FC761A4B348FF9`
+- 组合指纹 (Generation Fingerprint)：`06CAAAFCBF4F59A2BD4E936ABE76ADEEE1FF69161EE449BC02CFC1ACB3308FC3`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs`
 - `type:ClearVision.Product.Infrastructure.AI.Runtime.ModelCatalog`
 - `type:ClearVision.Product.Infrastructure.Operators.EdgeDetectionCore`
@@ -174,4 +174,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

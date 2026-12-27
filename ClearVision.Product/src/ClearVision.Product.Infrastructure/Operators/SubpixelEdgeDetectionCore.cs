@@ -498,20 +498,55 @@ internal static class SubpixelEdgeDetectionCore
 
         var firstDeriv = new double[length];
         var secondDeriv = new double[length];
+        double firstMoment = 0.0;
         double secondSum = 0.0;
         for (var i = -radius; i <= radius; i++)
         {
             var g = gaussian[i + radius];
-            firstDeriv[i + radius] = (i / sigma2) * g;
+            var f = (i / sigma2) * g;
+            firstDeriv[i + radius] = f;
+            firstMoment += i * f;
             var s = (((i * i) - sigma2) / sigma4) * g;
             secondDeriv[i + radius] = s;
             secondSum += s;
         }
 
+        // 一阶矩归一化：防止小 Sigma (0.1~0.45) 离散核指数塌缩，确保斜坡导数恒等于 1
+        if (Math.Abs(firstMoment) > 1e-12)
+        {
+            for (var i = 0; i < length; i++)
+            {
+                firstDeriv[i] /= firstMoment;
+            }
+        }
+        else if (length >= 3)
+        {
+            firstDeriv[radius - 1] = -0.5;
+            firstDeriv[radius] = 0.0;
+            firstDeriv[radius + 1] = 0.5;
+        }
+
         var secondMean = secondSum / length;
+        double secondMoment = 0.0;
         for (var i = 0; i < length; i++)
         {
             secondDeriv[i] -= secondMean;
+            var d = i - radius;
+            secondMoment += 0.5 * d * d * secondDeriv[i];
+        }
+
+        if (Math.Abs(secondMoment) > 1e-12)
+        {
+            for (var i = 0; i < length; i++)
+            {
+                secondDeriv[i] /= secondMoment;
+            }
+        }
+        else if (length >= 3)
+        {
+            secondDeriv[radius - 1] = 1.0;
+            secondDeriv[radius] = -2.0;
+            secondDeriv[radius + 1] = 1.0;
         }
 
         return (gaussian, firstDeriv, secondDeriv, radius);
@@ -625,14 +660,16 @@ internal static class SubpixelEdgeDetectionCore
             ? Math.Min(maxOffset, DefaultMaxOffset)
             : DefaultMaxOffset;
 
-        var rawOffset = 0.0;
-        if (mCenter >= mMinus && mCenter >= mPlus)
+        if (mCenter < mMinus || mCenter < mPlus)
         {
-            var denom = mMinus - (2.0 * mCenter) + mPlus;
-            if (Math.Abs(denom) > NumericalEpsilon)
-            {
-                rawOffset = 0.5 * (mMinus - mPlus) / denom;
-            }
+            return false;
+        }
+
+        var rawOffset = 0.0;
+        var denom = mMinus - (2.0 * mCenter) + mPlus;
+        if (Math.Abs(denom) > NumericalEpsilon)
+        {
+            rawOffset = 0.5 * (mMinus - mPlus) / denom;
         }
 
         if (!double.IsFinite(rawOffset) || Math.Abs(rawOffset) > MaxRawInterpolationOffset)
@@ -664,17 +701,19 @@ internal static class SubpixelEdgeDetectionCore
             ? Math.Min(maxOffset, DefaultMaxOffset)
             : DefaultMaxOffset;
 
-        var rawOffset = 0.0;
-        if (mCenter >= mMinus && mCenter >= mPlus)
+        if (mCenter < mMinus || mCenter < mPlus)
         {
-            var ln1 = Math.Log(Math.Max(mMinus, LogAmplitudeFloor));
-            var ln2 = Math.Log(Math.Max(mCenter, LogAmplitudeFloor));
-            var ln3 = Math.Log(Math.Max(mPlus, LogAmplitudeFloor));
-            var lnDenom = ln1 - (2.0 * ln2) + ln3;
-            if (Math.Abs(lnDenom) > NumericalEpsilon)
-            {
-                rawOffset = 0.5 * (ln1 - ln3) / lnDenom;
-            }
+            return false;
+        }
+
+        var rawOffset = 0.0;
+        var ln1 = Math.Log(Math.Max(mMinus, LogAmplitudeFloor));
+        var ln2 = Math.Log(Math.Max(mCenter, LogAmplitudeFloor));
+        var ln3 = Math.Log(Math.Max(mPlus, LogAmplitudeFloor));
+        var lnDenom = ln1 - (2.0 * ln2) + ln3;
+        if (Math.Abs(lnDenom) > NumericalEpsilon)
+        {
+            rawOffset = 0.5 * (ln1 - ln3) / lnDenom;
         }
 
         if (!double.IsFinite(rawOffset) || Math.Abs(rawOffset) > MaxRawInterpolationOffset)
