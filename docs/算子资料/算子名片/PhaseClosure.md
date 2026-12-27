@@ -32,7 +32,7 @@
 - 核心实现策略：前置拦截浮点 NaN/±Infinity 并校验 PhaseImage 与可选 QualityMap 契约位深（8U/16U/32F/64F × C1/C3）及分辨率严格一致，将输入归一化并折叠至 (-π, π] 包裹相位图，统计 2x2 闭合环路缠绕相位梯度和非零残差点总数（ResidueCount）；按配置在纯托管双精度累积域执行 Itoh 先行后列一维包裹差分积分、基于确定性复合优先级破平局优先队列的质量引导扩展、四邻域 FIFO 广度洪泛解缠（含未访问孤岛补填）或基于 2D Type-II DCT 的全局最小二乘泊松方程求解（dct_ls，支持无权一步求解及外部 QualityMap PCG 加权求解）；当给定波长大于 0 时换算为物理位移场并执行 CV_32F 后置有限值门禁，同步输出 0.9π 跳变不连续掩膜、零梯度安全的平滑质量评分与防次正规极差溢出的三联伪彩可视化图像。
 - 先校验必填输入：`PhaseImage`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Wavelength`、`UnwrapMethod`、`QualityMap`。
-- 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
+- 参数解析覆盖 2 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
@@ -51,22 +51,23 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| - | - | - | - | - | - | - |
+| `UnwrapMethod` | 解缠绕方法 | `enum` | itoh | itoh/Itoh 行列积分；quality/质量图引导；floodfill/四邻域洪泛；dct_ls/2D DCT 最小二乘 | Yes | 未连接 UnwrapMethod 输入端口时使用的二维相位解缠绕算法。 |
+| `Wavelength` | 波长(nm) | `double` | 0 | >= 0 | Yes | 未连接 Wavelength 输入端口时的干涉测量波长（nm，默认 0 表示输出弧度 rad；大于 0 时按 Wavelength/(2π) 换算物理位移）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
 | `PhaseImage` | 包裹相位图 | `Image` | Yes | 输入的二维包裹相位图像（8U/16U 自动按 [0, 2π] 线性缩放后折叠至 (-π, π]，32F/64F 直接按弧度折叠至 (-π, π]）。 |
-| `Wavelength` | 波长 | `Float` | No | 干涉测量波长（nm，默认 0）；大于 0 时将解缠相位按 Wavelength/(2π) 换算为物理位移量，小于等于 0 时保持弧度（rad）。 |
-| `UnwrapMethod` | 解缠绕方法 | `String` | No | 解缠绕算法选择字符串：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）、floodfill（四邻域洪泛解缠）或 dct_ls（基于 2D Type-II DCT 的全局最小二乘泊松方程解缠）。 |
+| `Wavelength` | 波长 | `Float` | No | 干涉测量波长（nm，默认 0）；未连接时优先读取节点参数 Wavelength。大于 0 时将解缠相位按 Wavelength/(2π) 换算为物理位移量，小于等于 0 时保持弧度（rad）。 |
+| `UnwrapMethod` | 解缠绕方法 | `String` | No | 解缠绕算法选择字符串（未连接时优先读取节点参数 UnwrapMethod）：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）、floodfill（四邻域洪泛解缠）或 dct_ls（基于 2D Type-II DCT 的全局最小二乘泊松方程解缠）。 |
 | `QualityMap` | 质量图 | `Image` | No | 可选外部像素质量权重图（分辨率须与 PhaseImage 完全一致，值越大优先级越高）；未提供时按局部梯度倒数自动生成。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
 | `UnwrappedPhase` | 解缠绕相位图 | `Image` | 连续解缠后的单通道 32 位浮点相位图像（CV_32FC1，Wavelength>0 时量纲为 nm，否则为 rad）。 |
-| `Discontinuities` | 相位不连续图 | `Image` | 包裹相位相邻像素跳变幅度超过 0.9π 的条纹不连续边界二值掩膜图（CV_8UC1）。 |
+| `Discontinuities` | 相位不连续图 | `Image` | 包裹相位相邻像素跳变幅度超过 0.9π 的相位撕裂/跳变不连续边界二值掩膜图（CV_8UC1）。 |
 | `Quality` | 质量评分 | `Float` | 基于解缠相位场 Sobel 梯度幅值标准差计算的平滑稳定性评分（范围 0~1，越接近 1 表示场越平滑）。 |
 | `Image` | 结果图像 | `Image` | 横向三联拼接伪彩色可视化图像（依次显示包裹相位 Wrapped、解缠相位 Unwrapped 及不连续掩膜叠加图）。 |
 
@@ -74,7 +75,8 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `UnwrapMethod` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | UnwrapMethod | `PHASE_CLOSURE_PORT_OR_PARAM` |
+| `Wavelength` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | Wavelength | `PHASE_CLOSURE_PORT_OR_PARAM` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
@@ -100,7 +102,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`7C5BE8E14866AEDBD8F8FB8EFD5B57A578DC6F2A317B0D9B54DF4D6BBD6B21B6`
+- 组合指纹 (Generation Fingerprint)：`F79325C0939DDDDB7DC0CE110486E4F172261A50BFBE85552748790055A57A1E`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.PhaseClosureCore`
@@ -139,9 +141,10 @@
 2. dct_ls 为全局 L2 最小二乘解，含残差点时会在残差附近平滑分摊相位不一致性，相较路径积分显著抑制全局 2π 条纹扩散但局部梯度可能略微平滑。
 3. 输出的 Quality 为基于解缠后梯度标准差的平滑稳定性启发式评分，并非经计量标定的相位物理不确定度。
 4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+6. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -635,6 +635,17 @@ public class PointLineDistanceCoreTests
         return op;
     }
 
+    [Fact]
+    public void TryResolveParameters_WithExactAndCaseVariantDuplicateParameter_ShouldFailClosed()
+    {
+        var op = new Operator("PointLineDup", OperatorType.PointLineDistance, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "DistanceModel", "DistanceModel", string.Empty, "string", "Segment"));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "distancemodel", "distancemodel", string.Empty, "string", "InfiniteLine"));
+
+        PointLineDistanceCore.TryResolveParameters(op, out _, out var error).Should().BeFalse();
+        error.Should().Contain("Duplicate");
+    }
+
     private static void RunWithCulture(string cultureName, Action assertion)
     {
         var originalCulture = CultureInfo.CurrentCulture;

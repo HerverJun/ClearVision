@@ -237,15 +237,27 @@ internal static class MinEnclosingGeometryCore
         if (points is null || points.Count == 0)
             return [];
 
-        var seen = new HashSet<(long, long)>(points.Count);
+        const double maxSafeScaledCoord = 4.0e15;
+        var seenQuantized = new HashSet<(long, long)>(points.Count);
+        var seenExact = new HashSet<(double, double)>();
         var distinct = new List<GeometryPoint2D>(points.Count);
         for (var i = 0; i < points.Count; i++)
         {
             var pt = points[i];
             if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y))
                 continue;
-            if (seen.Add(((long)Math.Round(pt.X * gridScale), (long)Math.Round(pt.Y * gridScale))))
+
+            var sx = pt.X * gridScale;
+            var sy = pt.Y * gridScale;
+            if (Math.Abs(sx) <= maxSafeScaledCoord && Math.Abs(sy) <= maxSafeScaledCoord)
+            {
+                if (seenQuantized.Add(((long)Math.Round(sx), (long)Math.Round(sy))))
+                    distinct.Add(pt);
+            }
+            else if (seenExact.Add((pt.X, pt.Y)))
+            {
                 distinct.Add(pt);
+            }
         }
 
         return distinct.ToArray();
@@ -461,7 +473,9 @@ internal static class MinEnclosingGeometryCore
 
     public static double CalculateEllipseCondition(double axisA, double axisB)
     {
-        var ratio = Math.Max(axisA, axisB) / Math.Max(Math.Min(axisA, axisB), 1.0);
+        var major = Math.Max(axisA, axisB);
+        var minor = Math.Min(axisA, axisB);
+        var ratio = Math.Max(1.0, major / Math.Max(minor, 1e-9));
         return ratio * ratio;
     }
 

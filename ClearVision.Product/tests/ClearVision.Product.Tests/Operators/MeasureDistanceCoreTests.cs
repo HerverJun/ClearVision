@@ -715,6 +715,25 @@ public class MeasureDistanceCoreTests
     private static MeasureDistanceOperator CreateOperatorExecutor() =>
         new(Substitute.For<ILogger<MeasureDistanceOperator>>());
 
+    [Fact]
+    public void TryParsePointStrict_WithAnglePointSigmaPolicy_ShouldMatchAcrossPositionDictionaryJsonAndTuple()
+    {
+        MeasureDistanceCore.TryParsePointStrict(new Position(10, 20), "PointA", useAnglePointSigmaPolicy: true, out _, out var posSigma, out var e1)
+            .Should().BeTrue(e1);
+        MeasureDistanceCore.TryParsePointStrict(new Dictionary<string, object> { ["X"] = 10.0, ["Y"] = 20.0 }, "PointA", useAnglePointSigmaPolicy: true, out _, out var dictSigma, out var e2)
+            .Should().BeTrue(e2);
+        using var doc = System.Text.Json.JsonDocument.Parse("{\"X\":10,\"Y\":20}");
+        MeasureDistanceCore.TryParsePointStrict(doc.RootElement, "PointA", useAnglePointSigmaPolicy: true, out _, out var jsonSigma, out var e3)
+            .Should().BeTrue(e3);
+        MeasureDistanceCore.TryParsePointStrict((10.0, 20.0), "PointA", useAnglePointSigmaPolicy: true, out _, out var tupleSigma, out var e4)
+            .Should().BeTrue(e4);
+
+        posSigma.Should().BeApproximately(0.05, 1e-12);
+        dictSigma.Should().BeApproximately(0.05, 1e-12);
+        jsonSigma.Should().BeApproximately(0.05, 1e-12);
+        tupleSigma.Should().BeApproximately(0.05, 1e-12);
+    }
+
     private static Operator CreateOperator(params (string Name, object? Value)[] parameters)
     {
         var op = new Operator("measure", OperatorType.Measurement, 0, 0);

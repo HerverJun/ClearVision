@@ -278,7 +278,13 @@ internal static class WidthMeasurementCore
                 TryGetStrictDictDouble(dict, "EndY", out var ey) &&
                 IsValidFiniteNonDegenerateLine(sx, sy, ex, ey))
             {
-                line = new LineData((float)sx, (float)sy, (float)ex, (float)ey);
+                var candidate = new LineData((float)sx, (float)sy, (float)ex, (float)ey);
+                if (!IsValidFiniteNonDegenerateLine(candidate.StartX, candidate.StartY, candidate.EndX, candidate.EndY))
+                {
+                    return false;
+                }
+
+                line = candidate;
                 return true;
             }
 
@@ -288,7 +294,13 @@ internal static class WidthMeasurementCore
                 TryGetStrictDictDouble(dict, "Y2", out ey) &&
                 IsValidFiniteNonDegenerateLine(sx, sy, ex, ey))
             {
-                line = new LineData((float)sx, (float)sy, (float)ex, (float)ey);
+                var candidate = new LineData((float)sx, (float)sy, (float)ex, (float)ey);
+                if (!IsValidFiniteNonDegenerateLine(candidate.StartX, candidate.StartY, candidate.EndX, candidate.EndY))
+                {
+                    return false;
+                }
+
+                line = candidate;
                 return true;
             }
 
@@ -462,6 +474,11 @@ internal static class WidthMeasurementCore
         }
 
         var isCustom = direction.Equals("Custom", StringComparison.OrdinalIgnoreCase);
+        if (!isCustom)
+        {
+            return BuildSymmetricPerpendicularScanPairs(line1, line2, scanCount);
+        }
+
         for (var i = 0; i < scanCount; i++)
         {
             var t = scanCount <= 1 ? 0.0 : (double)i / (scanCount - 1);
@@ -469,19 +486,11 @@ internal static class WidthMeasurementCore
                 line1.StartX + ((line1.EndX - line1.StartX) * t),
                 line1.StartY + ((line1.EndY - line1.StartY) * t));
 
-            Position referenceEnd;
-            if (isCustom)
+            // Bidirectional measurement axis intersection: AutoEdge / ManualLines line ordering
+            // (Line1 vs Line2) is arbitrary, so CustomAngle defines an undirected axis across the strip.
+            if (!TryIntersectAxisWithLine(referenceStart.X, referenceStart.Y, customAngle, line2, out var referenceEnd, out _))
             {
-                // Bidirectional measurement axis intersection: AutoEdge / ManualLines line ordering
-                // (Line1 vs Line2) is arbitrary, so CustomAngle defines an undirected axis across the strip.
-                if (!TryIntersectAxisWithLine(referenceStart.X, referenceStart.Y, customAngle, line2, out referenceEnd, out _))
-                {
-                    continue;
-                }
-            }
-            else
-            {
-                referenceEnd = ProjectPointToLine(referenceStart.X, referenceStart.Y, line2);
+                continue;
             }
 
             var width = Distance(referenceStart, referenceEnd);
@@ -491,6 +500,80 @@ internal static class WidthMeasurementCore
             }
 
             pairs.Add(new ReferenceScanPair(referenceStart, referenceEnd, width));
+        }
+
+        return pairs;
+    }
+
+    private static List<ReferenceScanPair> BuildSymmetricPerpendicularScanPairs(LineData line1, LineData line2, int scanCount)
+    {
+        var pairs = new List<ReferenceScanPair>(Math.Max(0, scanCount));
+        double d1x = (double)line1.EndX - line1.StartX, d1y = (double)line1.EndY - line1.StartY;
+        double d2x = (double)line2.EndX - line2.StartX, d2y = (double)line2.EndY - line2.StartY;
+        double len1 = Math.Sqrt((d1x * d1x) + (d1y * d1y));
+        double len2 = Math.Sqrt((d2x * d2x) + (d2y * d2y));
+        if (len1 < 1e-9 || len2 < 1e-9)
+        {
+            return pairs;
+        }
+
+        double u1x = d1x / len1, u1y = d1y / len1;
+        double u2x = d2x / len2, u2y = d2y / len2;
+        if ((u1x * u2x) + (u1y * u2y) < 0.0)
+        {
+            u2x = -u2x;
+            u2y = -u2y;
+        }
+
+        double tx = u1x + u2x, ty = u1y + u2y;
+        double tLen = Math.Sqrt((tx * tx) + (ty * ty));
+        if (tLen < 1e-9)
+        {
+            tx = u1x;
+            ty = u1y;
+        }
+        else
+        {
+            tx /= tLen;
+            ty /= tLen;
+        }
+
+        // Project both segments onto shared average tangent axis to obtain symmetric overlap span.
+        double s1a = (line1.StartX * tx) + (line1.StartY * ty);
+        double s1b = (line1.EndX * tx) + (line1.EndY * ty);
+        double s2a = (line2.StartX * tx) + (line2.StartY * ty);
+        double s2b = (line2.EndX * tx) + (line2.EndY * ty);
+
+        double min1 = Math.Min(s1a, s1b), max1 = Math.Max(s1a, s1b);
+        double min2 = Math.Min(s2a, s2b), max2 = Math.Max(s2a, s2b);
+        double overlapStart = Math.Max(min1, min2);
+        double overlapEnd = Math.Min(max1, max2);
+        if (overlapEnd - overlapStart < 1e-6)
+        {
+            overlapStart = min1;
+            overlapEnd = max1;
+        }
+
+        double normalAngleDeg = Math.Atan2(tx, -ty) * (180.0 / Math.PI);
+        for (var i = 0; i < scanCount; i++)
+        {
+            var frac = scanCount <= 1 ? 0.5 : (double)i / (scanCount - 1);
+            var s = overlapStart + ((overlapEnd - overlapStart) * frac);
+            var anchorX = s * tx;
+            var anchorY = s * ty;
+            if (!TryIntersectAxisWithLine(anchorX, anchorY, normalAngleDeg, line1, out var p1, out _) ||
+                !TryIntersectAxisWithLine(anchorX, anchorY, normalAngleDeg, line2, out var p2, out _))
+            {
+                continue;
+            }
+
+            var width = Distance(p1, p2);
+            if (width <= 1e-6)
+            {
+                continue;
+            }
+
+            pairs.Add(new ReferenceScanPair(p1, p2, width));
         }
 
         return pairs;
@@ -829,8 +912,9 @@ internal static class WidthMeasurementCore
             Array.Sort(sortedDeviations);
             var q65Index = (int)Math.Floor((sortedDeviations.Length - 1) * 0.65);
             var q65 = sortedDeviations[Math.Clamp(q65Index, 0, sortedDeviations.Length - 1)];
-            robustSigma = q65 > 1e-6 && q65 <= 1.0
-                ? Math.Max(QuantizedInlierSigmaFloorPx, q65 * MeasurementStatisticsHelper.NormalConsistencyMadScaleFactor)
+            var boundedQ65 = Math.Min(q65, 1.0);
+            robustSigma = boundedQ65 > 1e-6
+                ? Math.Max(QuantizedInlierSigmaFloorPx, boundedQ65 * MeasurementStatisticsHelper.NormalConsistencyMadScaleFactor)
                 : QuantizedInlierSigmaFloorPx;
         }
 
@@ -937,16 +1021,17 @@ internal static class WidthMeasurementCore
 
     public static double DistancePointToLine(double px, double py, LineData line)
     {
-        var a = line.EndY - line.StartY;
-        var b = line.StartX - line.EndX;
-        var c = (line.EndX * line.StartY) - (line.StartX * line.EndY);
-        var denom = Math.Sqrt((a * a) + (b * b));
+        double sx = line.StartX;
+        double sy = line.StartY;
+        double dx = (double)line.EndX - sx;
+        double dy = (double)line.EndY - sy;
+        var denom = Math.Sqrt((dx * dx) + (dy * dy));
         if (denom < 1e-9)
         {
             return 0.0;
         }
 
-        return Math.Abs((a * px) + (b * py) + c) / denom;
+        return Math.Abs(((px - sx) * dy) - ((py - sy) * dx)) / denom;
     }
 
     public static double Distance(Position start, Position end)
