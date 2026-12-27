@@ -132,6 +132,11 @@ internal static class ResultOutputCore
             return Fail("Operator instance is required.", out error);
         }
 
+        if (HasDuplicateCaseInsensitiveParameter(@operator, out var duplicateParam))
+        {
+            return Fail($"Duplicate case-insensitive parameter '{duplicateParam}' is not allowed.", out error);
+        }
+
         if (!TryReadStrictFormatParam(@operator, out var format))
         {
             return Fail("Format must be JSON, CSV or Text.", out error);
@@ -592,7 +597,12 @@ internal static class ResultOutputCore
             return false;
         }
 
-        var trimmed = text.Trim();
+        var trimmed = OperatorEnumOptionHelper.StripLabel(text).Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return false;
+        }
+
         foreach (var candidate in ValidFormats)
         {
             if (trimmed.Equals(candidate, StringComparison.OrdinalIgnoreCase))
@@ -668,6 +678,22 @@ internal static class ResultOutputCore
         }
 
         return int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+    }
+
+    private static bool HasDuplicateCaseInsensitiveParameter(Operator @operator, out string duplicateName)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(param?.Name) && !seen.Add(param.Name))
+            {
+                duplicateName = param.Name;
+                return true;
+            }
+        }
+
+        duplicateName = string.Empty;
+        return false;
     }
 
     private static Parameter? FindParameter(Operator @operator, string paramName) =>

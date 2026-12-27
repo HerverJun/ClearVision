@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T17:24:34.4431692+08:00",
-  "generationFingerprint": "F78751AC8D4DBBCA3B29E34E692E7131FDE7800187F602371EB748DB2F30975D",
+  "generatedAt": "2026-12-27T08:12:38.0930492+08:00",
+  "generationFingerprint": "A00FF4F9783DC168D24B8214D98F411439105F3302D65F5F76EB18EEE0EF4B1C",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -73171,7 +73171,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
       ],
-      "generationFingerprint": "0510A7BC5D8A4DF7795BC891F1725DA5BD60E6A5973F4BB75CE50D0ECCBD4FFC",
+      "generationFingerprint": "A242E5EEFB2B5B1F421A88CB2C3345B8221D03A972AAA823E1F32D158F93EC89",
       "docPath": "docs/算子资料/算子名片/DatabaseWrite.md"
     },
     {
@@ -73502,7 +73502,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageSaveCore",
         "type:ClearVision.Product.Infrastructure.Operators.ImageSaveImageContractProvider"
       ],
-      "generationFingerprint": "0091A1F10F0C777CE81E010223E636E9B2FE18E72BC7B86940385988CB6EB344",
+      "generationFingerprint": "DFEB8A04832CB0A69A9457AF84A4E9814C8DBA86B365EEECA07C2B97D3FE778A",
       "docPath": "docs/算子资料/算子名片/ImageSave.md"
     },
     {
@@ -73813,7 +73813,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ResultOutputCore",
         "type:ClearVision.Product.Infrastructure.Operators.ResultOutputImageContractProvider"
       ],
-      "generationFingerprint": "0A5F6A21C09E8E2F95D46FCA31084D698F428B39D4D078C555B4F1B6EA1AB229",
+      "generationFingerprint": "56A60F1B7649A4422DF165F93066A0227B846D7B8E78648D40AC59EFEB799963",
       "docPath": "docs/算子资料/算子名片/ResultOutput.md"
     },
     {
@@ -73942,7 +73942,7 @@
           "name": "AddTimestamp",
           "displayName": "添加时间戳",
           "dataType": "bool",
-          "description": "为 true 时自动附加本地时间（yyyy-MM-dd HH:mm:ss）：Text/CSV 加在行首方括号，JSON 包裹在顶层 Timestamp 字段。",
+          "description": "为 true 时自动附加本地时间（yyyy-MM-dd HH:mm:ss）：Text 加在行首方括号，CSV 作为首列写入，JSON 包裹在顶层 Timestamp 字段。",
           "defaultValue": "true",
           "min": null,
           "max": null,
@@ -74004,7 +74004,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
       ],
-      "generationFingerprint": "379628433443BF3F5960F4B30A2DFE498C299899CDA1F903C4F0847CE268B855",
+      "generationFingerprint": "D5B59FAA4558303763598D50248416E7ABCE41E6C264AE924BE016B8DEE8065E",
       "docPath": "docs/算子资料/算子名片/TextSave.md"
     }
   ]
