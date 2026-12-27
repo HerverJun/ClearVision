@@ -238,6 +238,35 @@ public class BlobLabelingOperatorTests
         (result.OutputData["Image"] as ImageWrapper)?.Dispose();
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ExternalContourWithIntMinValueVertex_ShouldSkipDrawWithoutOverflowException()
+    {
+        var sut = new BlobLabelingOperator(Substitute.For<ILogger<BlobLabelingOperator>>());
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["LabelBy"] = "Area",
+            ["DrawLabels"] = true
+        });
+
+        using var image = CreateBlobImage();
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["Blobs"] = new List<object>
+        {
+            new Point[]
+            {
+                new(int.MinValue, 10),
+                new(int.MinValue + 1024, 10),
+                new(int.MinValue + 1024, 1034),
+                new(int.MinValue, 1034)
+            }
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(1, result.OutputData!["Count"]);
+        (result.OutputData["Image"] as ImageWrapper)?.Dispose();
+    }
+
     private static ImageWrapper CreateBlobImage()
     {
         var mat = new Mat(120, 160, MatType.CV_8UC3, Scalar.Black);

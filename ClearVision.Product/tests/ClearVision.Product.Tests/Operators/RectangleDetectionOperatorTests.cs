@@ -328,4 +328,22 @@ public class RectangleDetectionOperatorTests
         Cv2.Merge(new[] { singleDepth, singleDepth, singleDepth, alpha }, merged);
         return new ImageWrapper(merged);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_NearBorderRectangleWithin2PxMargin_ShouldShrinkSubPixWindowAndDetect()
+    {
+        var op = new Operator("rect_near_border", OperatorType.RectangleDetection, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "MinArea", "MinArea", "", "double", 500.0));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "MaxArea", "MaxArea", "", "double", 100000.0));
+
+        using var img = new Mat(120, 120, MatType.CV_8UC1, Scalar.Black);
+        // Rectangle placed only 2px from image border (inside 5x5 CornerSubPix margin)
+        Cv2.Rectangle(img, new Rect(2, 2, 70, 50), Scalar.White, -1);
+
+        using var wrapper = new ImageWrapper(img.Clone());
+        var result = await CreateSut().ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(1, Convert.ToInt32(result.OutputData!["Count"]));
+    }
 }
