@@ -196,4 +196,21 @@ public class TypeConvertCoreTests
         Assert.True(TypeConvertCore.ConvertToBoolean(double.Epsilon));
         Assert.True(TypeConvertCore.ConvertToBoolean(float.Epsilon));
     }
+
+    [Fact]
+    public async Task TryConvertToInteger_OverflowStringsAndJsonNull_ShouldFailClosed()
+    {
+        Assert.False(TypeConvertCore.TryConvertToInteger("99999999999999999999", out _, out var bigIntErr));
+        Assert.Contains("overflow", bigIntErr, StringComparison.OrdinalIgnoreCase);
+
+        Assert.False(TypeConvertCore.TryConvertToInteger("1e20", out _, out var sciErr));
+        Assert.Contains("overflow", sciErr, StringComparison.OrdinalIgnoreCase);
+
+        var op = new Operator(Guid.NewGuid(), "tc", OperatorType.TypeConvert, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "TargetType", "TargetType", "", "string", "String"));
+        var sut = new TypeConvertOperator(Microsoft.Extensions.Logging.Abstractions.NullLogger<TypeConvertOperator>.Instance);
+        using var nullDoc = JsonDocument.Parse("null");
+        var res = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["Input"] = nullDoc.RootElement });
+        Assert.False(res.IsSuccess);
+    }
 }

@@ -57,7 +57,10 @@ public class TypeConvertOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure(portError));
         }
 
-        if (inputs is null || !inputs.TryGetValue(TypeConvertCore.InputPortName, out var value) || value is null)
+        if (inputs is null ||
+            !inputs.TryGetValue(TypeConvertCore.InputPortName, out var value) ||
+            value is null ||
+            value is System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined })
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("TypeConvert requires 'Input' value."));
         }

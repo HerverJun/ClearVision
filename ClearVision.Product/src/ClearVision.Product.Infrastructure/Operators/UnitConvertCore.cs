@@ -207,7 +207,7 @@ public static class UnitConvertCore
         return normalized switch
         {
             "px" => "pixel",
-            "μm" => "um",
+            "μm" or "\u00B5m" => "um",
             _ => normalized
         };
     }
