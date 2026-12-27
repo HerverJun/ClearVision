@@ -576,6 +576,102 @@ public class ShadingCorrectionOperatorTests
         return new ShadingCorrectionOperator(Substitute.For<ILogger<ShadingCorrectionOperator>>());
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithPipeLabeledEnumOptions_ShouldValidateEvaluateContractAndExecute()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Method"] = "PolynomialSurface|鲁棒多项式曲面",
+            ["ColorMode"] = "PerChannel|逐通道独立处理",
+            ["PolynomialOrder"] = "3|3阶曲面",
+            ["ForegroundPolarity"] = "DarkForeground|暗目标(亮背景)",
+            ["TargetLevelMode"] = "Fixed|固定电平",
+            ["TargetLevel"] = 180.0
+        });
+
+        Assert.True(sut.ValidateParameters(op).IsValid);
+
+        using var image = CreateColorGradientImage();
+        var inputs = TestHelpers.CreateImageInputs(image);
+        Assert.True(
+            ImageInputRuntimeContractEvaluator.TryValidate(
+                typeof(ShadingCorrectionOperator),
+                OperatorType.ShadingCorrection,
+                op,
+                inputs,
+                out var contractError),
+            contractError);
+
+        var result = await sut.ExecuteAsync(op, inputs);
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        using var outImg = Assert.IsType<ImageWrapper>(result.OutputData!["Image"]);
+        Assert.Equal(MatType.CV_8UC3, outImg.GetMat().Type());
+        Assert.Equal("PolynomialSurface", result.OutputData["Method"]);
+        Assert.Equal("PerChannel", result.OutputData["ColorMode"]);
+    }
+
+    [Theory]
+    [InlineData("Method", "GaussianModel|")]
+    [InlineData("Method", "|高斯背景模型")]
+    [InlineData("Method", "GaussianModel|a|b")]
+    [InlineData("ColorMode", "LumaOnly|")]
+    public void ValidateParameters_WithMalformedPipeLabeledOption_ShouldFailClosed(string paramName, string malformedValue)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { [paramName] = malformedValue });
+        Assert.False(sut.ValidateParameters(op).IsValid);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithMorphologicalTopHat_ShouldComputeStatsFromOpenedBackgroundNotRawInput()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Method"] = "MorphologicalTopHat|形态学顶帽",
+            ["KernelSize"] = 15
+        });
+
+        using var mat = new Mat(64, 64, MatType.CV_8UC1, new Scalar(60));
+        Cv2.Rectangle(mat, new Rect(28, 28, 5, 5), new Scalar(240), -1);
+
+        using var input = new ImageWrapper(mat.Clone());
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(input));
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+
+        var bgMax = Convert.ToDouble(result.OutputData!["BackgroundMax"]);
+        var bgMin = Convert.ToDouble(result.OutputData["BackgroundMin"]);
+        Assert.InRange(bgMin, 59.0, 61.0);
+        Assert.InRange(bgMax, 59.0, 61.0);
+    }
+
+    [Fact]
+    public async Task ValidateAndExecute_WithDuplicateCaseConflictingParameters_ShouldFailClosed()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { ["Method"] = "GaussianModel" });
+        op.AddParameter(new Parameter(Guid.NewGuid(), "method", "method", string.Empty, "string", "MorphologicalTopHat"));
+
+        Assert.False(sut.ValidateParameters(op).IsValid);
+        using var image = CreateGradientImage();
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+        Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCancelledToken_ShouldThrowOperationCanceledException()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { ["Method"] = "GaussianModel" });
+        using var image = CreateGradientImage();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image), cts.Token));
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator("ShadingCorrection", OperatorType.ShadingCorrection, 0, 0);

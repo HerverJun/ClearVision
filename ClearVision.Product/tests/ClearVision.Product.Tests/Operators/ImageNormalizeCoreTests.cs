@@ -629,6 +629,18 @@ public sealed class ImageNormalizeCoreTests
         grayMode.Should().Be("MinMax:Gray");
     }
 
+    [Fact]
+    public void TryParseParameters_AndRuntimeContract_WithDuplicateCaseConflictingParameters_ShouldFailClosed()
+    {
+        var op = CreateOperator(new Dictionary<string, object?> { ["Method"] = "MinMax" });
+        op.AddParameter(new Parameter(Guid.NewGuid(), "method", "method", string.Empty, "object", "ZScore"));
+
+        ImageNormalizeCore.TryParseParameters(op, out _, out var parseErr).Should().BeFalse();
+        parseErr.Should().Contain("Duplicate");
+        ImageNormalizeCore.TryResolveRuntimeContractMode(op, 3, out _, out var modeErr).Should().BeFalse();
+        modeErr.Should().Contain("Duplicate");
+    }
+
     private static Operator CreateOperator(Dictionary<string, object?> parameters)
     {
         var op = new Operator("ImageNormalize", OperatorType.ImageNormalize, 0, 0);
