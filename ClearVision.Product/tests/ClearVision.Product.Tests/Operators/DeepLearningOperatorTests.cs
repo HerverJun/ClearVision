@@ -1190,5 +1190,117 @@ public class DeepLearningOperatorTests
         scaleError.Should().Contain("ScaleToUnitRange");
     }
 
+    [Fact]
+    public void SelectDetectionOutputIndexForFormat_WithCoco80EndToEndOutputs_ShouldSelectCompactNmsTensor()
+    {
+        var names = new[] { "aux_mask", "detections" };
+        var shapes3D = new[] { new[] { 1, 32, 160, 160 }, new[] { 1, 300, 6 } };
+
+        var explicit3D = DeepLearningOperator.SelectDetectionOutputIndexForFormat(
+            names,
+            shapes3D,
+            knownLabelCount: 80,
+            DetectionOutputFormat.EndToEndNms);
+        explicit3D.SelectedIndex.Should().Be(1);
+        explicit3D.SelectionRule.Should().Be("EndToEndNmsExplicit");
+
+        var auto3D = DeepLearningOperator.SelectDetectionOutputIndex(names, shapes3D, knownLabelCount: 80);
+        auto3D.SelectedIndex.Should().Be(1);
+
+        var shapes2D = new[] { new[] { 1, 32, 160, 160 }, new[] { 100, 6 } };
+        var explicit2D = DeepLearningOperator.SelectDetectionOutputIndexForFormat(
+            names,
+            shapes2D,
+            knownLabelCount: 80,
+            DetectionOutputFormat.EndToEndNms);
+        explicit2D.SelectedIndex.Should().Be(1);
+        explicit2D.SelectionRule.Should().Be("EndToEndNmsExplicit");
+
+        // Auto 模式下，2 类 raw YOLOv8 [1,6,8400] 配错误 80 类标签文件不得被 EndToEndNmsFallback 放行，必须 fail-closed
+        var rawTwoClassYolo = new[] { new[] { 1, 6, 8400 } };
+        var act = () => DeepLearningOperator.SelectDetectionOutputIndex(
+            new[] { "output0" },
+            rawTwoClassYolo,
+            knownLabelCount: 80);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*80*");
+    }
+
+    [Fact]
+    public void ComputeLetterboxGeometry_WithExtremeAspectRatio_ShouldClampPositiveDimensionsAndInvertCleanly()
+    {
+        var extreme = DeepLearningOperator.ComputeLetterboxGeometry(2000, 2, 640);
+        extreme.NewWidth.Should().Be(640);
+        extreme.NewHeight.Should().BeGreaterThanOrEqualTo(1);
+        extreme.ScaleX.Should().BeGreaterThan(0f);
+        extreme.ScaleY.Should().BeGreaterThan(0f);
+
+        var rect = DeepLearningOperator.ComputeLetterboxGeometry(1920, 1080, 640);
+        rect.NewWidth.Should().Be(640);
+        rect.NewHeight.Should().Be(360);
+        rect.XOffset.Should().Be(0);
+        rect.YOffset.Should().Be(140);
+
+        var method = typeof(DeepLearningOperator).GetMethod(
+            "PostprocessEndToEndNmsOutput",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        method.Should().NotBeNull();
+
+        // 在 640x640 letterbox 空间内对应整张原图的框 [XOffset, YOffset, XOffset+NewWidth, YOffset+NewHeight]
+        var tensor = new DenseTensor<float>(new float[1 * 1 * 6], new[] { 1, 1, 6 });
+        tensor[0, 0, 0] = rect.XOffset;
+        tensor[0, 0, 1] = rect.YOffset;
+        tensor[0, 0, 2] = rect.XOffset + rect.NewWidth;
+        tensor[0, 0, 3] = rect.YOffset + rect.NewHeight;
+        tensor[0, 0, 4] = 0.95f;
+        tensor[0, 0, 5] = 0f;
+
+        var detections = method!.Invoke(_operator, new object?[] { tensor, 0.5f, 1920, 1080, 640 })
+            .As<System.Collections.IEnumerable>()
+            .Cast<object>()
+            .ToList();
+        detections.Should().HaveCount(1);
+        GetPropertyValue<float>(detections[0], "X").Should().BeApproximately(0f, 1e-3f);
+        GetPropertyValue<float>(detections[0], "Y").Should().BeApproximately(0f, 1e-3f);
+        GetPropertyValue<float>(detections[0], "Width").Should().BeApproximately(1920f, 1e-2f);
+        GetPropertyValue<float>(detections[0], "Height").Should().BeApproximately(1080f, 1e-2f);
+    }
+
+    [Fact]
+    public void PostprocessDetections_WithNaNAndDegenerateBoxes_ShouldFilterInvalidCandidates()
+    {
+        var e2eMethod = typeof(DeepLearningOperator).GetMethod(
+            "PostprocessEndToEndNmsOutput",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        e2eMethod.Should().NotBeNull();
+
+        var e2eTensor = new DenseTensor<float>(new float[1 * 3 * 6], new[] { 1, 3, 6 });
+        // row 0: NaN confidence
+        e2eTensor[0, 0, 0] = 10f; e2eTensor[0, 0, 1] = 10f; e2eTensor[0, 0, 2] = 50f; e2eTensor[0, 0, 3] = 50f; e2eTensor[0, 0, 4] = float.NaN; e2eTensor[0, 0, 5] = 0f;
+        // row 1: zero-width box
+        e2eTensor[0, 1, 0] = 20f; e2eTensor[0, 1, 1] = 20f; e2eTensor[0, 1, 2] = 20f; e2eTensor[0, 1, 3] = 60f; e2eTensor[0, 1, 4] = 0.9f; e2eTensor[0, 1, 5] = 0f;
+        // row 2: valid box
+        e2eTensor[0, 2, 0] = 10f; e2eTensor[0, 2, 1] = 20f; e2eTensor[0, 2, 2] = 50f; e2eTensor[0, 2, 3] = 80f; e2eTensor[0, 2, 4] = 0.85f; e2eTensor[0, 2, 5] = 1f;
+
+        var e2eKept = e2eMethod!.Invoke(_operator, new object?[] { e2eTensor, 0.5f, 640, 640, 640 })
+            .As<System.Collections.IEnumerable>().Cast<object>().ToList();
+        e2eKept.Should().HaveCount(1);
+        GetPropertyValue<int>(e2eKept[0], "ClassId").Should().Be(1);
+
+        var v8Method = typeof(DeepLearningOperator).GetMethod(
+            "PostprocessYoloV8V11",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        v8Method.Should().NotBeNull();
+
+        var v8Tensor = new DenseTensor<float>(new float[1 * 6 * 8], new[] { 1, 6, 8 });
+        WriteYoloV8Candidate(v8Tensor, 0, x: float.NaN, y: 100f, w: 40f, h: 40f, class0: 0.95f, class1: 0.05f);
+        WriteYoloV8Candidate(v8Tensor, 1, x: 100f, y: 100f, w: 0f, h: 40f, class0: 0.95f, class1: 0.05f);
+        WriteYoloV8Candidate(v8Tensor, 2, x: 160f, y: 160f, w: 40f, h: 40f, class0: 0.1f, class1: 0.9f);
+
+        var v8Kept = v8Method!.Invoke(_operator, new object?[] { v8Tensor, 0.5f, 320, 320, 320, true, 0.45f })
+            .As<System.Collections.IEnumerable>().Cast<object>().ToList();
+        v8Kept.Should().HaveCount(1);
+        GetPropertyValue<int>(v8Kept[0], "ClassId").Should().Be(1);
+    }
+
     #endregion
 }

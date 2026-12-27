@@ -27,7 +27,10 @@ public class OcrRecognitionOperatorTests : IDisposable
 
     public OcrRecognitionOperatorTests(ITestOutputHelper output)
     {
-        OcrNativeDependencyBootstrapper.Initialize();
+        if (OperatingSystem.IsWindows())
+        {
+            OcrNativeDependencyBootstrapper.Initialize();
+        }
 
         _ocrEngineProvider = new OcrEngineProvider(new NullLogger<OcrEngineProvider>());
         _operator = new OcrRecognitionOperator(new NullLogger<OcrRecognitionOperator>(), _ocrEngineProvider);
@@ -290,5 +293,33 @@ public class OcrRecognitionOperatorTests : IDisposable
         ready.Type().Should().Be(MatType.CV_8UC1);
         Cv2.ImEncode(".jpg", ready, out var bytes).Should().BeTrue();
         bytes.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenCancelled_ShouldPropagateOperationCanceledException()
+    {
+        using var img = CreateOcrTestImage("CANCEL_TEST", 200, 80);
+        var op = new Operator("OCR取消", OperatorType.OcrRecognition, 0, 0);
+        using var cts = new System.Threading.CancellationTokenSource();
+        cts.Cancel();
+
+        var act = async () => await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(img), cts.Token);
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OnNonWindowsPlatform_ShouldFailFastWithPlatformUnsupportedCode()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var img = CreateOcrTestImage("LINUX_TEST", 200, 80);
+        var op = new Operator("OCR非Windows保护", OperatorType.OcrRecognition, 0, 0);
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(img));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("OCR_PLATFORM_UNSUPPORTED");
     }
 }

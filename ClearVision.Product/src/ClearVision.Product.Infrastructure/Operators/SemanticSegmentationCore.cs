@@ -495,7 +495,13 @@ internal static class SemanticSegmentationCore
             return Fail($"Segmentation output data length ({data.Length}) is smaller than expected ({expectedLength}).", out error);
         }
 
-        var totalPixels = outputHeight * outputWidth;
+        var totalPixelsLong = (long)outputHeight * outputWidth;
+        if (totalPixelsLong > int.MaxValue || expectedLength > int.MaxValue)
+        {
+            return Fail($"Segmentation output tensor size ({expectedLength}) exceeds supported buffer limits.", out error);
+        }
+
+        var totalPixels = (int)totalPixelsLong;
         var classIds = new int[totalPixels];
         var pixelCounts = new long[numClasses];
 
@@ -504,23 +510,31 @@ internal static class SemanticSegmentationCore
             for (var i = 0; i < totalPixels; i++)
             {
                 var rawVal = data[i];
-                var classId = float.IsFinite(rawVal)
-                    ? Math.Clamp((int)Math.Round(rawVal), 0, numClasses - 1)
-                    : 0;
+                if (!float.IsFinite(rawVal))
+                {
+                    return Fail($"Segmentation output contains non-finite class value at pixel index {i}.", out error);
+                }
+
+                var classId = Math.Clamp((int)Math.Round(rawVal), 0, numClasses - 1);
                 classIds[i] = classId;
                 pixelCounts[classId]++;
             }
         }
         else if (isChannelsFirst)
         {
-            var planeSize = totalPixels;
+            var planeSize = (long)totalPixels;
             for (var i = 0; i < totalPixels; i++)
             {
                 var bestClass = 0;
                 var bestScore = float.NegativeInfinity;
                 for (var c = 0; c < numClasses; c++)
                 {
-                    var score = data[(c * planeSize) + i];
+                    var score = data[(int)((c * planeSize) + i)];
+                    if (!float.IsFinite(score))
+                    {
+                        return Fail($"Segmentation output logits contain NaN or Infinity at class {c}, pixel index {i}.", out error);
+                    }
+
                     if (score > bestScore)
                     {
                         bestScore = score;
@@ -536,12 +550,17 @@ internal static class SemanticSegmentationCore
         {
             for (var i = 0; i < totalPixels; i++)
             {
-                var offset = i * numClasses;
+                var offset = (long)i * numClasses;
                 var bestClass = 0;
                 var bestScore = float.NegativeInfinity;
                 for (var c = 0; c < numClasses; c++)
                 {
-                    var score = data[offset + c];
+                    var score = data[(int)(offset + c)];
+                    if (!float.IsFinite(score))
+                    {
+                        return Fail($"Segmentation output logits contain NaN or Infinity at pixel index {i}, class {c}.", out error);
+                    }
+
                     if (score > bestScore)
                     {
                         bestScore = score;
