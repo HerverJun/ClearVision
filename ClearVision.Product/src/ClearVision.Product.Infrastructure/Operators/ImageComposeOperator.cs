@@ -224,7 +224,7 @@ public class ImageComposeOperator : OperatorBase
                     cancellationToken.ThrowIfCancellationRequested();
                     if (channels[i].Depth() != MatType.CV_8U)
                     {
-                        var converted = OperatorImageDepthHelper.ConvertSingleChannelToByte(channels[i], out _, out _);
+                        var converted = ConvertSingleChannelToBytePreserveFlat(channels[i]);
                         channels[i].Dispose();
                         channels[i] = converted;
                     }
@@ -257,6 +257,116 @@ public class ImageComposeOperator : OperatorBase
 
     private static Mat EnsureBgr(Mat src)
     {
-        return OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
+        if (src.Depth() == MatType.CV_8U)
+        {
+            return OperatorImageDepthHelper.EnsureBgrColor(src);
+        }
+
+        using var bgr = OperatorImageDepthHelper.EnsureBgrColor(src);
+        var (minVal, maxVal) = GetGlobalMinMax(bgr);
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal))
+        {
+            throw new InvalidOperationException("Image contains non-finite values and cannot be normalized to 8-bit.");
+        }
+
+        var result = new Mat();
+        try
+        {
+            if (maxVal <= minVal)
+            {
+                var flatByte = ResolveFlatConstantByte(src.Depth(), minVal);
+                result.Create(bgr.Rows, bgr.Cols, MatType.CV_8UC3);
+                result.SetTo(new Scalar(flatByte, flatByte, flatByte));
+                return result;
+            }
+
+            var scale = 255.0 / (maxVal - minVal);
+            var shift = -minVal * scale;
+            bgr.ConvertTo(result, MatType.CV_8UC3, scale, shift);
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
+    }
+
+    private static Mat ConvertSingleChannelToBytePreserveFlat(Mat singleChannel)
+    {
+        if (singleChannel.Depth() == MatType.CV_8U)
+        {
+            return singleChannel.Clone();
+        }
+
+        Cv2.MinMaxLoc(singleChannel, out double minVal, out double maxVal);
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal))
+        {
+            throw new InvalidOperationException("Image contains non-finite values and cannot be normalized to 8-bit.");
+        }
+
+        var converted = new Mat();
+        try
+        {
+            if (maxVal <= minVal)
+            {
+                var flatByte = ResolveFlatConstantByte(singleChannel.Depth(), minVal);
+                converted.Create(singleChannel.Rows, singleChannel.Cols, MatType.CV_8UC1);
+                converted.SetTo(new Scalar(flatByte));
+                return converted;
+            }
+
+            var scale = 255.0 / (maxVal - minVal);
+            var shift = -minVal * scale;
+            singleChannel.ConvertTo(converted, MatType.CV_8UC1, scale, shift);
+            return converted;
+        }
+        catch
+        {
+            converted.Dispose();
+            throw;
+        }
+    }
+
+    private static (double Min, double Max) GetGlobalMinMax(Mat mat)
+    {
+        if (mat.Channels() == 1)
+        {
+            Cv2.MinMaxLoc(mat, out double minValue, out double maxValue);
+            return (minValue, maxValue);
+        }
+
+        Cv2.Split(mat, out var channels);
+        try
+        {
+            var minVal = double.PositiveInfinity;
+            var maxVal = double.NegativeInfinity;
+            foreach (var ch in channels)
+            {
+                Cv2.MinMaxLoc(ch, out double chMin, out double chMax);
+                if (chMin < minVal) minVal = chMin;
+                if (chMax > maxVal) maxVal = chMax;
+            }
+
+            return (minVal, maxVal);
+        }
+        finally
+        {
+            foreach (var ch in channels)
+            {
+                ch.Dispose();
+            }
+        }
+    }
+
+    private static byte ResolveFlatConstantByte(int depth, double value)
+    {
+        var scaled = depth switch
+        {
+            MatType.CV_16U => value * 255.0 / 65535.0,
+            MatType.CV_32F or MatType.CV_64F when value >= 0.0 && value <= 1.0 => value * 255.0,
+            _ => value
+        };
+        return (byte)Math.Clamp(Math.Round(scaled, MidpointRounding.AwayFromZero), 0.0, 255.0);
     }
 }
