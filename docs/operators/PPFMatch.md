@@ -97,7 +97,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3F9AB5AF35BE1C4F58F085FCBCBA353A3951B8CB548935FBF4CC5DC96B258446`
+- 组合指纹 (Generation Fingerprint)：`A06CAA79269A30612E83F30A2683AA30F693AA544B88021D0E144AC3B0CBCE85`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.PPFEstimationCore`
 - `type:ClearVision.Product.Infrastructure.Operators.PPFMatchCore`
@@ -135,4 +135,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-24 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

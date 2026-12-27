@@ -61,7 +61,7 @@ public sealed class PointCloud : IDisposable
             {
                 throw new ArgumentException("Organized point cloud requires positive width/height.");
             }
-            if (width * height != Points.Rows)
+            if ((long)width * height != Points.Rows)
             {
                 throw new ArgumentException($"Organized point cloud requires width*height == point count. width={width} height={height} count={Points.Rows}.");
             }
@@ -187,57 +187,78 @@ public sealed class PointCloud : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         var n = Count;
-        var outPoints = _pool.Rent(width: 3, height: n, type: MatType.CV_32FC1);
-        var outNormals = Normals != null ? _pool.Rent(width: 3, height: n, type: MatType.CV_32FC1) : null;
+        if (n == 0)
+        {
+            var emptyPoints = new Mat(rows: 0, cols: 3, type: MatType.CV_32FC1);
+            var emptyColors = Colors != null ? new Mat(rows: 0, cols: 3, type: MatType.CV_8UC1) : null;
+            var emptyNormals = Normals != null ? new Mat(rows: 0, cols: 3, type: MatType.CV_32FC1) : null;
+            return new PointCloud(emptyPoints, emptyColors, emptyNormals, isOrganized: false, pool: _pool);
+        }
+
+        Mat? outPoints = null;
+        Mat? outNormals = null;
         Mat? outColors = null;
 
-        if (Colors != null)
+        try
         {
-            outColors = _pool.Rent(width: 3, height: n, type: MatType.CV_8UC1);
-            Colors.CopyTo(outColors);
-        }
+            outPoints = _pool.Rent(width: 3, height: n, type: MatType.CV_32FC1);
+            outNormals = Normals != null ? _pool.Rent(width: 3, height: n, type: MatType.CV_32FC1) : null;
 
-        var src = Points.GetGenericIndexer<float>();
-        var dst = outPoints.GetGenericIndexer<float>();
-
-        Matrix4x4 normalXform;
-        if (!Matrix4x4.Invert(transform, out var inv))
-        {
-            // Degenerate transform: just rotate normals with identity and keep going.
-            normalXform = Matrix4x4.Identity;
-        }
-        else
-        {
-            normalXform = Matrix4x4.Transpose(inv);
-        }
-
-        var nSrc = Normals?.GetGenericIndexer<float>();
-        var nDst = outNormals?.GetGenericIndexer<float>();
-
-        for (int r = 0; r < n; r++)
-        {
-            var v = new Vector3(src[r, 0], src[r, 1], src[r, 2]);
-            var tv4 = Vector4.Transform(new Vector4(v, 1f), transform);
-            dst[r, 0] = tv4.X;
-            dst[r, 1] = tv4.Y;
-            dst[r, 2] = tv4.Z;
-
-            if (nSrc != null && nDst != null)
+            if (Colors != null)
             {
-                var nn = new Vector3(nSrc[r, 0], nSrc[r, 1], nSrc[r, 2]);
-                var tn4 = Vector4.Transform(new Vector4(nn, 0f), normalXform);
-                var tn = new Vector3(tn4.X, tn4.Y, tn4.Z);
-                if (tn.LengthSquared() > 1e-20f)
-                {
-                    tn = Vector3.Normalize(tn);
-                }
-                nDst[r, 0] = tn.X;
-                nDst[r, 1] = tn.Y;
-                nDst[r, 2] = tn.Z;
+                outColors = _pool.Rent(width: 3, height: n, type: MatType.CV_8UC1);
+                Colors.CopyTo(outColors);
             }
-        }
 
-        return new PointCloud(outPoints, outColors, outNormals, IsOrganized, Width, Height, _pool);
+            var src = Points.GetGenericIndexer<float>();
+            var dst = outPoints.GetGenericIndexer<float>();
+
+            Matrix4x4 normalXform;
+            if (!Matrix4x4.Invert(transform, out var inv))
+            {
+                // Degenerate transform: just rotate normals with identity and keep going.
+                normalXform = Matrix4x4.Identity;
+            }
+            else
+            {
+                normalXform = Matrix4x4.Transpose(inv);
+            }
+
+            var nSrc = Normals?.GetGenericIndexer<float>();
+            var nDst = outNormals?.GetGenericIndexer<float>();
+
+            for (int r = 0; r < n; r++)
+            {
+                var v = new Vector3(src[r, 0], src[r, 1], src[r, 2]);
+                var tv4 = Vector4.Transform(new Vector4(v, 1f), transform);
+                dst[r, 0] = tv4.X;
+                dst[r, 1] = tv4.Y;
+                dst[r, 2] = tv4.Z;
+
+                if (nSrc != null && nDst != null)
+                {
+                    var nn = new Vector3(nSrc[r, 0], nSrc[r, 1], nSrc[r, 2]);
+                    var tn4 = Vector4.Transform(new Vector4(nn, 0f), normalXform);
+                    var tn = new Vector3(tn4.X, tn4.Y, tn4.Z);
+                    if (tn.LengthSquared() > 1e-20f)
+                    {
+                        tn = Vector3.Normalize(tn);
+                    }
+                    nDst[r, 0] = tn.X;
+                    nDst[r, 1] = tn.Y;
+                    nDst[r, 2] = tn.Z;
+                }
+            }
+
+            return new PointCloud(outPoints, outColors, outNormals, IsOrganized, Width, Height, _pool);
+        }
+        catch
+        {
+            if (outPoints != null) ReturnMatToPool(outPoints, _pool);
+            if (outColors != null) ReturnMatToPool(outColors, _pool);
+            if (outNormals != null) ReturnMatToPool(outNormals, _pool);
+            throw;
+        }
     }
 
     public PointCloud Crop(AxisAlignedBoundingBox box)
@@ -274,39 +295,52 @@ public sealed class PointCloud : IDisposable
             return new PointCloud(outPoints, outColors, outNormals, isOrganized: false, pool: _pool);
         }
 
-        outPoints = _pool.Rent(width: 3, height: keep, type: MatType.CV_32FC1);
-        outColors = Colors != null ? _pool.Rent(width: 3, height: keep, type: MatType.CV_8UC1) : null;
-        outNormals = Normals != null ? _pool.Rent(width: 3, height: keep, type: MatType.CV_32FC1) : null;
-
-        var dst = outPoints.GetGenericIndexer<float>();
-        var cSrc = Colors?.GetGenericIndexer<byte>();
-        var cDst = outColors?.GetGenericIndexer<byte>();
-        var nSrc = Normals?.GetGenericIndexer<float>();
-        var nDst = outNormals?.GetGenericIndexer<float>();
-
-        for (int w = 0; w < keep; w++)
+        Mat? rentedPoints = null;
+        Mat? rentedColors = null;
+        Mat? rentedNormals = null;
+        try
         {
-            int r = keepIndices[w];
-            dst[w, 0] = src[r, 0];
-            dst[w, 1] = src[r, 1];
-            dst[w, 2] = src[r, 2];
+            rentedPoints = _pool.Rent(width: 3, height: keep, type: MatType.CV_32FC1);
+            rentedColors = Colors != null ? _pool.Rent(width: 3, height: keep, type: MatType.CV_8UC1) : null;
+            rentedNormals = Normals != null ? _pool.Rent(width: 3, height: keep, type: MatType.CV_32FC1) : null;
 
-            if (cSrc != null && cDst != null)
+            var dst = rentedPoints.GetGenericIndexer<float>();
+            var cSrc = Colors?.GetGenericIndexer<byte>();
+            var cDst = rentedColors?.GetGenericIndexer<byte>();
+            var nSrc = Normals?.GetGenericIndexer<float>();
+            var nDst = rentedNormals?.GetGenericIndexer<float>();
+
+            for (int w = 0; w < keep; w++)
             {
-                cDst[w, 0] = cSrc[r, 0];
-                cDst[w, 1] = cSrc[r, 1];
-                cDst[w, 2] = cSrc[r, 2];
+                int r = keepIndices[w];
+                dst[w, 0] = src[r, 0];
+                dst[w, 1] = src[r, 1];
+                dst[w, 2] = src[r, 2];
+
+                if (cSrc != null && cDst != null)
+                {
+                    cDst[w, 0] = cSrc[r, 0];
+                    cDst[w, 1] = cSrc[r, 1];
+                    cDst[w, 2] = cSrc[r, 2];
+                }
+
+                if (nSrc != null && nDst != null)
+                {
+                    nDst[w, 0] = nSrc[r, 0];
+                    nDst[w, 1] = nSrc[r, 1];
+                    nDst[w, 2] = nSrc[r, 2];
+                }
             }
 
-            if (nSrc != null && nDst != null)
-            {
-                nDst[w, 0] = nSrc[r, 0];
-                nDst[w, 1] = nSrc[r, 1];
-                nDst[w, 2] = nSrc[r, 2];
-            }
+            return new PointCloud(rentedPoints, rentedColors, rentedNormals, isOrganized: false, pool: _pool);
         }
-
-        return new PointCloud(outPoints, outColors, outNormals, isOrganized: false, pool: _pool);
+        catch
+        {
+            if (rentedPoints != null) ReturnMatToPool(rentedPoints, _pool);
+            if (rentedColors != null) ReturnMatToPool(rentedColors, _pool);
+            if (rentedNormals != null) ReturnMatToPool(rentedNormals, _pool);
+            throw;
+        }
     }
 
     public static PointCloud FromDepthMap(Mat depth, Mat cameraMatrix, MatPool? pool = null)
@@ -343,10 +377,20 @@ public sealed class PointCloud : IDisposable
             throw new ArgumentException("cameraMatrix must be CV_32FC1 or CV_64FC1.", nameof(cameraMatrix));
         }
 
+        if (!double.IsFinite(fx) || !double.IsFinite(fy) || !double.IsFinite(cx) || !double.IsFinite(cy) || fx <= 0 || fy <= 0)
+        {
+            throw new ArgumentException("Camera matrix must contain finite positive fx/fy and finite cx/cy.", nameof(cameraMatrix));
+        }
+
         var p = pool ?? MatPool.Shared;
         int width = depth.Cols;
         int height = depth.Rows;
-        int n = width * height;
+        long totalLong = (long)width * height;
+        if (totalLong <= 0 || totalLong > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(depth), $"Depth dimensions overflow supported point count: {width}x{height}.");
+        }
+        int n = (int)totalLong;
 
         // Expect depth in meters (float32). Support uint16 millimeters as a convenience.
         Mat depthF;
@@ -366,9 +410,10 @@ public sealed class PointCloud : IDisposable
             throw new ArgumentException("Depth must be CV_32FC1 (meters) or CV_16UC1 (millimeters).", nameof(depth));
         }
 
+        Mat? points = null;
         try
         {
-            var points = p.Rent(width: 3, height: n, type: MatType.CV_32FC1);
+            points = p.Rent(width: 3, height: n, type: MatType.CV_32FC1);
 
             var dIdx = depthF.GetGenericIndexer<float>();
             var pIdx = points.GetGenericIndexer<float>();
@@ -379,16 +424,35 @@ public sealed class PointCloud : IDisposable
                 for (int u = 0; u < width; u++)
                 {
                     var z = dIdx[v, u];
-                    var x = (float)((u - cx) * z / fx);
-                    var y = (float)((v - cy) * z / fy);
-                    pIdx[row, 0] = x;
-                    pIdx[row, 1] = y;
-                    pIdx[row, 2] = z;
+                    if (!float.IsFinite(z) || z < 0f)
+                    {
+                        pIdx[row, 0] = float.NaN;
+                        pIdx[row, 1] = float.NaN;
+                        pIdx[row, 2] = float.NaN;
+                    }
+                    else
+                    {
+                        var x = (float)((u - cx) * z / fx);
+                        var y = (float)((v - cy) * z / fy);
+                        pIdx[row, 0] = x;
+                        pIdx[row, 1] = y;
+                        pIdx[row, 2] = z;
+                    }
                     row++;
                 }
             }
 
-            return new PointCloud(points, colors: null, normals: null, isOrganized: true, width: width, height: height, pool: p);
+            var resultCloud = new PointCloud(points, colors: null, normals: null, isOrganized: true, width: width, height: height, pool: p);
+            points = null;
+            return resultCloud;
+        }
+        catch
+        {
+            if (points != null)
+            {
+                ReturnMatToPool(points, p);
+            }
+            throw;
         }
         finally
         {

@@ -28,8 +28,9 @@ public sealed class NormalEstimation
     /// Estimate normals using PCA (smallest eigenvector of covariance matrix) within a radius.
     /// Returns a new Nx3 CV_32FC1 Mat with normalized, locally consistent orientation.
     /// </summary>
-    public Mat Estimate(PointCloud cloud, float radius)
+    public Mat Estimate(PointCloud cloud, float radius, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (cloud == null)
             throw new ArgumentNullException(nameof(cloud));
         if (radius <= 0 || !float.IsFinite(radius))
@@ -45,6 +46,8 @@ public sealed class NormalEstimation
 
         var points = cloud.Points.GetGenericIndexer<float>();
         var normals = _pool.Rent(width: 3, height: n, type: MatType.CV_32FC1);
+        try
+        {
         var outN = normals.GetGenericIndexer<float>();
 
         // Spatial hash grid for radius queries.
@@ -54,11 +57,20 @@ public sealed class NormalEstimation
         var neighbors = new List<int>(capacity: 64);
         for (int i = 0; i < n; i++)
         {
-            neighbors.Clear();
+            if ((i & 255) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
 
+            neighbors.Clear();
             SpatialHashGrid.CollectRadiusNeighbors(points, i, grid, radius, r2, neighbors);
 
-            // Include self for stability if missing.
+            // Include self for stability when neighborhood is sparse (e.g. 2 neighbors + self = 3 points for PCA).
+            if (neighbors.Count < 3 && float.IsFinite(points[i, 0]) && float.IsFinite(points[i, 1]) && float.IsFinite(points[i, 2]))
+            {
+                neighbors.Add(i);
+            }
+
             if (neighbors.Count < 3)
             {
                 outN[i, 0] = 0;
@@ -145,6 +157,15 @@ public sealed class NormalEstimation
 
         NormalizeAndOrientConsistently(cloud.Points, normals, radius);
         return normals;
+        }
+        catch
+        {
+            if (!normals.IsDisposed)
+            {
+                _pool.Return(normals);
+            }
+            throw;
+        }
     }
 
     public static void NormalizeAndOrientConsistently(Mat points, Mat normals, float neighborRadius)
@@ -258,7 +279,13 @@ public sealed class NormalEstimation
         for (int i = 0; i < component.Count; i++)
         {
             var index = component[i];
-            radialScore += Vector3.Dot(ReadVector(normals, index), ReadVector(points, index) - centroid);
+            var pt = ReadVector(points, index);
+            if (!float.IsFinite(pt.X) || !float.IsFinite(pt.Y) || !float.IsFinite(pt.Z))
+            {
+                continue;
+            }
+
+            radialScore += Vector3.Dot(ReadVector(normals, index), pt - centroid);
         }
 
         if (radialScore >= 0)
@@ -278,14 +305,29 @@ public sealed class NormalEstimation
         double cx = 0;
         double cy = 0;
         double cz = 0;
+        int validCount = 0;
         for (int i = 0; i < count; i++)
         {
-            cx += points[i, 0];
-            cy += points[i, 1];
-            cz += points[i, 2];
+            var x = points[i, 0];
+            var y = points[i, 1];
+            var z = points[i, 2];
+            if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
+            {
+                continue;
+            }
+
+            cx += x;
+            cy += y;
+            cz += z;
+            validCount++;
         }
 
-        var inv = 1.0 / count;
+        if (validCount == 0)
+        {
+            return Vector3.Zero;
+        }
+
+        var inv = 1.0 / validCount;
         return new Vector3((float)(cx * inv), (float)(cy * inv), (float)(cz * inv));
     }
 

@@ -17,8 +17,9 @@ public sealed class StatisticalOutlierRemoval
         _pool = pool ?? MatPool.Shared;
     }
 
-    public PointCloud Filter(PointCloud input, int meanK = 50, double stddevMul = 1.0)
+    public PointCloud Filter(PointCloud input, int meanK = 50, double stddevMul = 1.0, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (input == null)
             throw new ArgumentNullException(nameof(input));
         ObjectDisposedException.ThrowIf(input.IsDisposed, input);
@@ -43,10 +44,15 @@ public sealed class StatisticalOutlierRemoval
         var points = new Vector3[n];
         for (var i = 0; i < n; i++)
         {
+            if ((i & 4095) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             points[i] = new Vector3(pIdx[i, 0], pIdx[i, 1], pIdx[i, 2]);
         }
 
-        var result = StatisticalOutlierRemovalCore.Filter(points, meanK, stddevMul);
+        var result = StatisticalOutlierRemovalCore.Filter(points, meanK, stddevMul, cancellationToken);
         var keep = result.KeepIndices;
 
         if (keep.Length == 0)
