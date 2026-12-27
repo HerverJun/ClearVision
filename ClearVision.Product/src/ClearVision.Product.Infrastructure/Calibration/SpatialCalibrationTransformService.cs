@@ -47,6 +47,12 @@ public static class SpatialCalibrationTransformService
 {
     private const double Epsilon = 1e-12;
 
+    public static bool IsBundleMatrixNativeToDeclaredUnit(CalibrationBundleV2 bundle)
+    {
+        ArgumentNullException.ThrowIfNull(bundle);
+        return bundle.CalibrationKind == CalibrationKindV2.PlanarTransform2D;
+    }
+
     public static bool TryTransformPlanar(
         SpatialCalibrationTransformRequest request,
         out SpatialCalibrationTransformResult result,
@@ -264,6 +270,9 @@ public static class SpatialCalibrationTransformService
             case "world2d":
             case "world":
             case "worldframe":
+            case "robot":
+            case "robot2d":
+            case "robotframe":
                 frame = FrameRefV1.World2D(unit: defaultFrame.Unit);
                 compatibility = !raw.Equals("world.2d", StringComparison.OrdinalIgnoreCase);
                 break;
@@ -478,6 +487,7 @@ public static class SpatialCalibrationTransformService
             return false;
         }
 
+        var matrixInBundleUnit = IsBundleMatrixNativeToDeclaredUnit(request.Bundle);
         var outputPoints = new List<Point3d>(request.Points.Count);
         foreach (var point in request.Points)
         {
@@ -487,14 +497,14 @@ public static class SpatialCalibrationTransformService
                 return false;
             }
 
-            if (!request.Runtime.TryApplyForward(sourceX, sourceY, out var worldXmm, out var worldYmm, out error))
+            if (!request.Runtime.TryApplyForward(sourceX, sourceY, out var worldXRaw, out var worldYRaw, out error))
             {
                 error = $"Planar forward transform failed: {error}";
                 return false;
             }
 
-            var x = worldXmm / request.UnitScale;
-            var y = worldYmm / request.UnitScale;
+            var x = matrixInBundleUnit ? worldXRaw : worldXRaw / request.UnitScale;
+            var y = matrixInBundleUnit ? worldYRaw : worldYRaw / request.UnitScale;
             var z = request.WorldPlaneZ / request.UnitScale;
             if (!AreFinite(x, y, z))
             {
@@ -591,12 +601,17 @@ public static class SpatialCalibrationTransformService
                 $"WorldToPixel input unit authority: PointsSpatialContext frame '{inputFrame.FrameId}' ({inputUnitSymbol}) => {inputMillimetersPerUnit.ToString("R", System.Globalization.CultureInfo.InvariantCulture)} mm/unit.");
         }
 
+        var matrixInBundleUnit = IsBundleMatrixNativeToDeclaredUnit(request.Bundle);
+        var worldToMatrixScale = matrixInBundleUnit
+            ? inputMillimetersPerUnit / request.UnitScale
+            : inputMillimetersPerUnit;
+
         var outputPoints = new List<Point3d>(request.Points.Count);
         foreach (var point in request.Points)
         {
-            var worldXmm = point.X * inputMillimetersPerUnit;
-            var worldYmm = point.Y * inputMillimetersPerUnit;
-            if (!request.Runtime.TryApplyInverse(worldXmm, worldYmm, out var sourceX, out var sourceY, out error))
+            var worldXForMatrix = point.X * worldToMatrixScale;
+            var worldYForMatrix = point.Y * worldToMatrixScale;
+            if (!request.Runtime.TryApplyInverse(worldXForMatrix, worldYForMatrix, out var sourceX, out var sourceY, out error))
             {
                 error = $"Planar inverse transform failed: {error}";
                 return false;

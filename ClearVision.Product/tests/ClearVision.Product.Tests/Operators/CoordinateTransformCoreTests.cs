@@ -62,7 +62,7 @@ public sealed class CoordinateTransformCoreTests
         var rules = operatorType
             .GetCustomAttributes<OperatorParameterRuleAttribute>(inherit: false)
             .ToArray();
-        rules.Should().HaveCount(2);
+        rules.Should().HaveCount(3);
         rules.Select(r => r.Parameter.ToLowerInvariant()).Should().OnlyHaveUniqueItems();
 
         var pixelXRule = rules.Single(r => r.Parameter == "PixelX");
@@ -74,6 +74,11 @@ public sealed class CoordinateTransformCoreTests
         pixelYRule.RequiredPolicy.Should().Be(OperatorParameterRequiredPolicy.Optional);
         pixelYRule.SatisfiedByInputPorts.Should().Equal("PixelY");
         pixelYRule.ReasonCode.Should().Be(CoordinateTransformCore.PixelYFallbackRuleReasonCode);
+
+        var calibrationDataRule = rules.Single(r => r.Parameter == "CalibrationData");
+        calibrationDataRule.RequiredPolicy.Should().Be(OperatorParameterRequiredPolicy.Optional);
+        calibrationDataRule.SatisfiedByInputPorts.Should().Equal("CalibrationData");
+        calibrationDataRule.ReasonCode.Should().Be(CoordinateTransformCore.CalibrationDataFallbackRuleReasonCode);
     }
 
     [Fact]
