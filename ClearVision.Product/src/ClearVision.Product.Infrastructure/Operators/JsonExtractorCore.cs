@@ -540,6 +540,11 @@ public static class JsonExtractorCore
                 return l;
             }
 
+            if (jsonValue.TryGetValue<ulong>(out var ul))
+            {
+                return ul;
+            }
+
             if (jsonValue.TryGetValue<double>(out var d))
             {
                 return d;
@@ -571,6 +576,7 @@ public static class JsonExtractorCore
             JsonValueKind.False => false,
             JsonValueKind.String => element.GetString(),
             JsonValueKind.Number when element.TryGetInt64(out var l) => l,
+            JsonValueKind.Number when element.TryGetUInt64(out var ul) => ul,
             JsonValueKind.Number when element.TryGetDouble(out var d) => d,
             JsonValueKind.Null or JsonValueKind.Undefined => null,
             _ => element.Clone()

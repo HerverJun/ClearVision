@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-27T07:10:48.3872537+08:00",
-  "generationFingerprint": "CA494A54899EA963389489D4A1295D3E5A85A1305E710C366197473A40CE55F6",
+  "generatedAt": "2026-12-27T08:24:36.2558621+08:00",
+  "generationFingerprint": "7CB2743540ADEE5399D998825DB99D4D7E1BD23C6F888C656FBD298416DF0032",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -62842,7 +62842,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ArrayIndexerCore",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
       ],
-      "generationFingerprint": "C3241C744B3B017199950A06EFA7BB4D813541ACF85C197407009BA682769685",
+      "generationFingerprint": "77BC521F3673E105FC26F47B0B231C2430107BE563459A43E28CDF3D1780EC8E",
       "docPath": "docs/算子资料/算子名片/ArrayIndexer.md"
     },
     {
@@ -64230,7 +64230,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.JsonExtractorCore",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
       ],
-      "generationFingerprint": "B11BB2A9818F74F7DE58617E614E90EC13C348F09B694C459A8134998AC56A98",
+      "generationFingerprint": "90558F130B7172624A3584D22CBE0FDDA9B23A40F9E88DA4A8C84D11749FCAC6",
       "docPath": "docs/算子资料/算子名片/JsonExtractor.md"
     },
     {

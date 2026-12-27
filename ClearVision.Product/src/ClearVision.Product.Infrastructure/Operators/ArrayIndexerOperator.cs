@@ -207,6 +207,7 @@ public class ArrayIndexerOperator : OperatorBase
                     System.Text.Json.JsonValueKind.False => false,
                     System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined => null,
                     System.Text.Json.JsonValueKind.Number when elem.TryGetInt64(out var l) => l,
+                    System.Text.Json.JsonValueKind.Number when elem.TryGetUInt64(out var ul) => ul,
                     System.Text.Json.JsonValueKind.Number when elem.TryGetDouble(out var d) => d,
                     _ => elem.Clone()
                 };
