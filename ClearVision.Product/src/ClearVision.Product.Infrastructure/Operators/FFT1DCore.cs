@@ -2,6 +2,7 @@
 // 一维/二维傅里叶变换纯托管核心逻辑（零 OpenCV 原生依赖）
 
 using System.Numerics;
+using System.Text.Json;
 
 namespace ClearVision.Product.Infrastructure.Operators;
 
@@ -111,6 +112,106 @@ internal static class FFT1DCore
                 }
 
                 signal = converted;
+                return true;
+            }
+
+            case JsonElement { ValueKind: JsonValueKind.Array } jsonArray:
+            {
+                isSignalInput = true;
+                var len = jsonArray.GetArrayLength();
+                if (len == 0)
+                {
+                    error = "1D input signal array must not be empty.";
+                    return false;
+                }
+
+                var converted = new double[len];
+                var idx = 0;
+                foreach (var elem in jsonArray.EnumerateArray())
+                {
+                    if (elem.ValueKind != JsonValueKind.Number || !elem.TryGetDouble(out var v) || !double.IsFinite(v))
+                    {
+                        error = $"1D JSON input signal contains non-numeric or non-finite value at index {idx}.";
+                        return false;
+                    }
+
+                    converted[idx++] = v;
+                }
+
+                signal = converted;
+                return true;
+            }
+
+            case IEnumerable<double> doubleSeq:
+            {
+                isSignalInput = true;
+                var list = new List<double>();
+                var idx = 0;
+                foreach (var value in doubleSeq)
+                {
+                    if (!double.IsFinite(value))
+                    {
+                        error = $"1D input signal contains non-finite value at index {idx}.";
+                        return false;
+                    }
+
+                    list.Add(value);
+                    idx++;
+                }
+
+                if (list.Count == 0)
+                {
+                    error = "1D input signal array must not be empty.";
+                    return false;
+                }
+
+                signal = list.ToArray();
+                return true;
+            }
+
+            case IEnumerable<float> floatSeq:
+            {
+                isSignalInput = true;
+                var list = new List<double>();
+                var idx = 0;
+                foreach (var value in floatSeq)
+                {
+                    if (!float.IsFinite(value))
+                    {
+                        error = $"1D input signal contains non-finite value at index {idx}.";
+                        return false;
+                    }
+
+                    list.Add(value);
+                    idx++;
+                }
+
+                if (list.Count == 0)
+                {
+                    error = "1D input signal array must not be empty.";
+                    return false;
+                }
+
+                signal = list.ToArray();
+                return true;
+            }
+
+            case IEnumerable<int> intSeq:
+            {
+                isSignalInput = true;
+                var list = new List<double>();
+                foreach (var value in intSeq)
+                {
+                    list.Add(value);
+                }
+
+                if (list.Count == 0)
+                {
+                    error = "1D input signal array must not be empty.";
+                    return false;
+                }
+
+                signal = list.ToArray();
                 return true;
             }
 

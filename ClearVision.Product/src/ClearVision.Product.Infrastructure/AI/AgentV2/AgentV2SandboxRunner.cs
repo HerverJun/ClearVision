@@ -47,10 +47,16 @@ public sealed class AgentV2SandboxRunner
         OperatorType.CircleMeasurement,
         OperatorType.LineMeasurement,
         OperatorType.AngleMeasurement,
+        OperatorType.ArcCaliper,
         OperatorType.ContourMeasurement,
         OperatorType.CaliperTool,
         OperatorType.WidthMeasurement,
         OperatorType.GapMeasurement,
+        OperatorType.GeometricFitting,
+        OperatorType.GeometricTolerance,
+        OperatorType.Measurement,
+        OperatorType.MinEnclosingGeometry,
+        OperatorType.PhaseClosure,
         OperatorType.TemplateMatching,
         OperatorType.ShapeMatching,
         OperatorType.GradientShapeMatch,
@@ -66,20 +72,57 @@ public sealed class AgentV2SandboxRunner
         OperatorType.EdgePairDefect,
         OperatorType.SubpixelEdgeDetection,
         OperatorType.ContourDetection,
-        OperatorType.CornerDetection
+        OperatorType.CornerDetection,
+        OperatorType.ParallelLineFind,
+        OperatorType.QuadrilateralFind,
+        OperatorType.ContourExtrema,
+        OperatorType.RectangleDetection,
+        OperatorType.BlobLabeling,
+        OperatorType.SharpnessEvaluation,
+        OperatorType.ColorAnomaly,
+        OperatorType.VariationModel,
+        OperatorType.BinaryImageToRegion,
+        OperatorType.DistanceTransform,
+        OperatorType.RegionUnion,
+        OperatorType.RegionIntersection,
+        OperatorType.RegionDifference,
+        OperatorType.RegionErosion,
+        OperatorType.RegionDilation,
+        OperatorType.RegionOpening,
+        OperatorType.RegionClosing,
+        OperatorType.RegionSkeleton,
+        OperatorType.RegionComplement,
+        OperatorType.CameraCalibration,
+        OperatorType.FisheyeCalibration,
+        OperatorType.StereoCalibration,
+        OperatorType.NPointCalibration,
+        OperatorType.TranslationRotationCalibration,
+        OperatorType.CoordinateTransform,
+        OperatorType.PixelToWorldTransform,
+        OperatorType.ImageTiling,
+        OperatorType.FFT1D,
+        OperatorType.FrequencyFilter,
+        OperatorType.InverseFFT1D,
+        OperatorType.BoxFilter,
+        OperatorType.BoxNms
     ];
 
     private static readonly HashSet<OperatorType> PassthroughOriginalImageOperators =
     [
         OperatorType.ImageAcquisition,
         OperatorType.FrameChangeTrigger,
-        OperatorType.ColorMeasurement
+        OperatorType.ColorMeasurement,
+        OperatorType.ConditionalBranch,
+        OperatorType.Delay,
+        OperatorType.TryCatch,
+        OperatorType.Comment
     ];
 
     private static readonly HashSet<string> KnownOverlayKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "ColoredMap",
-        "AnomalyMap"
+        "AnomalyMap",
+        "DiffMap"
     };
 
     private static readonly HashSet<string> KnownPureOutputImageKeys = new(StringComparer.OrdinalIgnoreCase)
@@ -845,8 +888,9 @@ public sealed class AgentV2SandboxRunner
             if (outDict != null)
             {
                 var hasPrimaryImageOutput =
-                    (resolvedOpType == OperatorType.EdgeDetection || resolvedOpType == OperatorType.FisheyeUndistort) &&
-                    HasUsableImageOutput(outDict, "Image");
+                    ((resolvedOpType == OperatorType.EdgeDetection || resolvedOpType == OperatorType.FisheyeUndistort) &&
+                     HasUsableImageOutput(outDict, "Image")) ||
+                    (resolvedOpType == OperatorType.ImageDiff && HasUsableImageOutput(outDict, "DiffImage"));
                 foreach (var (key, value) in outDict)
                 {
                     if (ShouldSkipOutputImage(opType, key, hasPrimaryImageOutput))
@@ -1596,7 +1640,8 @@ public sealed class AgentV2SandboxRunner
 
     private static bool IsDuplicatePrimaryImagePort(OperatorType resolvedOpType, string key) =>
         (resolvedOpType == OperatorType.EdgeDetection && string.Equals(key, "Edges", StringComparison.OrdinalIgnoreCase)) ||
-        (resolvedOpType == OperatorType.FisheyeUndistort && string.Equals(key, "UndistortedImage", StringComparison.OrdinalIgnoreCase));
+        (resolvedOpType == OperatorType.FisheyeUndistort && string.Equals(key, "UndistortedImage", StringComparison.OrdinalIgnoreCase)) ||
+        (resolvedOpType == OperatorType.ImageDiff && string.Equals(key, "Image", StringComparison.OrdinalIgnoreCase));
 
     private static bool HasUsableImageOutput(Dictionary<string, object> outDict, string targetKey)
     {

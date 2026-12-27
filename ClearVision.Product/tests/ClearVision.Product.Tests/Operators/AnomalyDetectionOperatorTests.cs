@@ -594,6 +594,48 @@ public sealed class AnomalyDetectionOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_TrainModeWithInvalidNormalSampleContractOrNull_ShouldFailClosed()
+    {
+        var sut = new AnomalyDetectionOperator(Substitute.For<ILogger<AnomalyDetectionOperator>>());
+        var featureBankPath = Path.Combine(Path.GetTempPath(), $"anomaly-bank-invalid-{Guid.NewGuid():N}.json");
+        var op = CreateTrainOperator(featureBankPath);
+
+        using var validSample = CreateUniformImage(new Scalar(90, 90, 90));
+        using var preview1 = CreateUniformImage(new Scalar(90, 90, 90));
+        using var preview2 = CreateUniformImage(new Scalar(90, 90, 90));
+        using var preview3 = CreateUniformImage(new Scalar(90, 90, 90));
+        using var invalidDepthSample = new ImageWrapper(new Mat(64, 64, MatType.CV_32SC1, new Scalar(128)));
+        using var nanFloatMat = new Mat(64, 64, MatType.CV_32FC1, new Scalar(0.5f));
+        nanFloatMat.Set(0, 0, float.NaN);
+        using var nanFloatSample = new ImageWrapper(nanFloatMat.Clone());
+
+        var nullItemResult = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = preview1,
+            ["NormalImages"] = new ImageWrapper?[] { validSample, null }!
+        });
+        nullItemResult.IsSuccess.Should().BeFalse();
+        nullItemResult.ErrorMessage.Should().Contain("NormalImages[1]");
+
+        var badDepthResult = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = preview2,
+            ["NormalImages"] = new[] { validSample, invalidDepthSample }
+        });
+        badDepthResult.IsSuccess.Should().BeFalse();
+        badDepthResult.ErrorMessage.Should().Contain("NormalImages[1]");
+
+        var nanResult = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = preview3,
+            ["NormalImages"] = new[] { validSample, nanFloatSample }
+        });
+        nanResult.IsSuccess.Should().BeFalse();
+        nanResult.ErrorMessage.Should().Contain("NormalImages[1]");
+        File.Exists(featureBankPath).Should().BeFalse();
+    }
+
     private static Operator CreateTrainOperator(string featureBankPath)
     {
         var op = new Operator("anomaly_train", OperatorType.AnomalyDetection, 0, 0);

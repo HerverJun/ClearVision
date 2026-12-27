@@ -178,4 +178,29 @@ public class ImageRotateOperatorTests
         dst.Width.Should().Be(80);
         dst.Height.Should().Be(40);
     }
+
+    [Theory]
+    [InlineData(90.0, 40, 80)]
+    [InlineData(-90.0, 40, 80)]
+    [InlineData(180.0, 80, 40)]
+    public async Task ExecuteAsync_RightAngleRotationsOnUniformBrightImage_ShouldHaveZeroBlackBorderArtifact(
+        double angle, int expectedW, int expectedH)
+    {
+        var op = new Operator("测试直角旋转零黑边", OperatorType.ImageRotate, 0, 0);
+        op.AddParameter(new ClearVision.Product.Core.ValueObjects.Parameter(Guid.NewGuid(), "Angle", "旋转角度", string.Empty, "double", angle));
+        op.AddParameter(new ClearVision.Product.Core.ValueObjects.Parameter(Guid.NewGuid(), "AutoResize", "自动调整", string.Empty, "bool", true));
+
+        using var src = new OpenCvSharp.Mat(40, 80, OpenCvSharp.MatType.CV_8UC1, OpenCvSharp.Scalar.All(220));
+        using var wrapper = new ImageWrapper(src);
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var outWrapper = (ImageWrapper)result.OutputData!["Image"];
+        var dst = outWrapper.GetMat();
+        dst.Width.Should().Be(expectedW);
+        dst.Height.Should().Be(expectedH);
+        OpenCvSharp.Cv2.MinMaxLoc(dst, out double minVal, out double maxVal);
+        minVal.Should().Be(220.0);
+        maxVal.Should().Be(220.0);
+    }
 }

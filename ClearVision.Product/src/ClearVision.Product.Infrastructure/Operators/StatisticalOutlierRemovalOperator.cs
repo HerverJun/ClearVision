@@ -80,7 +80,7 @@ public sealed class StatisticalOutlierRemovalOperator : OperatorBase
         try
         {
             filtered = await RunCpuBoundWork(
-                () => filter.Filter(cloud, meanK: meanK, stddevMul: stddevMul),
+                () => filter.Filter(cloud, meanK: meanK, stddevMul: stddevMul, cancellationToken: cancellationToken),
                 cancellationToken);
         }
         catch (OperationCanceledException)

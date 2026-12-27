@@ -573,7 +573,12 @@ internal static class HandEyeCalibrationCore
             return false;
         }
 
-        if (!inputs.TryGetValue("RobotPoses", out var robotPoseObj) || robotPoseObj == null)
+        if (!TryGetSinglePoseInputValue(inputs, "RobotPoses", out var hasRobotKey, out var robotPoseObj, out error))
+        {
+            return false;
+        }
+
+        if (!hasRobotKey || robotPoseObj == null)
         {
             error = "RobotPoses input is required.";
             return false;
@@ -585,8 +590,15 @@ internal static class HandEyeCalibrationCore
             return false;
         }
 
-        if (!inputs.TryGetValue("CalibrationBoardPoses", out var boardPoseObj) || boardPoseObj == null)
+        if (!TryGetSinglePoseInputValue(inputs, "CalibrationBoardPoses", out var hasBoardKey, out var boardPoseObj, out error))
         {
+            robotPoses = [];
+            return false;
+        }
+
+        if (!hasBoardKey || boardPoseObj == null)
+        {
+            robotPoses = [];
             error = "CalibrationBoardPoses input is required.";
             return false;
         }
@@ -3192,9 +3204,14 @@ internal static class HandEyeCalibrationCore
                 return TryExtractPoseFromTransform3D(typedT3d.Matrix, out pose, out error);
             }
 
+            if (IsAlreadyRowVectorOrNestedTransform3DPayload(transform3DObj))
+            {
+                return TryParsePose(transform3DObj, out pose, out error);
+            }
+
             if (TryParsePose(transform3DObj, out var colMajorPose, out error))
             {
-                // 若内层是字典或数组的 Transform3D（列向量布局），按转置还原为行向量
+                // 若内层是纯 4x4 矩阵或 { matrix: 4x4 } 的 Transform3D（列向量布局），按转置还原为行向量
                 pose = TransposePose(in colMajorPose);
                 return true;
             }
@@ -3229,6 +3246,151 @@ internal static class HandEyeCalibrationCore
         }
 
         error = "Pose dictionary must contain 'matrix', 'transform3D', or ('rotation' + 'translation').";
+        return false;
+    }
+
+    private static bool TryGetSinglePoseInputValue(
+        IReadOnlyDictionary<string, object> inputs,
+        string canonicalName,
+        out bool found,
+        out object? value,
+        out string error)
+    {
+        found = false;
+        value = null;
+        error = string.Empty;
+
+        string? matchedKey = null;
+        foreach (var kv in inputs)
+        {
+            if (!string.Equals(kv.Key, canonicalName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (matchedKey != null)
+            {
+                error = $"Duplicate case-colliding input key for '{canonicalName}': '{matchedKey}' and '{kv.Key}'.";
+                found = false;
+                value = null;
+                return false;
+            }
+
+            matchedKey = kv.Key;
+            found = true;
+            value = kv.Value;
+        }
+
+        return true;
+    }
+
+    private static bool IsAlreadyRowVectorOrNestedTransform3DPayload(object raw)
+    {
+        if (raw is CalibrationTransform3DV2 or HandEyeCalibrationPoseMatrix or System.Numerics.Matrix4x4)
+        {
+            return true;
+        }
+
+        if (raw is JsonElement element && element.ValueKind == JsonValueKind.Object)
+        {
+            return TryGetPropertyCaseInsensitive(element, "transform3D", out _)
+                   || (TryGetPropertyCaseInsensitive(element, "rotation", out _)
+                       && TryGetPropertyCaseInsensitive(element, "translation", out _));
+        }
+
+        if (raw is string jsonText)
+        {
+            var trimmed = jsonText.TrimStart();
+            if (trimmed.StartsWith('{'))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(trimmed);
+                    return doc.RootElement.ValueKind == JsonValueKind.Object
+                           && (TryGetPropertyCaseInsensitive(doc.RootElement, "transform3D", out _)
+                               || (TryGetPropertyCaseInsensitive(doc.RootElement, "rotation", out _)
+                                   && TryGetPropertyCaseInsensitive(doc.RootElement, "translation", out _)));
+                }
+                catch (JsonException)
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        if (raw is IDictionary nonGenericDict)
+        {
+            var hasRotation = false;
+            var hasTranslation = false;
+            foreach (DictionaryEntry entry in nonGenericDict)
+            {
+                if (entry.Key is not string key)
+                {
+                    continue;
+                }
+
+                if (string.Equals(key, "transform3D", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                if (string.Equals(key, "rotation", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasRotation = true;
+                }
+                else if (string.Equals(key, "translation", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasTranslation = true;
+                }
+            }
+
+            return hasRotation && hasTranslation;
+        }
+
+        var rawType = raw.GetType();
+        foreach (var iface in rawType.GetInterfaces())
+        {
+            if (!iface.IsGenericType)
+            {
+                continue;
+            }
+
+            var def = iface.GetGenericTypeDefinition();
+            if ((def == typeof(IReadOnlyDictionary<,>) || def == typeof(IDictionary<,>)) &&
+                iface.GetGenericArguments()[0] == typeof(string) &&
+                raw is IEnumerable entries)
+            {
+                var hasRotation = false;
+                var hasTranslation = false;
+                foreach (var entry in entries)
+                {
+                    var key = entry?.GetType().GetProperty("Key")?.GetValue(entry) as string;
+                    if (key == null)
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(key, "transform3D", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+
+                    if (string.Equals(key, "rotation", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasRotation = true;
+                    }
+                    else if (string.Equals(key, "translation", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasTranslation = true;
+                    }
+                }
+
+                return hasRotation && hasTranslation;
+            }
+        }
+
         return false;
     }
 

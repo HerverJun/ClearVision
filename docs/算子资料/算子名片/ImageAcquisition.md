@@ -102,7 +102,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`280DB09B9DD64F43BDB2DDA6EBDE89A121B483136EECE9ADC7AECB07D9BFDF7C`
+- 组合指纹 (Generation Fingerprint)：`FEE92EF0E91DDE5FE2CBA37026BA9B62EC4F96C0D5BBD645AAA901A57D9E28AA`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/CameraTriggerMode.cs`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/ICamera.cs`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/ICameraFrameStreamCoordinator.cs`
@@ -155,4 +155,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

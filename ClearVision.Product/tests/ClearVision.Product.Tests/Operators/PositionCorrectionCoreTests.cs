@@ -575,4 +575,25 @@ public sealed class PositionCorrectionCoreTests
             CultureInfo.CurrentUICulture = originalUiCulture;
         }
     }
+
+    [Fact]
+    public void TryCompute_TranslationRotation_DynamicReferenceAngleInputShouldOverrideStaticParameter()
+    {
+        var op = new Operator("pc_dynamic_ref_angle", OperatorType.PositionCorrection, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "CorrectionMode", "CorrectionMode", "", "enum", "TranslationRotation"));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "ReferenceAngle", "ReferenceAngle", "", "double", 0.0));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "CurrentAngle", "CurrentAngle", "", "double", 10.0));
+
+        var inputs = new Dictionary<string, object>
+        {
+            ["ReferencePoint"] = new Position(100.0, 100.0),
+            ["BasePoint"] = new Position(100.0, 100.0),
+            ["ReferenceAngle"] = 40.0
+        };
+
+        var ok = PositionCorrectionCore.TryCompute(op, inputs, out var computation, out var error);
+
+        ok.Should().BeTrue(error);
+        computation.Angle.Should().BeApproximately(30.0, 1e-9);
+    }
 }

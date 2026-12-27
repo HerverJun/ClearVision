@@ -108,7 +108,12 @@ public static class PointCloudIO
 
         if (points <= 0)
         {
-            points = width * height;
+            long expected = (long)width * height;
+            if (expected < 0 || expected > int.MaxValue)
+            {
+                throw new InvalidOperationException($"PCD dimensions overflow supported point count: {width}x{height}.");
+            }
+            points = (int)expected;
         }
 
         int fx = IndexOf(fields, "x");
@@ -125,92 +130,131 @@ public static class PointCloudIO
         int fnz = IndexOf(fields, "normal_z");
 
         var p = pool ?? MatPool.Shared;
-        var pts = new Mat(points, 3, MatType.CV_32FC1);
-        Mat? cols = frgb >= 0 ? new Mat(points, 3, MatType.CV_8UC1) : null;
-        Mat? nrm = (fnx >= 0 && fny >= 0 && fnz >= 0) ? new Mat(points, 3, MatType.CV_32FC1) : null;
+        Mat? pts = null;
+        Mat? cols = null;
+        Mat? nrm = null;
 
-        var ptsIdx = pts.GetGenericIndexer<float>();
-        var colIdx = cols?.GetGenericIndexer<byte>();
-        var nrmIdx = nrm?.GetGenericIndexer<float>();
-
-        var culture = CultureInfo.InvariantCulture;
-
-        int row = 0;
-        for (int i = dataStart; i < lines.Length && row < points; i++)
+        try
         {
-            var raw = lines[i].Trim();
-            if (raw.Length == 0)
-                continue;
+            pts = new Mat(points, 3, MatType.CV_32FC1);
+            cols = frgb >= 0 ? new Mat(points, 3, MatType.CV_8UC1) : null;
+            nrm = (fnx >= 0 && fny >= 0 && fnz >= 0) ? new Mat(points, 3, MatType.CV_32FC1) : null;
 
-            var values = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (values.Length < fields.Length)
+            var ptsIdx = pts.GetGenericIndexer<float>();
+            var colIdx = cols?.GetGenericIndexer<byte>();
+            var nrmIdx = nrm?.GetGenericIndexer<float>();
+
+            var culture = CultureInfo.InvariantCulture;
+
+            int row = 0;
+            for (int i = dataStart; i < lines.Length && row < points; i++)
             {
-                continue;
+                var raw = lines[i].Trim();
+                if (raw.Length == 0)
+                    continue;
+
+                var values = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (values.Length < fields.Length)
+                {
+                    continue;
+                }
+
+                ptsIdx[row, 0] = (float)double.Parse(values[fx], culture);
+                ptsIdx[row, 1] = (float)double.Parse(values[fy], culture);
+                ptsIdx[row, 2] = (float)double.Parse(values[fz], culture);
+
+                if (frgb >= 0 && colIdx != null)
+                {
+                    var t = types[frgb].ToUpperInvariant();
+                    uint packed;
+                    if (t == "U" || t == "I")
+                    {
+                        packed = uint.Parse(values[frgb], culture);
+                    }
+                    else if (t == "F")
+                    {
+                        var f = float.Parse(values[frgb], culture);
+                        packed = unchecked((uint)BitConverter.SingleToInt32Bits(f));
+                    }
+                    else
+                    {
+                        packed = 0;
+                    }
+
+                    colIdx[row, 0] = (byte)(packed & 0xFF);
+                    colIdx[row, 1] = (byte)((packed >> 8) & 0xFF);
+                    colIdx[row, 2] = (byte)((packed >> 16) & 0xFF);
+                }
+
+                if (nrmIdx != null)
+                {
+                    nrmIdx[row, 0] = (float)double.Parse(values[fnx], culture);
+                    nrmIdx[row, 1] = (float)double.Parse(values[fny], culture);
+                    nrmIdx[row, 2] = (float)double.Parse(values[fnz], culture);
+                }
+
+                row++;
             }
 
-            ptsIdx[row, 0] = (float)double.Parse(values[fx], culture);
-            ptsIdx[row, 1] = (float)double.Parse(values[fy], culture);
-            ptsIdx[row, 2] = (float)double.Parse(values[fz], culture);
-
-            if (frgb >= 0 && colIdx != null)
+            if (row != points)
             {
-                var t = types[frgb].ToUpperInvariant();
-                uint packed;
-                if (t == "U" || t == "I")
+                // Compact to actual rows parsed.
+                Mat compactPts;
+                if (row == 0)
                 {
-                    packed = uint.Parse(values[frgb], culture);
-                }
-                else if (t == "F")
-                {
-                    var f = float.Parse(values[frgb], culture);
-                    packed = unchecked((uint)BitConverter.SingleToInt32Bits(f));
+                    compactPts = new Mat(0, 3, MatType.CV_32FC1);
                 }
                 else
                 {
-                    packed = 0;
+                    using var slice = pts.RowRange(0, row);
+                    compactPts = slice.Clone();
+                }
+                pts.Dispose();
+                pts = compactPts;
+
+                if (cols != null)
+                {
+                    Mat compactCols;
+                    if (row == 0)
+                    {
+                        compactCols = new Mat(0, 3, MatType.CV_8UC1);
+                    }
+                    else
+                    {
+                        using var cSlice = cols.RowRange(0, row);
+                        compactCols = cSlice.Clone();
+                    }
+                    cols.Dispose();
+                    cols = compactCols;
                 }
 
-                colIdx[row, 0] = (byte)(packed & 0xFF);
-                colIdx[row, 1] = (byte)((packed >> 8) & 0xFF);
-                colIdx[row, 2] = (byte)((packed >> 16) & 0xFF);
+                if (nrm != null)
+                {
+                    Mat compactN;
+                    if (row == 0)
+                    {
+                        compactN = new Mat(0, 3, MatType.CV_32FC1);
+                    }
+                    else
+                    {
+                        using var nSlice = nrm.RowRange(0, row);
+                        compactN = nSlice.Clone();
+                    }
+                    nrm.Dispose();
+                    nrm = compactN;
+                }
             }
 
-            if (nrmIdx != null)
-            {
-                nrmIdx[row, 0] = (float)double.Parse(values[fnx], culture);
-                nrmIdx[row, 1] = (float)double.Parse(values[fny], culture);
-                nrmIdx[row, 2] = (float)double.Parse(values[fnz], culture);
-            }
-
-            row++;
+            var isOrganized = height > 1 && width > 0 && (long)width * height == row;
+            return new PointCloud(pts, cols, nrm, isOrganized: isOrganized, width: isOrganized ? width : 0, height: isOrganized ? height : 0, pool: p);
         }
-
-        if (row != points)
+        catch
         {
-            // Compact to actual rows parsed.
-            using var slice = pts.RowRange(0, row);
-            var compactPts = slice.Clone();
-            pts.Dispose();
-            pts = compactPts;
-
-            if (cols != null)
-            {
-                using var cSlice = cols.RowRange(0, row);
-                var compactCols = cSlice.Clone();
-                cols.Dispose();
-                cols = compactCols;
-            }
-
-            if (nrm != null)
-            {
-                using var nSlice = nrm.RowRange(0, row);
-                var compactN = nSlice.Clone();
-                nrm.Dispose();
-                nrm = compactN;
-            }
+            pts?.Dispose();
+            cols?.Dispose();
+            nrm?.Dispose();
+            throw;
         }
-
-        return new PointCloud(pts, cols, nrm, isOrganized: height > 1, width: width, height: height, pool: p);
     }
 
     public static void SavePCD(string path, PointCloud cloud, bool binary = false)
@@ -391,76 +435,114 @@ public static class PointCloudIO
         int inz = IndexOf(properties, "nz");
 
         var p = pool ?? MatPool.Shared;
-        var pts = new Mat(vertexCount, 3, MatType.CV_32FC1);
-        Mat? cols = (ir >= 0 && ig >= 0 && ib >= 0) ? new Mat(vertexCount, 3, MatType.CV_8UC1) : null;
-        Mat? nrm = (inx >= 0 && iny >= 0 && inz >= 0) ? new Mat(vertexCount, 3, MatType.CV_32FC1) : null;
+        Mat? pts = null;
+        Mat? cols = null;
+        Mat? nrm = null;
 
-        var ptsIdx = pts.GetGenericIndexer<float>();
-        var colIdx = cols?.GetGenericIndexer<byte>();
-        var nrmIdx = nrm?.GetGenericIndexer<float>();
-
-        var culture = CultureInfo.InvariantCulture;
-
-        int row = 0;
-        while (row < vertexCount)
+        try
         {
-            var line = reader.ReadLine();
-            if (line == null)
-                break;
-            line = line.Trim();
-            if (line.Length == 0)
-                continue;
+            pts = new Mat(vertexCount, 3, MatType.CV_32FC1);
+            cols = (ir >= 0 && ig >= 0 && ib >= 0) ? new Mat(vertexCount, 3, MatType.CV_8UC1) : null;
+            nrm = (inx >= 0 && iny >= 0 && inz >= 0) ? new Mat(vertexCount, 3, MatType.CV_32FC1) : null;
 
-            var values = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (values.Length < properties.Count)
-                continue;
+            var ptsIdx = pts.GetGenericIndexer<float>();
+            var colIdx = cols?.GetGenericIndexer<byte>();
+            var nrmIdx = nrm?.GetGenericIndexer<float>();
 
-            ptsIdx[row, 0] = (float)double.Parse(values[ix], culture);
-            ptsIdx[row, 1] = (float)double.Parse(values[iy], culture);
-            ptsIdx[row, 2] = (float)double.Parse(values[iz], culture);
+            var culture = CultureInfo.InvariantCulture;
 
-            if (colIdx != null)
+            int row = 0;
+            while (row < vertexCount)
             {
-                colIdx[row, 0] = byte.Parse(values[ir], culture);
-                colIdx[row, 1] = byte.Parse(values[ig], culture);
-                colIdx[row, 2] = byte.Parse(values[ib], culture);
+                var line = reader.ReadLine();
+                if (line == null)
+                    break;
+                line = line.Trim();
+                if (line.Length == 0)
+                    continue;
+
+                var values = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (values.Length < properties.Count)
+                    continue;
+
+                ptsIdx[row, 0] = (float)double.Parse(values[ix], culture);
+                ptsIdx[row, 1] = (float)double.Parse(values[iy], culture);
+                ptsIdx[row, 2] = (float)double.Parse(values[iz], culture);
+
+                if (colIdx != null)
+                {
+                    colIdx[row, 0] = byte.Parse(values[ir], culture);
+                    colIdx[row, 1] = byte.Parse(values[ig], culture);
+                    colIdx[row, 2] = byte.Parse(values[ib], culture);
+                }
+
+                if (nrmIdx != null)
+                {
+                    nrmIdx[row, 0] = (float)double.Parse(values[inx], culture);
+                    nrmIdx[row, 1] = (float)double.Parse(values[iny], culture);
+                    nrmIdx[row, 2] = (float)double.Parse(values[inz], culture);
+                }
+
+                row++;
             }
 
-            if (nrmIdx != null)
+            if (row != vertexCount)
             {
-                nrmIdx[row, 0] = (float)double.Parse(values[inx], culture);
-                nrmIdx[row, 1] = (float)double.Parse(values[iny], culture);
-                nrmIdx[row, 2] = (float)double.Parse(values[inz], culture);
+                Mat compactPts;
+                if (row == 0)
+                {
+                    compactPts = new Mat(0, 3, MatType.CV_32FC1);
+                }
+                else
+                {
+                    using var slice = pts.RowRange(0, row);
+                    compactPts = slice.Clone();
+                }
+                pts.Dispose();
+                pts = compactPts;
+
+                if (cols != null)
+                {
+                    Mat compactCols;
+                    if (row == 0)
+                    {
+                        compactCols = new Mat(0, 3, MatType.CV_8UC1);
+                    }
+                    else
+                    {
+                        using var cSlice = cols.RowRange(0, row);
+                        compactCols = cSlice.Clone();
+                    }
+                    cols.Dispose();
+                    cols = compactCols;
+                }
+
+                if (nrm != null)
+                {
+                    Mat compactN;
+                    if (row == 0)
+                    {
+                        compactN = new Mat(0, 3, MatType.CV_32FC1);
+                    }
+                    else
+                    {
+                        using var nSlice = nrm.RowRange(0, row);
+                        compactN = nSlice.Clone();
+                    }
+                    nrm.Dispose();
+                    nrm = compactN;
+                }
             }
 
-            row++;
+            return new PointCloud(pts, cols, nrm, isOrganized: false, pool: p);
         }
-
-        if (row != vertexCount)
+        catch
         {
-            using var slice = pts.RowRange(0, row);
-            var compactPts = slice.Clone();
-            pts.Dispose();
-            pts = compactPts;
-
-            if (cols != null)
-            {
-                using var cSlice = cols.RowRange(0, row);
-                var compactCols = cSlice.Clone();
-                cols.Dispose();
-                cols = compactCols;
-            }
-
-            if (nrm != null)
-            {
-                using var nSlice = nrm.RowRange(0, row);
-                var compactN = nSlice.Clone();
-                nrm.Dispose();
-                nrm = compactN;
-            }
+            pts?.Dispose();
+            cols?.Dispose();
+            nrm?.Dispose();
+            throw;
         }
-
-        return new PointCloud(pts, cols, nrm, isOrganized: false, pool: p);
     }
 
     public static void SavePLY(string path, PointCloud cloud)

@@ -83,6 +83,7 @@ public sealed class AgentV2CommunicationDryRunner
     public static bool IsReadLikeCommunicationOrTrigger(Operator op)
     {
         if (op is null) return false;
+        if (HasDuplicateCaseInsensitiveParameter(op, out _)) return false;
         var resolved = OperatorTypeAliasResolver.Resolve(op.Type);
         return resolved switch
         {
@@ -101,6 +102,11 @@ public sealed class AgentV2CommunicationDryRunner
     {
         denyReason = null;
         if (op is null) { denyReason = "算子实例不能为空。"; return false; }
+        if (HasDuplicateCaseInsensitiveParameter(op, out var dupParam))
+        {
+            denyReason = $"算子参数存在大小写重复冲突 '{dupParam}'，禁止执行沙盒虚拟联调。";
+            return false;
+        }
 
         var resolvedType = OperatorTypeAliasResolver.Resolve(op.Type);
         if (!IsSupportedCommunicationOrTrigger(resolvedType))
@@ -188,6 +194,22 @@ public sealed class AgentV2CommunicationDryRunner
             parsed.ProfileId,
             new PlcExecutionResourceRequest(ExecutionPlcProtocols.ModbusTcp, parsed.Address.ToString(CultureInfo.InvariantCulture), parsed.FunctionCode, parsed.AuthCount));
         return ValidatePlcVirtualLiveResolution(resolution, out denyReason);
+    }
+
+    private static bool HasDuplicateCaseInsensitiveParameter(Operator op, out string duplicateName)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in op.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(param?.Name) && !seen.Add(param.Name))
+            {
+                duplicateName = param.Name;
+                return true;
+            }
+        }
+
+        duplicateName = string.Empty;
+        return false;
     }
 
     private static bool ValidatePlcVirtualLiveResolution(

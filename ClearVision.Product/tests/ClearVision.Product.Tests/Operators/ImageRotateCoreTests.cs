@@ -205,15 +205,27 @@ public class ImageRotateCoreTests
         plan.TargetWidth.Should().Be(60);
         plan.TargetHeight.Should().Be(100);
 
-        double[] xs = [0, 100, 100, 0];
-        double[] ys = [0, 0, 60, 60];
+        double[] xs = [0, 99, 99, 0];
+        double[] ys = [0, 0, 59, 59];
         for (var i = 0; i < 4; i++)
         {
             var tx = plan.Matrix[0, 0] * xs[i] + plan.Matrix[0, 1] * ys[i] + plan.Matrix[0, 2];
             var ty = plan.Matrix[1, 0] * xs[i] + plan.Matrix[1, 1] * ys[i] + plan.Matrix[1, 2];
-            tx.Should().BeInRange(-1e-9, plan.TargetWidth + 1e-9);
-            ty.Should().BeInRange(-1e-9, plan.TargetHeight + 1e-9);
+            tx.Should().BeInRange(-1e-9, plan.TargetWidth - 1 + 1e-9);
+            ty.Should().BeInRange(-1e-9, plan.TargetHeight - 1 + 1e-9);
         }
+    }
+
+    [Fact]
+    public void TryBuildPlan_WithExplicitNegativeCenterBelowMinusOne_ShouldPreserveExplicitCenterNotSnapToImageCenter()
+    {
+        var parameters = new ImageRotateParameters(90.0, -20, -15, 1.0, false);
+
+        var ok = ImageRotateCore.TryBuildPlan(100, 60, parameters, out var plan, out var error);
+
+        ok.Should().BeTrue(error);
+        plan.CenterX.Should().Be(-20.0);
+        plan.CenterY.Should().Be(-15.0);
     }
 
     [Fact]

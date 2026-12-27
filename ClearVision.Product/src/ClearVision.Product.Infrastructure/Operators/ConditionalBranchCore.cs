@@ -126,6 +126,16 @@ internal static class ConditionalBranchCore
         config = default;
         error = string.Empty;
 
+        var seenParams = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(param.Name) && !seenParams.Add(param.Name))
+            {
+                error = $"Duplicate parameter name detected (case-insensitive): '{param.Name}'.";
+                return false;
+            }
+        }
+
         var condition = ReadStringParam(@operator, "Condition", DefaultCondition);
         if (!ValidConditions.Contains(condition, StringComparer.OrdinalIgnoreCase))
         {

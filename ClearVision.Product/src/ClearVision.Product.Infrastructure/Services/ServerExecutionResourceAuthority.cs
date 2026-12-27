@@ -32,10 +32,16 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         "feature_bank"
     ];
 
-    private const ExecutionSideEffect NetworkOrHardwareCapabilities =
+    private const ExecutionSideEffect GovernedDraftCapabilities =
+        ExecutionSideEffect.FileWrite |
         ExecutionSideEffect.NetworkRead |
         ExecutionSideEffect.NetworkWrite |
         ExecutionSideEffect.DeviceRead |
+        ExecutionSideEffect.DeviceWrite;
+
+    private const ExecutionSideEffect WriteCapabilities =
+        ExecutionSideEffect.FileWrite |
+        ExecutionSideEffect.NetworkWrite |
         ExecutionSideEffect.DeviceWrite;
 
     private readonly IConfigurationService? _configurationService;
@@ -63,7 +69,8 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
             snapshot.Source == ExecutionSnapshotSource.Draft &&
             snapshot.RunMode is ExecutionRunMode.Preview or ExecutionRunMode.Debug &&
             snapshot.ExternalCapabilities == ExecutionSideEffect.None &&
-            (snapshot.CapabilityManifest.Capabilities & ExecutionSideEffect.NetworkRead) != ExecutionSideEffect.None;
+            (snapshot.CapabilityManifest.Capabilities & ExecutionSideEffect.NetworkRead) != ExecutionSideEffect.None &&
+            (snapshot.CapabilityManifest.Capabilities & WriteCapabilities) == ExecutionSideEffect.None;
 
         if (snapshot.Source == ExecutionSnapshotSource.SandboxDraft &&
             snapshot.ExternalCapabilities == ExecutionSideEffect.None)
@@ -73,7 +80,7 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
 
         if (snapshot.Source == ExecutionSnapshotSource.Draft &&
             snapshot.ExternalCapabilities == ExecutionSideEffect.None &&
-            (snapshot.CapabilityManifest.Capabilities & NetworkOrHardwareCapabilities) == ExecutionSideEffect.None)
+            (snapshot.CapabilityManifest.Capabilities & GovernedDraftCapabilities) == ExecutionSideEffect.None)
         {
             return ExecutionResourceAuthorityResult.Allow();
         }
@@ -121,6 +128,23 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         var allowInteractiveLocalReadPaths = snapshot.Source == ExecutionSnapshotSource.PersistedProject;
         foreach (var @operator in NestedExecutionFlowCatalog.EnumerateEnabledOperators(flow))
         {
+            var resolvedType = OperatorTypeAliasResolver.Resolve(@operator.Type);
+            if (resolvedType is OperatorType.HttpRequest or
+                OperatorType.SiemensS7Communication or
+                OperatorType.MitsubishiMcCommunication or
+                OperatorType.OmronFinsCommunication or
+                OperatorType.ModbusCommunication or
+                OperatorType.TcpCommunication or
+                OperatorType.SerialCommunication)
+            {
+                if (HasDuplicateCaseInsensitiveParameter(@operator, out var duplicateParam))
+                {
+                    return ExecutionResourceAuthorityResult.Reject(
+                        "RESOURCE_DUPLICATE_PARAMETER_CONFLICT",
+                        $"Communication operator '{@operator.Name}' ({resolvedType}) contains duplicate case-insensitive parameter '{duplicateParam}'.");
+                }
+            }
+
             var result = ValidateOperator(
                 @operator,
                 config,
@@ -543,6 +567,22 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         }
 
         return roots;
+    }
+
+    private static bool HasDuplicateCaseInsensitiveParameter(Operator @operator, out string duplicateName)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(param?.Name) && !seen.Add(param.Name))
+            {
+                duplicateName = param.Name;
+                return true;
+            }
+        }
+
+        duplicateName = string.Empty;
+        return false;
     }
 
     private static string Read(Operator @operator, string name) =>

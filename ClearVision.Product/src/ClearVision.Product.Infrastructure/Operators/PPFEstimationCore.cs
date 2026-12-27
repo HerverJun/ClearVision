@@ -31,6 +31,8 @@ public static class PPFEstimationCore
     private const float MinLengthSquared = 1e-20f;
     private const int MaxQuantizedDistance = 1023;
     private const int MaxQuantizedAngle = 63;
+    private const long MaxQuantizedDistance64 = (1L << 22) - 1; // 4,194,303
+    private const long MaxQuantizedAngle64 = (1L << 14) - 1;    // 16,383（支持 AngleStepDeg 低至 0.011° 无坍缩）
 
     public readonly record struct CellKey(int X, int Y, int Z)
     {
@@ -366,6 +368,36 @@ public static class PPFEstimationCore
         return true;
     }
 
+    public static bool TryQuantizeKey64(PPFFeature f, float distanceStep, float angleStepRad, out long key)
+    {
+        key = 0L;
+        if (distanceStep <= 0f || !float.IsFinite(distanceStep) ||
+            angleStepRad <= 0f || !float.IsFinite(angleStepRad) ||
+            !float.IsFinite(f.Distance) || f.Distance < 0f ||
+            !float.IsFinite(f.Angle1) || !float.IsFinite(f.Angle2) || !float.IsFinite(f.AngleNormals))
+        {
+            return false;
+        }
+
+        var dBin = Math.Round((double)f.Distance / distanceStep);
+        var a1Bin = Math.Round((double)f.Angle1 / angleStepRad);
+        var a2Bin = Math.Round((double)f.Angle2 / angleStepRad);
+        var anBin = Math.Round((double)f.AngleNormals / angleStepRad);
+
+        if (!double.IsFinite(dBin) || !double.IsFinite(a1Bin) || !double.IsFinite(a2Bin) || !double.IsFinite(anBin))
+        {
+            return false;
+        }
+
+        var qd = (long)Math.Clamp(dBin, 0.0, MaxQuantizedDistance64);
+        var qa1 = (long)Math.Clamp(a1Bin, 0.0, MaxQuantizedAngle64);
+        var qa2 = (long)Math.Clamp(a2Bin, 0.0, MaxQuantizedAngle64);
+        var qan = (long)Math.Clamp(anBin, 0.0, MaxQuantizedAngle64);
+
+        key = qd | (qa1 << 22) | (qa2 << 36) | (qan << 50);
+        return true;
+    }
+
     public static bool EstimateNormals(
         ReadOnlySpan<Vector3> points,
         float normalRadius,
@@ -406,6 +438,11 @@ public static class PPFEstimationCore
 
             neighbors.Clear();
             CollectRadiusNeighbors(points, i, grid, r2, neighbors);
+            if (neighbors.Count < 3)
+            {
+                neighbors.Add(i);
+            }
+
             if (neighbors.Count < 3)
             {
                 result[i] = Vector3.UnitZ;

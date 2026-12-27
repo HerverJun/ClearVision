@@ -48,6 +48,8 @@ public class JsonExtractorOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (!JsonExtractorCore.TryNormalizeInputPorts(inputs, out var portError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(portError));
@@ -134,7 +136,7 @@ public class JsonExtractorOperator : OperatorBase
                 { "IsSuccess", true }
             }));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogError(ex, "[JsonExtractor] 提取失败: {JsonPath}", jsonPath);
             return Task.FromResult(OperatorExecutionOutput.Failure($"JSON 提取失败: {ex.Message}"));

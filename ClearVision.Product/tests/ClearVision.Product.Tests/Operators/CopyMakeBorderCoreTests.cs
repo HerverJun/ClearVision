@@ -261,6 +261,17 @@ public class CopyMakeBorderCoreTests
         Assert.NotEmpty(dupError);
     }
 
+    [Fact]
+    public void TryResolveParameters_WithPipeLabeledBorderType_ShouldParseValidAndRejectMalformed()
+    {
+        var okOp = CreateOperator(new Dictionary<string, object> { { "BorderType", "Reflect101|镜像反射101" } });
+        Assert.True(CopyMakeBorderCore.TryResolveParameters(okOp, out var parsed, out var error), error);
+        Assert.Equal(CopyMakeBorderMode.Reflect101, parsed.BorderType);
+
+        var badOp = CreateOperator(new Dictionary<string, object> { { "BorderType", "Constant|" } });
+        Assert.False(CopyMakeBorderCore.TryResolveParameters(badOp, out _, out _));
+    }
+
     private static Operator CreateOperator(Dictionary<string, object> parameters)
     {
         var op = new Operator("CopyMakeBorder", OperatorType.CopyMakeBorder, 0, 0);

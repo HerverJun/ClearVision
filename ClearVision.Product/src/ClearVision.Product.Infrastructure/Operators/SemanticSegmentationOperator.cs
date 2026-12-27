@@ -58,7 +58,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("ClassCount", "Class Count", PortDataType.Integer, Description = "当前分割结果画面中实际出现（像素数大于 0）的不同类别总数。")]
 [OutputPort("ClassMaskCount", "Class Mask Count", PortDataType.Integer, Description = "本次实际生成并包含在 ClassMasks 输出字典中的单类别二值掩码数量。")]
 [OutputPort("OmittedClassMaskCount", "Omitted Class Mask Count", PortDataType.Integer, Description = "因达到 MaxClassMasks 数量上限而省略未生成独立二值掩码的出现类别数。")]
-[OutputPort("PresentClasses", "Present Classes", PortDataType.Any, Description = "当前画面内实际出现的所有类别统计列表（包含类别索引、类别名与像素面积信息）。")]
+[OutputPort("PresentClasses", "Present Classes", PortDataType.Any, Description = "当前画面内实际出现的所有类别名称列表（string[]）。")]
 [OutputPort("ResolvedModelPath", "Resolved Model Path", PortDataType.String, Description = "经显式路径或模型目录解析后实际加载的本地 ONNX 分割模型文件路径。")]
 [OutputPort("ResolvedModelId", "Resolved Model Id", PortDataType.String, Description = "通过模型目录加载时解析生效的模型唯一标识 ID（直接指定路径时为空）。")]
 [OutputPort("ResolvedModelCatalogPath", "Resolved Model Catalog Path", PortDataType.String, Description = "通过模型目录加载时实际读取的模型目录清单 JSON 文件路径。")]
@@ -234,7 +234,7 @@ public sealed class SemanticSegmentationOperator : OperatorBase
         {
             sessionLease = await GetOrCreateSessionLeaseAsync(modelPath, parsedParams.ExecutionProvider, cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogError(ex, "Failed to load segmentation model.");
             return OperatorExecutionOutput.Failure($"Failed to load segmentation model: {ex.Message}");
@@ -320,7 +320,7 @@ public sealed class SemanticSegmentationOperator : OperatorBase
             Logger.LogError(ex, "Segmentation inference failed.");
             return OperatorExecutionOutput.Failure($"Segmentation inference failed: {ex.Message}");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogError(ex, "Segmentation execution failed.");
             return OperatorExecutionOutput.Failure($"Segmentation execution failed: {ex.Message}");
@@ -589,9 +589,13 @@ public sealed class SemanticSegmentationOperator : OperatorBase
             return;
         }
 
-        foreach (var candidate in SessionCache
-                     .Where(entry => !entry.Key.Equals(protectedKey, StringComparison.OrdinalIgnoreCase))
-                     .OrderBy(entry => entry.Value.LastAccessUtc))
+        var snapshot = SessionCache
+            .ToArray()
+            .Where(entry => !entry.Key.Equals(protectedKey, StringComparison.OrdinalIgnoreCase))
+            .Select(entry => (entry.Key, entry.Value, LastAccessUtc: entry.Value.LastAccessUtc))
+            .OrderBy(item => item.LastAccessUtc);
+
+        foreach (var candidate in snapshot)
         {
             if (SessionCache.Count <= MaxCachedSessions)
             {
@@ -618,15 +622,33 @@ public sealed class SemanticSegmentationOperator : OperatorBase
         float[] std,
         bool scaleToUnitRange)
     {
-        var inputName = session.InputMetadata.Keys.First();
-        var tensor = PreprocessImage(sourceImage, inputWidth, inputHeight, channelOrder, mean, std, scaleToUnitRange);
+        var inputMeta = session.InputMetadata.First();
+        var inputName = inputMeta.Key;
+        var inputDims = inputMeta.Value.Dimensions;
+        var expectNhwc = inputDims.Length == 4 && inputDims[3] == 3 && inputDims[1] != 3;
+        var tensor = PreprocessImage(sourceImage, inputWidth, inputHeight, channelOrder, mean, std, scaleToUnitRange, expectNhwc);
 
         using var results = session.Run([NamedOnnxValue.CreateFromTensor(inputName, tensor)]);
-        var output = results.First().AsTensor<float>();
-        var dims = output.Dimensions.ToArray();
-        ReadOnlySpan<float> outputSpan = output is DenseTensor<float> denseTensor
-            ? denseTensor.Buffer.Span
-            : output.ToArray();
+        var firstResult = results.First();
+        ReadOnlySpan<float> outputSpan;
+        int[] dims;
+        if (firstResult.Value is DenseTensor<float> denseFloat)
+        {
+            // 对浮点输出保留零拷贝 Span，避免大分辨率 logits 每帧触发 LOH 数组复制
+            outputSpan = denseFloat.Buffer.Span;
+            dims = denseFloat.Dimensions.ToArray();
+        }
+        else if (firstResult.Value is Tensor<float> floatTensor)
+        {
+            outputSpan = floatTensor.ToArray();
+            dims = floatTensor.Dimensions.ToArray();
+        }
+        else
+        {
+            var (outputArray, convertedDims) = ExtractOutputTensorAsFloat(firstResult);
+            outputSpan = outputArray;
+            dims = convertedDims;
+        }
 
         if (!SemanticSegmentationCore.TryDecodeArgMax(
                 outputSpan,
@@ -703,6 +725,41 @@ public sealed class SemanticSegmentationOperator : OperatorBase
         }
     }
 
+    private static (float[] Data, int[] Dims) ExtractOutputTensorAsFloat(DisposableNamedOnnxValue outputValue)
+    {
+        if (outputValue.Value is Tensor<float> floatTensor)
+        {
+            return (floatTensor is DenseTensor<float> dense ? dense.Buffer.ToArray() : floatTensor.ToArray(), floatTensor.Dimensions.ToArray());
+        }
+
+        if (outputValue.Value is Tensor<long> longTensor)
+        {
+            var src = longTensor.ToArray();
+            var converted = new float[src.Length];
+            for (var i = 0; i < src.Length; i++)
+            {
+                converted[i] = src[i];
+            }
+
+            return (converted, longTensor.Dimensions.ToArray());
+        }
+
+        if (outputValue.Value is Tensor<int> intTensor)
+        {
+            var src = intTensor.ToArray();
+            var converted = new float[src.Length];
+            for (var i = 0; i < src.Length; i++)
+            {
+                converted[i] = src[i];
+            }
+
+            return (converted, intTensor.Dimensions.ToArray());
+        }
+
+        var fallback = outputValue.AsTensor<float>();
+        return (fallback is DenseTensor<float> denseFallback ? denseFallback.Buffer.ToArray() : fallback.ToArray(), fallback.Dimensions.ToArray());
+    }
+
     private static DenseTensor<float> PreprocessImage(
         Mat sourceImage,
         int inputWidth,
@@ -710,7 +767,8 @@ public sealed class SemanticSegmentationOperator : OperatorBase
         SegmentationChannelOrder channelOrder,
         float[] mean,
         float[] std,
-        bool scaleToUnitRange)
+        bool scaleToUnitRange,
+        bool nhwc = false)
     {
         using var prepared = EnsureThreeChannelSafe(sourceImage);
         using var resized = new Mat();
@@ -718,7 +776,9 @@ public sealed class SemanticSegmentationOperator : OperatorBase
 
         using var floatImage = ConvertToFloat32BgrSafe(resized, scaleToUnitRange);
 
-        var tensor = new DenseTensor<float>([1, 3, inputHeight, inputWidth]);
+        var tensor = nhwc
+            ? new DenseTensor<float>([1, inputHeight, inputWidth, 3])
+            : new DenseTensor<float>([1, 3, inputHeight, inputWidth]);
         var indexer = floatImage.GetGenericIndexer<Vec3f>();
 
         for (var y = 0; y < inputHeight; y++)
@@ -730,9 +790,22 @@ public sealed class SemanticSegmentationOperator : OperatorBase
                 var c1 = pixel.Item1;
                 var c2 = channelOrder == SegmentationChannelOrder.RGB ? pixel.Item0 : pixel.Item2;
 
-                tensor[0, 0, y, x] = (c0 - mean[0]) / std[0];
-                tensor[0, 1, y, x] = (c1 - mean[1]) / std[1];
-                tensor[0, 2, y, x] = (c2 - mean[2]) / std[2];
+                var v0 = (c0 - mean[0]) / std[0];
+                var v1 = (c1 - mean[1]) / std[1];
+                var v2 = (c2 - mean[2]) / std[2];
+
+                if (nhwc)
+                {
+                    tensor[0, y, x, 0] = v0;
+                    tensor[0, y, x, 1] = v1;
+                    tensor[0, y, x, 2] = v2;
+                }
+                else
+                {
+                    tensor[0, 0, y, x] = v0;
+                    tensor[0, 1, y, x] = v1;
+                    tensor[0, 2, y, x] = v2;
+                }
             }
         }
 

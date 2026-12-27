@@ -340,6 +340,57 @@ public class Sprint2_ForEachTests
     }
 
     [Fact]
+    public async Task ForEach_ParallelFailFastAndSequentialCancellation_ShouldBehaveDeterministically()
+    {
+        // 1. Parallel FailFast must return failure result rather than throwing OperationCanceledException
+        var opPar = CreateOperator(new Dictionary<string, object>
+        {
+            ["IoMode"] = "Parallel",
+            ["MaxParallelism"] = 2,
+            ["FailFast"] = true
+        });
+        SetSubGraph(opPar, new OperatorFlow("ParFailFastChild"));
+
+        _flowExecutorMock
+            .ExecuteWithSnapshotAsync(
+                Arg.Any<ExecutionSnapshot>(),
+                Arg.Any<Dictionary<string, object>>(),
+                false,
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var subInputs = call.Arg<Dictionary<string, object>>();
+                var idx = Convert.ToInt32(subInputs["CurrentIndex"]);
+                if (idx == 0)
+                {
+                    return Task.FromResult(new FlowExecutionResult { IsSuccess = false, ErrorMessage = "boom" });
+                }
+
+                return Task.Delay(50, call.Arg<CancellationToken>()).ContinueWith(
+                    _ => SuccessfulChildResult(),
+                    call.Arg<CancellationToken>());
+            });
+
+        var parRes = await ExecuteWithStoredAuthorityAsync(opPar, new Dictionary<string, object>
+        {
+            ["Items"] = new[] { 1, 2, 3, 4 }
+        });
+        Assert.True(parRes.IsSuccess, parRes.ErrorMessage);
+        Assert.False((bool)parRes.OutputData!["AllSucceeded"]);
+
+        // 2. Sequential external cancellation must propagate OperationCanceledException
+        var opSeq = CreateOperator(new Dictionary<string, object> { ["IoMode"] = "Sequential" });
+        SetSubGraph(opSeq, new OperatorFlow("SeqCancelChild"));
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var snapshot = CreateStoredSnapshot(opSeq);
+        using var authority = ExecutionAuthorityContext.Enter(snapshot);
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            _operator.ExecuteAsync(opSeq, new Dictionary<string, object> { ["Items"] = new[] { 1, 2 } }, cts.Token));
+    }
+
+    [Fact]
     public async Task ForEach_WithoutCapturedSnapshot_FailsClosedBeforeGovernedService()
     {
         var op = CreateOperator();

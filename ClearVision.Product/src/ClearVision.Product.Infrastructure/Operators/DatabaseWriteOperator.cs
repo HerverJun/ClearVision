@@ -101,6 +101,12 @@ public sealed class DatabaseWriteOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        if (HasDuplicateCaseInsensitiveParameter(@operator, out var duplicateParam))
+        {
+            return OperatorExecutionOutput.Failure(
+                $"Duplicate case-insensitive parameter '{duplicateParam}' is not allowed.");
+        }
+
         if (!OperatorScalarInputHelper.TryNormalizeInputPorts(inputs, ["Data", "RecordId"], out var portError))
         {
             return OperatorExecutionOutput.Failure(portError);
@@ -150,7 +156,11 @@ public sealed class DatabaseWriteOperator : OperatorBase
             return OperatorExecutionOutput.Failure(recordIdErrorMessage ?? "Invalid RecordId.");
         }
 
-        var dataJson = JsonSerializer.Serialize(data, SerializerOptions);
+        if (!TrySerializeDataJson(data, out var dataJson, out var serializeError))
+        {
+            return OperatorExecutionOutput.Failure(serializeError);
+        }
+
         var timestampUtc = DateTime.UtcNow;
 
         var writeResult = await WriteToDatabaseAsync(
@@ -179,6 +189,12 @@ public sealed class DatabaseWriteOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
+        if (HasDuplicateCaseInsensitiveParameter(@operator, out var duplicateParam))
+        {
+            return ValidationResult.Invalid(
+                $"Duplicate case-insensitive parameter '{duplicateParam}' is not allowed.");
+        }
+
         var profileId = GetRawStringParameter(@operator, "ProfileId", string.Empty);
         var requestedTableName = GetRawStringParameter(@operator, "TableName", "InspectionResults");
         if (string.IsNullOrWhiteSpace(requestedTableName))
@@ -238,6 +254,51 @@ public sealed class DatabaseWriteOperator : OperatorBase
 
     private static IDatabaseWriteProvider? ResolveProvider(string dbType) =>
         ProviderByDbType.TryGetValue(dbType, out var provider) ? provider : null;
+
+    private static bool HasDuplicateCaseInsensitiveParameter(Operator @operator, out string duplicateName)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(param?.Name) && !seen.Add(param.Name))
+            {
+                duplicateName = param.Name;
+                return true;
+            }
+        }
+
+        duplicateName = string.Empty;
+        return false;
+    }
+
+    private static bool TrySerializeDataJson(object data, out string dataJson, out string error)
+    {
+        if (data is double d && !double.IsFinite(d) || data is float f && !float.IsFinite(f))
+        {
+            dataJson = string.Empty;
+            error = "DATABASE_PAYLOAD_NONFINITE: Input 'Data' contains non-finite floating-point values (NaN/Infinity), which cannot be serialized as RFC 8259 JSON.";
+            return false;
+        }
+
+        try
+        {
+            dataJson = JsonSerializer.Serialize(data, SerializerOptions);
+            error = string.Empty;
+            return true;
+        }
+        catch (ArgumentException ex)
+        {
+            dataJson = string.Empty;
+            error = $"DATABASE_PAYLOAD_NONFINITE: Input 'Data' contains non-finite floating-point values or unsupported JSON numbers: {ex.Message}";
+            return false;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            dataJson = string.Empty;
+            error = $"DATABASE_PAYLOAD_SERIALIZATION_FAILED: Failed to serialize input 'Data' to JSON: {ex.Message}";
+            return false;
+        }
+    }
 
     private static string GetRawStringParameter(Operator @operator, string name, string defaultValue)
     {

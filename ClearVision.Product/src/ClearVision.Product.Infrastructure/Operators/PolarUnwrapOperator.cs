@@ -121,7 +121,7 @@ public class PolarUnwrapOperator : OperatorBase
             }
             else
             {
-                unwrapped = UnwrapByRemap(src, settings);
+                unwrapped = UnwrapByRemap(src, settings, cancellationToken);
                 method = "Remap";
                 if (settings.Parameters.UseWarpPolar && !string.IsNullOrWhiteSpace(fallbackReason))
                 {
@@ -213,10 +213,11 @@ public class PolarUnwrapOperator : OperatorBase
         }
     }
 
-    private static Mat UnwrapByRemap(Mat src, PolarUnwrapRuntimeSettings settings)
+    private static Mat UnwrapByRemap(Mat src, PolarUnwrapRuntimeSettings settings, CancellationToken cancellationToken)
     {
         var p = settings.Parameters;
-        PolarUnwrapCore.BuildRemapTables(settings, out var mapXData, out var mapYData);
+        PolarUnwrapCore.BuildRemapTables(settings, out var mapXData, out var mapYData, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
 
         using var mapX = new Mat(p.ResolvedHeight, p.ResolvedWidth, MatType.CV_32FC1);
         using var mapY = new Mat(p.ResolvedHeight, p.ResolvedWidth, MatType.CV_32FC1);

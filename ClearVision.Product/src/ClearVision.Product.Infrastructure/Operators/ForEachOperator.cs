@@ -206,64 +206,87 @@ public class ForEachOperator : OperatorBase
 
         Logger.LogDebug("[ForEach] 并行模式: MaxParallelism={MaxParallelism}", maxParallelism);
 
-        await Parallel.ForEachAsync(
-            items.Select((item, idx) => (item, idx)),
-            new ParallelOptions
-            {
-                MaxDegreeOfParallelism = maxParallelism,
-                CancellationToken = cts.Token
-            },
-            async (entry, ct) =>
-            {
-                var (item, index) = entry;
-                try
+        var failFastTriggered = 0;
+        try
+        {
+            await Parallel.ForEachAsync(
+                items.Select((item, idx) => (item, idx)),
+                new ParallelOptions
                 {
-                    var subResult = await ExecuteSubGraphAsync(
-                        executionPlan,
-                        BuildSubInputs(item, index, items.Count),
-                        ct);
-
-                    // 从 OutputData 中获取 Result 字段
-                    var resultValue = subResult.OutputData?.GetValueOrDefault("Result") ?? false;
-
-                    results.Add((index, new ForEachItemResult
+                    MaxDegreeOfParallelism = maxParallelism,
+                    CancellationToken = cts.Token
+                },
+                async (entry, ct) =>
+                {
+                    var (item, index) = entry;
+                    try
                     {
-                        Index = index,
-                        Item = item,
-                        Result = resultValue,
-                        Success = subResult.IsSuccess,
-                        ErrorMessage = subResult.ErrorMessage
-                    }));
+                        var subResult = await ExecuteSubGraphAsync(
+                            executionPlan,
+                            BuildSubInputs(item, index, items.Count),
+                            ct);
 
-                    if (failFast && !subResult.IsSuccess)
-                    {
-                        Logger.LogWarning("[ForEach] FailFast 触发: 第 {Index} 项失败，取消后续执行", index);
-                        cts.Cancel();
+                        // 从 OutputData 中获取 Result 字段
+                        var resultValue = subResult.OutputData?.GetValueOrDefault("Result") ?? false;
+
+                        results.Add((index, new ForEachItemResult
+                        {
+                            Index = index,
+                            Item = item,
+                            Result = resultValue,
+                            Success = subResult.IsSuccess,
+                            ErrorMessage = subResult.ErrorMessage
+                        }));
+
+                        if (failFast && !subResult.IsSuccess)
+                        {
+                            Logger.LogWarning("[ForEach] FailFast 触发: 第 {Index} 项失败，取消后续执行", index);
+                            Interlocked.Exchange(ref failFastTriggered, 1);
+                            cts.Cancel();
+                        }
                     }
-                }
-                catch (OperationCanceledException)
-                {
-                    // FailFast 或外部取消，正常流程
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError(ex, "[ForEach] 第 {Index} 项执行异常", index);
-                    results.Add((index, new ForEachItemResult
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                     {
-                        Index = index,
-                        Item = item,
-                        Result = false,
-                        Success = false,
-                        ErrorMessage = ex.Message
-                    }));
-
-                    if (failFast)
-                    {
-                        cts.Cancel();
+                        if (Volatile.Read(ref failFastTriggered) == 0)
+                        {
+                            results.Add((index, new ForEachItemResult
+                            {
+                                Index = index,
+                                Item = item,
+                                Result = false,
+                                Success = false,
+                                ErrorMessage = "执行超时"
+                            }));
+                        }
                     }
-                }
-            });
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        Logger.LogError(ex, "[ForEach] 第 {Index} 项执行异常", index);
+                        results.Add((index, new ForEachItemResult
+                        {
+                            Index = index,
+                            Item = item,
+                            Result = false,
+                            Success = false,
+                            ErrorMessage = ex.Message
+                        }));
 
+                        if (failFast)
+                        {
+                            Interlocked.Exchange(ref failFastTriggered, 1);
+                            cts.Cancel();
+                        }
+                    }
+                });
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Parallel.ForEachAsync 因内部 FailFast 或批次超时而取消时，返回已收集的子项结果而非向上误抛外部取消异常
+            Logger.LogWarning("[ForEach] 并行执行因 {Reason} 提前结束",
+                Volatile.Read(ref failFastTriggered) != 0 ? "FailFast" : "批次超时");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
         return results.Select(r => r.Result).ToList();
     }
 
@@ -285,10 +308,7 @@ public class ForEachOperator : OperatorBase
 
         foreach (var (item, index) in items.Select((item, idx) => (item, idx)))
         {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                break;
-            }
+            cancellationToken.ThrowIfCancellationRequested();
 
             try
             {
@@ -396,7 +416,7 @@ public class ForEachOperator : OperatorBase
     {
         return new Dictionary<string, object>
         {
-            ["CurrentItem"] = item,
+            ["CurrentItem"] = PreserveFlowValue(item),
             ["CurrentIndex"] = index,
             ["TotalCount"] = total
         };

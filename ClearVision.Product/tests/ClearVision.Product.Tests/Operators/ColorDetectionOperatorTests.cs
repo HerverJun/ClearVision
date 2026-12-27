@@ -399,4 +399,40 @@ public class ColorDetectionOperatorTests
         var mat = new Mat(60, 60, MatType.CV_8UC3, color);
         return new ImageWrapper(mat);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_AverageHsvRedWrappingZero180Boundary_ShouldUseCircularHueMean()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["AnalysisMode"] = "Average",
+            ["ColorSpace"] = "HSV"
+        });
+
+        // Left half: Hue=2 (red-orange), Right half: Hue=178 (red-magenta); arithmetic mean would be 90 (cyan!), circular mean is ~0 (red).
+        using var hsv = new Mat(40, 40, MatType.CV_8UC3);
+        using (var left = new Mat(hsv, new Rect(0, 0, 20, 40))) left.SetTo(new Scalar(2, 230, 220));
+        using (var right = new Mat(hsv, new Rect(20, 0, 20, 40))) right.SetTo(new Scalar(178, 230, 220));
+        using var bgr = new Mat();
+        Cv2.CvtColor(hsv, bgr, ColorConversionCodes.HSV2BGR);
+
+        using var wrapper = new ImageWrapper(bgr.Clone());
+        var result = await CreateSut().ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        var meanColor = (Dictionary<string, object>)result.OutputData!["MeanColor"];
+        var meanHue = Convert.ToDouble(meanColor["Hue"]);
+        var distFromRed = Math.Min(meanHue, 180.0 - meanHue);
+        Assert.True(distFromRed < 5.0, $"Expected circular red hue near 0/180, got {meanHue}");
+    }
+
+    [Fact]
+    public void ColorDifference_DeltaE00_WithVeryLargeFiniteChroma_ShouldStayFinite()
+    {
+        var c1 = new CieLab(50.0, 1e60, 1e60);
+        var c2 = new CieLab(55.0, 1e60, 1e60);
+        var de = ColorDifference.DeltaE00(c1, c2);
+        Assert.True(double.IsFinite(de));
+        Assert.True(de >= 0.0);
+    }
 }

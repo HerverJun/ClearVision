@@ -7,6 +7,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using Microsoft.Extensions.Logging;
+using OpenCvSharp;
 
 namespace ClearVision.Product.Infrastructure.Operators;
 
@@ -25,7 +26,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Tags = new[] { "legacy", "deprecated", "compatibility", "image-only" },
     Version = "1.0.1"
 )]
+[OperatorImageContractProvider(typeof(MorphologicalOperationImageContractProvider))]
 [OperatorGenerationDependency(typeof(MorphologyCore))]
+[OperatorGenerationDependency(typeof(MorphologicalOperationCore))]
+[OperatorGenerationDependency(typeof(MorphologicalOperationImageContractProvider))]
 [OperatorGenerationDependency(typeof(MorphologyExecutionHelper))]
 [OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [AlgorithmInfo(
@@ -46,8 +50,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("KernelSize", "Kernel Size", "int", DefaultValue = 3, Min = 1, Max = 51, Description = "方形结构元素的边长尺寸（1~51 px，水平与垂直方向均使用该尺寸）。")]
 [OperatorParam("KernelShape", "Kernel Shape", "string", DefaultValue = "Rect", Description = "结构元素形状字符串（支持 Rect/Rectangle、Cross/CrossShape、Ellipse，默认 Rect）。")]
 [OperatorParam("Iterations", "Iterations", "int", DefaultValue = 1, Min = 1, Max = 10, Description = "形态学基础操作的连续迭代执行次数（1~10 次）。")]
-[OperatorParam("AnchorX", "Anchor X", "int", DefaultValue = -1, Description = "结构元素锚点水平坐标（px，默认 -1 表示取几何中心；需与 AnchorY 同时非 -1 才生效）。")]
-[OperatorParam("AnchorY", "Anchor Y", "int", DefaultValue = -1, Description = "结构元素锚点垂直坐标（px，默认 -1 表示取几何中心；需与 AnchorX 同时非 -1 才生效）。")]
+[OperatorParam("AnchorX", "Anchor X", "int", DefaultValue = -1, Description = "结构元素锚点水平坐标（px，默认 -1 表示该轴自动取几何中心 KernelSize / 2；允许单轴独立指定非负坐标）。")]
+[OperatorParam("AnchorY", "Anchor Y", "int", DefaultValue = -1, Description = "结构元素锚点垂直坐标（px，默认 -1 表示该轴自动取几何中心 KernelSize / 2；允许单轴独立指定非负坐标）。")]
 public class MorphologyOperator : OperatorBase
 {
     private static int _legacyWarningLogged;
@@ -83,29 +87,74 @@ public class MorphologyOperator : OperatorBase
         LogLegacyUsageOnce();
 
         var src = imageWrapper.GetMat();
-        if (src.Empty())
+        if (src.Empty() || src.Rows <= 0 || src.Cols <= 0)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
         }
 
-        var dst = MorphologyExecutionHelper.Execute(
-            src,
-            parameters.Operation,
-            parameters.KernelShape,
-            parameters.KernelSize,
-            parameters.KernelSize,
-            parameters.Iterations,
-            parameters.AnchorX,
-            parameters.AnchorY);
-
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(dst, new Dictionary<string, object>
+        var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(src.Depth());
+        if (!MorphologicalOperationCore.TryValidateImageLayout(
+                depthName,
+                src.Channels(),
+                out var imageDepth,
+                out _,
+                out var layoutError))
         {
-            { "Operation", parameters.Operation },
-            { "KernelShape", parameters.KernelShape },
-            { "KernelSize", $"{parameters.KernelSize}x{parameters.KernelSize}" },
-            { "Iterations", parameters.Iterations },
-            { "LegacyCompatible", true }
-        })));
+            return Task.FromResult(OperatorExecutionOutput.Failure(layoutError));
+        }
+
+        if (imageDepth == MorphologicalOperationImageDepth.Cv32F && !Cv2.CheckRange(src, quiet: true))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"{MorphologicalOperationCore.FailureCodeNonFiniteInput}: Input CV_32F image contains NaN or Infinity values."));
+        }
+
+        Mat? dst = null;
+        try
+        {
+            dst = MorphologyExecutionHelper.Execute(
+                src,
+                parameters.Operation,
+                parameters.KernelShape,
+                parameters.KernelSize,
+                parameters.KernelSize,
+                parameters.Iterations,
+                parameters.AnchorX,
+                parameters.AnchorY);
+
+            if (dst.Empty())
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure("Morphology produced an empty output image."));
+            }
+
+            if (dst.Depth() == MatType.CV_32F && !Cv2.CheckRange(dst, quiet: true))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    $"{MorphologicalOperationCore.FailureCodeNonFiniteOutput}: Morphology operation '{parameters.Operation}' produced non-finite CV_32F output values."));
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var outputMat = dst;
+            dst = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(outputMat, new Dictionary<string, object>
+            {
+                { "Operation", parameters.Operation },
+                { "KernelShape", parameters.KernelShape },
+                { "KernelSize", $"{parameters.KernelSize}x{parameters.KernelSize}" },
+                { "Iterations", parameters.Iterations },
+                { "LegacyCompatible", true }
+            })));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Legacy morphology execution failed.");
+            return Task.FromResult(OperatorExecutionOutput.Failure($"Morphology execution failed: {ex.Message}"));
+        }
+        finally
+        {
+            dst?.Dispose();
+        }
     }
 
     public override ValidationResult ValidateParameters(Operator @operator) =>

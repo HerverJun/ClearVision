@@ -132,8 +132,10 @@ public static class StatisticalOutlierRemovalCore
     public static StatisticalOutlierRemovalResult Filter(
         ReadOnlySpan<Vector3> points,
         int meanK = DefaultMeanK,
-        double stddevMul = DefaultStddevMul)
+        double stddevMul = DefaultStddevMul,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (meanK <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(meanK), $"参数 meanK 必须为正整数（当前值：{meanK}）。");
@@ -201,13 +203,18 @@ public static class StatisticalOutlierRemovalCore
         }
 
         int actualK = Math.Min(meanK, validCount - 1);
-        var kdTree = KdNode.Build(validPoints, validCount);
+        var kdTree = KdNode.Build(validPoints, validCount, cancellationToken);
 
         var meanDists = new double[validCount];
         var heap = new MaxHeap(capacity: actualK);
 
         for (int i = 0; i < validCount; i++)
         {
+            if ((i & 63) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             heap.Clear();
             kdTree.Search(validPoints, i, heap);
 
@@ -483,15 +490,16 @@ public static class StatisticalOutlierRemovalCore
             _right = right;
         }
 
-        public static KdNode Build(Vector3[] points, int count)
+        public static KdNode Build(Vector3[] points, int count, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var indices = new int[count];
             for (int i = 0; i < count; i++)
             {
                 indices[i] = i;
             }
 
-            return Build(points, indices, 0, count)!;
+            return Build(points, indices, 0, count, cancellationToken)!;
         }
 
         public void Search(Vector3[] points, int targetIndex, MaxHeap heap)
@@ -499,11 +507,16 @@ public static class StatisticalOutlierRemovalCore
             Search(points, points[targetIndex], targetIndex, heap);
         }
 
-        private static KdNode? Build(Vector3[] points, int[] indices, int start, int length)
+        private static KdNode? Build(Vector3[] points, int[] indices, int start, int length, CancellationToken cancellationToken)
         {
             if (length <= 0)
             {
                 return null;
+            }
+
+            if (length >= 256)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
             }
 
             int axis = SelectAxis(points, indices, start, length);
@@ -517,8 +530,8 @@ public static class StatisticalOutlierRemovalCore
             return new KdNode(
                 indices[mid],
                 axis,
-                Build(points, indices, start, mid - start),
-                Build(points, indices, mid + 1, start + length - mid - 1));
+                Build(points, indices, start, mid - start, cancellationToken),
+                Build(points, indices, mid + 1, start + length - mid - 1, cancellationToken));
         }
 
         private static int SelectAxis(Vector3[] points, int[] indices, int start, int length)

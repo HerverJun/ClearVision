@@ -58,6 +58,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("PhysicalY", "物理Y", PortDataType.Float, Description = "转换后的目标点物理坐标系 Y 坐标，单位与标定包 Unit 字段一致（通常为 mm）。")]
 [OperatorParam("PixelX", "Pixel X", "double", DefaultValue = CoordinateTransformCore.DefaultPixelX, Description = "未连接 PixelX 输入端口时使用的默认图像像素 X 坐标（单位：px，须为有限 InvariantCulture 浮点数）。")]
 [OperatorParam("PixelY", "Pixel Y", "double", DefaultValue = CoordinateTransformCore.DefaultPixelY, Description = "未连接 PixelY 输入端口时使用的默认图像像素 Y 坐标（单位：px，须为有限 InvariantCulture 浮点数）。")]
+[OperatorParam("CalibrationData", "Calibration Data", "string", DefaultValue = "", IsRequired = false, Description = "未连接 CalibrationData 输入端口时使用的内联 CalibrationBundleV2 JSON 字符串（支持 ScaleOffset / Rigid / Similarity / Affine / Homography）。")]
 [OperatorParameterRule(
     "PixelX",
     RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
@@ -68,6 +69,11 @@ namespace ClearVision.Product.Infrastructure.Operators;
     RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
     SatisfiedByInputPorts = new[] { "PixelY" },
     ReasonCode = CoordinateTransformCore.PixelYFallbackRuleReasonCode)]
+[OperatorParameterRule(
+    "CalibrationData",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    SatisfiedByInputPorts = new[] { "CalibrationData" },
+    ReasonCode = CoordinateTransformCore.CalibrationDataFallbackRuleReasonCode)]
 public class CoordinateTransformOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.CoordinateTransform;

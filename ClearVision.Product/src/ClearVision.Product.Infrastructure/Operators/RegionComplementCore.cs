@@ -79,8 +79,18 @@ public static class RegionComplementCore
     public static readonly int[] AdmittedChannels = [1, 3, 4];
     public static readonly int[] RejectedChannels = [2];
 
-    public static bool TryValidateParameters(Operator? @operator, out string error)
+    public static bool TryValidateParameters(Operator? @operator, out string error) =>
+        TryResolveParameters(@operator, out _, out _, out error);
+
+    public static bool TryResolveParameters(
+        Operator? @operator,
+        out int? imageWidthParam,
+        out int? imageHeightParam,
+        out string error)
     {
+        imageWidthParam = null;
+        imageHeightParam = null;
+
         if (@operator is null)
         {
             error = "Operator instance is required.";
@@ -102,10 +112,29 @@ public static class RegionComplementCore
                 return false;
             }
 
-            if (!seen.Add(parameter.Name))
+            var name = parameter.Name?.Trim() ?? string.Empty;
+            if (!seen.Add(name))
             {
                 error = $"Duplicate parameter '{parameter.Name}' is not allowed.";
                 return false;
+            }
+
+            if (name.Equals(ImageWidthInputPort, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryParseOptionalNonNegativeDimension(ImageWidthInputPort, parameter.Value, out imageWidthParam, out error))
+                {
+                    return false;
+                }
+                continue;
+            }
+
+            if (name.Equals(ImageHeightInputPort, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryParseOptionalNonNegativeDimension(ImageHeightInputPort, parameter.Value, out imageHeightParam, out error))
+                {
+                    return false;
+                }
+                continue;
             }
 
             error = $"Unknown parameter '{parameter.Name}' is not supported by RegionComplement.";
@@ -113,6 +142,51 @@ public static class RegionComplementCore
         }
 
         error = string.Empty;
+        return true;
+    }
+
+    private static bool TryParseOptionalNonNegativeDimension(
+        string name,
+        object? raw,
+        out int? value,
+        out string error)
+    {
+        value = null;
+        error = string.Empty;
+        if (IsNullValue(raw))
+        {
+            return true;
+        }
+
+        if (raw is int i && i == 0)
+        {
+            return true;
+        }
+        if (raw is long l && l == 0)
+        {
+            return true;
+        }
+        if (raw is double d && double.IsFinite(d) && d == 0.0)
+        {
+            return true;
+        }
+        if (raw is string s && s.Trim() == "0")
+        {
+            return true;
+        }
+        if (raw is JsonElement je &&
+            ((je.ValueKind == JsonValueKind.Number && je.TryGetInt64(out var jl) && jl == 0) ||
+             (je.ValueKind == JsonValueKind.String && je.GetString()?.Trim() == "0")))
+        {
+            return true;
+        }
+
+        if (!TryParseStrictPositiveDimension(name, raw!, out var parsed, out error))
+        {
+            return false;
+        }
+
+        value = parsed;
         return true;
     }
 
@@ -291,6 +365,17 @@ public static class RegionComplementCore
         int? referenceWidth,
         int? referenceHeight,
         out RegionComplementDomainPlan plan,
+        out string error) =>
+        TryResolveDomainPlan(region, inputs, null, null, referenceWidth, referenceHeight, out plan, out error);
+
+    public static bool TryResolveDomainPlan(
+        Region region,
+        Dictionary<string, object>? inputs,
+        int? paramWidth,
+        int? paramHeight,
+        int? referenceWidth,
+        int? referenceHeight,
+        out RegionComplementDomainPlan plan,
         out string error)
     {
         plan = default;
@@ -326,6 +411,12 @@ public static class RegionComplementCore
             }
         }
 
+        // 参数优先级低于显式输入端口、高于参考图与外接框回退
+        explicitWidth ??= paramWidth;
+        explicitHeight ??= paramHeight;
+
+        bool hasValidRuns = TryComputeSafeValidBounds(region, out var maxValidX, out var maxValidY);
+
         int width;
         RegionComplementDimensionSource widthSource;
         if (explicitWidth.HasValue)
@@ -343,10 +434,9 @@ public static class RegionComplementCore
             width = referenceWidth.Value;
             widthSource = RegionComplementDimensionSource.ReferenceImage;
         }
-        else if (!region.IsEmpty)
+        else if (hasValidRuns)
         {
-            var bb = region.BoundingBox;
-            long computedRight = (long)bb.X + (long)bb.Width + BoundingBoxPaddingPx;
+            long computedRight = maxValidX + 1L + BoundingBoxPaddingPx;
             if (computedRight > MaxImageDimension)
             {
                 error = $"Derived fallback width {computedRight} exceeds the maximum allowed limit ({MaxImageDimension}). Specify an explicit ImageWidth.";
@@ -386,10 +476,9 @@ public static class RegionComplementCore
             height = referenceHeight.Value;
             heightSource = RegionComplementDimensionSource.ReferenceImage;
         }
-        else if (!region.IsEmpty)
+        else if (hasValidRuns)
         {
-            var bb = region.BoundingBox;
-            long computedBottom = (long)bb.Y + (long)bb.Height + BoundingBoxPaddingPx;
+            long computedBottom = maxValidY + 1L + BoundingBoxPaddingPx;
             if (computedBottom > MaxImageDimension)
             {
                 error = $"Derived fallback height {computedBottom} exceeds the maximum allowed limit ({MaxImageDimension}). Specify an explicit ImageHeight.";
@@ -415,6 +504,28 @@ public static class RegionComplementCore
         long totalArea = (long)width * height;
         plan = new RegionComplementDomainPlan(width, height, totalArea, widthSource, heightSource);
         return true;
+    }
+
+    private static bool TryComputeSafeValidBounds(Region region, out long maxX, out long maxY)
+    {
+        maxX = long.MinValue;
+        maxY = long.MinValue;
+        bool found = false;
+        var runs = region.RunLengths;
+        for (int i = 0; i < runs.Count; i++)
+        {
+            var run = runs[i];
+            if (run.EndX < run.StartX)
+            {
+                continue;
+            }
+
+            found = true;
+            if (run.EndX > maxX) maxX = run.EndX;
+            if (run.Y > maxY) maxY = run.Y;
+        }
+
+        return found;
     }
 
     public static bool TryComputeComplement(
@@ -453,8 +564,7 @@ public static class RegionComplementCore
         }
 
         long totalArea = (long)width * height;
-        long inputArea = 0;
-
+        var allRunsByRow = new Dictionary<int, List<RegionComplementInterval>>();
         var runsByRow = new Dictionary<int, List<RegionComplementInterval>>();
         for (int i = 0; i < rawRuns.Count; i++)
         {
@@ -464,7 +574,12 @@ public static class RegionComplementCore
                 continue;
             }
 
-            inputArea += (long)run.EndX - run.StartX + 1L;
+            if (!allRunsByRow.TryGetValue(run.Y, out var allRowRuns))
+            {
+                allRowRuns = [];
+                allRunsByRow[run.Y] = allRowRuns;
+            }
+            allRowRuns.Add(new RegionComplementInterval(run.StartX, run.EndX));
 
             if (run.Y < 0 || run.Y >= height)
             {
@@ -485,6 +600,16 @@ public static class RegionComplementCore
             }
 
             rowRuns.Add(new RegionComplementInterval(startX, endX));
+        }
+
+        long inputArea = 0;
+        foreach (var (_, allRowRuns) in allRunsByRow)
+        {
+            MergeRowIntervalsInPlace(allRowRuns);
+            for (int i = 0; i < allRowRuns.Count; i++)
+            {
+                inputArea += allRowRuns[i].EndX - allRowRuns[i].StartX + 1L;
+            }
         }
 
         var compRuns = new List<RunLength>();

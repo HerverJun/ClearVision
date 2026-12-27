@@ -531,4 +531,23 @@ public sealed class HistogramEqualizationCoreTests
         denseTiles.Should().HaveCount(src.Length);
         denseTiles.Distinct().Count().Should().BeGreaterThan(5);
     }
+
+    [Fact]
+    public void TryParseParameters_WithPipeLabeledMethodAndDuplicateParameters_ShouldBehaveFailClosed()
+    {
+        var pipeOp = new Operator("hist_pipe", OperatorType.HistogramEqualization, 0, 0);
+        pipeOp.AddParameter(TestHelpers.CreateParameter("Method", "CLAHE|CLAHE自适应", "enum"));
+        HistogramEqualizationCore.TryParseParameters(pipeOp, out var parsed, out var err).Should().BeTrue(err);
+        parsed.Method.Should().Be(HistogramEqualizationMethod.Clahe);
+
+        var badPipeOp = new Operator("hist_bad_pipe", OperatorType.HistogramEqualization, 0, 0);
+        badPipeOp.AddParameter(TestHelpers.CreateParameter("Method", "CLAHE|", "enum"));
+        HistogramEqualizationCore.TryParseParameters(badPipeOp, out _, out _).Should().BeFalse();
+
+        var dupOp = new Operator("hist_dup", OperatorType.HistogramEqualization, 0, 0);
+        dupOp.AddParameter(TestHelpers.CreateParameter("Method", "Global", "enum"));
+        dupOp.AddParameter(TestHelpers.CreateParameter("method", "CLAHE", "enum"));
+        HistogramEqualizationCore.TryParseParameters(dupOp, out _, out var dupErr).Should().BeFalse();
+        dupErr.Should().Contain("Duplicate");
+    }
 }

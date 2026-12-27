@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
+using ClearVision.Product.Core.Entities;
 
 namespace ClearVision.Product.Infrastructure.Operators;
 
@@ -38,16 +39,102 @@ internal static class InverseFFT1DCore
     public static bool TryResolveOutputSize(
         IReadOnlyDictionary<string, object>? inputs,
         out int? outputSize,
+        out string error) =>
+        TryResolveOutputSize(null, inputs, out outputSize, out error);
+
+    public static bool TryResolveOutputSize(
+        Operator? @operator,
+        IReadOnlyDictionary<string, object>? inputs,
+        out int? outputSize,
         out string error)
     {
-        if (inputs is null || !inputs.TryGetValue("OutputSize", out var rawValue))
+        outputSize = null;
+        error = string.Empty;
+
+        if (@operator is not null && !TryValidateNoDuplicateParameters(@operator, out error))
         {
-            outputSize = null;
-            error = string.Empty;
+            return false;
+        }
+
+        if (!TryGetInputEntryCaseInsensitive(inputs, "OutputSize", out var hasInput, out var rawInput, out error))
+        {
+            return false;
+        }
+
+        if (hasInput)
+        {
+            return TryParseStrictPositiveOutputSize(rawInput, out outputSize, out error);
+        }
+
+        if (@operator is not null)
+        {
+            var param = @operator.Parameters.FirstOrDefault(p =>
+                p.Name.Equals("OutputSize", StringComparison.OrdinalIgnoreCase));
+            if (param is not null)
+            {
+                return TryParseStrictPositiveOutputSize(param.Value, out outputSize, out error);
+            }
+        }
+
+        return true;
+    }
+
+    public static bool TryGetInputEntryCaseInsensitive(
+        IReadOnlyDictionary<string, object>? inputs,
+        string portName,
+        out bool found,
+        out object? value,
+        out string error)
+    {
+        found = false;
+        value = null;
+        error = string.Empty;
+        if (inputs is null)
+        {
             return true;
         }
 
-        return TryParseStrictPositiveOutputSize(rawValue, out outputSize, out error);
+        string? matchedKey = null;
+        foreach (var kvp in inputs)
+        {
+            if (!kvp.Key.Equals(portName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (matchedKey is not null)
+            {
+                error = $"Ambiguous case-conflicting input keys '{matchedKey}' and '{kvp.Key}' for port '{portName}'.";
+                return false;
+            }
+
+            matchedKey = kvp.Key;
+            value = kvp.Value;
+            found = true;
+        }
+
+        return true;
+    }
+
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in @operator.Parameters)
+        {
+            if (string.IsNullOrWhiteSpace(parameter.Name))
+            {
+                continue;
+            }
+
+            if (!seen.Add(parameter.Name))
+            {
+                error = $"Duplicate or case-conflicting parameter '{parameter.Name}' is not allowed.";
+                return false;
+            }
+        }
+
+        error = string.Empty;
+        return true;
     }
 
     public static bool TryParseStrictPositiveOutputSize(

@@ -791,6 +791,74 @@ public class Phase42RegionProcessingOperatorTests
         }
     }
 
+    [Fact]
+    public void Region_WithIntMaxValueEndX_ShouldComputeCenterAreaContainsAndMergeWithoutHangOrOverflow()
+    {
+        var region = new Region(new[]
+        {
+            new RunLength(5, int.MaxValue - 2, int.MaxValue),
+            new RunLength(5, int.MaxValue - 4, int.MaxValue - 3)
+        });
+
+        region.Area.Should().Be(5);
+        region.Center.X.Should().BeApproximately((float)(int.MaxValue - 2.0), 128.0f);
+        region.Center.Y.Should().Be(5.0f);
+        region.ContainsPoint(int.MaxValue, 5).Should().BeTrue();
+        region.ContainsPoint(int.MaxValue - 4, 5).Should().BeTrue();
+        region.ContainsPoint(int.MaxValue - 5, 5).Should().BeFalse();
+        region.BoundingBox.Contains(int.MaxValue, 5).Should().BeTrue();
+
+        var merged = region.MergeAdjacentRuns();
+        merged.RunLengths.Should().ContainSingle();
+        merged.RunLengths[0].Should().Be(new RunLength(5, int.MaxValue - 4, int.MaxValue));
+    }
+
+    [Fact]
+    public void Region_WithNestedOverlappingRuns_ShouldDeduplicateAreaAndAvoidContainsPointFalseNegative()
+    {
+        var region = new Region(new[]
+        {
+            new RunLength(3, 0, 10),
+            new RunLength(3, 2, 5)
+        });
+
+        region.Area.Should().Be(11);
+        region.Center.X.Should().BeApproximately(5.0f, 1e-5f);
+        region.Center.Y.Should().BeApproximately(3.0f, 1e-5f);
+        region.ContainsPoint(8, 3).Should().BeTrue();
+        region.ContainsPoint(10, 3).Should().BeTrue();
+        region.ContainsPoint(11, 3).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Region_Scale_ShouldPreserveScaledOriginCoordinates()
+    {
+        var region = CreateRectangleRegion(10, 20, 4, 6);
+
+        var doubled = region.Scale(2.0, 2.0);
+        doubled.BoundingBox.Should().Be(new RegionRect(20, 40, 8, 12));
+        doubled.Area.Should().Be(96);
+
+        var halved = region.Scale(0.5, 0.5);
+        halved.BoundingBox.Should().Be(new RegionRect(5, 10, 2, 3));
+        halved.Area.Should().Be(6);
+
+        using var mat = region.ToMat();
+        mat.Rows.Should().Be(6);
+        mat.Cols.Should().Be(4);
+        Cv2.CountNonZero(mat).Should().Be(24);
+    }
+
+    [Fact]
+    public void MorphologyKernel_Even2x2CrossAndEllipse_ShouldIncludeOriginAtOpenCvCenter()
+    {
+        var cross2x2 = new MorphologyKernel(MorphologyKernelShape.Cross, 2, 2).GetOffsets().ToList();
+        var ellipse2x2 = new MorphologyKernel(MorphologyKernelShape.Ellipse, 2, 2).GetOffsets().ToList();
+
+        cross2x2.Should().Contain((0, 0));
+        ellipse2x2.Should().Contain((0, 0));
+    }
+
     private static void DisposeOutputImage(Dictionary<string, object>? outputData)
     {
         if (outputData?.TryGetValue("Image", out var image) == true && image is ImageWrapper imageWrapper)

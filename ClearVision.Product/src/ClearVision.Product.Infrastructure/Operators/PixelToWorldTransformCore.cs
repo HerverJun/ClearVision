@@ -429,6 +429,43 @@ internal static class PixelToWorldTransformCore
             return TryAppendPointsFromJson(json, output, out error);
         }
 
+        if (rawPoints is JsonElement jsonElement)
+        {
+            switch (jsonElement.ValueKind)
+            {
+                case JsonValueKind.String:
+                {
+                    var text = jsonElement.GetString();
+                    if (string.IsNullOrWhiteSpace(text))
+                    {
+                        return Fail("Points JSON string cannot be empty.", out error);
+                    }
+
+                    return TryAppendPointsFromJson(text, output, out error);
+                }
+                case JsonValueKind.Array:
+                {
+                    var index = 0;
+                    foreach (var item in jsonElement.EnumerateArray())
+                    {
+                        if (!TryAppendPointFromJsonElement(item, output, out error))
+                        {
+                            error = $"Points[{index}]: {error}";
+                            return false;
+                        }
+
+                        index++;
+                    }
+
+                    return true;
+                }
+                case JsonValueKind.Object:
+                    return TryAppendPointFromJsonElement(jsonElement, output, out error);
+                default:
+                    return Fail($"Unsupported Points JsonElement kind: {jsonElement.ValueKind}.", out error);
+            }
+        }
+
         if (rawPoints is IEnumerable enumerable)
         {
             var index = 0;

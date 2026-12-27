@@ -511,4 +511,14 @@ public sealed class GradientShapeMatchCoreTests
 
         return (gx, gy);
     }
+
+    [Fact]
+    public void TrainModel_WithZeroMagnitudeThresholdOnFlatImage_ShouldNotAcceptZeroGradientNoiseAsFeatures()
+    {
+        var flatGx = new short[32 * 32];
+        var flatGy = new short[32 * 32];
+
+        Action act = () => GradientShapeMatchCore.TrainModel(flatGx, flatGy, 32, 32, magnitudeThreshold: 0, angleRange: 0, angleStep: 5);
+        act.Should().Throw<GradientShapeInvalidTemplateException>();
+    }
 }

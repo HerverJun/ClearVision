@@ -310,4 +310,51 @@ public class CoordinateTransformOperatorTests
         ((double)res.OutputData["PhysicalX"]).Should().BeApproximately(1001.0, 1e-12);
         ((double)res.OutputData["PhysicalY"]).Should().BeApproximately(2.0, 1e-12);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithTranslationRotationSvdRigidBundle_ShouldTransformViaPortAndInlineParam()
+    {
+        var calOperator = new TranslationRotationCalibrationOperator(
+            Substitute.For<ILogger<TranslationRotationCalibrationOperator>>());
+        var calOp = new Operator("TR_SVD", OperatorType.TranslationRotationCalibration, 0, 0);
+        calOp.Parameters.Add(TestHelpers.CreateParameter("Method", "SVD"));
+        calOp.Parameters.Add(TestHelpers.CreateParameter("RobustMode", "None"));
+        calOp.Parameters.Add(TestHelpers.CreateParameter(
+            "CalibrationPoints",
+            """
+            [
+              {"ImageX":0,"ImageY":0,"RobotX":10,"RobotY":20},
+              {"ImageX":100,"ImageY":0,"RobotX":110,"RobotY":20},
+              {"ImageX":0,"ImageY":100,"RobotX":10,"RobotY":120},
+              {"ImageX":100,"ImageY":100,"RobotX":110,"RobotY":120}
+            ]
+            """));
+
+        var calRes = await calOperator.ExecuteAsync(calOp, new Dictionary<string, object>());
+        calRes.IsSuccess.Should().BeTrue(calRes.ErrorMessage);
+        calRes.OutputData!["TransformModel"].Should().Be("Rigid");
+        var bundleJson = calRes.OutputData["CalibrationData"].Should().BeOfType<string>().Subject;
+
+        // 1. 通过 CalibrationData 输入端口执行
+        var portOp = new Operator("Coord_Port", OperatorType.CoordinateTransform, 0, 0);
+        var portRes = await _operator.ExecuteAsync(portOp, new Dictionary<string, object>
+        {
+            ["PixelX"] = 200.0,
+            ["PixelY"] = 200.0,
+            ["CalibrationData"] = bundleJson
+        });
+        portRes.IsSuccess.Should().BeTrue(portRes.ErrorMessage);
+        ((double)portRes.OutputData!["PhysicalX"]).Should().BeApproximately(210.0, 1e-9);
+        ((double)portRes.OutputData["PhysicalY"]).Should().BeApproximately(220.0, 1e-9);
+
+        // 2. 通过内联 CalibrationData 参数执行
+        var paramOp = new Operator("Coord_Param", OperatorType.CoordinateTransform, 0, 0);
+        paramOp.Parameters.Add(TestHelpers.CreateParameter("PixelX", "200"));
+        paramOp.Parameters.Add(TestHelpers.CreateParameter("PixelY", "200"));
+        paramOp.Parameters.Add(TestHelpers.CreateParameter("CalibrationData", bundleJson));
+        var paramRes = await _operator.ExecuteAsync(paramOp, new Dictionary<string, object>());
+        paramRes.IsSuccess.Should().BeTrue(paramRes.ErrorMessage);
+        ((double)paramRes.OutputData!["PhysicalX"]).Should().BeApproximately(210.0, 1e-9);
+        ((double)paramRes.OutputData["PhysicalY"]).Should().BeApproximately(220.0, 1e-9);
+    }
 }

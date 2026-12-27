@@ -275,6 +275,17 @@ public class Sprint2_JsonExtractorTests
         Assert.False(r2.IsSuccess);
     }
 
+    [Fact]
+    public async Task JsonExtractor_WhenCancelled_ShouldPropagateOperationCanceledException()
+    {
+        var op = CreateOperator(new Dictionary<string, object> { { "JsonPath", "$.name" } });
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            () => _operator.ExecuteAsync(op, new Dictionary<string, object> { { "Json", """{"name":"Bob"}""" } }, cts.Token));
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator(Guid.NewGuid(), "TestJsonExtractor", OperatorType.JsonExtractor, 0, 0);

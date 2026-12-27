@@ -185,7 +185,7 @@ public sealed class AnomalyDetectionOperator : OperatorBase
                 candidateProfile = candidateProfile with { Applied = true };
             }
 
-            if (!TryGetNormalImages(inputs, out var normalImages, out var ownedWrappers, out var normalImagesError))
+            if (!TryGetNormalImages(@operator, inputs, out var normalImages, out var ownedWrappers, out var normalImagesError))
             {
                 DisposeWrappers(ownedWrappers);
                 return OperatorExecutionOutput.Failure(normalImagesError);
@@ -683,7 +683,8 @@ public sealed class AnomalyDetectionOperator : OperatorBase
             : normalImages[0];
     }
 
-    private static bool TryGetNormalImages(
+    private bool TryGetNormalImages(
+        Operator @operator,
         Dictionary<string, object>? inputs,
         out List<ImageWrapper> images,
         out List<ImageWrapper> ownedWrappers,
@@ -701,7 +702,24 @@ public sealed class AnomalyDetectionOperator : OperatorBase
 
         if (normalImagesObj is IEnumerable<ImageWrapper> wrappers)
         {
-            images = wrappers.Where(x => x != null).ToList();
+            var idx = 0;
+            foreach (var wrapper in wrappers)
+            {
+                if (wrapper == null)
+                {
+                    error = $"NormalImages[{idx}] is null.";
+                    return false;
+                }
+
+                if (!TryValidateNormalSampleImage(@operator, wrapper, idx, out error))
+                {
+                    return false;
+                }
+
+                images.Add(wrapper);
+                idx++;
+            }
+
             if (images.Count == 0)
             {
                 error = "NormalImages is empty.";
@@ -713,22 +731,62 @@ public sealed class AnomalyDetectionOperator : OperatorBase
 
         if (normalImagesObj is IEnumerable<object> values)
         {
+            var idx = 0;
             foreach (var value in values)
             {
-                if (ImageWrapper.TryGetFromObject(value, out var image, out var ownsCreatedWrapper) && image != null)
+                if (!ImageWrapper.TryGetFromObject(value, out var image, out var ownsCreatedWrapper) || image == null)
                 {
-                    images.Add(image);
-                    if (ownsCreatedWrapper)
-                    {
-                        ownedWrappers.Add(image);
-                    }
+                    DisposeWrappers(ownedWrappers);
+                    ownedWrappers.Clear();
+                    images.Clear();
+                    error = $"NormalImages[{idx}] is not a valid image payload.";
+                    return false;
                 }
+
+                if (ownsCreatedWrapper)
+                {
+                    ownedWrappers.Add(image);
+                }
+
+                if (!TryValidateNormalSampleImage(@operator, image, idx, out error))
+                {
+                    DisposeWrappers(ownedWrappers);
+                    ownedWrappers.Clear();
+                    images.Clear();
+                    return false;
+                }
+
+                images.Add(image);
+                idx++;
             }
         }
 
         if (images.Count == 0)
         {
             error = "NormalImages must contain at least one valid image.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool TryValidateNormalSampleImage(Operator @operator, ImageWrapper image, int index, out string error)
+    {
+        error = string.Empty;
+        var mat = image.GetMat();
+        if (mat.Empty() || mat.Width <= 0 || mat.Height <= 0)
+        {
+            error = $"NormalImages[{index}] is empty or invalid.";
+            return false;
+        }
+
+        var sampleInputs = new Dictionary<string, object>(1)
+        {
+            [AnomalyDetectionCore.ImagePortName] = image
+        };
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, sampleInputs, out var contractError))
+        {
+            error = $"NormalImages[{index}] {contractError}";
             return false;
         }
 

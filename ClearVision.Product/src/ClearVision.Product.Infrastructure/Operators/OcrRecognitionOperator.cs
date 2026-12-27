@@ -102,10 +102,14 @@ public class OcrRecognitionOperator : OperatorBase
                 return Task.FromResult(OperatorExecutionOutput.Failure("OCR 识别失败: JPEG 编码返回空字节流。"));
             }
 
-            // 调用全局单例引擎进行文本识别
-            var ocrResult = _ocrEngineProvider.DetectText(imageBytes);
+            cancellationToken.ThrowIfCancellationRequested();
 
-            string resultText = OcrRecognitionCore.NormalizeRecognizedText(ocrResult?.Text);
+            // 调用全局单例引擎进行文本识别
+            var rawText = _ocrEngineProvider.DetectTextRaw(imageBytes);
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            string resultText = OcrRecognitionCore.NormalizeRecognizedText(rawText);
 
             var output = new Dictionary<string, object>
             {
@@ -115,7 +119,12 @@ public class OcrRecognitionOperator : OperatorBase
 
             return Task.FromResult(OperatorExecutionOutput.Success(output));
         }
-        catch (Exception ex)
+        catch (PlatformNotSupportedException ex)
+        {
+            Logger.LogWarning(ex, "OCR 平台不受支持");
+            return Task.FromResult(OperatorExecutionOutput.Failure($"OCR_PLATFORM_UNSUPPORTED: {ex.Message}"));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogError(ex, "OCR 识别失败");
             return Task.FromResult(OperatorExecutionOutput.Failure($"OCR 识别失败: {ex.Message}"));

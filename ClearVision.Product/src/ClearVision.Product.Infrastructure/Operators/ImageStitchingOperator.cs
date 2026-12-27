@@ -216,7 +216,9 @@ public class ImageStitchingOperator : OperatorBase
                     return Task.FromResult(OperatorExecutionOutput.Failure(manualError));
                 }
 
-                methodApplied = parameters.CanonicalMethod;
+                methodApplied = parameters.Method == ImageStitchingMethod.FeatureBased
+                    ? "ManualFallback"
+                    : parameters.CanonicalMethod;
             }
 
             if (stitched is null)
@@ -237,7 +239,8 @@ public class ImageStitchingOperator : OperatorBase
                 { "OverlapRatio", overlapRatio },
                 { "BlendModeApplied", parameters.CanonicalBlendMode },
                 { "BlendImplementation", ImageStitchingCore.ResolveBlendImplementation(parameters.BlendMode) },
-                { "MethodApplied", methodApplied }
+                { "MethodApplied", methodApplied },
+                { "FallbackTriggered", parameters.Method == ImageStitchingMethod.FeatureBased && !featureSucceeded }
             };
 
             var outputDict = CreateImageOutput(stitched, output);
@@ -420,7 +423,8 @@ public class ImageStitchingOperator : OperatorBase
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            using var translation = Mat.Eye(3, 3, MatType.CV_64FC1).ToMat();
+            using var translationExpr = Mat.Eye(3, 3, MatType.CV_64FC1);
+            using var translation = translationExpr.ToMat();
             translation.Set(0, 2, canvasPlan.OffsetX);
             translation.Set(1, 2, canvasPlan.OffsetY);
             using var translatedHomography = new Mat();
@@ -441,6 +445,12 @@ public class ImageStitchingOperator : OperatorBase
             overlapMask = MatPool.Shared.Rent(canvasPlan.CanvasWidth, canvasPlan.CanvasHeight, MatType.CV_8UC1);
             Cv2.BitwiseAnd(mask1, mask2, overlapMask);
             var overlapPixels = Cv2.CountNonZero(overlapMask);
+            if (overlapPixels <= 0)
+            {
+                failureReason = "Warped images have zero geometric overlap after homography alignment.";
+                return false;
+            }
+
             unionMask = MatPool.Shared.Rent(canvasPlan.CanvasWidth, canvasPlan.CanvasHeight, MatType.CV_8UC1);
             Cv2.BitwiseOr(mask1, mask2, unionMask);
             var unionPixels = Cv2.CountNonZero(unionMask);
@@ -486,9 +496,11 @@ public class ImageStitchingOperator : OperatorBase
         Mat? candidate = null;
         try
         {
+            using var srcInput = InputArray.Create(srcPts);
+            using var dstInput = InputArray.Create(dstPts);
             candidate = Cv2.FindHomography(
-                InputArray.Create(srcPts),
-                InputArray.Create(dstPts),
+                srcInput,
+                dstInput,
                 HomographyMethods.Ransac,
                 3,
                 inlierMask);
@@ -771,6 +783,10 @@ public class ImageStitchingOperator : OperatorBase
         Mat? firstWeight = null;
         Mat? blendedFloat = null;
         Mat? result = null;
+        Mat? onlyFirstMask = null;
+        Mat? onlySecondMask = null;
+        Mat? unionMask = null;
+        Mat? outsideUnionMask = null;
         try
         {
             firstFloat = MatPool.Shared.Rent(first.Width, first.Height, floatType);
@@ -778,9 +794,26 @@ public class ImageStitchingOperator : OperatorBase
             first.ConvertTo(firstFloat, floatType);
             second.ConvertTo(secondFloat, floatType);
 
+            // 消除金字塔卷积跨过掩膜有效边界引入黑背景暗晕与振铃：
+            // 将另一幅图的独占有效区像素互填到本图无效区，使两路输入在并集有效区内连续平滑，融合后再按并集掩膜清零外部背景。
+            onlyFirstMask = MatPool.Shared.Rent(first.Width, first.Height, MatType.CV_8UC1);
+            onlySecondMask = MatPool.Shared.Rent(first.Width, first.Height, MatType.CV_8UC1);
+            unionMask = MatPool.Shared.Rent(first.Width, first.Height, MatType.CV_8UC1);
+            outsideUnionMask = MatPool.Shared.Rent(first.Width, first.Height, MatType.CV_8UC1);
+            Cv2.BitwiseNot(secondMask, onlyFirstMask);
+            Cv2.BitwiseAnd(firstMask, onlyFirstMask, onlyFirstMask);
+            Cv2.BitwiseNot(firstMask, onlySecondMask);
+            Cv2.BitwiseAnd(secondMask, onlySecondMask, onlySecondMask);
+            Cv2.BitwiseOr(firstMask, secondMask, unionMask);
+            Cv2.BitwiseNot(unionMask, outsideUnionMask);
+
+            secondFloat.CopyTo(firstFloat, onlySecondMask);
+            firstFloat.CopyTo(secondFloat, onlyFirstMask);
+
             firstWeight = CreateFeatherWeight(firstMask, secondMask, cancellationToken);
             var levels = ImageStitchingCore.DeterminePyramidLevels(first.Width, first.Height, overlapWidth);
             blendedFloat = BlendPyramid(firstFloat, secondFloat, firstWeight, levels, cancellationToken);
+            blendedFloat.SetTo(Scalar.All(0.0), outsideUnionMask);
 
             result = MatPool.Shared.Rent(first.Width, first.Height, first.Type());
             blendedFloat.ConvertTo(result, first.Type());
@@ -791,6 +824,10 @@ public class ImageStitchingOperator : OperatorBase
         }
         finally
         {
+            ReturnMat(outsideUnionMask);
+            ReturnMat(unionMask);
+            ReturnMat(onlySecondMask);
+            ReturnMat(onlyFirstMask);
             ReturnMat(result);
             ReturnMat(blendedFloat);
             ReturnMat(firstWeight);

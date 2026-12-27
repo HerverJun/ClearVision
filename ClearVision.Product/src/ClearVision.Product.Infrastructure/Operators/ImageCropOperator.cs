@@ -112,8 +112,15 @@ public class ImageCropOperator : OperatorBase
             cropped.CopyTo(dst);
 
             cancellationToken.ThrowIfCancellationRequested();
-            // P0: 使用ImageWrapper实现零拷贝输出
-            var output = CreateImageOutput(dst);
+            // P0: 使用ImageWrapper实现零拷贝输出，并透传边界钳位诊断字段
+            var output = CreateImageOutput(dst, new Dictionary<string, object>
+            {
+                ["WasClamped"] = plan.WasClamped,
+                ["ClampedX"] = plan.ClampedX,
+                ["ClampedY"] = plan.ClampedY,
+                ["ClampedWidth"] = plan.ClampedWidth,
+                ["ClampedHeight"] = plan.ClampedHeight
+            });
             dst = null;
             return Task.FromResult(OperatorExecutionOutput.Success(output));
         }

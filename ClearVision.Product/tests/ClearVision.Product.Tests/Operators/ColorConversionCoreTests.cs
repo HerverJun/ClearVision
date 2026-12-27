@@ -582,6 +582,17 @@ public sealed class ColorConversionCoreTests
         }
     }
 
+    [Fact]
+    public void TryParseParameters_WithDuplicateCaseConflictingParameters_ShouldFailClosed()
+    {
+        var op = CreateOperator(
+            ("ConversionCode", "BGR2GRAY", "enum"),
+            ("conversioncode", "BGR2HSV", "enum"));
+
+        ColorConversionCore.TryParseParameters(op, out _, out var error).Should().BeFalse();
+        error.Should().Contain("Duplicate");
+    }
+
     private static Operator CreateOperator(params (string Name, object? Value, string DataType)[] parameters)
     {
         var op = new Operator("ColorConversionTest", OperatorType.ColorConversion, 0, 0);

@@ -113,10 +113,14 @@ public sealed class LawsTextureFilterOperator : OperatorBase
                 localMeanWindowSize: parameters.EffectiveLocalMeanWindowSize,
                 borderType: parameters.OpenCvBorderType);
 
+            cancellationToken.ThrowIfCancellationRequested();
+
             energy = LawsTextureFilter.ComputeEnergy(
                 filtered,
                 windowSize: parameters.EffectiveEnergyWindowSize,
                 borderType: parameters.OpenCvBorderType);
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             var meanEnergy = Cv2.Mean(energy).Val0;
             if (!double.IsFinite(meanEnergy))

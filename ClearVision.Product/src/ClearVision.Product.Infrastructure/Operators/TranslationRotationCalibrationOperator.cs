@@ -59,6 +59,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("CalibrationAssetId", "标定资产ID", PortDataType.String, Description = "关联的平移旋转标定资产标识符，用于工程级标定资产归档。")]
 [OutputPort("CalibrationAssetCandidate", "可作候选资产", PortDataType.Boolean, Description = "指示本次输出是否符合受控候选标定资产契约，可供工程资产归档服务消费。")]
 [OutputPort("CalibrationContentHash", "标定内容哈希", PortDataType.String, Description = "CalibrationData JSON 内容的 SHA-256 哈希摘要。")]
+[OutputPort("Image", "可视化图像", PortDataType.Image, Description = "叠加了标定内点/离群点位置与拟合误差标注的 CV_8UC3 可视化结果图像（仅在提供输入图像时输出）。")]
 [OperatorParam("CalibrationPoints", "Calibration Points", "string", DefaultValue = TranslationRotationCalibrationCore.DefaultPointsJson, IsRequired = false, Description = "图像与机器人坐标点对 JSON 数组（至少 3 个非共线点，支持像素/物理坐标字段及可选旋转角度约束字段；亦可通过 CalibrationPoints 输入端口提供）。")]
 [OperatorParam("Method", "Method", "enum", DefaultValue = TranslationRotationCalibrationCore.DefaultMethod, Options = new[] { "LeastSquares|最小二乘相似变换", "SVD|SVD刚性正交变换" }, Description = "变换求解方法：LeastSquares 拟合含统一缩放尺度的 4 自由度相似变换；SVD 拟合纯旋转加平移的等距刚性变换（det(R)=+1）。")]
 [OperatorParam("RobustMode", "Robust Mode", "enum", DefaultValue = TranslationRotationCalibrationCore.DefaultRobustMode, Options = new[] { "None|无稳健剔除", "Ransac|RANSAC随机采样一致性", "Huber|Huber迭代重加权" }, Description = "离群粗差抑制策略：None 使用全点直接拟合；Ransac 适合剔除大偏差野值；Huber 通过 IRLS 平滑降权中等偏差点。")]

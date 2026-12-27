@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -278,6 +279,64 @@ public class SharpnessEvaluationOperatorTests
     {
         var op = CreateOperator(new Dictionary<string, object> { ["ThresholdMode"] = "Auto" });
         _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithLowercaseParameterNamesAndCv32F_ShouldHonorPolicyAndMethod()
+    {
+        using var mat32 = new Mat(64, 64, MatType.CV_32FC1, Scalar.All(0.2));
+        Cv2.Rectangle(mat32, new Rect(12, 12, 40, 40), Scalar.All(0.9), 2);
+        using var image = new ImageWrapper(mat32.Clone());
+
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["method"] = "Brenner",
+            ["outputImagePolicy"] = "None",
+            ["thresholdMode"] = "Manual",
+            ["threshold"] = 0.01
+        });
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image.AddRef()));
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Method"].Should().Be("Brenner");
+        result.OutputData.Should().NotContainKey("Image");
+        result.OutputData["IsSharp"].Should().Be(true);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithJsonNullParameters_ShouldFallBackToDefaults()
+    {
+        using var image = CreatePatternImage();
+        using var nullDoc = JsonDocument.Parse("null");
+        var jsonNull = nullDoc.RootElement.Clone();
+
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Method"] = jsonNull,
+            ["OutputImagePolicy"] = jsonNull,
+            ["RoiX"] = jsonNull
+        });
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image.AddRef()));
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Method"].Should().Be("Laplacian");
+        (result.OutputData["Image"] as IDisposable)?.Dispose();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCv32FC3GrayscaleOverflow_ShouldFailClosedWithNonFiniteError()
+    {
+        using var mat = new Mat(16, 16, MatType.CV_32FC3, new Scalar(float.MaxValue, float.MaxValue, float.MaxValue));
+        using var image = new ImageWrapper(mat.Clone());
+
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["OutputImagePolicy"] = "None"
+        });
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image.AddRef()));
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE");
     }
 
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)

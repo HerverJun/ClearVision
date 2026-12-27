@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text.Json;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
@@ -498,19 +499,68 @@ internal static class ImageInputRuntimeContractEvaluator
                $"InputMatType={mat.Type()}; SupportedModes={string.Join(',', modes)}; Diagnostic={diagnostic}";
     }
 
-    private static string? Canonical(string value, params string[] candidates) =>
-        candidates.SingleOrDefault(candidate => candidate.Equals(value, StringComparison.OrdinalIgnoreCase));
+    private static string? Canonical(string value, params string[] candidates)
+    {
+        if (!TryExtractOptionToken(value, out var token))
+        {
+            return null;
+        }
 
-    private static object? GetParameterValue(Operator @operator, string name) =>
-        @operator.Parameters
+        return candidates.SingleOrDefault(candidate => candidate.Equals(token, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool TryExtractOptionToken(string? raw, out string token)
+    {
+        token = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        var pipeIdx = trimmed.IndexOf('|');
+        if (pipeIdx < 0)
+        {
+            token = trimmed;
+            return true;
+        }
+
+        if (pipeIdx == 0 || trimmed.IndexOf('|', pipeIdx + 1) >= 0)
+        {
+            return false;
+        }
+
+        var candidate = trimmed[..pipeIdx].Trim();
+        var label = trimmed[(pipeIdx + 1)..].Trim();
+        if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(label))
+        {
+            return false;
+        }
+
+        token = candidate;
+        return true;
+    }
+
+    private static object? GetParameterValue(Operator @operator, string name)
+    {
+        var raw = @operator.Parameters
             .FirstOrDefault(parameter => parameter.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?
             .Value;
+        return raw is JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined }
+            ? null
+            : raw;
+    }
 
     private static string GetString(Operator @operator, string name, string defaultValue)
     {
         var value = GetParameterValue(@operator, name);
-        return value is null
-            ? defaultValue
+        if (value is null)
+        {
+            return defaultValue;
+        }
+
+        return value is JsonElement { ValueKind: JsonValueKind.String } jsonString
+            ? jsonString.GetString() ?? defaultValue
             : Convert.ToString(value, CultureInfo.InvariantCulture) ?? defaultValue;
     }
 

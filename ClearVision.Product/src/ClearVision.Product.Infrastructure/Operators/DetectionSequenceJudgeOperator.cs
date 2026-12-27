@@ -568,6 +568,18 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
             case IEnumerable<Point> cvPoints:
                 points = cvPoints.Select(p => new DetectionSequenceJudgePoint2D(p.X, p.Y)).ToList();
                 return points.Count > 0;
+            case System.Text.Json.JsonElement jsonElement when jsonElement.ValueKind == System.Text.Json.JsonValueKind.Array:
+                foreach (var item in jsonElement.EnumerateArray())
+                {
+                    if (!DetectionSequenceJudgeCore.TryParseJsonPoint(item, out var point) || !point.IsFinite)
+                    {
+                        return false;
+                    }
+
+                    points.Add(point);
+                }
+
+                return points.Count > 0;
             case IEnumerable<object> list:
                 foreach (var item in list)
                 {

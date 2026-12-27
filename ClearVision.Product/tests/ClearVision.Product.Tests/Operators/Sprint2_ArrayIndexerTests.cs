@@ -267,6 +267,38 @@ public class Sprint2_ArrayIndexerTests
         Assert.Equal(-1, result.OutputData["Index"]);
     }
 
+    [Fact]
+    public async Task ArrayIndexer_WithJsonElementArrayAndNullDetectionLabel_ShouldSucceedSafely()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""[10, "hello", true]""");
+        var opJson = CreateOperator(new Dictionary<string, object>
+        {
+            { "Mode", "Index" },
+            { "Index", 1 }
+        });
+        var jsonResult = await _operator.ExecuteAsync(opJson, new Dictionary<string, object> { { "List", doc.RootElement } });
+        Assert.True(jsonResult.IsSuccess, jsonResult.ErrorMessage);
+        Assert.True((bool)jsonResult.OutputData!["Found"]);
+        Assert.Equal("hello", jsonResult.OutputData["Item"]);
+
+        var deserializedNullLabel = System.Text.Json.JsonSerializer.Deserialize<DetectionResult>(
+            """{"Label":null,"Confidence":0.9,"X":0,"Y":0,"Width":10,"Height":10}""")!;
+        var detections = new List<DetectionResult>
+        {
+            deserializedNullLabel,
+            new("Target", 0.8f, 0, 0, 20, 20)
+        };
+        var opLabel = CreateOperator(new Dictionary<string, object>
+        {
+            { "Mode", "First" },
+            { "LabelFilter", "Target" }
+        });
+        var labelResult = await _operator.ExecuteAsync(opLabel, new Dictionary<string, object> { { "List", detections } });
+        Assert.True(labelResult.IsSuccess, labelResult.ErrorMessage);
+        Assert.True((bool)labelResult.OutputData!["Found"]);
+        Assert.Equal(1, labelResult.OutputData["Index"]);
+    }
+
     private static List<DetectionResult> BuildSampleItems()
     {
         return

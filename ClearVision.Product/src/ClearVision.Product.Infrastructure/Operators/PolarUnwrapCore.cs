@@ -89,6 +89,11 @@ internal static class PolarUnwrapCore
         ArgumentNullException.ThrowIfNull(@operator);
         parameters = default;
 
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
+
         if (!TryReadStrictIntParam(@operator, "InnerRadius", DefaultInnerRadius, out var innerRadius) ||
             innerRadius < MinInnerRadius || innerRadius > MaxRadius)
         {
@@ -196,7 +201,12 @@ internal static class PolarUnwrapCore
         center = new Position(DefaultCenterX, DefaultCenterY);
         centerSource = PolarCenterSource.Parameters;
 
-        if (TryGetInputEntry(inputs, "Center", out var rawCenter) && !IsNullPayload(rawCenter))
+        if (!TryGetInputEntry(inputs, "Center", out var hasCenterKey, out var rawCenter, out error))
+        {
+            return false;
+        }
+
+        if (hasCenterKey && !IsNullPayload(rawCenter))
         {
             if (!TryParseCenterPoint(rawCenter, out center, out error))
             {
@@ -467,7 +477,8 @@ internal static class PolarUnwrapCore
     public static void BuildRemapTables(
         PolarUnwrapRuntimeSettings settings,
         out float[] mapX,
-        out float[] mapY)
+        out float[] mapY,
+        CancellationToken cancellationToken = default)
     {
         var p = settings.Parameters;
         BuildRemapTables(
@@ -479,7 +490,8 @@ internal static class PolarUnwrapCore
             p.IsFullCircle,
             p.ResolvedWidth,
             out mapX,
-            out mapY);
+            out mapY,
+            cancellationToken);
     }
 
     public static void BuildRemapTables(
@@ -491,7 +503,8 @@ internal static class PolarUnwrapCore
         bool isFullCircle,
         int outputWidth,
         out float[] mapX,
-        out float[] mapY)
+        out float[] mapY,
+        CancellationToken cancellationToken = default)
     {
         if (innerRadius < 0 || outerRadius <= innerRadius)
         {
@@ -534,6 +547,11 @@ internal static class PolarUnwrapCore
         var centerY = center.Y;
         for (var y = 0; y < outputHeight; y++)
         {
+            if ((y & 63) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             var radius = (double)(innerRadius + y);
             var rowOffset = y * outputWidth;
             for (var x = 0; x < outputWidth; x++)
@@ -1104,29 +1122,62 @@ internal static class PolarUnwrapCore
     private static object? FindRawParameterValue(Operator @operator, string paramName) =>
         @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase))?.Value;
 
-    private static bool TryGetInputEntry(IReadOnlyDictionary<string, object>? inputs, string portName, out object? rawValue)
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
     {
-        rawValue = null;
-        if (inputs is null)
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in @operator.Parameters)
         {
-            return false;
+            if (string.IsNullOrWhiteSpace(parameter.Name))
+            {
+                continue;
+            }
+
+            if (!seen.Add(parameter.Name))
+            {
+                error = $"Duplicate or case-conflicting parameter '{parameter.Name}' is not allowed.";
+                return false;
+            }
         }
 
-        if (inputs.TryGetValue(portName, out rawValue))
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool TryGetInputEntry(
+        IReadOnlyDictionary<string, object>? inputs,
+        string portName,
+        out bool found,
+        out object? rawValue,
+        out string error)
+    {
+        found = false;
+        rawValue = null;
+        error = string.Empty;
+        if (inputs is null)
         {
             return true;
         }
 
+        string? matchedKey = null;
         foreach (var kvp in inputs)
         {
-            if (kvp.Key.Equals(portName, StringComparison.OrdinalIgnoreCase))
+            if (!kvp.Key.Equals(portName, StringComparison.OrdinalIgnoreCase))
             {
-                rawValue = kvp.Value;
-                return true;
+                continue;
             }
+
+            if (matchedKey is not null)
+            {
+                error = $"Ambiguous case-conflicting input keys '{matchedKey}' and '{kvp.Key}' for port '{portName}'.";
+                return false;
+            }
+
+            matchedKey = kvp.Key;
+            rawValue = kvp.Value;
+            found = true;
         }
 
-        return false;
+        return true;
     }
 
     private static bool IsNullPayload(object? raw) =>

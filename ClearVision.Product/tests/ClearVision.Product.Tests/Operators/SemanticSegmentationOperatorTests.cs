@@ -403,8 +403,11 @@ public sealed class SemanticSegmentationOperatorTests
 
     private static string ResolveTestDataPath(string relativePath)
     {
+        var normalizedRelative = relativePath
+            .Replace('\\', Path.DirectorySeparatorChar)
+            .Replace('/', Path.DirectorySeparatorChar);
         var baseDir = AppContext.BaseDirectory;
-        var candidate = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "TestData", relativePath));
+        var candidate = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "TestData", normalizedRelative));
         if (File.Exists(candidate))
         {
             return candidate;
@@ -418,7 +421,7 @@ public sealed class SemanticSegmentationOperatorTests
 
         if (dir != null)
         {
-            candidate = Path.Combine(dir.FullName, "tests", "TestData", relativePath);
+            candidate = Path.Combine(dir.FullName, "tests", "TestData", normalizedRelative);
         }
 
         return candidate;

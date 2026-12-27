@@ -1242,4 +1242,116 @@ public sealed class AgentV2RobustnessAndDesignPatternsTests
             decoded.Height.Should().Be(120);
         }
     }
+
+    [Fact]
+    public void SandboxRunner_ShouldClassifyWave1OverlayOperatorsAsRenderedOverlay()
+    {
+        var expectedOverlayOps = new[]
+        {
+            OperatorType.ArcCaliper,
+            OperatorType.GeometricFitting,
+            OperatorType.GeometricTolerance,
+            OperatorType.Measurement,
+            OperatorType.MinEnclosingGeometry,
+            OperatorType.PhaseClosure
+        };
+
+        foreach (var opType in expectedOverlayOps)
+        {
+            var (role, _) = AgentV2SandboxRunner.ClassifyOutputImage(opType, "Image");
+            role.Should().Be(AgentV2ImageRole.RenderedOverlay, $"{opType} 将检测标注直接绘制在 Image 输出图上");
+        }
+    }
+
+    [Fact]
+    public async Task RunRobustnessCheck_ShouldIgnoreDiagnosticResidualAndUncertaintyDriftWhenPrimaryMetricIsStable()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var factory = new OperatorFactory();
+            var state = new AgentV2SessionState(tempDir);
+            RegisterMockSample(state, tempDir, "upload_caliper", "caliper.png", Encoding.UTF8.GetBytes("BASE_CALIPER"));
+            var stubBackend = new StubPerturbationBackend();
+
+            var executionService = Substitute.For<IFlowExecutionService>();
+            executionService.ClearDebugCacheAsync(Arg.Any<Guid>()).Returns(Task.CompletedTask);
+            executionService.ExecuteDebugWithSnapshotAsync(
+                    Arg.Any<ExecutionSnapshot>(),
+                    Arg.Any<DebugOptions>(),
+                    Arg.Any<Dictionary<string, object>?>(),
+                    Arg.Any<ProjectVariableExecutionContext?>(),
+                    Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    var snapshot = call.Arg<ExecutionSnapshot>();
+                    var flow = snapshot.CreateExecutionFlow();
+                    var inputData = call.Arg<Dictionary<string, object>?>();
+                    var imgTag = inputData != null && inputData.TryGetValue("Image", out var imgObj) && imgObj is byte[] raw
+                        ? Encoding.UTF8.GetString(raw)
+                        : string.Empty;
+                    var isPerturbed = imgTag.Contains("PERTURB", StringComparison.OrdinalIgnoreCase);
+
+                    var nodeResults = new List<OperatorDebugResult>();
+                    foreach (var op in flow.GetExecutionOrder())
+                    {
+                        var outputs = op.Type switch
+                        {
+                            OperatorType.ImageAcquisition => new Dictionary<string, object> { ["Image"] = new byte[32] },
+                            OperatorType.CaliperTool => new Dictionary<string, object>
+                            {
+                                ["Width"] = isPerturbed ? 46.70 : 46.66, // 仅 0.08% 业务漂移
+                                ["PairCount"] = 1,
+                                ["FitResidual"] = isPerturbed ? 35.0 : 12.0, // 诊断残差变化 +191%
+                                ["UncertaintyPx"] = isPerturbed ? 0.65 : 0.25, // 诊断不确定度变化 +160%
+                                ["Confidence"] = isPerturbed ? 0.60 : 1.0
+                            },
+                            _ => new Dictionary<string, object>()
+                        };
+                        nodeResults.Add(new OperatorDebugResult
+                        {
+                            OperatorId = op.Id,
+                            OperatorName = op.Name,
+                            IsSuccess = true,
+                            ExecutionTimeMs = 5,
+                            OutputData = outputs
+                        });
+                    }
+
+                    return Task.FromResult(new FlowDebugExecutionResult
+                    {
+                        IsSuccess = true,
+                        DebugOperatorResults = nodeResults
+                    });
+                });
+
+            var draftBuilder = new AgentV2FlowDraftBuilder(factory);
+            var sandbox = new AgentV2SandboxRunner(executionService);
+            var tools = new AgentV2VisionTools(factory, draftBuilder, sandbox, state, perturbationBackend: stubBackend);
+
+            var nodesJson = """
+                [
+                  { "alias": "acq", "operatorType": "ImageAcquisition" },
+                  { "alias": "caliper", "operatorType": "CaliperTool" }
+                ]
+                """;
+            var connsJson = """[{ "sourceNode": "acq", "sourcePort": "Image", "targetNode": "caliper", "targetPort": "Image" }]""";
+            using (var draftDoc = JsonDocument.Parse(tools.SetFlowDraft(nodesJson, connsJson, "caliper_rob")))
+            {
+                draftDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+            }
+
+            var scenariosJson = """[{"name":"blur_noise","steps":[{"type":"gaussian_noise","sigma":6}]}]""";
+            var robJson = await tools.RunRobustnessCheck(scenariosJson: scenariosJson);
+            using var robDoc = JsonDocument.Parse(robJson);
+            robDoc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+            robDoc.RootElement.GetProperty("overallVerdict").GetString().Should().Be("pass");
+            robDoc.RootElement.GetProperty("passRate").GetString().Should().Be("1/1");
+            robDoc.RootElement.GetProperty("cases")[0].GetProperty("maxRelativeDriftPct").GetDouble().Should().BeLessThan(1.0);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

@@ -337,6 +337,49 @@ public class GeometricFittingOperatorTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_WithThresholdContour4xUpsample_ShouldKeepPixelCenterAlignedWithoutHalfPixelBias()
+    {
+        var op = new Operator("GeoFitCircleCenterAligned", OperatorType.GeometricFitting, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("FitType", "Circle", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("PointSource", "ThresholdContour", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 127.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 500, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("RobustMethod", "GeoTukey", "string"));
+
+        using var image = IndustrialMeasurementSceneFactory.CreateFilledEllipseImage(
+            width: 320,
+            height: 320,
+            center: new Point2d(160.35, 159.70),
+            size: new Size2d(136.8, 136.8),
+            angleDeg: 0.0,
+            supersample: 16);
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image.AddRef()));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var geometry = ((Dictionary<string, object>)result.OutputData!["FitResult"])["Geometry"]
+            .Should()
+            .BeOfType<Dictionary<string, object>>()
+            .Subject;
+        var center = geometry["Center"].Should().BeOfType<Position>().Subject;
+        // Without (x + 0.5)/4 - 0.5 pixel-center alignment, ThresholdContour shifts by +0.375 px vs true center & SubpixelEdges.
+        center.X.Should().BeApproximately(160.35, 0.10);
+        center.Y.Should().BeApproximately(159.70, 0.10);
+
+        var subpixelOp = new Operator("GeoFitCircleSubpixelCrossCheck", OperatorType.GeometricFitting, 0, 0);
+        subpixelOp.AddParameter(TestHelpers.CreateParameter("FitType", "Circle", "string"));
+        subpixelOp.AddParameter(TestHelpers.CreateParameter("PointSource", "SubpixelEdges", "string"));
+        subpixelOp.AddParameter(TestHelpers.CreateParameter("RobustMethod", "GeoTukey", "string"));
+        var subpixelResult = await _operator.ExecuteAsync(subpixelOp, TestHelpers.CreateImageInputs(image.AddRef()));
+        subpixelResult.IsSuccess.Should().BeTrue(subpixelResult.ErrorMessage);
+        var subpixelCenter = ((Dictionary<string, object>)((Dictionary<string, object>)subpixelResult.OutputData!["FitResult"])["Geometry"])["Center"]
+            .Should()
+            .BeOfType<Position>()
+            .Subject;
+        Math.Abs(center.X - subpixelCenter.X).Should().BeLessThan(0.08);
+        Math.Abs(center.Y - subpixelCenter.Y).Should().BeLessThan(0.08);
+    }
+
+    [Fact]
     public void EllipseResidual_WithHighEccentricityAndRotation_ShouldBeStableForNormalOffsets()
     {
         var residualMethod = typeof(GeometricFittingOperator).GetMethod(

@@ -648,9 +648,15 @@ public abstract class PlcCommunicationOperatorBase : OperatorBase
     {
         parsed = default;
 
-        var profileId = GetStringParam(@operator, "ProfileId", string.Empty);
-        var address = GetStringParam(@operator, "Address", string.Empty);
-        var operationRaw = GetStringParam(@operator, "Operation", "Read");
+        if (HasDuplicateCaseInsensitiveParameter(@operator, out var duplicateParam))
+        {
+            error = $"PLC_DUPLICATE_PARAMETER_CONFLICT: 参数名 '{duplicateParam}' 存在大小写重复冲突。";
+            return false;
+        }
+
+        var profileId = GetCaseInsensitiveStringParam(@operator, "ProfileId", string.Empty);
+        var address = GetCaseInsensitiveStringParam(@operator, "Address", string.Empty);
+        var operationRaw = GetCaseInsensitiveStringParam(@operator, "Operation", "Read");
 
         if (!PlcOperatorParameterContract.TryNormalizeOperation(operationRaw, out var operation))
         {
@@ -687,7 +693,7 @@ public abstract class PlcCommunicationOperatorBase : OperatorBase
                 return false;
             }
 
-            var pollingModeRaw = GetStringParam(@operator, "PollingMode", "None");
+            var pollingModeRaw = GetCaseInsensitiveStringParam(@operator, "PollingMode", "None");
             if (!PlcOperatorParameterContract.TryNormalizePollingMode(pollingModeRaw, out pollingMode))
             {
                 error = "PLC_POLLING_MODE_INVALID: PollingMode must be None or WaitForValue.";
@@ -696,14 +702,14 @@ public abstract class PlcCommunicationOperatorBase : OperatorBase
 
             if (pollingMode == "WaitForValue")
             {
-                var pollingConditionRaw = GetStringParam(@operator, "PollingCondition", "Equal");
+                var pollingConditionRaw = GetCaseInsensitiveStringParam(@operator, "PollingCondition", "Equal");
                 if (!PlcOperatorParameterContract.TryNormalizePollingCondition(pollingConditionRaw, out pollingCondition))
                 {
                     error = $"PLC_POLLING_CONDITION_INVALID: PollingCondition must be one of: {string.Join(", ", PlcOperatorParameterContract.SupportedPollingConditions)}.";
                     return false;
                 }
 
-                pollingValue = GetStringParam(@operator, "PollingValue", "1");
+                pollingValue = GetCaseInsensitiveStringParam(@operator, "PollingValue", "1");
 
                 if (!TryGetStrictIntParameter(
                         @operator,
@@ -747,6 +753,35 @@ public abstract class PlcCommunicationOperatorBase : OperatorBase
         return true;
     }
 
+    private static bool HasDuplicateCaseInsensitiveParameter(Operator @operator, out string duplicateName)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(param?.Name) && !seen.Add(param.Name))
+            {
+                duplicateName = param.Name;
+                return true;
+            }
+        }
+
+        duplicateName = string.Empty;
+        return false;
+    }
+
+    private static string GetCaseInsensitiveStringParam(Operator @operator, string name, string defaultValue)
+    {
+        var param = @operator.Parameters.FirstOrDefault(
+            p => p?.Name != null && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (param?.Value is null)
+        {
+            return defaultValue;
+        }
+
+        var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(param.Value);
+        return unwrapped?.ToString() ?? defaultValue;
+    }
+
     private bool TryResolveAndAuthorizeReadUnits(
         ResolvedPlcExecutionResource resource,
         string normalizedDataType,
@@ -783,9 +818,12 @@ public abstract class PlcCommunicationOperatorBase : OperatorBase
             protocolReadUnits = ResolveProtocolReadUnits(resource.Address, normalizedDataType, requestedLength);
         }
 
-        if (protocolReadUnits > resource.MaxElementCount)
+        var authorizedReadUnits = normalizedDataType == "String" && UsesS7StringHeader
+            ? protocolReadUnits + 2
+            : protocolReadUnits;
+        if (authorizedReadUnits > resource.MaxElementCount)
         {
-            error = $"RESOURCE_PLC_COUNT_NOT_AUTHORIZED: 读取 '{resource.Address}' ({normalizedDataType} × {requestedLength}) 需要 {protocolReadUnits} 个协议元素，超出 Profile 授权上限 {resource.MaxElementCount}。";
+            error = $"RESOURCE_PLC_COUNT_NOT_AUTHORIZED: 读取 '{resource.Address}' ({normalizedDataType} × {requestedLength}) 需要 {authorizedReadUnits} 个协议元素，超出 Profile 授权上限 {resource.MaxElementCount}。";
             return false;
         }
 
@@ -843,8 +881,9 @@ public abstract class PlcCommunicationOperatorBase : OperatorBase
                 return false;
             }
 
+            // S7 STRING 在协议线上包含 2 字节头（MaxLength + CurrentLength）
             var requiredUnits = UsesS7StringHeader
-                ? asciiByteLen
+                ? asciiByteLen + 2
                 : Math.Max(1, (asciiByteLen + 1) / 2);
             if (requiredUnits > resource.MaxElementCount)
             {

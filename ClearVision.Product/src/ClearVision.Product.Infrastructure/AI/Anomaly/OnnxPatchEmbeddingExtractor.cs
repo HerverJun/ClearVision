@@ -334,8 +334,10 @@ internal static class OnnxPatchEmbeddingExtractor
     private static CachedSession.SessionLease GetOrCreateSessionLease(
         string modelPath,
         string expectedModelSha256,
-        Func<string, IEmbeddingSession>? sessionFactory = null)
+        Func<string, IEmbeddingSession>? sessionFactory = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var observedIdentity = CaptureAndVerifyModelIdentity(modelPath, expectedModelSha256);
         if (TryGetCurrentCachedSession(observedIdentity, out var lease))
         {
@@ -343,9 +345,10 @@ internal static class OnnxPatchEmbeddingExtractor
         }
 
         var gate = SessionLocks.GetOrAdd(observedIdentity.CanonicalPath, _ => new SemaphoreSlim(1, 1));
-        gate.Wait();
+        gate.Wait(cancellationToken);
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var currentIdentity = CaptureAndVerifyModelIdentity(observedIdentity.CanonicalPath, expectedModelSha256);
             if (TryGetCurrentCachedSession(currentIdentity, out lease))
             {
@@ -356,6 +359,13 @@ internal static class OnnxPatchEmbeddingExtractor
                 ? sessionFactory(currentIdentity.CanonicalPath)
                 : CreateRuntimeSession(currentIdentity.CanonicalPath);
             var cachedSession = new CachedSession(session, currentIdentity);
+            // 先为当前调用方锁定租约，再发布到共享缓存并执行容量淘汰，彻底杜绝新会话在租借前被并发淘汰销毁
+            if (!cachedSession.TryAcquireLease(out lease))
+            {
+                cachedSession.Retire();
+                throw new ObjectDisposedException(nameof(InferenceSession), "Newly created embedding ONNX session could not be leased.");
+            }
+
             CachedSession? supersededSession = null;
             SessionCache.AddOrUpdate(
                 currentIdentity.CanonicalPath,
@@ -371,13 +381,7 @@ internal static class OnnxPatchEmbeddingExtractor
             }
 
             EnforceSessionCacheLimit(currentIdentity.CanonicalPath);
-
-            if (cachedSession.TryAcquireLease(out lease))
-            {
-                return lease;
-            }
-
-            throw new ObjectDisposedException(nameof(InferenceSession), "Embedding ONNX session was evicted before it could be leased.");
+            return lease;
         }
         finally
         {
@@ -466,9 +470,13 @@ internal static class OnnxPatchEmbeddingExtractor
             return;
         }
 
-        foreach (var candidate in SessionCache
-                     .Where(entry => !entry.Key.Equals(protectedKey, StringComparison.OrdinalIgnoreCase))
-                     .OrderBy(entry => entry.Value.LastAccessUtc))
+        var snapshot = SessionCache
+            .ToArray()
+            .Where(entry => !entry.Key.Equals(protectedKey, StringComparison.OrdinalIgnoreCase))
+            .Select(entry => (entry.Key, entry.Value, LastAccessUtc: entry.Value.LastAccessUtc))
+            .OrderBy(item => item.LastAccessUtc);
+
+        foreach (var candidate in snapshot)
         {
             if (SessionCache.Count <= MaxCachedSessions)
             {

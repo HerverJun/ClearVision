@@ -587,6 +587,33 @@ public class WidthMeasurementCoreTests
         }
     }
 
+    [Fact]
+    public void BuildReferenceScanPairs_StaggeredLines_ShouldClipToOverlapAndBeSymmetricUnderLineSwap()
+    {
+        var line1 = new LineData(50f, 0f, 50f, 100f);
+        var line2 = new LineData(100f, 40f, 100f, 140f);
+
+        var forward = WidthMeasurementCore.BuildReferenceScanPairs(line1, line2, 5, "Perpendicular", 0.0);
+        var reversed = WidthMeasurementCore.BuildReferenceScanPairs(line2, line1, 5, "Perpendicular", 0.0);
+
+        forward.Should().HaveCount(5);
+        reversed.Should().HaveCount(5);
+        forward.Should().OnlyContain(p => p.ReferenceStart.Y >= 39.999 && p.ReferenceStart.Y <= 100.001 && Math.Abs(p.ReferenceWidth - 50.0) < 1e-6);
+        reversed.Should().OnlyContain(p => Math.Abs(p.ReferenceWidth - 50.0) < 1e-6);
+
+        // Float-narrowing degeneration guard & cancellation-safe DistancePointToLine
+        var bigDegenerate = new Dictionary<string, object>
+        {
+            ["StartX"] = 1e10,
+            ["StartY"] = 0.0,
+            ["EndX"] = 1e10 + 1e-3,
+            ["EndY"] = 0.0
+        };
+        WidthMeasurementCore.TryParseLine(bigDegenerate, out _).Should().BeFalse();
+        WidthMeasurementCore.DistancePointToLine(1e6, 25.0, new LineData(1e6f, 0f, 1e6f + 100f, 0f))
+            .Should().BeApproximately(25.0, 1e-6);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object> parameters)
     {
         var op = new Operator("WidthCore", OperatorType.WidthMeasurement, 0, 0);

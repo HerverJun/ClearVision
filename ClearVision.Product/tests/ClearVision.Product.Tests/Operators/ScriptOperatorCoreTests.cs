@@ -256,6 +256,35 @@ public class ScriptOperatorCoreTests
         Convert.ToDouble(outputs["Output1"]).Should().BeApproximately(10.0, 1e-9);
     }
 
+    [Fact]
+    public void TryExecute_AssignNullToOutputs_ShouldWriteNullBackToContext()
+    {
+        var overwriteNull = new ScriptOperatorCore.ScriptParameters(
+            "CSharpExpression",
+            "Output1 = 1; Output1 = null; Output2 = Output1 == null",
+            1000);
+        ScriptOperatorCore.TryExecute(overwriteNull, null, out var out1, out var err1, CancellationToken.None)
+            .Should().BeTrue(err1);
+        out1["Output1"].Should().Be(string.Empty);
+        out1["Output2"].Should().Be(true);
+
+        var initialNull = new ScriptOperatorCore.ScriptParameters(
+            "CSharpExpression",
+            "Output1 = null; Output2 = Output1 == null",
+            1000);
+        ScriptOperatorCore.TryExecute(initialNull, null, out var out2, out var err2, CancellationToken.None)
+            .Should().BeTrue(err2);
+        out2["Output2"].Should().Be(true);
+
+        var implicitNull = new ScriptOperatorCore.ScriptParameters(
+            "CSharpExpression",
+            "Output1 = 5; null; Output2 = Output1 == null",
+            1000);
+        ScriptOperatorCore.TryExecute(implicitNull, null, out var out3, out var err3, CancellationToken.None)
+            .Should().BeTrue(err3);
+        out3["Output2"].Should().Be(true);
+    }
+
     private static Operator CreateOperator(string code, object timeout)
     {
         var op = new Operator("Script", OperatorType.ScriptOperator, 0, 0);

@@ -1,8 +1,10 @@
 // TextSaveOperator.cs
 // 文本保存算子
 // 将流程文本结果按格式写入文件系统
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -41,7 +43,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("FilePath", "File Path", "file", DefaultValue = "output_{date}_{time}.txt", Description = "目标保存文件路径模板（必填），支持 {date}（yyyyMMdd）与 {time}（HHmmss）动态占位符，父目录自动创建。")]
 [OperatorParam("Format", "Format", "enum", DefaultValue = "Text", Options = new[] { "Text|纯文本", "CSV|CSV表格", "JSON|JSON格式" }, Description = "落盘文件的数据组织格式：Text 按行输出文本，CSV 按单元格防注入转义拼接，JSON 输出缩进序列化对象。")]
 [OperatorParam("AppendMode", "Append Mode", "bool", DefaultValue = true, Description = "为 true 时在已有文件末尾追加新行（适合连续日志与 CSV 台账）；为 false 时每次覆盖重写整个文件。")]
-[OperatorParam("AddTimestamp", "Add Timestamp", "bool", DefaultValue = true, Description = "为 true 时自动附加本地时间（yyyy-MM-dd HH:mm:ss）：Text/CSV 加在行首方括号，JSON 包裹在顶层 Timestamp 字段。")]
+[OperatorParam("AddTimestamp", "Add Timestamp", "bool", DefaultValue = true, Description = "为 true 时自动附加本地时间（yyyy-MM-dd HH:mm:ss）：Text 加在行首方括号，CSV 作为首列写入，JSON 包裹在顶层 Timestamp 字段。")]
 [OperatorParam("Encoding", "Encoding", "enum", DefaultValue = "UTF8", Options = new[] { "UTF8|UTF-8编码", "GBK|GBK中文编码" }, Description = "文件写入字符编码：跨平台通用推荐 UTF8，需在简体中文 Windows 旧版 Excel 直接双击打开 CSV 时可选 GBK。")]
 public class TextSaveOperator : OperatorBase
 {
@@ -57,6 +59,12 @@ public class TextSaveOperator : OperatorBase
 
     private static readonly string[] ValidFormats = ["Text", "CSV", "JSON"];
     private static readonly string[] ValidEncodings = ["UTF8", "GBK"];
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new()
+    {
+        WriteIndented = true,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+        ReferenceHandler = ReferenceHandler.IgnoreCycles
+    };
 
     static TextSaveOperator()
     {
@@ -89,11 +97,12 @@ public class TextSaveOperator : OperatorBase
 
         try
         {
-            var filePath = ResolvePath(filePathTemplate);
-            var content = BuildContent(format, inputs, addTimestamp);
-            if (addTimestamp && !format.Equals("JSON", StringComparison.OrdinalIgnoreCase))
+            var now = DateTime.Now;
+            var filePath = ResolvePath(filePathTemplate, now);
+            var content = BuildContent(format, inputs, addTimestamp, now);
+            if (addTimestamp && format.Equals("Text", StringComparison.OrdinalIgnoreCase))
             {
-                content = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {content}";
+                content = $"[{now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}] {content}";
             }
 
             var dir = Path.GetDirectoryName(filePath);
@@ -141,6 +150,12 @@ public class TextSaveOperator : OperatorBase
         encoding = OperatorEnumOptionHelper.StripLabel(GetStringParam(@operator, "Encoding", "UTF8"));
         error = string.Empty;
 
+        if (HasDuplicateCaseInsensitiveParameter(@operator, out var duplicateParam))
+        {
+            error = $"Duplicate case-insensitive parameter '{duplicateParam}' is not allowed.";
+            return false;
+        }
+
         if (OperatorParameterValueSemantics.IsMissing(filePath))
         {
             error = "FilePath cannot be empty.";
@@ -162,15 +177,31 @@ public class TextSaveOperator : OperatorBase
         return true;
     }
 
-    private static string ResolvePath(string template)
+    private static bool HasDuplicateCaseInsensitiveParameter(Operator @operator, out string duplicateName)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(param?.Name) && !seen.Add(param.Name))
+            {
+                duplicateName = param.Name;
+                return true;
+            }
+        }
+
+        duplicateName = string.Empty;
+        return false;
+    }
+
+    private static string ResolvePath(string template, DateTime now)
     {
         var resolved = template
-            .Replace("{date}", DateTime.Now.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
-            .Replace("{time}", DateTime.Now.ToString("HHmmss", System.Globalization.CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
+            .Replace("{date}", now.ToString("yyyyMMdd", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
+            .Replace("{time}", now.ToString("HHmmss", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
         return Path.GetFullPath(resolved);
     }
 
-    private static string BuildContent(string format, Dictionary<string, object>? inputs, bool addTimestamp)
+    private static string BuildContent(string format, Dictionary<string, object>? inputs, bool addTimestamp, DateTime now)
     {
         inputs ??= new Dictionary<string, object>();
         inputs.TryGetValue("Text", out var textObj);
@@ -178,6 +209,7 @@ public class TextSaveOperator : OperatorBase
 
         var text = textObj?.ToString() ?? string.Empty;
         var data = dataObj ?? textObj;
+        var formattedTimestamp = now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
         switch (format.ToLowerInvariant())
         {
@@ -185,24 +217,35 @@ public class TextSaveOperator : OperatorBase
                 object payload = addTimestamp
                     ? new Dictionary<string, object?>
                     {
-                        ["Timestamp"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
+                        ["Timestamp"] = formattedTimestamp,
                         ["Data"] = data ?? new { Text = text }
                     }
                     : (data ?? new { Text = text });
-                return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+                return JsonSerializer.Serialize(payload, IndentedJsonOptions);
 
             case "csv":
+            {
+                var cells = new List<string>();
+                if (addTimestamp)
+                {
+                    cells.Add(ToCsvCell(formattedTimestamp));
+                }
+
                 if (data is IEnumerable<object> enumerable && data is not string)
                 {
-                    return string.Join(",", enumerable.Select(ToCsvCell));
+                    cells.AddRange(enumerable.Select(ToCsvCell));
                 }
-
-                if (data is System.Collections.IEnumerable legacyEnumerable && data is not string)
+                else if (data is System.Collections.IEnumerable legacyEnumerable && data is not string)
                 {
-                    return string.Join(",", legacyEnumerable.Cast<object?>().Select(ToCsvCell));
+                    cells.AddRange(legacyEnumerable.Cast<object?>().Select(ToCsvCell));
+                }
+                else
+                {
+                    cells.Add(ToCsvCell(data ?? text));
                 }
 
-                return ToCsvCell(data ?? text);
+                return string.Join(",", cells);
+            }
 
             default:
                 if (!string.IsNullOrWhiteSpace(text))

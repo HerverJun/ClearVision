@@ -161,6 +161,14 @@ public sealed class PPFEstimation
         }
 
         var n = input.Count;
+        if (n == 0)
+        {
+            var emptyPoints = new Mat(0, 3, MatType.CV_32FC1);
+            var emptyColors = input.Colors != null ? new Mat(0, 3, MatType.CV_8UC1) : null;
+            var emptyNormals = new Mat(0, 3, MatType.CV_32FC1);
+            return new PointCloud(emptyPoints, emptyColors, emptyNormals, isOrganized: false, pool: _pool);
+        }
+
         Mat? outPoints = null;
         Mat? outColors = null;
         Mat? normals = null;

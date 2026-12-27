@@ -239,6 +239,13 @@ internal static class TimerStatisticsCore
 
                     if (parameters.Mode == TimerStatisticsMode.Cumulative)
                     {
+                        if (state.Count == int.MaxValue)
+                        {
+                            snapshot = default;
+                            error = "Timer statistics sample count overflowed Int32.MaxValue.";
+                            return false;
+                        }
+
                         state.Count++;
                         StatisticsCore.KahanAdd(ref state.TotalMs, ref state.TotalMsComp, elapsedMs);
 
