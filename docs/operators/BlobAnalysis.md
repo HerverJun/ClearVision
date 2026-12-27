@@ -164,7 +164,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F7B83EBEF972723836B4880C4A457934A77CE5E481842F6BADD99C4330F634F0`
+- 组合指纹 (Generation Fingerprint)：`6E4C6C1CB7925485AD1C5610E3DCC19104CE715AB2EE56CA5B2643E712FF34F7`
 - `type:ClearVision.Product.Infrastructure.Operators.BlobAnalysisEngine`
 - `type:ClearVision.Product.Infrastructure.Operators.BlobDetectionCore`
 - `type:ClearVision.Product.Infrastructure.Operators.BlobDetectionImageContractProvider`

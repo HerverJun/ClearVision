@@ -150,7 +150,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`0F1422FBC62672B16A6552134AA0402A39C7706870CD0A6C18A7F029197B741D`
+- 组合指纹 (Generation Fingerprint)：`40C5EB7B9751A0B0A40615ED442D29F486AAB6BA73284AFE907FEB0693ED68F5`
 - `type:ClearVision.Product.Infrastructure.Memory.MatPool`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageStitchingCore`
@@ -162,6 +162,7 @@
 |------|------|------|
 | `BlendImplementation` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `BlendModeApplied` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `FallbackTriggered` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
 | `MethodApplied` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |

@@ -90,6 +90,7 @@
 | `CalibrationAssetId` | 标定资产ID | `String` | 关联的二维平面标定资产标识符，用于工程级标定资产归档。 |
 | `CalibrationAssetCandidate` | 可作候选资产 | `Boolean` | 指示本次输出是否符合候选标定资产契约，可供受控工程资产归档服务消费。 |
 | `CalibrationContentHash` | 标定内容哈希 | `String` | CalibrationData JSON 内容的 SHA-256 哈希摘要。 |
+| `Image` | 可视化图像 | `Image` | 叠加了标定内点/离群点位置、序号与重投影误差标注的 CV_8UC3 可视化结果图像（仅在提供输入图像时输出）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -122,7 +123,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`27BDEC6B0786E7782FA0EF9D389F31649C4FB1BB173EE3C0FF042C7CD1BC3895`
+- 组合指纹 (Generation Fingerprint)：`93F930D4D84C6CDD2E34A89DEC2C5F14E2DC12F1456B72DB2675F3FEB987EB55`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationAssetCandidateOutput`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`

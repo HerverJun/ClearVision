@@ -97,7 +97,7 @@
 | `Image` | - | `FRAME_AVERAGING_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B39BCDA2A41A248FFE997479B546359142A7339806C953AB8E8C2EEAE6150C05`
+- 组合指纹 (Generation Fingerprint)：`7685FECE0834336B293711ED6E9BBF63B94E72D3923556B5E3605E0503F6CD00`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.FrameAveragingCore`
 - `type:ClearVision.Product.Infrastructure.Operators.FrameAveragingImageContractProvider`

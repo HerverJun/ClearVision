@@ -47,10 +47,16 @@ public sealed class AgentV2SandboxRunner
         OperatorType.CircleMeasurement,
         OperatorType.LineMeasurement,
         OperatorType.AngleMeasurement,
+        OperatorType.ArcCaliper,
         OperatorType.ContourMeasurement,
         OperatorType.CaliperTool,
         OperatorType.WidthMeasurement,
         OperatorType.GapMeasurement,
+        OperatorType.GeometricFitting,
+        OperatorType.GeometricTolerance,
+        OperatorType.Measurement,
+        OperatorType.MinEnclosingGeometry,
+        OperatorType.PhaseClosure,
         OperatorType.TemplateMatching,
         OperatorType.ShapeMatching,
         OperatorType.GradientShapeMatch,
@@ -67,7 +73,38 @@ public sealed class AgentV2SandboxRunner
         OperatorType.SubpixelEdgeDetection,
         OperatorType.ContourDetection,
         OperatorType.CornerDetection,
-        OperatorType.SharpnessEvaluation
+        OperatorType.ParallelLineFind,
+        OperatorType.QuadrilateralFind,
+        OperatorType.ContourExtrema,
+        OperatorType.RectangleDetection,
+        OperatorType.BlobLabeling,
+        OperatorType.SharpnessEvaluation,
+        OperatorType.ColorAnomaly,
+        OperatorType.VariationModel,
+        OperatorType.BinaryImageToRegion,
+        OperatorType.DistanceTransform,
+        OperatorType.RegionUnion,
+        OperatorType.RegionIntersection,
+        OperatorType.RegionDifference,
+        OperatorType.RegionErosion,
+        OperatorType.RegionDilation,
+        OperatorType.RegionOpening,
+        OperatorType.RegionClosing,
+        OperatorType.RegionSkeleton,
+        OperatorType.RegionComplement,
+        OperatorType.CameraCalibration,
+        OperatorType.FisheyeCalibration,
+        OperatorType.StereoCalibration,
+        OperatorType.NPointCalibration,
+        OperatorType.TranslationRotationCalibration,
+        OperatorType.CoordinateTransform,
+        OperatorType.PixelToWorldTransform,
+        OperatorType.ImageTiling,
+        OperatorType.FFT1D,
+        OperatorType.FrequencyFilter,
+        OperatorType.InverseFFT1D,
+        OperatorType.BoxFilter,
+        OperatorType.BoxNms
     ];
 
     private static readonly HashSet<OperatorType> PassthroughOriginalImageOperators =
@@ -77,13 +114,15 @@ public sealed class AgentV2SandboxRunner
         OperatorType.ColorMeasurement,
         OperatorType.ConditionalBranch,
         OperatorType.Delay,
-        OperatorType.TryCatch
+        OperatorType.TryCatch,
+        OperatorType.Comment
     ];
 
     private static readonly HashSet<string> KnownOverlayKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "ColoredMap",
-        "AnomalyMap"
+        "AnomalyMap",
+        "DiffMap"
     };
 
     private static readonly HashSet<string> KnownPureOutputImageKeys = new(StringComparer.OrdinalIgnoreCase)

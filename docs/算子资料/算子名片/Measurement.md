@@ -135,7 +135,7 @@
 | `UncertaintyDeg` | ALL(MeasureType == ThreePointAngle) | `MEASUREMENT_ANGLE_UNCERTAINTY_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`41C50FBEFC313211DF57923902F6DE32F778FD55E4D71838DAD9F54B7AAF48A6`
+- 组合指纹 (Generation Fingerprint)：`B9D460B4B4CF2D7C2E5E8177186CFD0EAB8D3647ECDAB538A7FB4B05CE6CDC35`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasureDistanceCore`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasureDistanceImageContractProvider`

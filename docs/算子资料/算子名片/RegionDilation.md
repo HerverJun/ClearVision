@@ -41,7 +41,6 @@
 - `RegionDilationCore.BuildKernelRowSpans -> long 区间映射与线性归并 -> 安全视口裁剪 RLE 叠加渲染`
 - `Cv2.CheckRange`
 - `Cv2.PutText`
-- `Cv2.AddWeighted`
 - `Cv2.Split`
 - `Cv2.Add`
 - `Cv2.MinMaxLoc`
@@ -99,7 +98,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`5B02CC9A95DDBA127AAAD6E72413B292613613030F81511C0C2319297E2DAC73`
+- 组合指纹 (Generation Fingerprint)：`227AE734FF181AF2FA022B96316A91BED22552040BCB0BF9738B4ED3EA783FBB`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`

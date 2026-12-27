@@ -143,7 +143,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`8DAB9713B2F6F92E250692980FD4FBD246E773503F6D92233EC5D9456CDBE7C2`
+- 组合指纹 (Generation Fingerprint)：`1998A360A62A7E8462CCFD99A6FC5A28036AB8EE9B623F770DE3E36157E2BF6C`
 - `type:ClearVision.Product.Infrastructure.Memory.MatPool`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionCore`

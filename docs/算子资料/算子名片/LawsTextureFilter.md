@@ -93,7 +93,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`453F991AE118C58A21D4FCECAECF4555ADD5396ED866C44E51DE9B177D9964A6`
+- 组合指纹 (Generation Fingerprint)：`B7196F4A71CDDFDDD3054C64E93B231F519A6AD061ADD8A601A0CB533337E6CC`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.LawsTextureFilter`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.LawsTextureFilterCore`

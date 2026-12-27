@@ -85,7 +85,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`493EBE460D66CF8794DB6F85B717BD0857D78AC782ED6766C767225EA2A87A40`
+- 组合指纹 (Generation Fingerprint)：`B57C2B2D28D6B13CCF120DEAC9C08FFB7BF4E049BE33240DF00DD2F7C550644E`
 - `type:ClearVision.Product.Infrastructure.Memory.MatPool`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageCropCore`
@@ -93,7 +93,13 @@
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 
 ### 运行时附加输出 / Runtime Additional Outputs
-- 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
+| 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
+|------|------|------|
+| `ClampedHeight` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
+| `ClampedWidth` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
+| `ClampedX` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `ClampedY` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `WasClamped` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
@@ -119,6 +125,7 @@
 2. 仅支持轴对齐正矩形裁剪，不支持带角度的旋转矩形区域直接摆正截取
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |

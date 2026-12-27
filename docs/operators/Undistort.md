@@ -41,6 +41,7 @@
 - `Cv2.InitUndistortRectifyMap -> Cv2.Remap`
 - `Cv2.InitUndistortRectifyMap`
 - `Cv2.Remap`
+- `Cv2.CheckRange`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -89,7 +90,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`C39E9A6110AF9C3EF7E73B05AFF7175D6B58F1C75297C03D7715C8BFFF14CF36`
+- 组合指纹 (Generation Fingerprint)：`7BE4B4D36AFC29400982FAA5D62302D77FAE78E56063BC7516916288084FDD67`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
@@ -122,7 +123,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 7 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：高精度尺寸测量、定位引导前对常规工业针孔镜头（Brown-Conrady 畸变模型）采集图像的整图去畸变。

@@ -122,7 +122,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`6E76950C5D8A513AD69D0ABB879B51A1F17C650F66085E2AA8C5E53A3864F411`
+- 组合指纹 (Generation Fingerprint)：`5273DE60D5DD7F403A1524F9FDB5B91188F70EAD488B88C9294E8EB5F7DB38D2`
 - `type:ClearVision.Product.Infrastructure.AI.Anomaly.OnnxPatchEmbeddingExtractor`
 - `type:ClearVision.Product.Infrastructure.AI.Anomaly.SimplePatchCoreDetector`
 - `type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionCore`

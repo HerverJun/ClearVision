@@ -87,7 +87,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`FFDF48E1F564C73A8BD85985ABBF99131956F5B844A8D35E75D31F3B6882663D`
+- 组合指纹 (Generation Fingerprint)：`D885C8C0FE365477413102583BC8A6F0951E3E9A5373EF70E890E44753811A93`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterCore`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel`

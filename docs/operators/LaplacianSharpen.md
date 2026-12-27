@@ -103,7 +103,7 @@
 | `SharpenStrength` | - | `LAPLACIAN_SHARPEN_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`C5D4E2B3002EAE1B9875827835DEC413F5739E13FDE9D8616FA22B98FB227FA6`
+- 组合指纹 (Generation Fingerprint)：`9BB8BC34D9B0AEF8AEA393E3C92850E167F4AB4C7693A53551E76D2CAC6527BE`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.LaplacianSharpenCore`
 - `type:ClearVision.Product.Infrastructure.Operators.LaplacianSharpenImageContractProvider`

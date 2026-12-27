@@ -104,7 +104,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`9C4C62035F5AF63287D38E7CDACE5E17AE39A0CCFE4A0FE9513235097AB91DED`
+- 组合指纹 (Generation Fingerprint)：`1BFE33E181A42B63FB28CA1266FBBAADFD382C5646C3EACAA9B2017448BD73E5`
 - `type:ClearVision.Product.Infrastructure.Calibration.SpatialContextV1`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.RoiManagerCore`

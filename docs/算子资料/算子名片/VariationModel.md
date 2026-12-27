@@ -49,8 +49,8 @@
 - `Cv2.CvtColor`
 - `Cv2.Rectangle`
 - `Cv2.PutText`
-- `Cv2.PhaseCorrelate`
-- `Cv2.WarpAffine`
+- `Cv2.MinMaxLoc`
+- `Cv2.Mean`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -105,7 +105,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3A531268B4F519F7A50B25D4D899962B67C6B01E3A64B979E2B7300B41BDC00D`
+- 组合指纹 (Generation Fingerprint)：`4668189381D27E25B95D8BAFC5935063EAFB2EC45F46473BD4046B682B657E40`
 - `type:ClearVision.Product.Infrastructure.AI.Unsupervised.VariationModelCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.VariationModelImageContractProvider`

@@ -41,6 +41,7 @@
 - `Cv2.CheckRange`
 - `Cv2.CvtColor`
 - `Cv2.Threshold`
+- `Cv2.MinMaxLoc`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -96,7 +97,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`C50A2DF99FCABB463C13D9C9F40B53A280C269BC7ED8BBA2B2784B77756B28F5`
+- 组合指纹 (Generation Fingerprint)：`0C3A4D1D0739AB472F25CF44575958A2E35EBBFB0AD97D5FC7C763C92430FDEC`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.ThresholdCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ThresholdImageContractProvider`

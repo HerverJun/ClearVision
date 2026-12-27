@@ -42,6 +42,7 @@
 - `Cv2.ExtractChannel`
 - `Cv2.Split`
 - `Cv2.Merge`
+- `Cv2.MinMaxLoc`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -90,7 +91,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`4F1AC48DA2CAF8480E142B08572BFF4CF1995806EACE7EA9EA0797028F8DA309`
+- 组合指纹 (Generation Fingerprint)：`E08BDFB728D6238E7E22A68462AE75DB96142AAE51C4DD53474021864C9C2A6A`
 - `type:ClearVision.Product.Infrastructure.Memory.MatPool`
 - `type:ClearVision.Product.Infrastructure.Operators.ClaheEnhancementCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ClaheEnhancementImageContractProvider`

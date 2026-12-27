@@ -96,7 +96,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A37079FC554B93C4D2F3C009892BFCFD7D29DF08657788F0CFFB001A90FE0F43`
+- 组合指纹 (Generation Fingerprint)：`F98BA968C490FB8B70DA4EC3B85B16AAA3B1B92D0611662F82C691E96F19493F`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.BinaryImageToRegionCore`
 - `type:ClearVision.Product.Infrastructure.Operators.BinaryImageToRegionImageContractProvider`
@@ -121,7 +121,7 @@
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 7 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：将上游阈值分割、边缘或掩膜图像转换为紧凑的 RLE Region，供区域形态学与区域布尔运算使用。

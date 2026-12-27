@@ -104,7 +104,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`17EA23935166A7BECBA470A56FA712FD386515AB1E2D1898D6351C69DAE42E17`
+- 组合指纹 (Generation Fingerprint)：`2B8FA48D8D97649648A5748BDDF8C466A8BAA4B3319D49A94387E7AF1D95B4AD`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.StegerSubpixelEdgeDetector`
 - `type:ClearVision.Product.Infrastructure.Operators.DevernaySubpixelEdgeEngine`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`

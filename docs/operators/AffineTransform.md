@@ -96,7 +96,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`7CCFF501DB822A05ECFA0CE700340F72D801E1D5CB2C5AE41AB3CFD01D00505A`
+- 组合指纹 (Generation Fingerprint)：`67BD17C74DDF66AFC9711B1B16CD5A8ED7EE3C61A5A2AD9AFA876C8B7B75B945`
 - `type:ClearVision.Product.Infrastructure.Operators.AffineTransformCore`
 - `type:ClearVision.Product.Infrastructure.Operators.AffineTransformImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`

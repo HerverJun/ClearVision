@@ -101,7 +101,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`89C8F8B14F2885B2C53E0C4EB8223728549F9F4BE512495193FD11F84C2D4DB8`
+- 组合指纹 (Generation Fingerprint)：`D813C2BF2F3F259DF6A0A14AF3F55F299873645B8D1B85A719AFFB295B1F0705`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.GlcmTexture`
 - `type:ClearVision.Product.Infrastructure.Operators.GlcmTextureCore`
 - `type:ClearVision.Product.Infrastructure.Operators.GlcmTextureExactImageContractProvider`
