@@ -953,4 +953,83 @@ public class ConditionalBranchOperatorTests
         _operator.ValidateParameters(opDup).IsValid.Should().BeFalse();
         (await _operator.ExecuteAsync(opDup, new Dictionary<string, object> { ["Value"] = 1 })).IsSuccess.Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("IsEmpty", true)]
+    [InlineData("IsNotEmpty", false)]
+    public async Task FlowExecutionService_WithNullValueOnActiveBranch_ShouldDistinguishActiveFromInactiveBranch(
+        string condition,
+        bool expectedResult)
+    {
+        var trueInputsObserved = new List<Dictionary<string, object>>();
+        var falseInputsObserved = new List<Dictionary<string, object>>();
+
+        var spyExecutor = Substitute.For<ClearVision.Product.Core.Operators.IOperatorExecutor>();
+        spyExecutor.OperatorType.Returns(OperatorType.Comment);
+        spyExecutor.ValidateParameters(Arg.Any<Operator>()).Returns(ClearVision.Product.Core.Operators.ValidationResult.Valid());
+        spyExecutor.ExecuteAsync(Arg.Any<Operator>(), Arg.Any<Dictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var node = callInfo.ArgAt<Operator>(0);
+                var captured = callInfo.ArgAt<Dictionary<string, object>?>(1) ?? new Dictionary<string, object>();
+                if (node.Name == "OnTrue")
+                {
+                    trueInputsObserved.Add(new Dictionary<string, object>(captured));
+                }
+                else if (node.Name == "OnFalse")
+                {
+                    falseInputsObserved.Add(new Dictionary<string, object>(captured));
+                }
+
+                return Task.FromResult(ClearVision.Product.Core.Operators.OperatorExecutionOutput.Success(new Dictionary<string, object>
+                {
+                    ["Output"] = "observed"
+                }));
+            });
+
+        var factory = new ClearVision.Product.Infrastructure.Services.OperatorFactory();
+        var branch = factory.CreateOperator(OperatorType.ConditionalBranch, "Branch", 0, 0);
+        branch.Parameters.First(p => p.Name == "Condition").SetValue(condition);
+
+        var onTrue = factory.CreateOperator(OperatorType.Comment, "OnTrue", 200, 0);
+        var onFalse = factory.CreateOperator(OperatorType.Comment, "OnFalse", 200, 120);
+
+        var flow = new OperatorFlow("null-branch-routing");
+        flow.AddOperator(branch);
+        flow.AddOperator(onTrue);
+        flow.AddOperator(onFalse);
+
+        var trueOutPort = branch.OutputPorts.First(p => p.Name == "True");
+        var falseOutPort = branch.OutputPorts.First(p => p.Name == "False");
+        var trueInPort = onTrue.InputPorts.First(p => p.Name == "Input");
+        var falseInPort = onFalse.InputPorts.First(p => p.Name == "Input");
+        flow.AddConnection(new ClearVision.Product.Core.ValueObjects.OperatorConnection(branch.Id, trueOutPort.Id, onTrue.Id, trueInPort.Id));
+        flow.AddConnection(new ClearVision.Product.Core.ValueObjects.OperatorConnection(branch.Id, falseOutPort.Id, onFalse.Id, falseInPort.Id));
+
+        using var engine = new ClearVision.Product.Infrastructure.Services.FlowExecutionService(
+            new ClearVision.Product.Core.Operators.IOperatorExecutor[] { _operator, spyExecutor },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ClearVision.Product.Infrastructure.Services.FlowExecutionService>.Instance,
+            new ClearVision.Product.Core.Services.VariableContext());
+
+        var flowResult = await engine.ExecuteFlowAsync(flow, new Dictionary<string, object> { ["Value"] = null! });
+        flowResult.IsSuccess.Should().BeTrue(flowResult.ErrorMessage);
+
+        trueInputsObserved.Should().ContainSingle();
+        falseInputsObserved.Should().ContainSingle();
+
+        if (expectedResult)
+        {
+            trueInputsObserved[0].Should().ContainKey("Input").WhoseValue.Should().BeNull();
+            trueInputsObserved[0].Should().ContainKey("ConditionResult").WhoseValue.Should().Be(true);
+            falseInputsObserved[0].Should().NotContainKey("Input");
+            falseInputsObserved[0].Should().NotContainKey("ConditionResult");
+        }
+        else
+        {
+            falseInputsObserved[0].Should().ContainKey("Input").WhoseValue.Should().BeNull();
+            falseInputsObserved[0].Should().ContainKey("ConditionResult").WhoseValue.Should().Be(false);
+            trueInputsObserved[0].Should().NotContainKey("Input");
+            trueInputsObserved[0].Should().NotContainKey("ConditionResult");
+        }
+    }
 }
