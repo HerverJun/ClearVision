@@ -50,7 +50,7 @@ function scenarioShortLabel(scenario: string): string {
 </script>
 
 <template>
-  <aside class="cv-mac-settings-rail my-2 ml-2 flex w-80 shrink-0 flex-col rounded-2xl border border-border bg-surface/90 overflow-hidden">
+  <aside class="cv-panel-surface my-2 ml-2.5 flex w-80 shrink-0 flex-col rounded-[16px] border border-border bg-surface overflow-hidden">
     <div class="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
       <div class="flex items-center gap-2 min-w-0">
         <Layers class="size-4 shrink-0 text-action" />

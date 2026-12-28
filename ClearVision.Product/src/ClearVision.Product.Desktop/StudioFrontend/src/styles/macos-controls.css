@@ -1,13 +1,13 @@
 /* ============================================================================
- * ClearVision Apple Pro Native Controls & Semantic Surface Primitives
- * Clean semantic selectors only (no test-hook style coupling).
+ * ClearVision Modern Apple macOS Pro Native Controls & Surface Primitives
+ * Clean semantic selectors only (zero test-hook coupling).
  * Strictly isolated under :root[data-ui-style="macos"].
  * ============================================================================ */
 
 /* ---------- 1. Overlay-Style Scrollbars ---------- */
 :root[data-ui-style="macos"] ::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
 }
 
 :root[data-ui-style="macos"] ::-webkit-scrollbar-track,
@@ -23,7 +23,7 @@
 }
 
 :root[data-ui-style="macos"] ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(0, 0, 0, 0.32);
+  background-color: rgba(0, 0, 0, 0.3);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] ::-webkit-scrollbar-thumb,
@@ -61,7 +61,7 @@
   background-color: var(--cv-action);
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.4 6.2 4.9 8.7 9.6 3.5' stroke='%23ffffff' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
-    linear-gradient(180deg, #1786ff 0%, #007aff 100%);
+    linear-gradient(180deg, #1b88ff 0%, #007aff 100%);
   background-repeat: no-repeat;
   background-position: center;
   background-size: 11px 11px, 100% 100%;
@@ -94,7 +94,7 @@
   background-color: var(--cv-action);
   background-image:
     radial-gradient(circle, #ffffff 0%, #ffffff 36%, transparent 40%),
-    linear-gradient(180deg, #1786ff 0%, #007aff 100%);
+    linear-gradient(180deg, #1b88ff 0%, #007aff 100%);
   box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.28), 0 1px 2px rgba(0, 122, 255, 0.24);
 }
 
@@ -165,7 +165,7 @@
 
 :root[data-ui-style="macos"][data-theme="dark"] input[type="checkbox"].cv-mac-switch,
 :root[data-ui-style="macos"].dark input[type="checkbox"].cv-mac-switch {
-  background-color: rgba(255, 255, 255, 0.18);
+  background-color: rgba(255, 255, 255, 0.2);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] input[type="checkbox"].cv-mac-switch:checked,
@@ -202,21 +202,21 @@
 /* macOS Pop-Up Button double-chevron for native <select> */
 :root[data-ui-style="macos"] .cv-native-select {
   border-radius: var(--cv-radius-control);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 24 24' fill='none' stroke='%235b5b64' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 24 24' fill='none' stroke='%23636366' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
   background-size: 13px 13px;
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-native-select,
 :root[data-ui-style="macos"].dark .cv-native-select {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 24 24' fill='none' stroke='%23a6a8b1' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 24 24' fill='none' stroke='%23a1a1a6' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
 }
 
-/* ---------- 3. Precision Segmented Control (21st.dev B3 Inspired) ---------- */
+/* ---------- 3. Native Apple Segmented Control (Tahoe Recessed Track) ---------- */
 :root[data-ui-style="macos"] .cv-mac-segment-track,
 :root[data-ui-style="macos"] .cv-tabs-segmented {
-  background-color: rgba(118, 118, 128, 0.09);
+  background-color: rgba(118, 118, 128, 0.11);
   border-color: transparent;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.055);
+  box-shadow: inset 0 0.5px 1.5px rgba(0, 0, 0, 0.06);
 }
 
 :root[data-ui-style="macos"] .cv-mac-segment-thumb,
@@ -224,28 +224,28 @@
   background-color: #ffffff;
   color: var(--cv-fg);
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.075),
-    0 0 0 1px rgba(0, 0, 0, 0.06);
+    0 1px 3px rgba(0, 0, 0, 0.1),
+    0 0 0 0.5px rgba(0, 0, 0, 0.05);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-mac-segment-track,
 :root[data-ui-style="macos"].dark .cv-mac-segment-track,
 :root[data-ui-style="macos"][data-theme="dark"] .cv-tabs-segmented,
 :root[data-ui-style="macos"].dark .cv-tabs-segmented {
-  background-color: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.075);
+  box-shadow: inset 0 0.5px 1.5px rgba(0, 0, 0, 0.25);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-mac-segment-thumb,
 :root[data-ui-style="macos"].dark .cv-mac-segment-thumb,
 :root[data-ui-style="macos"][data-theme="dark"] .cv-tabs-segmented-trigger[data-state="active"],
 :root[data-ui-style="macos"].dark .cv-tabs-segmented-trigger[data-state="active"] {
-  background-color: #262a35;
+  background-color: #3a3a3f;
   color: #ffffff;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 1px 3px rgba(0, 0, 0, 0.4),
-    0 0 0 1px rgba(255, 255, 255, 0.1);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 2px 6px rgba(0, 0, 0, 0.42),
+    0 0 0 0.5px rgba(255, 255, 255, 0.1);
 }
 
 :root[data-ui-style="macos"] .cv-tabs-segmented {
@@ -264,7 +264,6 @@
   border-radius: var(--cv-radius-chip);
 }
 
-/* Respect component-level utility classes like bg-surface while providing crisp focus ring */
 :root[data-ui-style="macos"] .cv-select-trigger:focus-visible,
 :root[data-ui-style="macos"] .cv-select-trigger[data-state="open"] {
   border-color: var(--cv-action);
@@ -272,8 +271,8 @@
 }
 
 :root[data-ui-style="macos"] .cv-select-content {
-  border-radius: var(--cv-radius-panel);
-  border-color: var(--cv-border);
+  border-radius: 14px;
+  border-color: transparent;
 }
 
 :root[data-ui-style="macos"] .cv-modal-close-btn {
@@ -291,13 +290,13 @@
   color: var(--cv-fg);
 }
 
-/* Floating macOS Sheet Drawer (16px concentric sheet radius) */
+/* Floating macOS Sheet Drawer */
 :root[data-ui-style="macos"] .cv-drawer-right-anim.cv-modal-surface {
   top: 10px;
   right: 10px;
   bottom: 10px;
   border-radius: var(--cv-radius-sheet);
-  border: 1px solid var(--cv-border);
+  border: none;
 }
 
 /* Unified Precision Form Controls inside Modals, Drawers & Scoped Form Containers */
@@ -324,8 +323,8 @@
 :root[data-ui-style="macos"].dark .cv-mac-form-scope textarea,
 :root[data-ui-style="macos"][data-theme="dark"] .cv-mac-form-scope select,
 :root[data-ui-style="macos"].dark .cv-mac-form-scope select {
-  background-color: #111319;
-  border-color: rgba(255, 255, 255, 0.11);
+  background-color: #1c1c1f;
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 :root[data-ui-style="macos"] .cv-modal-surface input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
@@ -344,7 +343,7 @@
   border-color: var(--cv-ng);
 }
 
-/* Precision Hairline Data Table (12px concentric radius) */
+/* Soft-Depth Data Table */
 :root[data-ui-style="macos"] .cv-data-table {
   border-color: transparent;
   border-radius: var(--cv-radius-panel);
@@ -363,7 +362,7 @@
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-data-table-head,
 :root[data-ui-style="macos"].dark .cv-data-table-head {
-  background-color: rgba(255, 255, 255, 0.03);
+  background-color: rgba(255, 255, 255, 0.035);
 }
 
 :root[data-ui-style="macos"] .cv-data-table tbody {
@@ -375,12 +374,12 @@
 }
 
 :root[data-ui-style="macos"] .cv-toast-item {
-  border-radius: var(--cv-radius-panel);
+  border-radius: 14px;
   border-color: transparent;
   box-shadow: var(--cv-shadow-float);
 }
 
-/* ---------- 5. Settings Lightweight Frameless Vertical Nav (21st.dev B2 Inspired) ---------- */
+/* ---------- 5. Settings Frameless Navigation & Soft Cards ---------- */
 :root[data-ui-style="macos"] .cv-mac-settings-rail {
   background-color: transparent;
   border-color: transparent;
@@ -393,7 +392,6 @@
   gap: 1.25rem;
 }
 
-/* Settings cards keep crisp 12px hairline elevation; header strip stays frameless (21st.dev B1) */
 :root[data-ui-style="macos"] .cv-mac-settings-content section,
 :root[data-ui-style="macos"] .cv-mac-settings-content aside {
   border-color: transparent;
@@ -410,17 +408,33 @@
   padding: 0 0 0.875rem 0;
 }
 
-/* ---------- 6. Workspace Operator Rail ---------- */
+/* ---------- 6. Floating Translucent Workspace Operator Rail ---------- */
 :root[data-ui-style="macos"] .cv-operator-rail {
-  background-color: var(--cv-surface);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(250, 251, 254, 0.78) 100%
+  );
+  -webkit-backdrop-filter: blur(20px) saturate(175%);
+  backdrop-filter: blur(20px) saturate(175%);
   border-color: transparent;
   border-radius: var(--cv-radius-panel);
-  box-shadow: var(--cv-shadow-card);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 6px 20px -10px rgba(0, 0, 0, 0.08),
+    0 0 0 0.5px rgba(0, 0, 0, 0.06);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-operator-rail,
 :root[data-ui-style="macos"].dark .cv-operator-rail {
-  background-color: #13151c;
+  background: linear-gradient(
+    180deg,
+    rgba(42, 42, 46, 0.86) 0%,
+    rgba(36, 36, 40, 0.82) 100%
+  );
   border-color: transparent;
-  box-shadow: var(--cv-shadow-card);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 10px 26px -12px rgba(0, 0, 0, 0.48),
+    0 0 0 0.5px rgba(255, 255, 255, 0.08);
 }

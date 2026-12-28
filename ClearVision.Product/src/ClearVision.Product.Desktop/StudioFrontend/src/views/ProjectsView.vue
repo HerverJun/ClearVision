@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { m } from 'motion-v';
 import { SPRING_MAC_FLUID } from '@/lib/motion';
+import { STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
+import { getCurrentUiStyle, type StudioUiStyle } from '@/lib/uiStyle';
 import {
   Search, RefreshCw, FolderOpen, Clock, LayoutGrid, List,
-  FolderPlus, LayoutTemplate, Upload, BookOpen, ArrowUpDown,
+  BookOpen, ArrowUpDown,
 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectsStore } from '@/stores/projects';
@@ -23,6 +25,7 @@ import ImportProjectDialog from '@/components/projects/ImportProjectDialog.vue';
 import DemoGuideDialog from '@/components/projects/DemoGuideDialog.vue';
 import ExportRuntimePackageDialog from '@/components/projects/ExportRuntimePackageDialog.vue';
 import ProjectsEmptyStage from '@/components/projects/ProjectsEmptyStage.vue';
+import ProjectsTopbarActions from '@/components/projects/ProjectsTopbarActions.vue';
 import ProjectGalleryCard from '@/components/projects/ProjectGalleryCard.vue';
 import ProjectRowActions from '@/components/projects/ProjectRowActions.vue';
 import TemplateLibraryDialog from '@/components/workspace/TemplateLibraryDialog.vue';
@@ -101,6 +104,13 @@ const canExportRuntime = computed(() => auth.isAdmin);
 const isTrulyEmpty = computed(
   () => !projectsStore.loadingProjects && projectsStore.projects.length === 0 && !keyword.value.trim()
 );
+
+const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
+const uiStyle = ref<StudioUiStyle>(getCurrentUiStyle());
+function syncUiStyle(): void {
+  uiStyle.value = getCurrentUiStyle();
+}
+const useMacTopbar = computed(() => uiStyle.value === 'macos' && topbarActionsReady.value && !isTrulyEmpty.value);
 
 function handleGotoAi(): void {
   void router.push({ name: 'ai' });
@@ -226,7 +236,13 @@ const gridColumnsClass = computed(() => {
 });
 
 onMounted(() => {
+  syncUiStyle();
+  window.addEventListener('cv:ui-style-changed', syncUiStyle);
   void refresh();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('cv:ui-style-changed', syncUiStyle);
 });
 </script>
 
@@ -245,87 +261,40 @@ onMounted(() => {
       @refresh="refresh"
     />
     <!-- Apple Gallery Canvas Surface -->
-    <div v-else class="flex-1 overflow-y-auto px-5 pt-2.5 pb-6 sm:px-7">
+    <div v-else class="flex-1 overflow-y-auto px-5 pt-1.5 pb-6 sm:px-6">
       <div class="mx-auto flex max-w-[1600px] flex-col gap-4">
-        <!-- Apple Large Title Header + Primary Action Capsules -->
-        <div class="flex flex-wrap items-end justify-between gap-4">
-          <div class="min-w-0">
-            <div class="flex items-baseline gap-3">
-              <h1 class="text-[28px] font-semibold tracking-[-0.03em] text-fg leading-tight">工程管理</h1>
-              <span
-                class="font-mono text-xs tabular-nums text-fg-subtle"
-                data-testid="projects-count-badge"
-              >
-                {{ filteredProjects.length }} / {{ projectsStore.projects.length }} 个工程
-              </span>
-            </div>
-            <p class="mt-1 text-[13px] text-fg-muted">管理视觉检测流程工程、模板与工站运行包</p>
-          </div>
+        <ProjectsTopbarActions
+          :use-mac-topbar="useMacTopbar"
+          :can-edit="canEdit"
+          :filtered-count="filteredProjects.length"
+          :total-count="projectsStore.projects.length"
+          @open-template="templateDialogOpen = true"
+          @open-import="importDialogOpen = true"
+          @open-create="createDialogOpen = true"
+        />
 
-          <div class="flex flex-wrap items-center gap-2">
-            <UiButton
-              variant="secondary"
-              size="sm"
-              class="px-3.5"
-              :disabled="!canEdit"
-              :title="canEdit ? '从内置或自定义流程模板创建工程' : '只读模式：从模板新建需要工程师或管理员权限'"
-              data-testid="btn-create-from-template"
-              @click="templateDialogOpen = true"
-            >
-              <LayoutTemplate class="size-3.5" />
-              <span>模板</span>
-            </UiButton>
-
-            <UiButton
-              variant="secondary"
-              size="sm"
-              class="px-3.5"
-              :disabled="!canEdit"
-              :title="canEdit ? '从 .cvproj.json / .json 导入为新工程' : '只读模式：导入工程需要工程师或管理员权限'"
-              data-testid="btn-import-project"
-              @click="importDialogOpen = true"
-            >
-              <Upload class="size-3.5" />
-              <span>导入</span>
-            </UiButton>
-
-            <UiButton
-              variant="primary"
-              size="sm"
-              class="px-4"
-              :disabled="!canEdit"
-              :title="canEdit ? '新建标准工程或示例工程' : '只读模式：新建工程需要工程师或管理员权限'"
-              data-testid="btn-create-project"
-              @click="createDialogOpen = true"
-            >
-              <FolderPlus class="size-3.5" />
-              <span>新建工程</span>
-            </UiButton>
-          </div>
-        </div>
-
-        <!-- Frameless Filter & View Segmented Bar -->
+        <!-- Frameless Filter, Count & View Segmented Bar -->
         <header class="flex shrink-0 flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-2.5 min-w-0">
             <div class="relative w-64 sm:w-80">
-              <Search class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-fg-subtle" />
+              <Search class="pointer-events-none absolute top-1/2 left-3.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
               <input
                 v-model="keyword"
                 type="text"
                 placeholder="搜索工程名称、描述或 ID..."
                 data-testid="projects-search-input"
-                class="h-9.5 w-full rounded-full border border-transparent bg-surface pl-10 pr-4 text-[13.5px] text-fg cv-shadow-card placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-[3px] focus:ring-action/18 transition-all"
+                class="cv-mac-glass-pill h-9 w-full rounded-full border border-transparent bg-surface pl-9.5 pr-4 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action/60 focus:outline-none focus:ring-[3px] focus:ring-action/18 transition-all"
               />
             </div>
 
-            <div class="w-38">
+            <div class="w-36">
               <UiSelect
                 :model-value="sortBy"
                 :options="SORT_OPTIONS"
                 size="sm"
                 aria-label="工程排序方式"
                 test-id="projects-sort-select"
-                trigger-class="h-9.5 rounded-full border-transparent bg-surface px-3.5 text-[13px] cv-shadow-card hover:bg-surface"
+                trigger-class="cv-mac-glass-pill h-9 rounded-full border-transparent bg-surface px-3.5 text-[12.5px] hover:bg-surface"
                 @update:model-value="(v) => (sortBy = v as SortKey)"
               >
                 <template #prefix>
@@ -333,29 +302,24 @@ onMounted(() => {
                 </template>
               </UiSelect>
             </div>
+
+            <span
+              v-if="useMacTopbar"
+              class="pl-1 font-mono text-[12px] tabular-nums text-fg-subtle"
+              data-testid="projects-count-badge"
+            >
+              {{ filteredProjects.length }} / {{ projectsStore.projects.length }} 个工程
+            </span>
           </div>
 
           <div class="flex items-center gap-2">
-            <UiTooltip content="示例工程演示引导（只读）">
-              <UiButton
-                variant="ghost"
-                size="xs"
-                class="size-9 rounded-full bg-surface p-0 cv-shadow-card"
-                aria-label="演示引导"
-                data-testid="btn-demo-guide"
-                @click="demoGuideOpen = true"
-              >
-                <BookOpen class="size-3.5" />
-              </UiButton>
-            </UiTooltip>
-
-            <div class="cv-mac-segment-track inline-flex h-9 items-center rounded-full bg-toolbar p-1">
+            <div class="cv-mac-segment-track inline-flex h-8.5 items-center rounded-full bg-toolbar p-0.5">
               <UiTooltip content="卡片视图">
                 <button
                   type="button"
                   aria-label="卡片视图"
                   data-testid="btn-view-grid"
-                  class="relative inline-flex h-7 w-8.5 items-center justify-center rounded-full transition-colors cursor-pointer"
+                  class="relative inline-flex h-7 w-8 items-center justify-center rounded-full transition-colors cursor-pointer"
                   :class="viewMode === 'grid' ? 'text-fg' : 'text-fg-subtle hover:text-fg'"
                   @click="viewMode = 'grid'"
                 >
@@ -364,7 +328,7 @@ onMounted(() => {
                     layout-id="projects-view-pill"
                     :transition="SPRING_MAC_FLUID"
                     aria-hidden="true"
-                    class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
+                    class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface"
                   />
                   <LayoutGrid class="relative z-10 size-3.5" />
                 </button>
@@ -374,7 +338,7 @@ onMounted(() => {
                   type="button"
                   aria-label="列表视图"
                   data-testid="btn-view-list"
-                  class="relative inline-flex h-7 w-8.5 items-center justify-center rounded-full transition-colors cursor-pointer"
+                  class="relative inline-flex h-7 w-8 items-center justify-center rounded-full transition-colors cursor-pointer"
                   :class="viewMode === 'list' ? 'text-fg' : 'text-fg-subtle hover:text-fg'"
                   @click="viewMode = 'list'"
                 >
@@ -383,26 +347,41 @@ onMounted(() => {
                     layout-id="projects-view-pill"
                     :transition="SPRING_MAC_FLUID"
                     aria-hidden="true"
-                    class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
+                    class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface"
                   />
                   <List class="relative z-10 size-3.5" />
                 </button>
               </UiTooltip>
             </div>
 
-            <UiTooltip content="刷新工程列表">
-              <UiButton
-                variant="ghost"
-                size="xs"
-                class="size-9 rounded-full bg-surface p-0 cv-shadow-card"
-                aria-label="刷新"
-                :disabled="projectsStore.loadingProjects"
-                data-testid="btn-refresh-projects"
-                @click="refresh"
-              >
-                <RefreshCw class="size-3.5" :class="projectsStore.loadingProjects && 'animate-spin'" />
-              </UiButton>
-            </UiTooltip>
+            <div class="cv-mac-glass-pill flex h-8.5 items-center gap-0.5 rounded-full px-1">
+              <UiTooltip content="示例工程演示引导（只读）">
+                <UiButton
+                  variant="ghost"
+                  size="xs"
+                  class="size-7 rounded-full p-0"
+                  aria-label="演示引导"
+                  data-testid="btn-demo-guide"
+                  @click="demoGuideOpen = true"
+                >
+                  <BookOpen class="size-3.5" />
+                </UiButton>
+              </UiTooltip>
+
+              <UiTooltip content="刷新工程列表">
+                <UiButton
+                  variant="ghost"
+                  size="xs"
+                  class="size-7 rounded-full p-0"
+                  aria-label="刷新"
+                  :disabled="projectsStore.loadingProjects"
+                  data-testid="btn-refresh-projects"
+                  @click="refresh"
+                >
+                  <RefreshCw class="size-3.5" :class="projectsStore.loadingProjects && 'animate-spin'" />
+                </UiButton>
+              </UiTooltip>
+            </div>
           </div>
         </header>
 

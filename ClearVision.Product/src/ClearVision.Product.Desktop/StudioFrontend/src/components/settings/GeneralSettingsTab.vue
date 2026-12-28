@@ -264,7 +264,7 @@ onBeforeUnmount(() => {
               </span>
               <span class="min-w-0">
                 <span class="block text-[13px] font-semibold">Apple macOS 风格</span>
-                <span class="mt-0.5 block text-[11.5px] leading-snug text-fg-muted">发丝线一体化侧栏、紧凑顶栏与 Apple 系统蓝</span>
+                <span class="mt-0.5 block text-[11.5px] leading-snug text-fg-muted">悬浮玻璃侧栏、分组胶囊顶栏与 Pro 石墨灰暗房</span>
               </span>
             </button>
 

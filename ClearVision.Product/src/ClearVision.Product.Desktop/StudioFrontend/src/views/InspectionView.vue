@@ -324,7 +324,7 @@ onBeforeUnmount(() => {
       @toggle-analysis="toggleAnalysisPanel"
     />
 
-    <div class="flex-1 min-h-0 overflow-hidden p-3">
+    <div class="flex-1 min-h-0 overflow-hidden p-2.5">
       <SplitterGroup auto-save-id="cv-studio-inspection-v1" :storage="safePanelStorage" direction="horizontal" class="h-full w-full">
         <SplitterPanel :default-size="75" :min-size="50" class="min-w-[360px] h-full min-h-0">
           <InspectionCanvas
@@ -337,8 +337,11 @@ onBeforeUnmount(() => {
           />
         </SplitterPanel>
 
-        <SplitterResizeHandle class="cv-splitter-handle group w-2.5 focus:outline-none">
-          <span class="h-10 w-0.5 rounded-full bg-border-strong/50 group-hover:bg-action/80 group-active:bg-action transition-colors" />
+        <SplitterResizeHandle
+          class="cv-splitter-handle group focus:outline-none transition-[width] duration-150"
+          :class="analysisCollapsed ? 'w-0 pointer-events-none opacity-0' : 'w-2.5'"
+        >
+          <span class="h-10 w-0.5 rounded-full bg-transparent group-hover:bg-action/70 group-active:bg-action transition-colors" />
         </SplitterResizeHandle>
 
         <SplitterPanel

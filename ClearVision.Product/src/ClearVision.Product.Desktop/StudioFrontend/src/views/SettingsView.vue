@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { m } from 'motion-v';
 import { Lock } from 'lucide-vue-next';
 import { SPRING_SNAPPY } from '@/lib/motion';
+import { getCurrentUiStyle, type StudioUiStyle } from '@/lib/uiStyle';
 import {
   SETTINGS_NAV_GROUPS,
   canAccessSettingsTab,
@@ -29,6 +30,17 @@ const UserManagementTab = defineAsyncComponent(() => import('@/components/settin
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const uiStyle = ref<StudioUiStyle>(getCurrentUiStyle());
+function syncUiStyle(): void {
+  uiStyle.value = getCurrentUiStyle();
+}
+onMounted(() => {
+  syncUiStyle();
+  window.addEventListener('cv:ui-style-changed', syncUiStyle);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('cv:ui-style-changed', syncUiStyle);
+});
 
 const resolvedTarget = computed(() =>
   resolveSettingsRouteTarget(route.query.tab, route.query.section)
@@ -97,20 +109,20 @@ function selectCommSection(section: CommSectionId): void {
 
 <template>
   <div class="flex h-full overflow-hidden bg-bg" data-testid="settings-view">
-      <!-- Left Settings Navigation (21st.dev B2 Frameless Vertical Hairline Nav) -->
-    <aside class="cv-mac-settings-rail flex w-[196px] shrink-0 flex-col border-r border-border bg-surface/90">
-      <div class="shrink-0 px-4 pt-4 pb-2.5">
+    <!-- Left Settings Navigation (macOS System Settings Source List) -->
+    <aside class="cv-mac-settings-rail flex w-[204px] shrink-0 flex-col border-r border-border bg-surface/90">
+      <div v-if="uiStyle !== 'macos'" class="shrink-0 px-4 pt-4 pb-2.5">
         <h1 class="text-[16px] font-semibold tracking-[-0.02em] text-fg">系统设置</h1>
       </div>
 
-      <nav class="flex flex-1 flex-col gap-3.5 overflow-y-auto px-2.5 pb-4" aria-label="设置目录">
+      <nav class="flex flex-1 flex-col gap-3.5 overflow-y-auto px-2.5 py-2.5" aria-label="设置目录">
         <div
           v-for="group in visibleGroups"
           :key="group.id"
           class="flex flex-col gap-0.5"
           :data-testid="`settings-nav-group-${group.id}`"
         >
-          <div class="px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-fg-subtle/85">
+          <div class="px-2.5 pb-1 text-[11px] font-semibold tracking-[0.02em] text-fg-subtle">
             {{ group.label }}
           </div>
           <button
@@ -118,11 +130,11 @@ function selectCommSection(section: CommSectionId): void {
             :key="item.id"
             type="button"
             :title="item.description"
-            class="relative flex h-8.5 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors duration-150 cursor-pointer"
+            class="relative flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left transition-colors duration-150 cursor-pointer"
             :class="
               activeTab === item.id
-                ? 'bg-action-soft/80 text-action dark:bg-action/16'
-                : 'text-fg-muted hover:bg-surface-hover/70 hover:text-fg'
+                ? 'text-action dark:text-fg'
+                : 'text-fg-muted hover:bg-black/[0.045] dark:hover:bg-white/[0.06] hover:text-fg'
             "
             :aria-current="activeTab === item.id ? 'page' : undefined"
             :data-testid="`settings-tab-${item.id}`"
@@ -134,9 +146,14 @@ function selectCommSection(section: CommSectionId): void {
               :transition="SPRING_SNAPPY"
               aria-hidden="true"
               data-testid="settings-active-pill"
-              class="pointer-events-none absolute top-1.5 bottom-1.5 left-0 w-[2.5px] rounded-full bg-action"
+              class="cv-mac-sidebar-active pointer-events-none absolute inset-0 rounded-[10px]"
             />
-            <component :is="item.icon" class="relative z-10 size-4 shrink-0" :stroke-width="1.9" />
+            <component
+              :is="item.icon"
+              class="relative z-10 size-4 shrink-0"
+              :class="activeTab === item.id && 'text-action'"
+              :stroke-width="1.9"
+            />
             <span
               class="relative z-10 truncate text-[13px]"
               :class="activeTab === item.id ? 'font-semibold' : 'font-medium'"

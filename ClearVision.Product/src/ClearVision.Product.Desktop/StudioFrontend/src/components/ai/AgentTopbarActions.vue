@@ -40,55 +40,43 @@ const useMacTopbar = computed(() => uiStyle.value === 'macos' && topbarActionsRe
 <template>
   <!-- macOS Unified Topbar Integration: Teleport compact capsule actions into #studio-topbar-actions -->
   <Teleport v-if="useMacTopbar" :to="STUDIO_TOPBAR_ACTIONS_SELECTOR">
-    <UiButton
-      variant="ghost"
-      size="xs"
-      :disabled="modelsLoading"
-      title="刷新模型列表"
-      aria-label="刷新模型列表"
-      data-testid="btn-refresh-models"
-      class="size-7 rounded-full p-0"
-      @click="emit('refresh-models')"
-    >
-      <RefreshCw class="size-3.5" :class="{ 'animate-spin': modelsLoading }" />
-    </UiButton>
-    <UiButton
-      variant="ghost"
-      size="xs"
-      :disabled="newSessionDisabled"
-      title="新建对话"
-      aria-label="新建对话"
-      data-testid="btn-new-session"
-      class="h-7 rounded-full px-2.5"
-      @click="emit('new-session')"
-    >
-      <Plus class="size-3.5" />
-      <span>新建会话</span>
-    </UiButton>
+    <div class="cv-mac-glass-pill flex h-8 items-center gap-0.5 rounded-full px-1">
+      <UiButton
+        variant="ghost"
+        size="xs"
+        :disabled="modelsLoading"
+        title="刷新模型列表"
+        aria-label="刷新模型列表"
+        data-testid="btn-refresh-models"
+        class="size-7 rounded-full p-0"
+        @click="emit('refresh-models')"
+      >
+        <RefreshCw class="size-3.5" :class="{ 'animate-spin': modelsLoading }" />
+      </UiButton>
+      <UiButton
+        variant="ghost"
+        size="xs"
+        :disabled="newSessionDisabled"
+        title="新建对话"
+        aria-label="新建对话"
+        data-testid="btn-new-session"
+        class="h-7 rounded-full px-2.5"
+        @click="emit('new-session')"
+      >
+        <Plus class="size-3.5" />
+        <span>新建会话</span>
+      </UiButton>
+    </div>
   </Teleport>
 
-  <!-- macOS Active Project: avoid double topbar & double project pill, keep sr-only contract -->
+  <!-- macOS Unified Topbar: active project is shown in centered Xcode pill; avoid redundant floating status bar -->
   <span
-    v-if="useMacTopbar && hasProject"
+    v-if="useMacTopbar"
     class="sr-only"
     data-testid="ai-project-status-badge"
   >
     {{ projectBadgeText }}
   </span>
-
-  <!-- macOS No Active Project: lightweight floating capsule reminder without 52px secondary bar -->
-  <div
-    v-else-if="useMacTopbar"
-    class="relative z-10 flex shrink-0 items-center justify-center px-5 pt-2.5"
-  >
-    <span
-      class="cv-mac-glass-pill inline-flex max-w-[380px] items-center gap-2 truncate rounded-full px-3 py-1 text-xs font-medium text-fg-muted"
-      data-testid="ai-project-status-badge"
-    >
-      <span class="size-1.5 shrink-0 rounded-full bg-warn" aria-hidden="true" />
-      <span class="truncate">{{ projectBadgeText }}</span>
-    </span>
-  </div>
 
   <!-- Classic UI Fallback (or isolated unit test mount without AppShell topbar slot) -->
   <header

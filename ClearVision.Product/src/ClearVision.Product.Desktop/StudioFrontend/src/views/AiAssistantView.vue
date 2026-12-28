@@ -374,47 +374,6 @@ async function handleUndoFlow(turnId: string): Promise<void> {
       @new-session="handleNewSession"
     />
 
-    <!-- Model Unavailable / Offline Banner -->
-    <div
-      v-if="unavailabilityBanner"
-      class="relative z-10 mx-5 mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-warn/25 bg-warn-soft/80 px-4 py-2 text-xs text-warn-soft-fg backdrop-blur-sm"
-      role="alert"
-      data-testid="ai-models-unavailable-banner"
-    >
-      <div class="flex min-w-0 items-center gap-2">
-        <AlertTriangle class="size-3.5 shrink-0 text-warn" />
-        <span class="font-semibold">{{ unavailabilityBanner.title }}</span>
-        <span class="hidden sm:inline opacity-85">· {{ unavailabilityBanner.detail }}</span>
-      </div>
-      <div v-if="unavailabilityBanner.showRetryAction || unavailabilityBanner.showSettingsAction" class="flex shrink-0 items-center gap-1.5">
-        <UiButton v-if="unavailabilityBanner.showRetryAction" variant="ghost" size="xs" class="rounded-full" :disabled="aiStore.modelsLoading" @click="handleRefreshModels">
-          <RefreshCw class="size-3" />
-          <span>重试</span>
-        </UiButton>
-        <UiButton v-if="unavailabilityBanner.showSettingsAction" variant="secondary" size="xs" class="rounded-full" data-testid="btn-goto-ai-settings" @click="gotoAiSettings">
-          <Settings class="size-3" />
-          <span>前往 AI 模型设置</span>
-        </UiButton>
-      </div>
-    </div>
-
-    <!-- Selected Model Invalidated Banner -->
-    <div
-      v-else-if="aiStore.modelInvalidatedNotice"
-      class="relative z-10 mx-5 mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-warn/30 bg-warn-soft/90 px-4 py-2 text-xs text-warn-soft-fg backdrop-blur-sm"
-      role="alert"
-      data-testid="ai-model-invalidated-banner"
-    >
-      <div class="flex min-w-0 items-center gap-2">
-        <AlertTriangle class="size-4 shrink-0" />
-        <span>{{ aiStore.modelInvalidatedNotice }}</span>
-      </div>
-      <UiButton variant="secondary" size="xs" class="rounded-full" data-testid="btn-goto-ai-settings-invalidated" @click="gotoAiSettings">
-        <Settings class="size-3" />
-        <span>管理 AI 模型</span>
-      </UiButton>
-    </div>
-
     <!-- Welcome Stage or Messages Timeline -->
     <section
       ref="messagesContainerRef"
@@ -431,7 +390,46 @@ async function handleUndoFlow(turnId: string): Promise<void> {
             @select-prompt="handleSelectPrompt"
           >
             <template #composer>
-              <div class="mx-auto w-full max-w-[760px] space-y-2">
+              <div class="mx-auto w-full max-w-[740px] space-y-2.5">
+                <!-- Scoped Model Status Strip (docked cleanly above Composer, zero full-bleed banner) -->
+                <div
+                  v-if="unavailabilityBanner"
+                  class="cv-mac-glass-pill flex flex-wrap items-center justify-between gap-2 rounded-[14px] px-3.5 py-2 text-xs text-warn-soft-fg"
+                  role="alert"
+                  data-testid="ai-models-unavailable-banner"
+                >
+                  <div class="flex min-w-0 items-center gap-2">
+                    <AlertTriangle class="size-3.5 shrink-0 text-warn" />
+                    <span class="font-medium text-fg">{{ unavailabilityBanner.title }}</span>
+                    <span class="hidden sm:inline truncate text-fg-muted">· {{ unavailabilityBanner.detail }}</span>
+                  </div>
+                  <div v-if="unavailabilityBanner.showRetryAction || unavailabilityBanner.showSettingsAction" class="flex shrink-0 items-center gap-1.5">
+                    <UiButton v-if="unavailabilityBanner.showRetryAction" variant="ghost" size="xs" class="h-6.5 rounded-full px-2.5" :disabled="aiStore.modelsLoading" @click="handleRefreshModels">
+                      <RefreshCw class="size-3" />
+                      <span>重试</span>
+                    </UiButton>
+                    <UiButton v-if="unavailabilityBanner.showSettingsAction" variant="secondary" size="xs" class="h-6.5 rounded-full px-2.5" data-testid="btn-goto-ai-settings" @click="gotoAiSettings">
+                      <Settings class="size-3" />
+                      <span>AI 模型设置</span>
+                    </UiButton>
+                  </div>
+                </div>
+                <div
+                  v-else-if="aiStore.modelInvalidatedNotice"
+                  class="cv-mac-glass-pill flex flex-wrap items-center justify-between gap-2 rounded-[14px] px-3.5 py-2 text-xs text-warn-soft-fg"
+                  role="alert"
+                  data-testid="ai-model-invalidated-banner"
+                >
+                  <div class="flex min-w-0 items-center gap-2">
+                    <AlertTriangle class="size-3.5 shrink-0 text-warn" />
+                    <span class="truncate text-fg">{{ aiStore.modelInvalidatedNotice }}</span>
+                  </div>
+                  <UiButton variant="secondary" size="xs" class="h-6.5 rounded-full px-2.5" data-testid="btn-goto-ai-settings-invalidated" @click="gotoAiSettings">
+                    <Settings class="size-3" />
+                    <span>管理模型</span>
+                  </UiButton>
+                </div>
+
                 <AgentAttachmentBar
                   v-if="!aiStore.activeAttachment && showCameraCapture"
                   :attachments="aiStore.attachments"
@@ -482,6 +480,44 @@ async function handleUndoFlow(turnId: string): Promise<void> {
       class="relative z-10 shrink-0 bg-gradient-to-t from-bg via-bg/92 to-transparent px-5 pt-2 pb-4"
     >
       <div class="mx-auto w-full max-w-[840px] space-y-2">
+        <div
+          v-if="unavailabilityBanner"
+          class="cv-mac-glass-pill flex flex-wrap items-center justify-between gap-2 rounded-[14px] px-3.5 py-2 text-xs text-warn-soft-fg"
+          role="alert"
+          data-testid="ai-models-unavailable-banner"
+        >
+          <div class="flex min-w-0 items-center gap-2">
+            <AlertTriangle class="size-3.5 shrink-0 text-warn" />
+            <span class="font-medium text-fg">{{ unavailabilityBanner.title }}</span>
+            <span class="hidden sm:inline truncate text-fg-muted">· {{ unavailabilityBanner.detail }}</span>
+          </div>
+          <div v-if="unavailabilityBanner.showRetryAction || unavailabilityBanner.showSettingsAction" class="flex shrink-0 items-center gap-1.5">
+            <UiButton v-if="unavailabilityBanner.showRetryAction" variant="ghost" size="xs" class="h-6.5 rounded-full px-2.5" :disabled="aiStore.modelsLoading" @click="handleRefreshModels">
+              <RefreshCw class="size-3" />
+              <span>重试</span>
+            </UiButton>
+            <UiButton v-if="unavailabilityBanner.showSettingsAction" variant="secondary" size="xs" class="h-6.5 rounded-full px-2.5" data-testid="btn-goto-ai-settings" @click="gotoAiSettings">
+              <Settings class="size-3" />
+              <span>AI 模型设置</span>
+            </UiButton>
+          </div>
+        </div>
+        <div
+          v-else-if="aiStore.modelInvalidatedNotice"
+          class="cv-mac-glass-pill flex flex-wrap items-center justify-between gap-2 rounded-[14px] px-3.5 py-2 text-xs text-warn-soft-fg"
+          role="alert"
+          data-testid="ai-model-invalidated-banner"
+        >
+          <div class="flex min-w-0 items-center gap-2">
+            <AlertTriangle class="size-3.5 shrink-0 text-warn" />
+            <span class="truncate text-fg">{{ aiStore.modelInvalidatedNotice }}</span>
+          </div>
+          <UiButton variant="secondary" size="xs" class="h-6.5 rounded-full px-2.5" data-testid="btn-goto-ai-settings-invalidated" @click="gotoAiSettings">
+            <Settings class="size-3" />
+            <span>管理模型</span>
+          </UiButton>
+        </div>
+
         <AgentAttachmentBar
           v-if="!aiStore.activeAttachment && showCameraCapture"
           :attachments="aiStore.attachments"

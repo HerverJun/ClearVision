@@ -42,7 +42,7 @@ const ngPct = computed(() => {
 
 <template>
   <section
-    class="cv-panel-surface relative overflow-hidden rounded-xl border border-border bg-surface"
+    class="cv-panel-surface relative overflow-hidden rounded-[16px] border border-border bg-surface"
     data-testid="results-kpi-strip"
   >
     <div
@@ -51,7 +51,7 @@ const ngPct = computed(() => {
       class="cv-results-loading-bar pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-info/15"
     />
 
-    <div class="grid grid-cols-2 divide-y divide-border/70 sm:grid-cols-3 lg:grid-cols-5 lg:divide-y-0 lg:divide-x">
+    <div class="grid grid-cols-2 divide-y divide-[var(--cv-hairline)] sm:grid-cols-3 lg:grid-cols-5 lg:divide-y-0 lg:divide-x">
       <!-- 1. 总检测次数 -->
       <div class="flex flex-col justify-between px-5 py-4 transition-colors hover:bg-toolbar/45">
         <div class="text-xs font-medium text-fg-subtle">总检测次数</div>

@@ -185,7 +185,7 @@ function handleRowClick(event: MouseEvent, row: T): void {
           <PopoverTrigger
             type="button"
             data-testid="btn-table-columns"
-            class="inline-flex h-8 items-center gap-1.5 rounded-[var(--cv-radius-control)] border border-border bg-surface px-2.5 text-xs font-medium text-fg-muted transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-fg cursor-pointer"
+            class="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-xs font-medium text-fg-muted transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-fg cursor-pointer"
           >
             <Columns3 class="size-3.5" />
             <span>显示列</span>

@@ -363,6 +363,15 @@ onMounted(() => {
     workbenchResizeObserver.observe(workbenchContainerRef.value);
     syncContainerWidth(workbenchContainerRef.value.clientWidth);
   }
+  // Xcode / FCP Pro Split View default: keep canvas dominant (~76%) with single right Inspector
+  // when no user layout preference has been saved yet.
+  if (!safePanelStorage.getItem('cv-studio-workspace-v2')) {
+    void nextTick(() => {
+      if (previewPanelRef.value && !previewCollapsed.value) {
+        previewPanelRef.value.collapse();
+      }
+    });
+  }
   void loadProject(projectId.value);
 });
 
@@ -430,29 +439,47 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Four-Island Floating Pro App Workbench -->
-    <div ref="workbenchContainerRef" class="flex flex-1 min-h-0 gap-2 px-2 pt-0.5 pb-2 overflow-hidden">
-      <!-- Island 1: Fixed 78px Operator Icon Rail + Floating Flyout -->
+    <!-- Xcode / FCP Pro 3-Pane Split View: Compact Operator Rail | Dominant Canvas | Right Pro Inspector -->
+    <div ref="workbenchContainerRef" class="flex flex-1 min-h-0 gap-2.5 px-2.5 pt-0.5 pb-2.5 overflow-hidden">
+      <!-- Left: Compact Floating Operator Icon Rail + Flyout Library -->
       <OperatorSidebar :operators="workspace.operators" :loading="workspace.loadingOperators" :read-only="isReadOnly" @add-operator="handleAddOperator" />
 
-      <!-- Islands 2, 3, 4: Full-Height Inspector | Dominant Engineering Canvas | Full-Height Preview Workbench -->
+      <!-- Center + Right Split Group: Dominant Engineering Canvas | Right Inspector (Properties + Preview) -->
       <div class="flex-1 min-w-0 h-full overflow-hidden">
         <SplitterGroup
-          auto-save-id="cv-studio-workspace-v1"
+          auto-save-id="cv-studio-workspace-v2"
           :storage="workspacePanelStorage"
           direction="horizontal"
           class="h-full w-full"
         >
-          <!-- Island 2: Collapsible Full-Height Property Inspector -->
+          <!-- Dominant Engineering Canvas (min 400px, ~76% default with single inspector) -->
+          <SplitterPanel :default-size="56" :min-size="36" class="min-w-[360px] h-full">
+            <FlowCanvasHost
+              ref="canvasHostRef" :flow="canvasFlow" :operator-map="workspace.operatorMap"
+              :global-variables="workspace.currentProject?.globalVariables ?? null"
+              :node-runtime-statuses="nodeRuntimeStatuses" :read-only="isReadOnly"
+              @selection-change="handleSelectionChange" @structure-change="handleStructureChange"
+              @run-node="(id) => handlePreviewNode(id)" @operator-dropped="handleOperatorDropped"
+            />
+          </SplitterPanel>
+
+          <SplitterResizeHandle
+            class="cv-splitter-handle group focus:outline-none transition-[width] duration-150"
+            :class="inspectorCollapsed ? 'w-0 pointer-events-none opacity-0' : 'w-2.5'"
+          >
+            <span class="h-10 w-0.5 rounded-full bg-transparent group-hover:bg-action/70 group-active:bg-action transition-colors" />
+          </SplitterResizeHandle>
+
+          <!-- Right Inspector 1: Collapsible Full-Height Property Inspector -->
           <SplitterPanel
             ref="inspectorPanelRef"
-            :default-size="19"
-            :min-size="16"
-            :max-size="34"
+            :default-size="22"
+            :min-size="18"
+            :max-size="36"
             :collapsed-size="0"
             collapsible
             class="h-full"
-            :class="!inspectorCollapsed && 'min-w-[240px]'"
+            :class="!inspectorCollapsed && 'min-w-[260px]'"
             @collapse="handleInspectorCollapse"
             @expand="handleInspectorExpand"
           >
@@ -488,29 +515,17 @@ onUnmounted(() => {
             </ParameterPanel>
           </SplitterPanel>
 
-          <SplitterResizeHandle class="cv-splitter-handle group w-2 focus:outline-none">
+          <SplitterResizeHandle
+            class="cv-splitter-handle group focus:outline-none transition-[width] duration-150"
+            :class="previewCollapsed ? 'w-0 pointer-events-none opacity-0' : 'w-2.5'"
+          >
             <span class="h-10 w-0.5 rounded-full bg-transparent group-hover:bg-action/70 group-active:bg-action transition-colors" />
           </SplitterResizeHandle>
 
-          <!-- Island 3: Dominant Cool-Gray Engineering Canvas (min 360px) -->
-          <SplitterPanel :default-size="58" :min-size="32" class="min-w-[360px] h-full">
-            <FlowCanvasHost
-              ref="canvasHostRef" :flow="canvasFlow" :operator-map="workspace.operatorMap"
-              :global-variables="workspace.currentProject?.globalVariables ?? null"
-              :node-runtime-statuses="nodeRuntimeStatuses" :read-only="isReadOnly"
-              @selection-change="handleSelectionChange" @structure-change="handleStructureChange"
-              @run-node="(id) => handlePreviewNode(id)" @operator-dropped="handleOperatorDropped"
-            />
-          </SplitterPanel>
-
-          <SplitterResizeHandle class="cv-splitter-handle group w-2 focus:outline-none">
-            <span class="h-10 w-0.5 rounded-full bg-transparent group-hover:bg-action/70 group-active:bg-action transition-colors" />
-          </SplitterResizeHandle>
-
-          <!-- Island 4: Collapsible Full-Height Preview Workbench -->
+          <!-- Right Inspector 2: Collapsible Full-Height Optical Preview Workbench -->
           <SplitterPanel
             ref="previewPanelRef"
-            :default-size="23"
+            :default-size="22"
             :min-size="18"
             :max-size="42"
             :collapsed-size="0"

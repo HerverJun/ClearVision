@@ -225,7 +225,7 @@ async function handleSetupSubmit(): Promise<void> {
       <div class="cv-window-no-drag flex h-full items-center gap-1.5">
         <button
           type="button"
-          class="cv-mac-glass-pill inline-flex size-8 items-center justify-center rounded-full text-fg-muted hover:text-fg cursor-pointer transition-colors"
+          class="cv-mac-glass-btn inline-flex size-8 items-center justify-center rounded-full text-fg-muted hover:text-fg cursor-pointer transition-colors"
           :class="desktop.isDesktopHost && 'mr-1'"
           :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
           data-testid="login-theme-toggle"
@@ -288,7 +288,7 @@ async function handleSetupSubmit(): Promise<void> {
             autocomplete="username"
             placeholder="请输入用户名"
             data-testid="login-username-input"
-            class="h-[42px] w-full rounded-lg border border-border bg-bg/60 px-3.5 text-[14px] text-fg placeholder:text-fg-subtle hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:bg-[#101218] transition-all"
+            class="h-[42px] w-full rounded-[12px] border border-border bg-bg/60 px-3.5 text-[14px] text-fg placeholder:text-fg-subtle hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:bg-[#1c1c1f] transition-all"
           />
         </div>
 
@@ -307,14 +307,14 @@ async function handleSetupSubmit(): Promise<void> {
               autocomplete="current-password"
               placeholder="请输入密码"
               data-testid="login-password-input"
-              class="cv-password-input h-[42px] w-full rounded-lg border border-border bg-bg/60 pl-3.5 pr-[42px] text-[14px] text-fg placeholder:text-fg-subtle hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:bg-[#101218] transition-all"
+              class="cv-password-input h-[42px] w-full rounded-[12px] border border-border bg-bg/60 pl-3.5 pr-[42px] text-[14px] text-fg placeholder:text-fg-subtle hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:bg-[#1c1c1f] transition-all"
             />
             <button
               type="button"
               tabindex="-1"
               :aria-label="showLoginPassword ? '隐藏密码' : '显示密码'"
               data-testid="login-password-toggle"
-              class="absolute top-1/2 right-1.5 grid size-[30px] -translate-y-1/2 place-items-center rounded-lg text-fg-subtle hover:bg-surface-hover hover:text-fg cursor-pointer transition-colors"
+              class="absolute top-1/2 right-1.5 grid size-[30px] -translate-y-1/2 place-items-center rounded-full text-fg-subtle hover:bg-surface-hover hover:text-fg cursor-pointer transition-colors"
               @click="showLoginPassword = !showLoginPassword"
             >
               <EyeOff v-if="showLoginPassword" class="size-[17px]" />
@@ -339,7 +339,7 @@ async function handleSetupSubmit(): Promise<void> {
           type="submit"
           :disabled="submitting"
           data-testid="login-submit-btn"
-          class="cv-btn-primary-craft mt-1 inline-flex h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-action bg-action px-4 text-[14.5px] font-semibold text-action-fg hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-all"
+          class="cv-btn-primary-craft mt-1 inline-flex h-[42px] w-full items-center justify-center gap-2 rounded-[12px] border border-action bg-action px-4 text-[14.5px] font-semibold text-action-fg hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-all"
         >
           <Loader2 v-if="submitting" class="size-4 animate-spin" />
           <span>{{ submitting ? '登录中...' : '登录' }}</span>
