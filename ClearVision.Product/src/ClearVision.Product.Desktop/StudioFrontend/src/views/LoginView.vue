@@ -245,7 +245,7 @@ async function handleSetupSubmit(): Promise<void> {
       <!-- Centered ClearVision Snowflake Brand Header -->
       <div class="flex flex-col items-center gap-1.5 text-center" :class="isSetupMode ? 'mb-4' : 'mb-7'">
         <div
-          class="grid place-items-center rounded-[14px] border border-border bg-gradient-to-b from-white to-[#f2f4f8] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_6px_16px_-6px_rgba(0,122,255,0.18)] dark:border-white/12 dark:from-[#222632] dark:to-[#171a22] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_8px_20px_-6px_rgba(0,0,0,0.55)]"
+          class="grid place-items-center rounded-[14px] border border-brand/20 bg-gradient-to-b from-white to-[#f6f3f3] shadow-[inset_0_1px_0_rgba(255,255,255,0.94),0_8px_20px_-8px_rgba(182,69,60,0.28)] dark:border-brand/28 dark:from-[#2a2729] dark:to-[#1f1e21] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_24px_-8px_rgba(224,106,95,0.32)]"
           :class="isSetupMode ? 'mb-1 size-12' : 'mb-2 size-14'"
           data-testid="login-brand-logo"
         >

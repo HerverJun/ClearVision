@@ -90,15 +90,19 @@ function sidebarItemClass(active: boolean): string {
         :class="isSidebarCollapsed && 'mx-auto'"
         :title="brandTitle"
       >
-        <span class="grid size-8 shrink-0 place-items-center rounded-[10px] bg-surface/90 shadow-xs ring-1 ring-black/[0.06] dark:bg-white/[0.08] dark:ring-white/[0.1]">
+        <span class="grid size-8 shrink-0 place-items-center rounded-[10px] bg-surface/92 shadow-[0_2px_8px_-3px_rgba(182,69,60,0.22)] ring-1 ring-brand/15 dark:bg-white/[0.08] dark:shadow-[0_3px_10px_-3px_rgba(224,106,95,0.28)] dark:ring-brand/28">
           <ClearVisionLogo class="size-[18px]" />
         </span>
         <span
-          class="truncate text-[14px] font-semibold tracking-[-0.02em] text-fg"
+          class="flex min-w-0 items-center gap-1.5 text-[14px] font-semibold tracking-[-0.02em] text-fg"
           :class="isSidebarCollapsed && 'sr-only'"
           data-testid="shell-brand-title"
         >
-          {{ brandTitle }}
+          <span class="truncate">{{ brandTitle }}</span>
+          <span
+            aria-hidden="true"
+            class="size-1.5 shrink-0 rounded-full bg-brand shadow-[0_0_6px_rgba(182,69,60,0.45)] dark:shadow-[0_0_8px_rgba(224,106,95,0.55)]"
+          />
         </span>
       </div>
 

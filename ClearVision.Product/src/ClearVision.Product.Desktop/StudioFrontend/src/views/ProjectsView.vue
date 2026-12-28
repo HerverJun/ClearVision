@@ -479,9 +479,10 @@ onBeforeUnmount(() => {
                 <span :data-testid="`project-name-${project.id}`">{{ project.name }}</span>
                 <span
                   v-if="workspace.currentProject?.id === project.id"
-                  class="rounded-full bg-action-soft px-2 py-0.5 text-[11px] font-semibold text-action-soft-fg"
+                  class="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand"
                   :data-testid="`project-current-badge-${project.id}`"
                 >
+                  <span class="size-1.5 rounded-full bg-brand" aria-hidden="true" />
                   当前
                 </span>
               </div>

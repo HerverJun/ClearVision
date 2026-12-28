@@ -26,9 +26,11 @@
   --cv-fg-muted: #636366;
   --cv-fg-subtle: #8e8e93;
 
-  /* Apple System Blue Accent */
-  --cv-brand: #007aff;
-  --cv-brand-soft: rgba(0, 122, 255, 0.11);
+  /* ClearVision Cinnabar Signature Brand Accent (2% optical signature touch) */
+  --cv-brand: #b6453c;
+  --cv-brand-soft: rgba(182, 69, 60, 0.11);
+
+  /* Apple System Blue Interactive Accent */
   --cv-action: #007aff;
   --cv-action-hover: #0066d6;
   --cv-action-fg: #ffffff;
@@ -107,8 +109,11 @@
   --cv-fg-muted: #a1a1a6;
   --cv-fg-subtle: #787880;
 
-  --cv-brand: #0a84ff;
-  --cv-brand-soft: rgba(10, 132, 255, 0.18);
+  /* ClearVision Cinnabar Signature Brand Accent (Dark lifted) */
+  --cv-brand: #e06a5f;
+  --cv-brand-soft: rgba(224, 106, 95, 0.17);
+
+  /* Apple System Blue Interactive Accent */
   --cv-action: #0a84ff;
   --cv-action-hover: #409cff;
   --cv-action-fg: #ffffff;
@@ -503,7 +508,8 @@
 :root[data-ui-style="macos"] .cv-optical-aura,
 :root[data-ui-style="macos"] .cv-ai-hero-aura {
   background:
-    radial-gradient(ellipse 56% 40% at 50% 16%, rgba(0, 122, 255, 0.06) 0%, transparent 72%);
+    radial-gradient(ellipse 46% 36% at 38% 16%, rgba(0, 122, 255, 0.065) 0%, transparent 72%),
+    radial-gradient(ellipse 42% 34% at 64% 20%, rgba(182, 69, 60, 0.06) 0%, transparent 72%);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-optical-aura,
@@ -511,7 +517,8 @@
 :root[data-ui-style="macos"][data-theme="dark"] .cv-ai-hero-aura,
 :root[data-ui-style="macos"].dark .cv-ai-hero-aura {
   background:
-    radial-gradient(ellipse 52% 38% at 50% 16%, rgba(10, 132, 255, 0.1) 0%, transparent 70%);
+    radial-gradient(ellipse 44% 34% at 38% 16%, rgba(10, 132, 255, 0.1) 0%, transparent 70%),
+    radial-gradient(ellipse 42% 32% at 64% 20%, rgba(224, 106, 95, 0.095) 0%, transparent 70%);
 }
 
 :root[data-ui-style="macos"] .cv-optical-grid,

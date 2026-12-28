@@ -61,9 +61,10 @@ const emit = defineEmits<{
             </h2>
             <span
               v-if="isCurrent"
-              class="shrink-0 rounded-full bg-action-soft px-2 py-0.5 text-[10.5px] font-semibold text-action-soft-fg"
+              class="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-[10.5px] font-semibold text-brand"
               :data-testid="`project-current-badge-${project.id}`"
             >
+              <span class="size-1.5 rounded-full bg-brand" aria-hidden="true" />
               当前
             </span>
           </div>

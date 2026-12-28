@@ -217,8 +217,9 @@ html[data-vt-mode="circle"]::view-transition-new(root) {
   opacity: 0;
   background: radial-gradient(
     260px circle at var(--cv-px, 50%) var(--cv-py, 50%),
-    rgba(0, 122, 255, 0.085),
-    transparent 65%
+    rgba(182, 69, 60, 0.075),
+    rgba(0, 122, 255, 0.05) 42%,
+    transparent 68%
   );
   transition: opacity 220ms ease;
 }
@@ -231,9 +232,9 @@ html[data-vt-mode="circle"]::view-transition-new(root) {
 :root[data-ui-style="macos"].dark .cv-mac-specular::after {
   background: radial-gradient(
     280px circle at var(--cv-px, 50%) var(--cv-py, 50%),
-    rgba(100, 175, 255, 0.14),
-    rgba(165, 110, 255, 0.05) 38%,
-    transparent 68%
+    rgba(224, 106, 95, 0.13),
+    rgba(10, 132, 255, 0.08) 42%,
+    transparent 70%
   );
 }
 
@@ -274,9 +275,9 @@ html[data-vt-mode="circle"]::view-transition-new(root) {
   transform: translate(-50%, -50%) rotate(0deg);
   background: conic-gradient(
     rgba(0, 122, 255, 0.78),
-    rgba(88, 86, 214, 0.68),
-    rgba(175, 82, 222, 0.64),
-    rgba(255, 55, 95, 0.56),
+    rgba(88, 86, 214, 0.66),
+    rgba(182, 69, 60, 0.72),
+    rgba(224, 106, 95, 0.64),
     rgba(90, 200, 250, 0.72),
     rgba(0, 122, 255, 0.78)
   );
@@ -287,10 +288,10 @@ html[data-vt-mode="circle"]::view-transition-new(root) {
 :root[data-ui-style="macos"].dark .cv-ai-glow-rotor {
   background: conic-gradient(
     rgba(10, 132, 255, 0.92),
-    rgba(125, 122, 255, 0.85),
-    rgba(191, 90, 242, 0.82),
-    rgba(255, 55, 95, 0.72),
-    rgba(100, 210, 255, 0.88),
+    rgba(125, 122, 255, 0.82),
+    rgba(224, 106, 95, 0.88),
+    rgba(240, 134, 122, 0.76),
+    rgba(100, 210, 255, 0.86),
     rgba(10, 132, 255, 0.92)
   );
 }
