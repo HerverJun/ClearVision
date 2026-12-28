@@ -75,7 +75,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 
 <template>
   <Teleport v-if="topbarActionsReady" :to="STUDIO_TOPBAR_ACTIONS_SELECTOR">
-    <!-- Panel Collapse Controls (Apple Capsule Segmented Control) -->
+    <!-- Panel Collapse Controls (Precision Segmented Toggle) -->
     <div class="hidden md:inline-flex items-center gap-0.5 rounded-full bg-toolbar p-0.5">
       <UiTooltip :content="inspectorCollapsed ? '展开属性检查器' : '折叠属性检查器'">
         <button
@@ -84,8 +84,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           :aria-label="inspectorCollapsed ? '展开属性检查器' : '折叠属性检查器'"
           :aria-pressed="!inspectorCollapsed"
           data-testid="btn-toggle-inspector-panel"
-          class="inline-flex size-7 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
-          :class="!inspectorCollapsed ? 'bg-surface text-action cv-shadow-card dark:bg-white/14 dark:text-fg' : 'text-fg-muted hover:text-fg'"
+          class="inline-flex size-6.5 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
+          :class="!inspectorCollapsed ? 'bg-surface text-action cv-shadow-card dark:bg-white/16 dark:text-fg' : 'text-fg-muted hover:text-fg'"
           @click="emit('toggle-inspector')"
         >
           <SlidersHorizontal class="size-3.5" />
@@ -99,8 +99,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           :aria-label="focusMode ? '退出专注模式' : '专注模式'"
           :aria-pressed="focusMode"
           data-testid="btn-toggle-focus-mode"
-          class="inline-flex size-7 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40 disabled:opacity-40 disabled:cursor-not-allowed"
-          :class="focusMode ? 'bg-surface text-action cv-shadow-card dark:bg-white/14 dark:text-fg' : 'text-fg-muted hover:text-fg'"
+          class="inline-flex size-6.5 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40 disabled:opacity-40 disabled:cursor-not-allowed"
+          :class="focusMode ? 'bg-surface text-action cv-shadow-card dark:bg-white/16 dark:text-fg' : 'text-fg-muted hover:text-fg'"
           @click="emit('toggle-focus-mode')"
         >
           <Focus class="size-3.5" />
@@ -113,8 +113,8 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           :aria-label="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'"
           :aria-pressed="!previewCollapsed"
           data-testid="btn-toggle-preview-panel"
-          class="inline-flex size-7 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
-          :class="!previewCollapsed ? 'bg-surface text-action cv-shadow-card dark:bg-white/14 dark:text-fg' : 'text-fg-muted hover:text-fg'"
+          class="inline-flex size-6.5 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
+          :class="!previewCollapsed ? 'bg-surface text-action cv-shadow-card dark:bg-white/16 dark:text-fg' : 'text-fg-muted hover:text-fg'"
           @click="emit('toggle-preview')"
         >
           <PanelRight class="size-3.5" />
@@ -122,14 +122,14 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       </UiTooltip>
     </div>
 
-    <span class="hidden md:inline-block h-4 w-px bg-border/80 shrink-0" aria-hidden="true" />
+    <span class="hidden md:inline-block h-3.5 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
 
-    <!-- Primary Flow Configuration Entrypoints -->
+    <!-- Primary Flow Configuration Entrypoints (compact icon-only below 1280px to keep 1024px clean) -->
     <UiTooltip content="打开流程模板库（套用模板或保存为模板）">
       <UiButton
         variant="ghost"
         size="xs"
-        class="rounded-full px-2 min-[1180px]:px-2.5"
+        class="h-7 rounded-full px-2 min-[1280px]:px-2.5"
         aria-label="流程模板库"
         title="打开流程模板库（套用模板或保存为模板）"
         :disabled="!hasProject"
@@ -137,7 +137,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         @click="emit('open-template-library')"
       >
         <LayoutTemplate class="size-3.5 shrink-0" />
-        <span class="hidden min-[1180px]:inline">模板库</span>
+        <span class="hidden min-[1280px]:inline">模板库</span>
       </UiButton>
     </UiTooltip>
 
@@ -145,7 +145,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       <UiButton
         variant="ghost"
         size="xs"
-        class="rounded-full px-2 min-[1180px]:px-2.5"
+        class="h-7 rounded-full px-2 min-[1280px]:px-2.5"
         aria-label="全局变量"
         title="管理工程全局变量与算子绑定"
         :disabled="!hasProject"
@@ -153,7 +153,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         @click="emit('open-global-variables')"
       >
         <Variable class="size-3.5 shrink-0" />
-        <span class="hidden min-[1180px]:inline">全局变量</span>
+        <span class="hidden min-[1280px]:inline">全局变量</span>
         <span
           v-if="globalVariableCount > 0"
           data-testid="topbar-gvar-count"
@@ -168,7 +168,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       <UiButton
         variant="ghost"
         size="xs"
-        class="rounded-full px-2 min-[1180px]:px-2.5"
+        class="h-7 rounded-full px-2 min-[1280px]:px-2.5"
         aria-label="最终判定"
         title="配置工程最终 OK/NG 判定来源"
         :disabled="!hasProject"
@@ -176,7 +176,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         @click="emit('open-final-decision')"
       >
         <ShieldCheck class="size-3.5 shrink-0" />
-        <span class="hidden min-[1180px]:inline">最终判定</span>
+        <span class="hidden min-[1280px]:inline">最终判定</span>
       </UiButton>
     </UiTooltip>
 
@@ -248,14 +248,14 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       </DropdownMenuPortal>
     </DropdownMenuRoot>
 
-    <span class="h-4 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
+    <span class="h-3.5 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
 
     <!-- Core Execution & Persistence Actions (Always visible) -->
     <UiTooltip content="从服务端重新加载最新权威工程">
       <UiButton
         variant="ghost"
         size="xs"
-        class="rounded-full px-2.5"
+        class="h-7 rounded-full px-2"
         aria-label="重载工程"
         title="从服务端重新加载最新权威工程"
         :disabled="loadingProject"
@@ -263,7 +263,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         @click="emit('reload')"
       >
         <RefreshCw class="size-3.5 shrink-0" :class="loadingProject && 'animate-spin'" />
-        <span class="hidden min-[1040px]:inline">重载</span>
+        <span class="hidden min-[1160px]:inline">重载</span>
       </UiButton>
     </UiTooltip>
 
@@ -271,7 +271,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       <UiButton
         variant="ghost"
         size="xs"
-        class="rounded-full px-2.5"
+        class="h-7 rounded-full px-2.5"
         aria-label="预览选中节点"
         :title="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '预览当前选中节点'"
         :disabled="!canPreview || !hasSelectedNode || previewLoading"
@@ -287,7 +287,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       <UiButton
         :variant="dirty ? 'primary' : 'ghost'"
         size="xs"
-        :class="dirty ? 'rounded-full px-3' : 'rounded-full px-3 bg-toolbar/70 text-fg-muted hover:text-fg'"
+        :class="dirty ? 'h-7 rounded-full px-3' : 'h-7 rounded-full px-3 bg-toolbar/75 text-fg-muted hover:text-fg'"
         :disabled="isReadOnly || saving || !hasProject"
         data-testid="btn-save-project"
         @click="emit('save')"

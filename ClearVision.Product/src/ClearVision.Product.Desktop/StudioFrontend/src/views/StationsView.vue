@@ -277,7 +277,7 @@ onBeforeUnmount(() => {
           <UiButton
             variant="secondary"
             size="sm"
-            class="rounded-full px-3.5"
+            class="px-3.5"
             :disabled="stationsStore.loadingFleet"
             data-testid="btn-refresh-stations"
             @click="refreshAll"
@@ -330,10 +330,10 @@ onBeforeUnmount(() => {
 
         <!-- Seamless unified KPI strip -->
         <section
-          class="relative overflow-hidden rounded-xl border border-border bg-surface cv-shadow-card"
+          class="cv-mac-panel relative overflow-hidden rounded-xl border border-border bg-surface cv-shadow-card"
           :class="stationsStore.loadingFleet && 'cv-results-loading-bar'"
         >
-          <div class="grid grid-cols-2 divide-y divide-border/70 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+          <div class="grid grid-cols-2 divide-y divide-[var(--cv-hairline)] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
             <!-- 在线工位 -->
             <div class="flex flex-col justify-between px-5 py-4">
               <div class="flex items-center justify-between text-xs text-fg-muted">

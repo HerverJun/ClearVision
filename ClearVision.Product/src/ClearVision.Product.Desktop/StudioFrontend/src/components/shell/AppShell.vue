@@ -35,24 +35,27 @@ function readSidebarPref(): boolean {
 }
 
 const userCollapsed = ref<boolean>(readSidebarPref());
-const workspaceOverride = ref<boolean | null>(null);
-const isWorkspaceActive = computed(() => route.name === 'workspace');
+const routeAutoSlimOverride = ref<boolean | null>(null);
+const isAutoSlimRoute = computed(() => route.name === 'workspace' || route.name === 'settings');
 
-// Auto-slim sidebar into icon rail on Workspace to give the flow canvas maximum breathing room
+// Auto-slim sidebar into icon rail on Workspace & Settings (which has its own secondary nav)
 const isSidebarCollapsed = computed(() => {
-  if (isWorkspaceActive.value) {
-    return workspaceOverride.value !== null ? workspaceOverride.value : true;
+  if (isAutoSlimRoute.value) {
+    return routeAutoSlimOverride.value !== null ? routeAutoSlimOverride.value : true;
   }
   return userCollapsed.value;
 });
 
-watch(isWorkspaceActive, () => {
-  workspaceOverride.value = null;
-});
+watch(
+  () => route.name,
+  () => {
+    routeAutoSlimOverride.value = null;
+  }
+);
 
 function toggleSidebar(): void {
-  if (isWorkspaceActive.value) {
-    workspaceOverride.value = !isSidebarCollapsed.value;
+  if (isAutoSlimRoute.value) {
+    routeAutoSlimOverride.value = !isSidebarCollapsed.value;
     return;
   }
   userCollapsed.value = !userCollapsed.value;

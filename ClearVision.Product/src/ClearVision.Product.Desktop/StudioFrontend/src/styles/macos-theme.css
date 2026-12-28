@@ -1,41 +1,42 @@
 /* ============================================================================
- * ClearVision macOS Sequoia / Tahoe Native Design System — Core Tokens & Surfaces
+ * ClearVision Apple Pro App Design System — Core Tokens & Precision Surfaces
  * Strictly scoped to :root[data-ui-style="macos"] so Classic main UI remains
  * 100% intact for instant one-click rollback.
+ * Palette inspiration: Alabaster (Light) & Charcoal Ink (Dark) + Apple Blue.
  * ============================================================================ */
 
 :root[data-ui-style="macos"] {
-  /* Apple Light Mode — Pure neutral canvas & layered translucent surfaces */
+  /* Apple Pro Light Mode — Alabaster neutral canvas & crisp 1px hairlines */
   --cv-bg: #f5f5f7;
-  --cv-chrome: rgba(246, 246, 249, 0.78);
-  --cv-chrome-border: rgba(0, 0, 0, 0.065);
+  --cv-chrome: rgba(248, 248, 250, 0.88);
+  --cv-chrome-border: rgba(0, 0, 0, 0.08);
   --cv-surface: #ffffff;
-  --cv-toolbar: rgba(118, 118, 128, 0.085);
-  --cv-surface-2: rgba(118, 118, 128, 0.125);
-  --cv-surface-hover: rgba(118, 118, 128, 0.165);
-  --cv-border: rgba(0, 0, 0, 0.075);
-  --cv-border-strong: rgba(0, 0, 0, 0.14);
+  --cv-toolbar: rgba(118, 118, 128, 0.08);
+  --cv-surface-2: rgba(118, 118, 128, 0.12);
+  --cv-surface-hover: rgba(118, 118, 128, 0.16);
+  --cv-border: rgba(0, 0, 0, 0.085);
+  --cv-border-strong: rgba(0, 0, 0, 0.15);
 
-  --cv-fg: #1d1d1f;
-  --cv-fg-muted: #636369;
-  --cv-fg-subtle: #76767c;
+  --cv-fg: #18181b;
+  --cv-fg-muted: #5b5b64;
+  --cv-fg-subtle: #76767f;
 
   /* Apple System Blue Accent */
   --cv-brand: #007aff;
-  --cv-brand-soft: rgba(0, 122, 255, 0.11);
+  --cv-brand-soft: rgba(0, 122, 255, 0.1);
   --cv-action: #007aff;
   --cv-action-hover: #0066d6;
   --cv-action-fg: #ffffff;
-  --cv-action-soft: rgba(0, 122, 255, 0.11);
+  --cv-action-soft: rgba(0, 122, 255, 0.1);
   --cv-action-soft-fg: #0066d6;
 
   /* Apple System Semantic Palette (WCAG AA calibrated for crisp industrial legibility) */
   --cv-info: #5856d6;
-  --cv-info-soft: rgba(88, 86, 214, 0.11);
+  --cv-info-soft: rgba(88, 86, 214, 0.1);
   --cv-info-soft-fg: #4644b8;
 
   --cv-ok: #248a3d;
-  --cv-ok-soft: rgba(52, 199, 89, 0.13);
+  --cv-ok-soft: rgba(52, 199, 89, 0.12);
   --cv-ok-soft-fg: #1e7a34;
 
   --cv-ng: #d70015;
@@ -51,217 +52,199 @@
   --cv-stage-ng: #ff7b73;
   --cv-stage-warn: #ffc466;
 
-  /* Depth & Specular Elevation (replace harsh 1px borders with quiet physical elevation) */
+  /* Precision Pro Elevation: crisp 1px border + restrained micro shadow */
   --cv-shadow-card:
-    0 1px 2px rgba(0, 0, 0, 0.03),
-    0 8px 24px -8px rgba(0, 0, 0, 0.065),
-    0 0 0 0.5px rgba(0, 0, 0, 0.055);
+    0 1px 2px rgba(0, 0, 0, 0.035),
+    0 0 0 1px rgba(0, 0, 0, 0.068);
   --cv-shadow-float:
     inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 22px 54px -14px rgba(0, 0, 0, 0.16),
-    0 4px 16px -2px rgba(0, 0, 0, 0.06),
-    0 0 0 0.5px rgba(0, 0, 0, 0.07);
-  --cv-specular-top: inset 0 0.5px 0 rgba(255, 255, 255, 0.92);
-  --cv-hairline: rgba(0, 0, 0, 0.065);
+    0 18px 46px -12px rgba(0, 0, 0, 0.16),
+    0 4px 12px -2px rgba(0, 0, 0, 0.06),
+    0 0 0 1px rgba(0, 0, 0, 0.08);
+  --cv-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --cv-hairline: rgba(0, 0, 0, 0.075);
 
-  /* Generous Apple Concentric Radii */
-  --cv-radius-sheet: 20px;
-  --cv-radius-panel: 16px;
-  --cv-radius-control: 10px;
+  /* Strict 4-Step Concentric Radius Scale */
+  --cv-radius-sheet: 16px;
+  --cv-radius-panel: 12px;
+  --cv-radius-control: 8px;
   --cv-radius-chip: 999px;
 
   /* Apple Typography Stack (SF Pro / Inter / PingFang / Segoe Variable) */
   --cv-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter Variable", "PingFang SC", "Segoe UI Variable Text", "Microsoft YaHei UI", system-ui, sans-serif;
 
   /* FlowCanvas refined Apple engineering surface */
-  --flow-canvas-background: #f0f2f6;
-  --flow-canvas-border: rgba(0, 0, 0, 0.055);
-  --flow-canvas-grid: rgba(60, 60, 67, 0.18);
+  --flow-canvas-background: #f1f3f6;
+  --flow-canvas-border: rgba(0, 0, 0, 0.085);
+  --flow-canvas-grid: rgba(60, 60, 67, 0.16);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"],
 :root[data-ui-style="macos"].dark {
-  --cv-bg: #0c0d10;
-  --cv-chrome: rgba(24, 26, 32, 0.78);
-  --cv-chrome-border: rgba(255, 255, 255, 0.075);
-  --cv-surface: #181a1f;
-  --cv-toolbar: rgba(255, 255, 255, 0.068);
+  /* Charcoal Ink 3-Tier Dark Hierarchy: #0b0c0f -> #111318 -> #16181f -> #1e212b */
+  --cv-bg: #0b0c0f;
+  --cv-chrome: rgba(17, 19, 24, 0.88);
+  --cv-chrome-border: rgba(255, 255, 255, 0.085);
+  --cv-surface: #16181f;
+  --cv-toolbar: rgba(255, 255, 255, 0.065);
   --cv-surface-2: rgba(255, 255, 255, 0.105);
-  --cv-surface-hover: rgba(255, 255, 255, 0.145);
-  --cv-border: rgba(255, 255, 255, 0.085);
-  --cv-border-strong: rgba(255, 255, 255, 0.16);
+  --cv-surface-hover: rgba(255, 255, 255, 0.15);
+  --cv-border: rgba(255, 255, 255, 0.095);
+  --cv-border-strong: rgba(255, 255, 255, 0.18);
 
-  --cv-fg: #f5f5f7;
-  --cv-fg-muted: #aeaeb2;
-  --cv-fg-subtle: #8e8e93;
+  --cv-fg: #f4f4f6;
+  --cv-fg-muted: #a6a8b1;
+  --cv-fg-subtle: #7c7f8a;
 
   --cv-brand: #0a84ff;
-  --cv-brand-soft: rgba(10, 132, 255, 0.18);
+  --cv-brand-soft: rgba(10, 132, 255, 0.17);
   --cv-action: #0a84ff;
   --cv-action-hover: #409cff;
   --cv-action-fg: #ffffff;
-  --cv-action-soft: rgba(10, 132, 255, 0.18);
+  --cv-action-soft: rgba(10, 132, 255, 0.17);
   --cv-action-soft-fg: #66b3ff;
 
   --cv-info: #7d7aff;
-  --cv-info-soft: rgba(125, 122, 255, 0.18);
+  --cv-info-soft: rgba(125, 122, 255, 0.17);
   --cv-info-soft-fg: #a9a7ff;
 
   --cv-ok: #30d158;
-  --cv-ok-soft: rgba(48, 209, 88, 0.17);
+  --cv-ok-soft: rgba(48, 209, 88, 0.16);
   --cv-ok-soft-fg: #63e685;
 
   --cv-ng: #ff453a;
-  --cv-ng-soft: rgba(255, 69, 58, 0.18);
+  --cv-ng-soft: rgba(255, 69, 58, 0.17);
   --cv-ng-soft-fg: #ff7b73;
 
   --cv-warn: #ff9f0a;
-  --cv-warn-soft: rgba(255, 159, 10, 0.18);
+  --cv-warn-soft: rgba(255, 159, 10, 0.17);
   --cv-warn-soft-fg: #ffc466;
 
   --cv-shadow-card:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.09),
-    0 10px 28px -10px rgba(0, 0, 0, 0.5),
-    0 0 0 0.5px rgba(255, 255, 255, 0.065);
+    inset 0 1px 0 rgba(255, 255, 255, 0.055),
+    0 1px 2px rgba(0, 0, 0, 0.42),
+    0 0 0 1px rgba(255, 255, 255, 0.085);
   --cv-shadow-float:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 26px 64px -14px rgba(0, 0, 0, 0.72),
-    0 0 0 0.5px rgba(255, 255, 255, 0.1);
-  --cv-specular-top: inset 0 0.5px 0 rgba(255, 255, 255, 0.11);
-  --cv-hairline: rgba(255, 255, 255, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    0 24px 60px -12px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(255, 255, 255, 0.11);
+  --cv-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --cv-hairline: rgba(255, 255, 255, 0.085);
 
-  --flow-canvas-background: #0f1116;
-  --flow-canvas-border: rgba(255, 255, 255, 0.07);
-  --flow-canvas-grid: rgba(255, 255, 255, 0.16);
+  --flow-canvas-background: #0e1015;
+  --flow-canvas-border: rgba(255, 255, 255, 0.09);
+  --flow-canvas-grid: rgba(255, 255, 255, 0.14);
 }
 
-/* ---------- macOS Shell: Floating Tonal Sidebar & Unified Toolbar ----------
- * Sidebar and topbar sit in dedicated flex tracks over solid --cv-bg, so true
- * backdrop-filter is reserved for genuine overlays (popovers, modals, command
- * palette, floating composer, login glass card) for crisp 60fps performance. */
+/* ---------- 1. Precision Pro Shell: Unified Edge-to-Edge Sidebar & Compact Topbar ---------- */
 :root[data-ui-style="macos"] .cv-mac-sidebar {
-  background: linear-gradient(
-    180deg,
-    rgba(248, 248, 252, 0.96) 0%,
-    rgba(241, 242, 247, 0.94) 100%
-  );
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    inset -0.5px 0 0 rgba(0, 0, 0, 0.055),
-    0 10px 30px -12px rgba(0, 0, 0, 0.08);
+  background-color: #f8f8fa;
+  border-right: 1px solid var(--cv-border);
+  box-shadow: none;
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-mac-sidebar,
 :root[data-ui-style="macos"].dark .cv-mac-sidebar {
-  background: linear-gradient(
-    180deg,
-    rgba(28, 30, 38, 0.88) 0%,
-    rgba(20, 22, 28, 0.88) 100%
-  );
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    inset -0.5px 0 0 rgba(255, 255, 255, 0.07),
-    0 12px 32px -12px rgba(0, 0, 0, 0.55);
+  background-color: #111318;
+  border-right: 1px solid var(--cv-border);
+  box-shadow: none;
 }
 
 :root[data-ui-style="macos"] .cv-mac-sidebar-active {
   background-color: #ffffff;
   color: var(--cv-action);
   box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.06),
-    0 4px 12px -4px rgba(0, 122, 255, 0.14),
-    0 0 0 0.5px rgba(0, 0, 0, 0.045);
+    0 1px 2px rgba(0, 0, 0, 0.05),
+    0 0 0 1px rgba(0, 0, 0, 0.065);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-mac-sidebar-active,
 :root[data-ui-style="macos"].dark .cv-mac-sidebar-active {
-  background-color: rgba(10, 132, 255, 0.18);
+  background-color: rgba(10, 132, 255, 0.16);
   color: #66b3ff;
   box-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.14),
-    0 4px 14px -4px rgba(10, 132, 255, 0.28);
+    inset 0 0 0 1px rgba(10, 132, 255, 0.28),
+    0 1px 3px rgba(0, 0, 0, 0.28);
 }
 
 :root[data-ui-style="macos"] .cv-mac-topbar {
-  background: var(--cv-bg);
+  background-color: var(--cv-bg);
+  border-bottom: 1px solid var(--cv-hairline);
 }
 
-/* Liquid Glass Floating Pill — Crisp specular pill over dedicated toolbar track */
+/* Crisp Hairline Pill over dedicated toolbar track */
 :root[data-ui-style="macos"] .cv-mac-glass-pill {
-  background-color: rgba(255, 255, 255, 0.9);
+  background-color: var(--cv-surface);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 2px 10px -2px rgba(0, 0, 0, 0.065),
-    0 0 0 0.5px rgba(0, 0, 0, 0.075);
+    0 1px 2px rgba(0, 0, 0, 0.035),
+    0 0 0 1px var(--cv-border);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-mac-glass-pill,
 :root[data-ui-style="macos"].dark .cv-mac-glass-pill {
-  background-color: rgba(34, 37, 46, 0.92);
+  background-color: #1b1e26;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.13),
-    0 4px 16px -2px rgba(0, 0, 0, 0.42),
-    0 0 0 0.5px rgba(255, 255, 255, 0.1);
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 1px 3px rgba(0, 0, 0, 0.36),
+    0 0 0 1px rgba(255, 255, 255, 0.095);
 }
 
-/* ---------- True Liquid Glass Overlays (Always -webkit-backdrop-filter first!) ---------- */
+/* ---------- 2. True Glass Overlays (Modal / Popover / Spotlight) ---------- */
 :root[data-ui-style="macos"] .cv-modal-backdrop {
-  background-color: rgba(15, 20, 30, 0.24);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  background-color: rgba(15, 20, 30, 0.28);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-modal-backdrop,
 :root[data-ui-style="macos"].dark .cv-modal-backdrop {
-  background-color: rgba(0, 0, 0, 0.5);
+  background-color: rgba(0, 0, 0, 0.56);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 
 :root[data-ui-style="macos"] .cv-modal-backdrop-dark {
-  background-color: rgba(6, 9, 15, 0.62);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  background-color: rgba(6, 9, 15, 0.64);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 
 :root[data-ui-style="macos"] .cv-glass-popover {
-  background-color: rgba(255, 255, 255, 0.86);
-  -webkit-backdrop-filter: blur(18px) saturate(1.8);
-  backdrop-filter: blur(18px) saturate(1.8);
-  border-color: rgba(0, 0, 0, 0.075);
+  background-color: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: blur(18px) saturate(1.65);
+  backdrop-filter: blur(18px) saturate(1.65);
+  border-color: var(--cv-border);
   box-shadow: var(--cv-shadow-float);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-glass-popover,
 :root[data-ui-style="macos"].dark .cv-glass-popover {
-  background-color: rgba(28, 30, 38, 0.84);
-  -webkit-backdrop-filter: blur(18px) saturate(1.8);
-  backdrop-filter: blur(18px) saturate(1.8);
-  border-color: rgba(255, 255, 255, 0.11);
+  background-color: rgba(24, 27, 35, 0.92);
+  -webkit-backdrop-filter: blur(18px) saturate(1.65);
+  backdrop-filter: blur(18px) saturate(1.65);
+  border-color: rgba(255, 255, 255, 0.12);
 }
 
 :root[data-ui-style="macos"] .cv-modal-surface {
-  background-color: rgba(255, 255, 255, 0.9);
-  -webkit-backdrop-filter: blur(22px) saturate(1.75);
-  backdrop-filter: blur(22px) saturate(1.75);
-  border-color: rgba(0, 0, 0, 0.075);
+  background-color: rgba(255, 255, 255, 0.96);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  border-color: var(--cv-border);
   border-radius: var(--cv-radius-sheet);
   box-shadow: var(--cv-shadow-float);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-modal-surface,
 :root[data-ui-style="macos"].dark .cv-modal-surface {
-  background-color: rgba(26, 28, 36, 0.9);
-  border-color: rgba(255, 255, 255, 0.11);
+  background-color: rgba(22, 25, 33, 0.96);
+  border-color: rgba(255, 255, 255, 0.12);
 }
 
-:root[data-ui-style="macos"] .cv-panel-surface {
-  border-color: transparent;
-  border-radius: var(--cv-radius-panel);
-  box-shadow: var(--cv-shadow-card);
-}
-
-:root[data-ui-style="macos"] .cv-mac-card {
+:root[data-ui-style="macos"] .cv-panel-surface,
+:root[data-ui-style="macos"] .cv-mac-card,
+:root[data-ui-style="macos"] .cv-mac-panel {
   background-color: var(--cv-surface);
-  border: none;
+  border-color: transparent;
   border-radius: var(--cv-radius-panel);
   box-shadow: var(--cv-shadow-card);
 }
@@ -288,34 +271,32 @@
   top: 0;
   left: 1.25rem;
   right: 0;
-  height: 0.5px;
+  height: 1px;
   background-color: var(--cv-hairline);
 }
 
-/* ---------- Apple Push Buttons & Semantic Controls ---------- */
+/* ---------- 3. Apple Push Buttons & Semantic Controls ---------- */
 :root[data-ui-style="macos"] .cv-btn-primary-craft {
   border-color: transparent;
-  background-image: linear-gradient(180deg, #1a88ff 0%, #007aff 100%);
+  background-image: linear-gradient(180deg, #1786ff 0%, #007aff 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 1px 3px rgba(0, 122, 255, 0.28),
-    0 4px 12px -4px rgba(0, 122, 255, 0.32);
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 1px 2px rgba(0, 122, 255, 0.26);
 }
 
 :root[data-ui-style="macos"] .cv-btn-primary-craft:hover:not(:disabled) {
-  background-image: linear-gradient(180deg, #0d7ef5 0%, #0066d6 100%);
+  background-image: linear-gradient(180deg, #0b7bf2 0%, #0066d6 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 2px 6px rgba(0, 122, 255, 0.34),
-    0 8px 18px -4px rgba(0, 122, 255, 0.38);
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 2px 6px rgba(0, 122, 255, 0.34);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-btn-primary-craft,
 :root[data-ui-style="macos"].dark .cv-btn-primary-craft {
-  background-image: linear-gradient(180deg, #2190ff 0%, #0a84ff 100%);
+  background-image: linear-gradient(180deg, #1d8eff 0%, #0a84ff 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.26),
-    0 2px 8px rgba(10, 132, 255, 0.36);
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 1px 4px rgba(10, 132, 255, 0.34);
 }
 
 :root[data-ui-style="macos"] .cv-btn-primary-craft:disabled,
@@ -328,44 +309,40 @@
   box-shadow: none;
 }
 
-/* Native macOS tactile Push Button (crisp micro-bevel elevation on light & dark) */
 :root[data-ui-style="macos"] .cv-btn-secondary-craft {
-  background-image: linear-gradient(180deg, #ffffff 0%, #f5f5f7 100%);
-  background-color: #ffffff;
+  background-image: none;
+  background-color: var(--cv-surface);
   border-color: transparent;
   box-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.96),
-    0 1px 2px rgba(0, 0, 0, 0.055),
-    0 0 0 0.5px rgba(0, 0, 0, 0.11);
+    0 1px 2px rgba(0, 0, 0, 0.045),
+    0 0 0 1px rgba(0, 0, 0, 0.1);
 }
 
 :root[data-ui-style="macos"] .cv-btn-secondary-craft:hover:not(:disabled) {
-  background-image: linear-gradient(180deg, #fafafa 0%, #ededf0 100%);
+  background-color: #f8f8fa;
   border-color: transparent;
   box-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.92),
-    0 1px 3px rgba(0, 0, 0, 0.075),
-    0 0 0 0.5px rgba(0, 0, 0, 0.15);
+    0 1px 3px rgba(0, 0, 0, 0.065),
+    0 0 0 1px rgba(0, 0, 0, 0.14);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-btn-secondary-craft,
 :root[data-ui-style="macos"].dark .cv-btn-secondary-craft {
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.125) 0%, rgba(255, 255, 255, 0.08) 100%);
-  background-color: rgba(255, 255, 255, 0.09);
+  background-color: #1e212a;
   border-color: transparent;
   box-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 1px 2px rgba(0, 0, 0, 0.34),
-    0 0 0 0.5px rgba(255, 255, 255, 0.09);
+    0 0 0 1px rgba(255, 255, 255, 0.11);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-btn-secondary-craft:hover:not(:disabled),
 :root[data-ui-style="macos"].dark .cv-btn-secondary-craft:hover:not(:disabled) {
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.12) 100%);
+  background-color: #252934;
   box-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
     0 2px 5px rgba(0, 0, 0, 0.38),
-    0 0 0 0.5px rgba(255, 255, 255, 0.14);
+    0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 
 :root[data-ui-style="macos"] .cv-btn-secondary-craft:disabled,
@@ -374,23 +351,35 @@
   background-image: none;
   background-color: var(--cv-toolbar);
   box-shadow: none;
-  opacity: 0.62;
+  opacity: 0.58;
 }
 
-/* Soft frameless Apple destructive button */
+/* Card hover promotion: promote secondary Open button cleanly to Apple System Blue */
+:root[data-ui-style="macos"] .group:hover .cv-project-open-btn.cv-btn-secondary-craft:not(:disabled),
+:root[data-ui-style="macos"][data-theme="dark"] .group:hover .cv-project-open-btn.cv-btn-secondary-craft:not(:disabled),
+:root[data-ui-style="macos"].dark .group:hover .cv-project-open-btn.cv-btn-secondary-craft:not(:disabled) {
+  background-image: linear-gradient(180deg, #1786ff 0%, #007aff 100%);
+  background-color: var(--cv-action);
+  border-color: transparent;
+  color: var(--cv-action-fg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 1px 3px rgba(0, 122, 255, 0.28);
+}
+
 :root[data-ui-style="macos"] .cv-btn-danger-craft {
   border-color: transparent;
   background-color: var(--cv-ng-soft);
-  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--cv-ng) 20%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--cv-ng) 22%, transparent);
 }
 
 :root[data-ui-style="macos"] .cv-btn-danger-craft:hover:not(:disabled) {
   background-color: color-mix(in srgb, var(--cv-ng) 18%, transparent);
   border-color: transparent;
-  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--cv-ng) 32%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--cv-ng) 34%, transparent);
 }
 
-/* ---------- Apple Intelligence Ambient Aurora for AI Hero & Login Stage ---------- */
+/* ---------- 4. Restrained Precision Atmosphere (Login & AI Stage — Zero Muddy Glow) ---------- */
 :root[data-ui-style="macos"] .cv-optical-stage,
 :root[data-ui-style="macos"] .cv-ai-hero-stage {
   background-color: var(--cv-bg);
@@ -399,9 +388,7 @@
 :root[data-ui-style="macos"] .cv-optical-aura,
 :root[data-ui-style="macos"] .cv-ai-hero-aura {
   background:
-    radial-gradient(ellipse 46% 42% at 22% 28%, rgba(0, 122, 255, 0.14) 0%, rgba(90, 200, 250, 0.06) 46%, transparent 74%),
-    radial-gradient(ellipse 42% 38% at 78% 26%, rgba(88, 86, 214, 0.12) 0%, rgba(175, 82, 222, 0.05) 48%, transparent 74%),
-    radial-gradient(ellipse 52% 40% at 50% 76%, rgba(50, 173, 230, 0.11) 0%, transparent 72%);
+    radial-gradient(ellipse 56% 42% at 50% 18%, rgba(0, 122, 255, 0.065) 0%, transparent 72%);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-optical-aura,
@@ -409,143 +396,119 @@
 :root[data-ui-style="macos"][data-theme="dark"] .cv-ai-hero-aura,
 :root[data-ui-style="macos"].dark .cv-ai-hero-aura {
   background:
-    radial-gradient(ellipse 46% 42% at 22% 28%, rgba(10, 132, 255, 0.2) 0%, rgba(100, 210, 255, 0.07) 46%, transparent 74%),
-    radial-gradient(ellipse 42% 38% at 78% 26%, rgba(125, 122, 255, 0.16) 0%, rgba(191, 90, 242, 0.07) 48%, transparent 74%),
-    radial-gradient(ellipse 52% 40% at 50% 76%, rgba(48, 209, 88, 0.08) 0%, transparent 72%);
+    radial-gradient(ellipse 54% 40% at 50% 18%, rgba(10, 132, 255, 0.11) 0%, transparent 70%);
 }
 
 :root[data-ui-style="macos"] .cv-optical-grid,
 :root[data-ui-style="macos"] .cv-ai-hero-grid {
-  background-image: radial-gradient(circle, rgba(0, 122, 255, 0.12) 1px, transparent 1px);
-  background-size: 32px 32px;
+  background-image: radial-gradient(circle, rgba(0, 0, 0, 0.055) 1px, transparent 1px);
+  background-size: 28px 28px;
 }
 
-/* Login Frosted Glass Card (static backdrop over still aurora — zero continuous repaint) */
+:root[data-ui-style="macos"][data-theme="dark"] .cv-optical-grid,
+:root[data-ui-style="macos"].dark .cv-optical-grid,
+:root[data-ui-style="macos"][data-theme="dark"] .cv-ai-hero-grid,
+:root[data-ui-style="macos"].dark .cv-ai-hero-grid {
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+}
+
+/* Login Precision Card (16px concentric sheet radius, sharp hairline) */
 :root[data-ui-style="macos"] .cv-optical-glass-card {
-  background-color: rgba(255, 255, 255, 0.8);
-  -webkit-backdrop-filter: blur(24px) saturate(1.8);
-  backdrop-filter: blur(24px) saturate(1.8);
+  background-color: var(--cv-surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   border: none;
-  border-radius: 24px;
+  border-radius: var(--cv-radius-sheet);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.94),
-    0 24px 64px -16px rgba(0, 0, 0, 0.12),
-    0 2px 10px rgba(0, 0, 0, 0.04),
-    0 0 0 0.5px rgba(0, 0, 0, 0.06);
+    0 18px 48px -16px rgba(0, 0, 0, 0.1),
+    0 2px 8px rgba(0, 0, 0, 0.04),
+    0 0 0 1px rgba(0, 0, 0, 0.08);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-optical-glass-card,
 :root[data-ui-style="macos"].dark .cv-optical-glass-card {
-  background-color: rgba(24, 26, 32, 0.78);
-  -webkit-backdrop-filter: blur(24px) saturate(1.8);
-  backdrop-filter: blur(24px) saturate(1.8);
+  background-color: #151820;
   border: none;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 28px 72px -12px rgba(0, 0, 0, 0.7),
-    0 0 0 0.5px rgba(255, 255, 255, 0.09);
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 24px 64px -14px rgba(0, 0, 0, 0.68),
+    0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 
-/* ---------- AI Liquid Glass Spotlight Composer ---------- */
+/* ---------- 5. AI Precision Hairline Composer (21st.dev C1 Inspired) ---------- */
 :root[data-ui-style="macos"] .cv-ai-pill-composer {
-  background: rgba(255, 255, 255, 0.82);
-  -webkit-backdrop-filter: blur(16px) saturate(1.75);
-  backdrop-filter: blur(16px) saturate(1.75);
-  border: 0.5px solid rgba(0, 0, 0, 0.08);
+  background: var(--cv-surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid rgba(0, 0, 0, 0.11);
+  border-radius: var(--cv-radius-sheet);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 18px 46px -12px rgba(0, 0, 0, 0.11),
-    0 2px 10px rgba(0, 0, 0, 0.04);
+    0 8px 24px -10px rgba(0, 0, 0, 0.08),
+    0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 :root[data-ui-style="macos"] .cv-ai-pill-composer:focus-within {
-  background: rgba(255, 255, 255, 0.95);
-  border-color: rgba(0, 122, 255, 0.45);
+  background: var(--cv-surface);
+  border-color: rgba(0, 122, 255, 0.55);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.98),
-    0 0 0 3.5px rgba(0, 122, 255, 0.12),
-    0 22px 54px -12px rgba(0, 122, 255, 0.14);
+    0 0 0 3px rgba(0, 122, 255, 0.12),
+    0 12px 30px -10px rgba(0, 122, 255, 0.12);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-ai-pill-composer,
 :root[data-ui-style="macos"].dark .cv-ai-pill-composer {
-  background: rgba(30, 33, 42, 0.82);
-  border-color: rgba(255, 255, 255, 0.11);
+  background: #161922;
+  border-color: rgba(255, 255, 255, 0.12);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 22px 56px -10px rgba(0, 0, 0, 0.58);
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 14px 36px -10px rgba(0, 0, 0, 0.52);
 }
 
 :root[data-ui-style="macos"][data-theme="dark"] .cv-ai-pill-composer:focus-within,
 :root[data-ui-style="macos"].dark .cv-ai-pill-composer:focus-within {
-  background: rgba(32, 35, 45, 0.94);
-  border-color: rgba(10, 132, 255, 0.55);
+  background: #181c26;
+  border-color: rgba(10, 132, 255, 0.62);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 0 0 3.5px rgba(10, 132, 255, 0.18),
-    0 24px 60px -10px rgba(0, 0, 0, 0.68);
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 3px rgba(10, 132, 255, 0.18),
+    0 16px 40px -10px rgba(0, 0, 0, 0.6);
 }
 
-/* Remove inner border while streaming aura ring is active to eliminate double-stroke clash */
 :root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"] .cv-ai-pill-composer,
 :root[data-ui-style="macos"][data-theme="dark"] .cv-ai-composer-shell[data-streaming="true"] .cv-ai-pill-composer,
 :root[data-ui-style="macos"].dark .cv-ai-composer-shell[data-streaming="true"] .cv-ai-pill-composer {
   border-color: transparent;
 }
 
-:root[data-ui-style="macos"] .cv-ai-prompt-card {
-  background-color: var(--cv-surface);
-  border: none;
-  box-shadow: var(--cv-shadow-card);
-}
-
-:root[data-ui-style="macos"] .cv-ai-prompt-card:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow:
-    0 12px 28px -8px rgba(0, 0, 0, 0.11),
-    0 0 0 0.5px rgba(0, 122, 255, 0.2);
-}
-
-:root[data-ui-style="macos"][data-theme="dark"] .cv-ai-prompt-card:hover:not(:disabled),
-:root[data-ui-style="macos"].dark .cv-ai-prompt-card:hover:not(:disabled) {
-  background-color: #20232b;
-  box-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.14),
-    0 14px 32px -8px rgba(0, 0, 0, 0.56),
-    0 0 0 0.5px rgba(10, 132, 255, 0.32);
-}
-
-/* Flow Canvas clean precision engineering surface (zero dark-mode radial banding) */
+/* Flow Canvas clean precision engineering surface */
 :root[data-ui-style="macos"] .cv-flow-canvas-surface {
   border-color: transparent;
-  border-radius: 16px;
+  border-radius: var(--cv-radius-panel);
   background-image: none;
   box-shadow: var(--cv-shadow-card);
 }
 
 /* Accessibility: honor prefers-reduced-transparency across all macOS translucent surfaces */
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-ui-style="macos"] .cv-mac-sidebar,
-  :root[data-ui-style="macos"][data-theme="dark"] .cv-mac-sidebar,
-  :root[data-ui-style="macos"].dark .cv-mac-sidebar,
-  :root[data-ui-style="macos"] .cv-mac-topbar,
-  :root[data-ui-style="macos"] .cv-mac-glass-pill,
-  :root[data-ui-style="macos"][data-theme="dark"] .cv-mac-glass-pill,
-  :root[data-ui-style="macos"].dark .cv-mac-glass-pill,
+  :root[data-ui-style="macos"] .cv-modal-backdrop,
+  :root[data-ui-style="macos"][data-theme="dark"] .cv-modal-backdrop,
+  :root[data-ui-style="macos"].dark .cv-modal-backdrop,
+  :root[data-ui-style="macos"] .cv-modal-backdrop-dark,
   :root[data-ui-style="macos"] .cv-glass-popover,
   :root[data-ui-style="macos"][data-theme="dark"] .cv-glass-popover,
   :root[data-ui-style="macos"].dark .cv-glass-popover,
   :root[data-ui-style="macos"] .cv-modal-surface,
   :root[data-ui-style="macos"][data-theme="dark"] .cv-modal-surface,
-  :root[data-ui-style="macos"].dark .cv-modal-surface,
-  :root[data-ui-style="macos"] .cv-optical-glass-card,
-  :root[data-ui-style="macos"][data-theme="dark"] .cv-optical-glass-card,
-  :root[data-ui-style="macos"].dark .cv-optical-glass-card,
-  :root[data-ui-style="macos"] .cv-ai-pill-composer,
-  :root[data-ui-style="macos"][data-theme="dark"] .cv-ai-pill-composer,
-  :root[data-ui-style="macos"].dark .cv-ai-pill-composer {
-    background: var(--cv-surface);
+  :root[data-ui-style="macos"].dark .cv-modal-surface {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+  :root[data-ui-style="macos"] .cv-glass-popover,
+  :root[data-ui-style="macos"][data-theme="dark"] .cv-glass-popover,
+  :root[data-ui-style="macos"].dark .cv-glass-popover,
+  :root[data-ui-style="macos"] .cv-modal-surface,
+  :root[data-ui-style="macos"][data-theme="dark"] .cv-modal-surface,
+  :root[data-ui-style="macos"].dark .cv-modal-surface {
+    background-color: var(--cv-surface);
   }
 }

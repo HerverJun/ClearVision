@@ -117,7 +117,8 @@ defineExpose({ focus, openFileInput });
 </script>
 
 <template>
-  <div class="mx-auto w-full" :class="mode === 'hero' ? 'max-w-[760px]' : 'max-w-[840px]'">
+  <!-- Composer layout inspired by Emirhan Albayrak "AI Chat Composer" (MIT, https://21st.dev/@emiralbayrak038/components/chat-composer) -->
+  <div class="mx-auto w-full" :class="mode === 'hero' ? 'max-w-[740px]' : 'max-w-[840px]'">
     <!-- Docked Quick Prompts Bar: single-row horizontal scroll above composer shell -->
     <Transition name="cv-fade-edge">
       <div
@@ -131,7 +132,7 @@ defineExpose({ focus, openFileInput });
           :key="prompt.label"
           type="button"
           :disabled="isForbidden || streaming"
-          class="shrink-0 whitespace-nowrap cursor-pointer rounded-full border border-[var(--cv-hairline)] bg-surface/85 px-3 py-1 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30 disabled:cursor-not-allowed disabled:opacity-45"
+          class="shrink-0 whitespace-nowrap cursor-pointer rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-fg-muted transition-colors hover:border-border-strong hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30 disabled:cursor-not-allowed disabled:opacity-45"
           @click="emit('select-prompt', prompt.text)"
         >
           {{ prompt.label }}
@@ -146,7 +147,7 @@ defineExpose({ focus, openFileInput });
       <span aria-hidden="true" class="cv-ai-glow-track">
         <span class="cv-ai-glow-rotor" />
       </span>
-      <div class="cv-ai-pill-composer relative z-10 w-full overflow-hidden rounded-[26px]">
+      <div class="cv-ai-pill-composer relative z-10 w-full overflow-hidden rounded-2xl">
         <div v-if="activeAttachment" class="border-b border-[var(--cv-hairline)] px-4 pt-3 pb-2.5">
           <AgentAttachmentBar
             :attachments="attachments"
@@ -158,7 +159,7 @@ defineExpose({ focus, openFileInput });
           />
         </div>
 
-        <div class="px-5 pt-4 pb-3.5">
+        <div class="px-4 pt-3.5 pb-3">
           <textarea
             ref="textareaRef"
             :value="modelValue"
@@ -166,15 +167,15 @@ defineExpose({ focus, openFileInput });
             :disabled="isForbidden || streaming"
             :placeholder="placeholderText"
             data-testid="ai-prompt-input"
-            class="max-h-44 w-full resize-none bg-transparent text-[15px] leading-relaxed text-fg placeholder:text-fg-subtle focus:outline-none disabled:opacity-55"
-            :class="mode === 'hero' ? 'min-h-[64px]' : 'min-h-[38px]'"
+            class="max-h-44 w-full resize-none bg-transparent text-[14.5px] leading-relaxed text-fg placeholder:text-fg-subtle focus:outline-none disabled:opacity-55"
+            :class="mode === 'hero' ? 'min-h-[60px]' : 'min-h-[36px]'"
             @input="handleInput"
             @keydown="handleKeydown"
             @paste="emit('paste', $event)"
           />
 
-          <!-- Strict 32px single-row Spotlight footer: [Sample Image] --- [Model Select] [Send/Stop] -->
-          <div class="mt-2.5 flex items-center justify-between gap-2 pt-1.5">
+          <!-- Precision single-row composer footer: [Sample Image] --- [Model Select] [Send/Stop] -->
+          <div class="mt-2 flex items-center justify-between gap-2 border-t border-[var(--cv-hairline)] pt-2.5">
             <div class="flex min-w-0 items-center gap-2">
               <button
                 type="button"
@@ -182,7 +183,7 @@ defineExpose({ focus, openFileInput });
                 title="选择样本图（支持多选最多 6 张、拖拽或 Ctrl+V 粘贴）"
                 aria-label="选择样本图"
                 data-testid="btn-pick-sample-image"
-                class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-toolbar px-3 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35 disabled:cursor-not-allowed disabled:opacity-45"
+                class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-toolbar/70 px-2.5 text-xs font-medium text-fg-muted transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35 disabled:cursor-not-allowed disabled:opacity-45"
                 @click="emit('pick-image')"
               >
                 <Loader2 v-if="attachmentBusy" class="size-3.5 animate-spin" />
@@ -198,15 +199,11 @@ defineExpose({ focus, openFileInput });
                 data-testid="ai-sample-file-input"
                 @change="emit('file-change', $event)"
               />
-
-              <span v-if="mode === 'hero'" class="hidden truncate pl-0.5 text-[11.5px] text-fg-subtle sm:inline">
-                支持多图拖拽或 <kbd class="rounded-md bg-toolbar px-1.5 py-0.5 font-mono text-[10.5px]">Ctrl+V</kbd> 贴图
-              </span>
             </div>
 
             <div class="flex shrink-0 items-center gap-2">
               <div
-                class="relative inline-flex h-8 max-w-[192px] items-center gap-1.5 rounded-full border border-border/60 bg-toolbar/80 pl-2.5 text-xs text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-within:border-action/50 focus-within:ring-2 focus-within:ring-action/20 focus-within:text-fg sm:max-w-[228px]"
+                class="relative inline-flex h-8 max-w-[192px] items-center gap-1.5 rounded-lg border border-border bg-toolbar/70 pl-2.5 text-xs text-fg-muted transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-fg focus-within:border-action/60 focus-within:ring-2 focus-within:ring-action/20 focus-within:text-fg sm:max-w-[228px]"
                 :title="selectedModelTitle"
               >
                 <Sparkles class="size-3.5 shrink-0 text-action/85" aria-hidden="true" />
@@ -240,7 +237,7 @@ defineExpose({ focus, openFileInput });
                 title="停止生成"
                 aria-label="停止生成"
                 data-testid="btn-cancel-stream"
-                class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-ng-soft text-ng-soft-fg transition-colors hover:bg-ng/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ng/30"
+                class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg bg-ng-soft text-ng-soft-fg transition-colors hover:bg-ng/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ng/30"
                 @click="emit('cancel')"
               >
                 <Square class="size-3 fill-current" />
@@ -252,8 +249,8 @@ defineExpose({ focus, openFileInput });
                 title="发送（Enter）"
                 aria-label="发送"
                 data-testid="btn-send-message"
-                class="cv-mac-tactile grid size-8 shrink-0 cursor-pointer place-items-center rounded-full transition-[background-color,color,transform,opacity,box-shadow] duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35 disabled:cursor-not-allowed"
-                :class="canSend ? 'cv-btn-primary-craft scale-100 bg-action text-action-fg hover:scale-[1.05] hover:bg-action-hover' : 'scale-95 bg-surface-2 text-fg-subtle opacity-80'"
+                class="cv-mac-tactile grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg transition-[background-color,color,transform,opacity,box-shadow] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35 disabled:cursor-not-allowed"
+                :class="canSend ? 'cv-btn-primary-craft bg-action text-action-fg hover:bg-action-hover' : 'bg-surface-2 text-fg-subtle opacity-75'"
                 @click="emit('send')"
               >
                 <ArrowUp class="size-4" :stroke-width="2.3" />
@@ -262,6 +259,17 @@ defineExpose({ focus, openFileInput });
           </div>
         </div>
       </div>
+    </div>
+
+    <div
+      v-if="mode === 'hero'"
+      class="mt-2 flex items-center justify-center gap-3 text-[11px] text-fg-subtle select-none"
+    >
+      <span><kbd class="font-mono">Enter</kbd> 发送</span>
+      <span aria-hidden="true">·</span>
+      <span><kbd class="font-mono">Shift+Enter</kbd> 换行</span>
+      <span aria-hidden="true">·</span>
+      <span>支持拖拽或 <kbd class="font-mono">Ctrl+V</kbd> 贴图</span>
     </div>
   </div>
 </template>

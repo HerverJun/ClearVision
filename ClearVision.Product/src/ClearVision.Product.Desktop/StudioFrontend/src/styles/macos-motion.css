@@ -190,17 +190,17 @@ html[data-vt-mode="circle"]::view-transition-new(root) {
   animation-delay: min(calc(var(--cv-stagger-i, 0) * 38ms), 240ms);
 }
 
-:root[data-ui-style="macos"] [data-testid="settings-content-guide"] section {
-  animation: cv-mac-stagger-in 340ms var(--cv-mac-ease-fluid) both;
+:root[data-ui-style="macos"] .cv-mac-stagger-scope > section {
+  animation: cv-mac-stagger-in 300ms var(--cv-mac-ease-fluid) both;
 }
-:root[data-ui-style="macos"] [data-testid="settings-content-guide"] section:nth-of-type(2) {
-  animation-delay: 45ms;
+:root[data-ui-style="macos"] .cv-mac-stagger-scope > section:nth-of-type(2) {
+  animation-delay: 40ms;
 }
-:root[data-ui-style="macos"] [data-testid="settings-content-guide"] section:nth-of-type(3) {
-  animation-delay: 90ms;
+:root[data-ui-style="macos"] .cv-mac-stagger-scope > section:nth-of-type(3) {
+  animation-delay: 80ms;
 }
-:root[data-ui-style="macos"] [data-testid="settings-content-guide"] section:nth-of-type(4) {
-  animation-delay: 135ms;
+:root[data-ui-style="macos"] .cv-mac-stagger-scope > section:nth-of-type(4) {
+  animation-delay: 120ms;
 }
 
 /* 4. Pointer-Tracking Specular Glass Sheen (zero idle cost, GPU radial glow) */
@@ -240,7 +240,7 @@ html[data-vt-mode="circle"]::view-transition-new(root) {
 /* 5. Apple Intelligence Flowing Aura Ring (100% GPU Compositor Transform, Zero Paint/Blur) */
 .cv-ai-composer-shell {
   position: relative;
-  border-radius: 26px;
+  border-radius: 16px;
   transition: box-shadow 320ms var(--cv-mac-ease-fluid, ease-out);
 }
 
@@ -252,7 +252,7 @@ html[data-vt-mode="circle"]::view-transition-new(root) {
   display: block;
   position: absolute;
   inset: -1.5px;
-  border-radius: 27.5px;
+  border-radius: 17.5px;
   padding: 1.5px;
   overflow: hidden;
   pointer-events: none;
@@ -363,7 +363,7 @@ html[data-vt-mode="circle"]::view-transition-new(root) {
 @media (prefers-reduced-motion: reduce) {
   html[data-vt-mode="circle"]::view-transition-new(root),
   :root[data-ui-style="macos"] .cv-mac-stagger,
-  :root[data-ui-style="macos"] [data-testid="settings-content-guide"] section,
+  :root[data-ui-style="macos"] .cv-mac-stagger-scope > section,
   :root[data-ui-style="macos"] .cv-mac-msg-user,
   :root[data-ui-style="macos"] .cv-mac-msg-assistant,
   :root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"] .cv-ai-glow-rotor {

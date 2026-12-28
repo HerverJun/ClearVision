@@ -21,12 +21,11 @@ import { getCurrentTheme, setStudioTheme, type StudioTheme } from '@/lib/theme';
 import { getCurrentUiStyle, setUiStyle, type StudioUiStyle } from '@/lib/uiStyle';
 import { MAX_SOFTWARE_TITLE_LENGTH } from '@/types/generalSettings';
 import UiButton from '@/components/ui/UiButton.vue';
-import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
 
-const THEME_OPTIONS: readonly UiSelectOption[] = [
-  { value: 'light', label: '浅色主题（Light）', description: '高对比日间工业界面' },
-  { value: 'dark', label: '深色主题（Dark）', description: '低眩光暗室产线界面' },
-];
+const THEME_OPTIONS = [
+  { value: 'light', label: '浅色', description: '高对比日间工业界面' },
+  { value: 'dark', label: '深色', description: '低眩光暗室产线界面' },
+] as const;
 
 const auth = useAuthStore();
 const generalStore = useGeneralSettingsStore();
@@ -122,13 +121,13 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex flex-1 flex-col gap-4" data-testid="general-settings-tab">
-    <!-- 顶部概览与当前修订号 -->
-    <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card">
+    <!-- 顶部概览与当前修订号（21st.dev B1 无卡片页眉） -->
+    <section class="cv-settings-page-header rounded-lg border border-border bg-surface p-5 cv-shadow-card">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0 space-y-1">
           <div class="flex flex-wrap items-center gap-2">
             <SlidersHorizontal class="size-4 shrink-0 text-action" />
-            <h2 class="text-[16px] font-semibold tracking-[-0.015em] text-fg">常规设置</h2>
+            <h2 class="text-[18px] font-semibold tracking-[-0.02em] text-fg">常规设置</h2>
             <span class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted" data-testid="general-revision-badge">
               rev #{{ generalStore.revision ?? '--' }}
             </span>
@@ -265,7 +264,7 @@ onBeforeUnmount(() => {
               </span>
               <span class="min-w-0">
                 <span class="block text-[13px] font-semibold">Apple macOS 风格</span>
-                <span class="mt-0.5 block text-[11.5px] leading-snug text-fg-muted">毛玻璃侧栏、一体化悬浮顶栏与 Apple 系统蓝</span>
+                <span class="mt-0.5 block text-[11.5px] leading-snug text-fg-muted">发丝线一体化侧栏、紧凑顶栏与 Apple 系统蓝</span>
               </span>
             </button>
 
@@ -295,16 +294,36 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="grid gap-1.5">
-          <span class="text-xs font-medium text-fg-muted">明暗主题</span>
-          <UiSelect
-            :model-value="currentTheme"
-            :options="THEME_OPTIONS"
+        <div class="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--cv-hairline)] pt-4">
+          <div class="min-w-0">
+            <div class="text-[13px] font-medium text-fg">明暗主题</div>
+            <p class="mt-0.5 text-xs text-fg-subtle">仅保存在当前浏览器本地偏好中，与全局明暗按钮及命令面板实时同步。</p>
+          </div>
+          <div
+            class="cv-mac-segment-track inline-flex h-8.5 shrink-0 items-center rounded-full bg-toolbar p-0.5"
+            role="group"
             aria-label="界面主题"
-            test-id="general-theme-select"
-            @update:model-value="handleThemeSelect"
-          />
-          <p class="text-xs text-fg-subtle">仅保存在当前浏览器本地偏好中，与全局明暗按钮及命令面板实时同步，不影响其他配置版本。</p>
+            data-testid="general-theme-select"
+          >
+            <button
+              v-for="opt in THEME_OPTIONS"
+              :key="opt.value"
+              type="button"
+              :aria-pressed="currentTheme === opt.value"
+              :title="opt.description"
+              class="inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-all cursor-pointer"
+              :class="
+                currentTheme === opt.value
+                  ? 'cv-mac-segment-thumb bg-surface text-fg shadow-2xs'
+                  : 'text-fg-muted hover:text-fg'
+              "
+              @click="handleThemeSelect(opt.value)"
+            >
+              <Sun v-if="opt.value === 'light'" class="size-3.5" />
+              <Moon v-else class="size-3.5" />
+              <span>{{ opt.label }}</span>
+            </button>
+          </div>
         </div>
       </div>
     </section>

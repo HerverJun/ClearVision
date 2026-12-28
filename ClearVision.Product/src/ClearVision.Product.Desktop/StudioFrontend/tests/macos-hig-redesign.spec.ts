@@ -43,14 +43,18 @@ describe('Direction B macOS Redesign & Classic UI Rollback', () => {
   });
 
   it('scopes Apple system blue tokens strictly under [data-ui-style="macos"] while preserving classic tokens', () => {
+    const mainCss = readFileSync(join(SRC_ROOT, 'styles/main.css'), 'utf-8');
     const macosCss = readFileSync(join(SRC_ROOT, 'styles/macos-theme.css'), 'utf-8');
+    const controlsCss = readFileSync(join(SRC_ROOT, 'styles/macos-controls.css'), 'utf-8');
     const motionCss = readFileSync(join(SRC_ROOT, 'styles/macos-motion.css'), 'utf-8');
     const classicTokens = readFileSync(join(SRC_ROOT, 'styles/tokens.css'), 'utf-8');
 
+    expect(mainCss).toContain('@custom-variant dark');
     expect(macosCss).toContain(':root[data-ui-style="macos"]');
     expect(macosCss).toContain('--cv-action: #007aff');
     expect(macosCss).toContain('--cv-action: #0a84ff');
     expect(macosCss).toContain('@media (prefers-reduced-transparency: reduce)');
+    expect(controlsCss).not.toContain('data-testid');
     expect(motionCss).toContain('@media (prefers-reduced-motion: reduce)');
     expect(motionCss).toContain('cv-vt-circle-reveal');
     expect(motionCss).toContain('cv-ai-glow-spin');
@@ -147,6 +151,13 @@ describe('Direction B macOS Redesign & Classic UI Rollback', () => {
     // Collapsed rail keeps sr-only labels so E2E nav locators & screen readers remain functional
     expect(wrapper.get('[data-testid="nav-projects"]').text()).toContain('工程');
     expect(wrapper.get('[data-testid="nav-workspace"]').text()).toContain('流程');
+
+    await router.push('/settings');
+    await nextTick();
+    expect(wrapper.get('[data-testid="macos-sidebar"]').classes()).toContain('w-[66px]');
+
+    await router.push('/workspace/proj-1');
+    await nextTick();
 
     await wrapper.get('[data-testid="slot-edit-btn"]').trigger('click');
     expect(wrapper.get('[data-testid="slot-edit-btn"]').text()).toBe('edits:1');

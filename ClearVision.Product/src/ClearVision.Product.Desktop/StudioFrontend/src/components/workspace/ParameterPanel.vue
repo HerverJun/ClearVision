@@ -100,7 +100,7 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
 
 <template>
   <section
-    class="cv-panel-surface flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface"
+    class="cv-panel-surface cv-mac-form-scope flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface"
     data-testid="property-inspector-panel"
   >
     <!-- Panel Header -->

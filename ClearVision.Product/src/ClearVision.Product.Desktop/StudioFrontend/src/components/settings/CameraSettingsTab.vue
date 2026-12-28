@@ -242,7 +242,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex flex-1 flex-col gap-4" data-testid="camera-settings-tab">
     <!-- 顶部栏 -->
-    <header class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-5 py-4 cv-shadow-card">
+    <header class="cv-settings-page-header flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-5 py-4 cv-shadow-card">
       <div class="min-w-0 space-y-1">
         <div class="flex flex-wrap items-center gap-2">
           <Camera class="size-4 shrink-0 text-action" />

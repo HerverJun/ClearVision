@@ -266,7 +266,7 @@ onMounted(() => {
             <UiButton
               variant="secondary"
               size="sm"
-              class="rounded-full px-3.5"
+              class="px-3.5"
               :disabled="!canEdit"
               :title="canEdit ? '从内置或自定义流程模板创建工程' : '只读模式：从模板新建需要工程师或管理员权限'"
               data-testid="btn-create-from-template"
@@ -279,7 +279,7 @@ onMounted(() => {
             <UiButton
               variant="secondary"
               size="sm"
-              class="rounded-full px-3.5"
+              class="px-3.5"
               :disabled="!canEdit"
               :title="canEdit ? '从 .cvproj.json / .json 导入为新工程' : '只读模式：导入工程需要工程师或管理员权限'"
               data-testid="btn-import-project"
@@ -292,7 +292,7 @@ onMounted(() => {
             <UiButton
               variant="primary"
               size="sm"
-              class="rounded-full px-4"
+              class="px-4"
               :disabled="!canEdit"
               :title="canEdit ? '新建标准工程或示例工程' : '只读模式：新建工程需要工程师或管理员权限'"
               data-testid="btn-create-project"
@@ -325,7 +325,7 @@ onMounted(() => {
                 size="sm"
                 aria-label="工程排序方式"
                 test-id="projects-sort-select"
-                trigger-class="h-9.5 rounded-full border-transparent bg-surface px-3.5 cv-shadow-card"
+                trigger-class="h-9.5 rounded-full border-transparent bg-surface px-3.5 text-[13px] cv-shadow-card hover:bg-surface"
                 @update:model-value="(v) => (sortBy = v as SortKey)"
               >
                 <template #prefix>

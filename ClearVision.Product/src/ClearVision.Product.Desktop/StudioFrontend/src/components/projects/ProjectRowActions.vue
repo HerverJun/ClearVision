@@ -102,10 +102,10 @@ const deleteBtnClass = 'hover:bg-ng-soft hover:text-ng';
       variant="secondary"
       size="xs"
       :data-testid="`open-project-${project.id}`"
-      class="ml-0.5 rounded-full px-3"
+      class="ml-0.5 rounded-lg px-2.5"
       :class="
         variant === 'card'
-          ? 'group-hover:[background-image:none] group-hover:border-transparent group-hover:bg-action group-hover:text-action-fg group-hover:shadow-none'
+          ? 'cv-project-open-btn group-hover:[background-image:none] group-hover:border-transparent group-hover:bg-action group-hover:text-action-fg group-hover:shadow-none'
           : 'group-hover:border-border-strong'
       "
       @click.stop="emit('open', project.id)"

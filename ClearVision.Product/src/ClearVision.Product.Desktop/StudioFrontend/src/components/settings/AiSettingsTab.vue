@@ -155,7 +155,7 @@ onMounted(() => {
 <template>
   <div class="flex flex-1 flex-col gap-4" data-testid="ai-settings-tab">
     <!-- 顶部栏：默认模型 -->
-    <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card">
+    <section class="cv-settings-page-header rounded-lg border border-border bg-surface p-5 cv-shadow-card">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0 space-y-1">
           <div class="flex items-center gap-2">

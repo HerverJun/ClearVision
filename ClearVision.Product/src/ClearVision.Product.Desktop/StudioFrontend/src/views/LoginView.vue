@@ -239,20 +239,20 @@ async function handleSetupSubmit(): Promise<void> {
     </div>
 
     <div
-      class="cv-optical-glass-card cv-ai-step-enter relative z-10 mx-auto my-auto w-full max-w-[432px] shrink-0 rounded-[24px]"
-      :class="isSetupMode ? 'p-7' : 'p-10'"
+      class="cv-optical-glass-card cv-ai-step-enter relative z-10 mx-auto my-auto w-full max-w-[420px] shrink-0 rounded-2xl"
+      :class="isSetupMode ? 'p-7' : 'p-9'"
     >
       <!-- Centered ClearVision Snowflake Brand Header -->
-      <div class="flex flex-col items-center gap-1.5 text-center" :class="isSetupMode ? 'mb-4' : 'mb-8'">
+      <div class="flex flex-col items-center gap-1.5 text-center" :class="isSetupMode ? 'mb-4' : 'mb-7'">
         <div
-          class="grid place-items-center rounded-[20px] bg-gradient-to-b from-white to-[#f2f4f8] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_10px_24px_-8px_rgba(0,122,255,0.2),0_0_0_0.5px_rgba(0,0,0,0.08)] dark:from-[#262934] dark:to-[#1a1d24] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_12px_28px_-8px_rgba(10,132,255,0.28),0_0_0_0.5px_rgba(255,255,255,0.1)]"
-          :class="isSetupMode ? 'mb-1 size-13' : 'mb-2 size-16'"
+          class="grid place-items-center rounded-[14px] border border-border bg-gradient-to-b from-white to-[#f2f4f8] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_6px_16px_-6px_rgba(0,122,255,0.18)] dark:border-white/12 dark:from-[#222632] dark:to-[#171a22] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_8px_20px_-6px_rgba(0,0,0,0.55)]"
+          :class="isSetupMode ? 'mb-1 size-12' : 'mb-2 size-14'"
           data-testid="login-brand-logo"
         >
-          <ClearVisionLogo :class="isSetupMode ? 'size-7.5' : 'size-9.5'" />
+          <ClearVisionLogo :class="isSetupMode ? 'size-7' : 'size-8'" />
         </div>
-        <h1 class="text-[28px] leading-tight font-semibold tracking-[-0.03em] text-fg">ClearVision</h1>
-        <p class="text-[13.5px] font-normal text-fg-muted" data-testid="login-subtitle">
+        <h1 class="text-[24px] leading-tight font-semibold tracking-[-0.025em] text-fg">ClearVision</h1>
+        <p class="text-[13px] font-normal text-fg-muted" data-testid="login-subtitle">
           {{ isSetupMode ? '首次启动管理员初始化' : '工业视觉检测平台' }}
         </p>
       </div>
@@ -288,7 +288,7 @@ async function handleSetupSubmit(): Promise<void> {
             autocomplete="username"
             placeholder="请输入用户名"
             data-testid="login-username-input"
-            class="h-[44px] w-full rounded-xl border border-transparent bg-toolbar px-3.5 text-[14.5px] text-fg shadow-[inset_0_0_0_0.5px_rgba(0,0,0,0.055)] placeholder:text-fg-subtle hover:bg-surface-2 focus:border-action focus:bg-surface focus:shadow-none focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.06)] transition-all"
+            class="h-[42px] w-full rounded-lg border border-border bg-bg/60 px-3.5 text-[14px] text-fg placeholder:text-fg-subtle hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:bg-[#101218] transition-all"
           />
         </div>
 
@@ -307,7 +307,7 @@ async function handleSetupSubmit(): Promise<void> {
               autocomplete="current-password"
               placeholder="请输入密码"
               data-testid="login-password-input"
-              class="cv-password-input h-[44px] w-full rounded-xl border border-transparent bg-toolbar pl-3.5 pr-[44px] text-[14.5px] text-fg shadow-[inset_0_0_0_0.5px_rgba(0,0,0,0.055)] placeholder:text-fg-subtle hover:bg-surface-2 focus:border-action focus:bg-surface focus:shadow-none focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.06)] transition-all"
+              class="cv-password-input h-[42px] w-full rounded-lg border border-border bg-bg/60 pl-3.5 pr-[42px] text-[14px] text-fg placeholder:text-fg-subtle hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-action/20 dark:bg-[#101218] transition-all"
             />
             <button
               type="button"
@@ -339,7 +339,7 @@ async function handleSetupSubmit(): Promise<void> {
           type="submit"
           :disabled="submitting"
           data-testid="login-submit-btn"
-          class="cv-btn-primary-craft mt-1 inline-flex h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-action bg-action px-4 text-[15px] font-semibold text-action-fg hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-all"
+          class="cv-btn-primary-craft mt-1 inline-flex h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-action bg-action px-4 text-[14.5px] font-semibold text-action-fg hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-all"
         >
           <Loader2 v-if="submitting" class="size-4 animate-spin" />
           <span>{{ submitting ? '登录中...' : '登录' }}</span>

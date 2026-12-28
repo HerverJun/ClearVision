@@ -76,11 +76,12 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
 </script>
 
 <template>
+  <!-- Trace group visual rhythm inspired by Aadi "Trace Group" (MIT, https://21st.dev/@aadixc0de/components/trace-group) -->
   <section
-    class="min-w-0 rounded-xl border border-[var(--cv-hairline)] bg-toolbar/55 px-3 py-2"
+    class="min-w-0 rounded-xl border border-border bg-bg/55 px-3 py-2 dark:bg-[#111319]"
     data-testid="agent-steps-trace"
   >
-    <!-- 极简触发行：轻量柔和容器，全屏仅此一处流式单色柔光 -->
+    <!-- 紧凑单行轨迹摘要：左侧实时状态点 + 单行标题 + 右侧等宽聚合统计 -->
     <button
       type="button"
       class="group flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg py-0.5 text-left text-xs text-fg-muted transition-colors hover:text-fg focus:outline-none"
@@ -88,10 +89,19 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
       data-testid="agent-timeline-toggle"
       @click="emit('update:open', !open)"
     >
-      <span class="flex min-w-0 items-center gap-1.5">
-        <ChevronRight
-          class="size-3.5 shrink-0 text-fg-subtle transition-transform duration-200 ease-out group-hover:text-fg"
-          :class="{ 'rotate-90': open }"
+      <span class="flex min-w-0 items-center gap-2">
+        <span
+          class="size-1.5 shrink-0 rounded-full"
+          :class="
+            streaming
+              ? 'bg-action animate-pulse'
+              : status === 'error'
+                ? 'bg-ng'
+                : status === 'cancelled' || incomplete
+                  ? 'bg-warn'
+                  : 'bg-ok'
+          "
+          aria-hidden="true"
         />
         <XCircle v-if="!streaming && status === 'error'" class="size-3.5 shrink-0 text-ng" />
         <AlertTriangle v-else-if="!streaming && (status === 'cancelled' || incomplete)" class="size-3.5 shrink-0 text-warn" />
@@ -103,8 +113,14 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
         </span>
       </span>
 
-      <span v-if="summaryText" class="shrink-0 font-mono text-[11px] text-fg-subtle tabular-nums">
-        {{ summaryText }}
+      <span class="flex shrink-0 items-center gap-1.5">
+        <span v-if="summaryText" class="font-mono text-[11px] text-fg-subtle tabular-nums">
+          {{ summaryText }}
+        </span>
+        <ChevronRight
+          class="size-3.5 shrink-0 text-fg-subtle transition-transform duration-200 ease-out group-hover:text-fg"
+          :class="{ 'rotate-90': open }"
+        />
       </span>
     </button>
 

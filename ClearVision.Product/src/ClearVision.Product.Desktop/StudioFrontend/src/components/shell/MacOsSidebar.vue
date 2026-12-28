@@ -1,8 +1,10 @@
+<!--
+  Sidebar architecture inspired by Wensity Labs "Sidebar" (MIT License, https://21st.dev/@wensity/components/sidebar)
+  and Charcoal Ink / Alabaster edge-to-edge hairline framing, natively implemented for Vue 3 + Tailwind CSS v4.
+-->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { m } from 'motion-v';
-import { SPRING_MAC_FLUID } from '@/lib/motion';
 import {
   Sun,
   Moon,
@@ -63,20 +65,20 @@ const productionNavItems = [
 function sidebarItemClass(active: boolean): string {
   return active
     ? 'text-action font-semibold'
-    : 'text-fg-muted hover:bg-surface-hover/75 hover:text-fg';
+    : 'text-fg-muted hover:bg-surface-hover/70 hover:text-fg';
 }
 </script>
 
 <template>
   <aside
-    class="cv-mac-sidebar relative z-20 m-2 mr-0 flex shrink-0 flex-col rounded-2xl transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] select-none"
+    class="cv-mac-sidebar relative z-20 flex h-full shrink-0 flex-col transition-[width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] select-none"
     :class="isSidebarCollapsed ? 'w-[66px]' : 'w-[224px]'"
     aria-label="侧栏主导航"
     data-testid="macos-sidebar"
   >
-    <!-- Sidebar Top Brand Header (Native Window Drag Aware) -->
+    <!-- Top Brand Header aligned 1:1 with 48px MacOsTopbar -->
     <div
-      class="flex h-[50px] shrink-0 items-center justify-between gap-1.5 px-3"
+      class="flex h-[48px] shrink-0 items-center justify-between gap-1.5 border-b border-[var(--cv-hairline)] px-3"
       :class="desktop.isDesktopHost && 'cv-window-drag'"
       @mousedown="onDragMouseDown"
       @dblclick="onDragDblClick"
@@ -87,11 +89,11 @@ function sidebarItemClass(active: boolean): string {
         :class="isSidebarCollapsed && 'mx-auto'"
         :title="brandTitle"
       >
-        <span class="grid size-8 shrink-0 place-items-center rounded-[10px] bg-surface shadow-xs">
-          <ClearVisionLogo class="size-[20px]" />
+        <span class="grid size-7.5 shrink-0 place-items-center rounded-lg border border-border bg-surface shadow-2xs">
+          <ClearVisionLogo class="size-[18px]" />
         </span>
         <span
-          class="truncate text-[14px] font-semibold tracking-[-0.015em] text-fg"
+          class="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-fg"
           :class="isSidebarCollapsed && 'sr-only'"
           data-testid="shell-brand-title"
         >
@@ -111,13 +113,13 @@ function sidebarItemClass(active: boolean): string {
       />
     </div>
 
-    <!-- Grouped Source List Navigation -->
-    <nav class="flex flex-1 min-h-0 flex-col gap-4 overflow-y-auto px-2.5 py-2" aria-label="主导航">
+    <!-- Grouped Source List Navigation (Deterministic CSS active highlight — zero FLIP drift) -->
+    <nav class="flex flex-1 min-h-0 flex-col gap-4 overflow-y-auto px-2.5 py-3" aria-label="主导航">
       <!-- Group 1: Authoring & AI -->
       <div class="space-y-0.5">
         <div
           v-if="!isSidebarCollapsed"
-          class="px-2.5 pb-1 text-[11px] font-semibold tracking-wide text-fg-subtle/90"
+          class="px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-fg-subtle/85"
         >
           创作与编排
         </div>
@@ -125,7 +127,7 @@ function sidebarItemClass(active: boolean): string {
         <UiTooltip :content="isSidebarCollapsed ? '工程管理' : ''" side="right">
           <button
             type="button"
-            class="relative flex h-9 w-full items-center rounded-[10px] text-[13.5px] font-medium transition-colors cursor-pointer"
+            class="relative flex h-8.5 w-full items-center rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer"
             :class="[
               sidebarItemClass(isProjectsActive),
               isSidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
@@ -134,15 +136,13 @@ function sidebarItemClass(active: boolean): string {
             data-testid="nav-projects"
             @click="router.push({ name: 'projects' })"
           >
-            <m.span
+            <span
               v-if="isProjectsActive"
-              layout-id="shell-nav-pill"
-              :transition="SPRING_MAC_FLUID"
               aria-hidden="true"
               data-testid="nav-active-pill"
-              class="cv-mac-sidebar-active pointer-events-none absolute inset-0 rounded-[10px]"
+              class="cv-mac-sidebar-active pointer-events-none absolute inset-0 rounded-lg"
             />
-            <FolderKanban class="relative z-10 size-[17px] shrink-0" :stroke-width="1.9" />
+            <FolderKanban class="relative z-10 size-[16px] shrink-0" :stroke-width="1.9" />
             <span :class="isSidebarCollapsed ? 'sr-only' : 'relative z-10 truncate'">工程管理</span>
           </button>
         </UiTooltip>
@@ -157,7 +157,7 @@ function sidebarItemClass(active: boolean): string {
         >
           <button
             type="button"
-            class="relative flex h-9 w-full items-center rounded-[10px] text-[13.5px] font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            class="relative flex h-8.5 w-full items-center rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             :disabled="!workspace.currentProject"
             :class="[
               sidebarItemClass(isWorkspaceActive),
@@ -167,15 +167,13 @@ function sidebarItemClass(active: boolean): string {
             data-testid="nav-workspace"
             @click="workspace.currentProject && router.push({ name: 'workspace', params: { id: workspace.currentProject.id } })"
           >
-            <m.span
+            <span
               v-if="isWorkspaceActive"
-              layout-id="shell-nav-pill"
-              :transition="SPRING_MAC_FLUID"
               aria-hidden="true"
               data-testid="nav-active-pill"
-              class="cv-mac-sidebar-active pointer-events-none absolute inset-0 rounded-[10px]"
+              class="cv-mac-sidebar-active pointer-events-none absolute inset-0 rounded-lg"
             />
-            <Workflow class="relative z-10 size-[17px] shrink-0" :stroke-width="1.9" />
+            <Workflow class="relative z-10 size-[16px] shrink-0" :stroke-width="1.9" />
             <span :class="isSidebarCollapsed ? 'sr-only' : 'relative z-10 truncate'">流程工作台</span>
             <span
               v-if="!isSidebarCollapsed && workspace.currentProject"
@@ -188,7 +186,7 @@ function sidebarItemClass(active: boolean): string {
         <UiTooltip :content="isSidebarCollapsed ? 'AI 视觉助手' : ''" side="right">
           <button
             type="button"
-            class="relative flex h-9 w-full items-center rounded-[10px] text-[13.5px] font-medium transition-colors cursor-pointer"
+            class="relative flex h-8.5 w-full items-center rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer"
             :class="[
               sidebarItemClass(route.name === 'ai'),
               isSidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
@@ -197,15 +195,13 @@ function sidebarItemClass(active: boolean): string {
             data-testid="nav-ai"
             @click="router.push({ name: 'ai' })"
           >
-            <m.span
+            <span
               v-if="route.name === 'ai'"
-              layout-id="shell-nav-pill"
-              :transition="SPRING_MAC_FLUID"
               aria-hidden="true"
               data-testid="nav-active-pill"
-              class="cv-mac-sidebar-active pointer-events-none absolute inset-0 rounded-[10px]"
+              class="cv-mac-sidebar-active pointer-events-none absolute inset-0 rounded-lg"
             />
-            <Bot class="relative z-10 size-[17px] shrink-0" :stroke-width="1.9" />
+            <Bot class="relative z-10 size-[16px] shrink-0" :stroke-width="1.9" />
             <span :class="isSidebarCollapsed ? 'sr-only' : 'relative z-10 truncate'">AI 视觉助手</span>
           </button>
         </UiTooltip>
@@ -215,11 +211,11 @@ function sidebarItemClass(active: boolean): string {
       <div class="space-y-0.5">
         <div
           v-if="!isSidebarCollapsed"
-          class="px-2.5 pb-1 text-[11px] font-semibold tracking-wide text-fg-subtle/90"
+          class="px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-fg-subtle/85"
         >
           产线与监控
         </div>
-        <div v-else class="mx-2 my-1 h-px bg-border/80" aria-hidden="true" />
+        <div v-else class="mx-2 my-1 h-px bg-[var(--cv-hairline)]" aria-hidden="true" />
 
         <UiTooltip
           v-for="item in productionNavItems"
@@ -229,7 +225,7 @@ function sidebarItemClass(active: boolean): string {
         >
           <button
             type="button"
-            class="relative flex h-9 w-full items-center rounded-[10px] text-[13.5px] font-medium transition-colors cursor-pointer"
+            class="relative flex h-8.5 w-full items-center rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer"
             :class="[
               sidebarItemClass(route.name === item.name),
               isSidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
@@ -238,15 +234,13 @@ function sidebarItemClass(active: boolean): string {
             :data-testid="item.testId"
             @click="router.push({ name: item.name })"
           >
-            <m.span
+            <span
               v-if="route.name === item.name"
-              layout-id="shell-nav-pill"
-              :transition="SPRING_MAC_FLUID"
               aria-hidden="true"
               data-testid="nav-active-pill"
-              class="cv-mac-sidebar-active pointer-events-none absolute inset-0 rounded-[10px]"
+              class="cv-mac-sidebar-active pointer-events-none absolute inset-0 rounded-lg"
             />
-            <component :is="item.icon" class="relative z-10 size-[17px] shrink-0" :stroke-width="1.9" />
+            <component :is="item.icon" class="relative z-10 size-[16px] shrink-0" :stroke-width="1.9" />
             <span :class="isSidebarCollapsed ? 'sr-only' : 'relative z-10 truncate'">{{ item.label }}</span>
             <span
               v-if="item.name === 'inspection' && inspectionStore.isRealtimeRunning"
@@ -266,16 +260,16 @@ function sidebarItemClass(active: boolean): string {
       <div class="mt-auto space-y-0.5 pt-2">
         <div
           v-if="!isSidebarCollapsed"
-          class="px-2.5 pb-1 text-[11px] font-semibold tracking-wide text-fg-subtle/90"
+          class="px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-fg-subtle/85"
         >
           系统
         </div>
-        <div v-else class="mx-2 my-1 h-px bg-border/80" aria-hidden="true" />
+        <div v-else class="mx-2 my-1 h-px bg-[var(--cv-hairline)]" aria-hidden="true" />
 
         <UiTooltip :content="isSidebarCollapsed ? '系统设置' : ''" side="right">
           <button
             type="button"
-            class="relative flex h-9 w-full items-center rounded-[10px] text-[13.5px] font-medium transition-colors cursor-pointer"
+            class="relative flex h-8.5 w-full items-center rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer"
             :class="[
               sidebarItemClass(route.name === 'settings'),
               isSidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
@@ -284,15 +278,13 @@ function sidebarItemClass(active: boolean): string {
             data-testid="nav-settings"
             @click="router.push({ name: 'settings' })"
           >
-            <m.span
+            <span
               v-if="route.name === 'settings'"
-              layout-id="shell-nav-pill"
-              :transition="SPRING_MAC_FLUID"
               aria-hidden="true"
               data-testid="nav-active-pill"
-              class="cv-mac-sidebar-active pointer-events-none absolute inset-0 rounded-[10px]"
+              class="cv-mac-sidebar-active pointer-events-none absolute inset-0 rounded-lg"
             />
-            <Settings class="relative z-10 size-[17px] shrink-0" :stroke-width="1.9" />
+            <Settings class="relative z-10 size-[16px] shrink-0" :stroke-width="1.9" />
             <span :class="isSidebarCollapsed ? 'sr-only' : 'relative z-10 truncate'">系统设置</span>
           </button>
         </UiTooltip>
@@ -308,8 +300,8 @@ function sidebarItemClass(active: boolean): string {
         <UiTooltip content="一键回归经典稳定工作台 UI" side="right">
           <button
             type="button"
-            class="cv-mac-tactile inline-flex items-center gap-2 rounded-[10px] text-xs font-medium text-fg-muted transition-colors hover:bg-surface-hover/80 hover:text-fg cursor-pointer"
-            :class="isSidebarCollapsed ? 'size-9 justify-center px-0' : 'h-8.5 flex-1 justify-start px-2.5'"
+            class="cv-mac-tactile inline-flex items-center gap-2 rounded-lg text-xs font-medium text-fg-muted transition-colors hover:bg-surface-hover/80 hover:text-fg cursor-pointer"
+            :class="isSidebarCollapsed ? 'size-8.5 justify-center px-0' : 'h-8 flex-1 justify-start px-2.5'"
             aria-label="回归经典稳定工作台"
             data-testid="btn-shell-toggle-ui-style"
             @click="emit('toggle-ui-style', $event)"
@@ -323,8 +315,8 @@ function sidebarItemClass(active: boolean): string {
           type="button"
           :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
           :aria-label="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
-          class="cv-mac-tactile inline-flex shrink-0 items-center justify-center rounded-[10px] text-fg-muted transition-colors hover:bg-surface-hover/80 hover:text-fg cursor-pointer"
-          :class="isSidebarCollapsed ? 'size-9' : 'size-8.5'"
+          class="cv-mac-tactile inline-flex shrink-0 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-hover/80 hover:text-fg cursor-pointer"
+          :class="isSidebarCollapsed ? 'size-8.5' : 'size-8'"
           data-testid="btn-toggle-theme"
           @click="emit('toggle-theme', $event)"
         >

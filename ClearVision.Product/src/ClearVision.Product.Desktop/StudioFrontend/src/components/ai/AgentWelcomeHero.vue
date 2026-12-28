@@ -1,8 +1,12 @@
+<!--
+  Suggestion chips pattern inspired by Eduardo Calvo "AI Suggestions"
+  (MIT License, https://21st.dev/@educalvolpz/components/ai-suggestions),
+  adapted natively for Vue 3 + Tailwind CSS v4.
+-->
 <script setup lang="ts">
 import { ArrowUpRight, CircleDot, Images, ScanSearch, SlidersHorizontal } from 'lucide-vue-next';
 import type { Component } from 'vue';
 import ClearVisionLogo from '@/components/ui/ClearVisionLogo.vue';
-import { handleCardPointerLeave, handleCardPointerMove } from '@/lib/pointerGlow';
 import type { AgentV2QuickPrompt, AgentV2QuickPromptIcon } from '@/lib/agentV2Format';
 
 defineProps<{
@@ -22,79 +26,82 @@ const ICON_MAP: Record<AgentV2QuickPromptIcon, Component> = {
   tune: SlidersHorizontal,
 };
 
-const ICON_TONE_MAP: Record<AgentV2QuickPromptIcon, string> = {
-  count: 'bg-info-soft text-info-soft-fg',
-  circle: 'bg-ok-soft text-ok-soft-fg',
-  compare: 'bg-action-soft text-action-soft-fg',
-  tune: 'bg-warn-soft text-warn',
+const ICON_COLOR_MAP: Record<AgentV2QuickPromptIcon, string> = {
+  count: 'text-info',
+  circle: 'text-ok',
+  compare: 'text-action',
+  tune: 'text-warn',
 };
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-[760px] flex-col pt-4 pb-12">
-    <!-- Apple Intelligence Inspired Optical Emblem + Large Editorial Headline -->
-    <div class="mb-8 flex flex-col items-center text-center select-none">
+  <div class="mx-auto flex w-full max-w-[740px] flex-col pt-2 pb-10">
+    <!-- Restrained Pro Editorial Header (Zero decorative feature pills) -->
+    <div class="mb-6 flex flex-col items-center text-center select-none">
       <div
-        class="cv-mac-stagger mb-5 grid size-14 place-items-center rounded-[18px] bg-surface cv-shadow-card"
+        class="cv-mac-stagger mb-3.5 grid size-11 place-items-center rounded-xl border border-border bg-surface shadow-2xs"
         style="--cv-stagger-i: 0"
       >
-        <ClearVisionLogo class="size-8" />
+        <ClearVisionLogo class="size-6" />
       </div>
 
       <h1
-        class="cv-ai-hero-title cv-mac-stagger text-[28px] tracking-[-0.03em] text-fg sm:text-[32px]"
+        class="cv-ai-hero-title cv-mac-stagger text-[24px] tracking-[-0.025em] text-fg sm:text-[27px]"
         style="--cv-stagger-i: 1"
       >
         需要设计什么方案？
       </h1>
 
       <p
-        class="cv-mac-stagger mt-3 flex flex-wrap items-center justify-center gap-2 text-[12px] font-medium text-fg-muted"
+        class="cv-mac-stagger mt-1.5 text-[13px] text-fg-muted"
         style="--cv-stagger-i: 2"
       >
-        <span class="rounded-full bg-toolbar/75 px-3 py-1">多图审阅</span>
-        <span class="rounded-full bg-toolbar/75 px-3 py-1">沙盒试跑</span>
-        <span class="rounded-full bg-toolbar/75 px-3 py-1">自动调参</span>
-        <span class="rounded-full bg-toolbar/75 px-3 py-1">一键应用可撤销</span>
+        {{
+          hasActiveProject
+            ? '可直接基于当前打开工程进行沙盒试跑、参数调优与一键应用'
+            : '上传样本图并描述检测目标，自动构建并验证视觉流程'
+        }}
       </p>
     </div>
 
+    <!-- Primary Focal Point: Hairline Precision Composer -->
     <div class="cv-mac-stagger" style="--cv-stagger-i: 3">
       <slot name="composer" />
     </div>
 
-    <!-- 2x2 Floating Scenario Cards (Staggered Reveal + Pointer Specular Sheen) -->
-    <div class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2" aria-label="推荐视觉方案">
-      <button
-        v-for="(prompt, idx) in prompts"
-        :key="prompt.label"
-        type="button"
-        :disabled="disabled"
-        :data-testid="`ai-quick-prompt-${prompt.icon}`"
-        :style="{ '--cv-stagger-i': idx + 4 }"
-        class="cv-ai-prompt-card cv-mac-stagger cv-mac-specular cv-mac-tactile group flex min-w-0 cursor-pointer items-start gap-3.5 overflow-hidden rounded-[20px] p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35 disabled:cursor-not-allowed disabled:opacity-45"
-        @pointermove="handleCardPointerMove"
-        @pointerleave="handleCardPointerLeave"
-        @click="emit('select-prompt', prompt.text)"
-      >
-        <span
-          class="mt-0.5 grid size-10 shrink-0 place-items-center rounded-[12px] transition-transform duration-200 ease-out group-hover:scale-[1.06]"
-          :class="ICON_TONE_MAP[prompt.icon]"
+    <!-- Compact Lightweight Suggestion Chips (21st.dev C2 Inspired) -->
+    <div class="mt-5 space-y-2" aria-label="推荐视觉方案">
+      <div class="text-center text-[11px] font-medium tracking-wider text-fg-subtle">
+        快捷场景
+      </div>
+      <div class="flex flex-wrap items-center justify-center gap-2">
+        <button
+          v-for="(prompt, idx) in prompts"
+          :key="prompt.label"
+          type="button"
+          :disabled="disabled"
+          :title="`${prompt.suggestion}${prompt.requiresProject && !hasActiveProject ? '（需打开工程）' : ''}`"
+          :data-testid="`ai-quick-prompt-${prompt.icon}`"
+          :style="{ '--cv-stagger-i': idx + 4 }"
+          class="cv-mac-stagger cv-mac-tactile group inline-flex max-w-full cursor-pointer items-center gap-2 rounded-full border border-border bg-surface px-3.5 py-1.5 text-[12.5px] font-medium text-fg shadow-2xs transition-colors hover:border-border-strong hover:bg-surface-2/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35 disabled:cursor-not-allowed disabled:opacity-45"
+          @click="emit('select-prompt', prompt.text)"
         >
-          <component :is="ICON_MAP[prompt.icon]" class="size-[18px]" :stroke-width="1.9" />
-        </span>
-
-        <span class="min-w-0 flex-1">
-          <span class="flex items-center justify-between gap-2">
-            <span class="truncate text-[14.5px] font-semibold tracking-[-0.01em] text-fg">{{ prompt.label }}</span>
-            <ArrowUpRight class="size-4 shrink-0 text-action opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" />
+          <component
+            :is="ICON_MAP[prompt.icon]"
+            class="size-3.5 shrink-0"
+            :class="ICON_COLOR_MAP[prompt.icon]"
+            :stroke-width="2"
+          />
+          <span class="truncate">{{ prompt.label }}</span>
+          <span
+            v-if="prompt.requiresProject && !hasActiveProject"
+            class="text-[11px] font-normal text-fg-subtle"
+          >
+            （需打开工程）
           </span>
-          <span class="mt-1 block truncate text-[12.5px] text-fg-muted">
-            {{ prompt.suggestion }}
-            <span v-if="prompt.requiresProject && !hasActiveProject" class="text-fg-subtle">（需打开工程）</span>
-          </span>
-        </span>
-      </button>
+          <ArrowUpRight class="size-3 shrink-0 text-fg-subtle transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-action" />
+        </button>
+      </div>
     </div>
   </div>
 </template>
