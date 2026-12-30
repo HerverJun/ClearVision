@@ -304,9 +304,11 @@ function handleImagePointerLeave(): void {
       </div>
     </div>
 
+    <!-- Vertically scrollable darkroom body so assist diagnostics & errors never clip -->
+    <div class="flex flex-1 min-h-0 flex-col overflow-y-auto" data-testid="preview-scroll-body">
     <!-- Full-Bleed Optical Darkroom Stage -->
     <div
-      class="relative flex-1 min-h-[160px] w-full bg-[#0b0c0f]"
+      class="relative flex-1 min-h-[160px] w-full shrink-0 bg-[#0b0c0f]"
       :class="imageMode === 'actual' ? 'overflow-auto' : 'flex items-center justify-center overflow-hidden'"
       data-testid="preview-image-stage"
       @mousemove="handleImagePointerMove"
@@ -432,6 +434,7 @@ function handleImagePointerLeave(): void {
         <span class="size-1.5 rounded-full" :class="op.isSuccess ? 'bg-ok' : 'bg-ng'" />
         {{ op.operatorName }} · {{ op.executionTimeMs }}ms
       </button>
+    </div>
     </div>
   </section>
 </template>

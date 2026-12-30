@@ -202,6 +202,7 @@ describe('Pure macOS Native Desktop Architecture (v2)', () => {
     });
     expect(preview.find('[data-testid="preview-image"]').exists()).toBe(true);
     expect(preview.get('[data-testid="preview-error-banner"]').text()).toContain('卷积核尺寸必须为奇数');
+    expect(preview.get('[data-testid="preview-scroll-body"]').classes()).toContain('overflow-y-auto');
     preview.unmount();
   });
 });
