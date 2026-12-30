@@ -78,7 +78,7 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
 <template>
   <!-- Trace group visual rhythm inspired by Aadi "Trace Group" (MIT, https://21st.dev/@aadixc0de/components/trace-group) -->
   <section
-    class="min-w-0 rounded-xl border border-border bg-bg/55 px-3 py-2 dark:bg-[#111319]"
+    class="min-w-0 rounded-[10px] border border-[var(--cv-hairline)] bg-[var(--cv-surface-subtle)] px-3 py-2"
     data-testid="agent-steps-trace"
   >
     <!-- 紧凑单行轨迹摘要：左侧实时状态点 + 单行标题 + 右侧等宽聚合统计 -->

@@ -239,10 +239,10 @@ function openUserAttachment(att: AgentV2Attachment): void {
     </div>
   </article>
 
-  <!-- Assistant Message (Apple Editorial Card) -->
+  <!-- Assistant Message (Frameless Apple Editorial Stream — Zero Outer Card) -->
   <article
     v-else
-    class="cv-mac-card cv-ai-step-enter cv-mac-msg-assistant min-w-0 overflow-hidden rounded-[20px] border border-border bg-surface p-5 cv-shadow-card space-y-3.5"
+    class="cv-ai-step-enter cv-mac-msg-assistant min-w-0 space-y-3.5 py-1"
     :data-testid="`turn-assistant-${turn.id}`"
   >
     <!-- 1. 极简元信息栏 -->
@@ -464,10 +464,10 @@ function openUserAttachment(att: AgentV2Attachment): void {
       </UiButton>
     </div>
 
-    <!-- Apply / Undo / Go To Canvas Action Bar -->
+    <!-- Apply / Undo / Go To Canvas Action Bar (Grouped Inset Strip) -->
     <div
       v-if="hasApplicableFlow"
-      class="space-y-3 rounded-2xl bg-toolbar/75 p-4 ring-1 ring-action/18 [box-shadow:var(--cv-specular-top)]"
+      class="space-y-3 rounded-[10px] border border-[var(--cv-hairline)] bg-[var(--cv-surface-subtle)] p-3.5"
       data-testid="agent-flow-action-bar"
     >
       <div class="flex flex-wrap items-center justify-between gap-3">
@@ -489,7 +489,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
           <UiButton
             variant="primary"
             size="xs"
-            class="rounded-full px-3.5"
+            class="h-7 rounded-[7px] px-3 text-[12px]"
             :disabled="!canEditProject || applying || undoing || streaming || canUndo"
             data-testid="btn-apply-flow"
             @click="emit('apply', turn.id)"
@@ -503,7 +503,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
             v-if="canUndo || turn.appliedProjectId"
             variant="secondary"
             size="xs"
-            class="rounded-full px-3"
+            class="h-7 rounded-[7px] px-2.5 text-[12px]"
             :disabled="!canEditProject || !canUndo || undoing || applying || streaming"
             :title="canUndo ? '还原到应用前的流程快照' : '工程已有后续保存或切换，无法一键撤销'"
             data-testid="btn-undo-flow"
@@ -518,7 +518,7 @@ function openUserAttachment(att: AgentV2Attachment): void {
             v-if="turn.appliedProjectId || hasActiveProject"
             variant="ghost"
             size="xs"
-            class="rounded-full px-3"
+            class="h-7 rounded-[7px] px-2.5 text-[12px]"
             data-testid="btn-goto-canvas"
             @click="emit('goto-canvas', turn.appliedProjectId)"
           >

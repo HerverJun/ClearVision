@@ -24,13 +24,6 @@ const ICON_MAP: Record<AgentV2QuickPromptIcon, Component> = {
   compare: Images,
   tune: SlidersHorizontal,
 };
-
-const ICON_TONE_MAP: Record<AgentV2QuickPromptIcon, string> = {
-  count: 'bg-info-soft text-info-soft-fg',
-  circle: 'bg-ok-soft text-ok-soft-fg',
-  compare: 'bg-action-soft text-action-soft-fg',
-  tune: 'bg-warn-soft text-warn-soft-fg',
-};
 </script>
 
 <template>
@@ -61,9 +54,9 @@ const ICON_TONE_MAP: Record<AgentV2QuickPromptIcon, string> = {
       <slot name="composer" />
     </div>
 
-    <!-- Native 2x2 macOS Pro Action Rows -->
+    <!-- Native 2x2 macOS Grouped Inset Hairline Prompt Matrix (Zero Card-itis) -->
     <div class="mt-6" aria-label="推荐视觉方案">
-      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      <div class="grid grid-cols-1 gap-px overflow-hidden rounded-[12px] border border-[var(--cv-hairline)] bg-[var(--cv-hairline)] sm:grid-cols-2">
         <button
           v-for="(prompt, idx) in prompts"
           :key="prompt.label"
@@ -72,14 +65,13 @@ const ICON_TONE_MAP: Record<AgentV2QuickPromptIcon, string> = {
           :title="`${prompt.suggestion}${prompt.requiresProject && !hasActiveProject ? '（需打开工程）' : ''}`"
           :data-testid="`ai-quick-prompt-${prompt.icon}`"
           :style="{ '--cv-stagger-i': idx + 3 }"
-          class="cv-mac-stagger cv-mac-card cv-mac-tactile group flex w-full cursor-pointer items-center gap-3 rounded-[14px] border border-border bg-surface px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-[1px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35 disabled:cursor-not-allowed disabled:opacity-45"
+          class="cv-mac-stagger group flex w-full cursor-pointer items-center gap-3 bg-[var(--cv-surface-subtle)] px-4 py-3.5 text-left transition-colors duration-150 hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-action/35 disabled:cursor-not-allowed disabled:opacity-45"
           @click="emit('select-prompt', prompt.text)"
         >
           <span
-            class="grid size-8.5 shrink-0 place-items-center rounded-[9px]"
-            :class="ICON_TONE_MAP[prompt.icon]"
+            class="grid size-8 shrink-0 place-items-center rounded-[8px] bg-toolbar text-fg-muted transition-colors group-hover:bg-action-soft group-hover:text-action"
           >
-            <component :is="ICON_MAP[prompt.icon]" class="size-4" :stroke-width="1.95" />
+            <component :is="ICON_MAP[prompt.icon]" class="size-4" :stroke-width="1.85" />
           </span>
 
           <span class="min-w-0 flex-1">
@@ -99,7 +91,7 @@ const ICON_TONE_MAP: Record<AgentV2QuickPromptIcon, string> = {
             </span>
           </span>
 
-          <ArrowUpRight class="size-3.5 shrink-0 text-fg-subtle/70 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-action" />
+          <ArrowUpRight class="size-3.5 shrink-0 text-fg-subtle/60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-action" />
         </button>
       </div>
     </div>
