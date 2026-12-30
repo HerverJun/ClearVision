@@ -256,7 +256,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       </UiTooltip>
     </div>
 
-    <!-- Capsule 3: Xcode-Style Right Pro Inspector Switcher -->
+    <!-- Capsule 3: Xcode-Style Right Pro Inspector Switcher (Inspector | Focus | Preview tab order) -->
     <div class="cv-mac-glass-pill hidden md:inline-flex h-8 items-center gap-0.5 rounded-full px-1">
       <UiTooltip :content="inspectorCollapsed ? '展开属性检查器' : '折叠属性检查器'">
         <button
@@ -272,20 +272,6 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           <SlidersHorizontal class="size-3.5" />
         </button>
       </UiTooltip>
-      <UiTooltip :content="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'">
-        <button
-          type="button"
-          :title="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'"
-          :aria-label="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'"
-          :aria-pressed="!previewCollapsed"
-          data-testid="btn-toggle-preview-panel"
-          class="inline-flex size-6.5 items-center justify-center rounded-full transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
-          :class="!previewCollapsed ? 'bg-action/14 text-action dark:bg-action/25 dark:text-[#66b3ff]' : 'text-fg-muted hover:text-fg'"
-          @click="emit('toggle-preview')"
-        >
-          <PanelRight class="size-3.5" />
-        </button>
-      </UiTooltip>
       <UiTooltip :content="focusMode ? '退出专注模式（恢复右侧面板）' : canToggleFocusMode ? '专注模式（收起右侧面板）' : '右侧面板已收起'">
         <button
           type="button"
@@ -299,6 +285,20 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           @click="emit('toggle-focus-mode')"
         >
           <Focus class="size-3.5" />
+        </button>
+      </UiTooltip>
+      <UiTooltip :content="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'">
+        <button
+          type="button"
+          :title="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'"
+          :aria-label="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'"
+          :aria-pressed="!previewCollapsed"
+          data-testid="btn-toggle-preview-panel"
+          class="inline-flex size-6.5 items-center justify-center rounded-full transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
+          :class="!previewCollapsed ? 'bg-action/14 text-action dark:bg-action/25 dark:text-[#66b3ff]' : 'text-fg-muted hover:text-fg'"
+          @click="emit('toggle-preview')"
+        >
+          <PanelRight class="size-3.5" />
         </button>
       </UiTooltip>
     </div>

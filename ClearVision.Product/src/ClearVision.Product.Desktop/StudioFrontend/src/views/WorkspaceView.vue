@@ -363,15 +363,6 @@ onMounted(() => {
     workbenchResizeObserver.observe(workbenchContainerRef.value);
     syncContainerWidth(workbenchContainerRef.value.clientWidth);
   }
-  // Xcode / FCP Pro Split View default: keep canvas dominant (~76%) with single right Inspector
-  // when no user layout preference has been saved yet.
-  if (!safePanelStorage.getItem('cv-studio-workspace-v2')) {
-    void nextTick(() => {
-      if (previewPanelRef.value && !previewCollapsed.value) {
-        previewPanelRef.value.collapse();
-      }
-    });
-  }
   void loadProject(projectId.value);
 });
 

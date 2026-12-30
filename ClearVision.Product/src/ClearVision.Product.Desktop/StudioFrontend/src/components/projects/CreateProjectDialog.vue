@@ -182,7 +182,7 @@ async function handleSubmit(): Promise<void> {
                   value="standard"
                   name="create-project-mode"
                   data-testid="create-mode-standard"
-                  class="sr-only"
+                  class="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
                 />
                 <span
                   class="mt-0.5 grid size-8.5 shrink-0 place-items-center rounded-[10px] transition-colors"
@@ -217,7 +217,7 @@ async function handleSubmit(): Promise<void> {
                   value="demo-full"
                   name="create-project-mode"
                   data-testid="create-mode-demo-full"
-                  class="sr-only"
+                  class="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
                 />
                 <span
                   class="mt-0.5 grid size-8.5 shrink-0 place-items-center rounded-[10px] transition-colors"
@@ -254,7 +254,7 @@ async function handleSubmit(): Promise<void> {
                   value="demo-simple"
                   name="create-project-mode"
                   data-testid="create-mode-demo-simple"
-                  class="sr-only"
+                  class="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
                 />
                 <span
                   class="mt-0.5 grid size-8.5 shrink-0 place-items-center rounded-[10px] transition-colors"
