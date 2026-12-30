@@ -231,7 +231,7 @@ function handleFileChange(event: Event): void {
         </button>
       </div>
 
-      <div v-if="runMode === 'camera' && cameras.length > 0" class="hidden xl:block w-36">
+      <div v-if="runMode === 'camera' && cameras.length > 0" class="w-28 xl:w-36 shrink-0">
         <UiSelect
           :model-value="selectedCameraId"
           :options="cameraSelectOptions"

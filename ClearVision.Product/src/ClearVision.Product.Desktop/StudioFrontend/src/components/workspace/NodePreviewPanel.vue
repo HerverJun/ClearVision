@@ -369,16 +369,23 @@ function handleImagePointerLeave(): void {
             <span>{{ capturingFrame ? '抓拍中...' : '相机抓拍' }}</span>
           </button>
         </div>
-        <p v-if="previewWarning" class="max-w-xs text-[11px] text-amber-300" data-testid="preview-omitted-warning">
-          {{ previewWarning }}
-        </p>
-        <p v-if="error" class="max-w-xs text-[11px] text-stage-ng" data-testid="preview-error-banner">
-          {{ error }}
-        </p>
-        <p v-if="captureError" class="max-w-xs text-[11px] text-stage-ng" data-testid="preview-camera-capture-error">
-          {{ captureError }}
-        </p>
       </div>
+    </div>
+
+    <!-- Preview warnings & errors always visible regardless of image fallback availability -->
+    <div
+      v-if="previewWarning || error || captureError"
+      class="flex shrink-0 flex-col gap-1 border-t border-white/[0.08] bg-[#171215] px-2.5 py-1.5 text-[11px]"
+    >
+      <p v-if="previewWarning" class="text-amber-300 break-words" data-testid="preview-omitted-warning">
+        {{ previewWarning }}
+      </p>
+      <p v-if="error" class="text-stage-ng break-words" data-testid="preview-error-banner">
+        {{ error }}
+      </p>
+      <p v-if="captureError" class="text-stage-ng break-words" data-testid="preview-camera-capture-error">
+        {{ captureError }}
+      </p>
     </div>
 
     <slot name="assist-bar" :node="node" :result="result" />

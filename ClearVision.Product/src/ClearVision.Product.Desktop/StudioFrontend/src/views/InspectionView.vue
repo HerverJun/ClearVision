@@ -89,6 +89,9 @@ async function activateProject(nextProjectId: string | null): Promise<void> {
   const normalized = nextProjectId && nextProjectId.trim() ? nextProjectId.trim() : null;
   selectedProjectId.value = normalized;
   inspectionStore.switchProject(normalized);
+  if (route.name === 'inspection' && normalized && readRouteProjectId() !== normalized) {
+    void router.replace({ name: 'inspection', query: { ...route.query, projectId: normalized } });
+  }
   if (!normalized) {
     loadedProjectDetail.value = null;
     return;

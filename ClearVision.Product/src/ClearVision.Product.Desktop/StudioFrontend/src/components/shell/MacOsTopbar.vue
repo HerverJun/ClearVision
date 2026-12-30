@@ -21,6 +21,7 @@ import {
   Sun,
 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
+import { useInspectionStore } from '@/stores/inspection';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { useDesktopWindow } from '@/lib/desktopWindow';
 import ClearVisionLogo from '@/components/ui/ClearVisionLogo.vue';
@@ -53,6 +54,7 @@ const emit = defineEmits<{
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const inspection = useInspectionStore();
 const workspace = useWorkspaceStore();
 const {
   state: desktop,
@@ -70,6 +72,9 @@ const isToolbarDenseRoute = computed(
 const activeProjectId = computed(() => {
   const fromRoute = typeof route.params.id === 'string' && route.params.id ? route.params.id : null;
   const fromQuery = typeof route.query.projectId === 'string' && route.query.projectId ? route.query.projectId : null;
+  if (isInspectionRoute.value) {
+    return inspection.projectId ?? fromQuery ?? workspace.currentProject?.id ?? null;
+  }
   return fromRoute ?? fromQuery ?? workspace.currentProject?.id ?? null;
 });
 
