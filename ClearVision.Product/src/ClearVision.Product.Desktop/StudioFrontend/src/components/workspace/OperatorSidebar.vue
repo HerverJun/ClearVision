@@ -375,7 +375,7 @@ onUnmounted(() => {
     <Transition name="cv-flyout">
       <section
         v-if="activeRail"
-        class="cv-glass-popover absolute top-0 bottom-0 left-[86px] z-[var(--cv-z-flyout)] flex w-[min(420px,calc(100vw-110px))] flex-col overflow-hidden rounded-2xl border border-border/70"
+        class="cv-glass-popover absolute top-0 bottom-0 left-[86px] z-[var(--cv-z-flyout)] flex w-[min(320px,calc(100vw-110px))] flex-col overflow-hidden rounded-2xl border border-border/70"
         data-testid="operator-flyout"
         aria-label="算子选择抽屉"
       >

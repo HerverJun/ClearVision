@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import { AlertTriangle } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectsStore } from '@/stores/projects';
@@ -9,7 +8,8 @@ import { useWorkspaceStore } from '@/stores/workspace';
 import { describeApiError, isPersistenceConflictError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import { mergeFlowWithBaseMetadata, safePanelStorage } from '@/lib/utils';
-import { useWorkspacePanelFocus } from '@/lib/useWorkspacePanelFocus';
+import { useWorkspacePanelFocus, type CollapsiblePanelHandle } from '@/lib/useWorkspacePanelFocus';
+import { useResizableRightPanels } from '@/lib/useResizableRightPanels';
 import { useWorkspaceGlobalVariableBindings } from '@/lib/useWorkspaceGlobalVariableBindings';
 import { useWorkspaceUnsavedGuard } from '@/lib/useWorkspaceUnsavedGuard';
 import type { FlowTemplateDto } from '@/lib/templateFlowConverter';
@@ -41,8 +41,9 @@ const workspace = useWorkspaceStore();
 
 const canvasHostRef = ref<InstanceType<typeof FlowCanvasHost> | null>(null);
 const workbenchContainerRef = ref<HTMLElement | null>(null);
-const inspectorPanelRef = ref<InstanceType<typeof SplitterPanel> | null>(null);
-const previewPanelRef = ref<InstanceType<typeof SplitterPanel> | null>(null);
+const dockGroupRef = ref<HTMLElement | null>(null);
+const inspectorPanelRef = ref<CollapsiblePanelHandle | null>(null);
+const previewPanelRef = ref<CollapsiblePanelHandle | null>(null);
 let workbenchResizeObserver: ResizeObserver | null = null;
 const loadingProject = ref(false);
 const loadError = ref('');
@@ -233,6 +234,22 @@ const {
   handlePreviewCollapse, handlePreviewExpand, toggleInspectorPanel, togglePreviewPanel,
   toggleFocusMode, syncContainerWidth,
 } = useWorkspacePanelFocus({ inspectorPanelRef, previewPanelRef, baseStorage: safePanelStorage });
+
+const {
+  inspectorWidthPx, previewWidthPx, resizingPanel, inspectorHandle, previewHandle,
+  startResize: startRightPanelResize, resetWidth: resetRightPanelWidth,
+} = useResizableRightPanels({
+  containerRef: dockGroupRef,
+  getStorage: () => workspacePanelStorage,
+  isInspectorCollapsed: () => inspectorCollapsed.value,
+  isPreviewCollapsed: () => previewCollapsed.value,
+  onInspectorCollapse: handleInspectorCollapse,
+  onInspectorExpand: handleInspectorExpand,
+  onPreviewCollapse: handlePreviewCollapse,
+  onPreviewExpand: handlePreviewExpand,
+});
+inspectorPanelRef.value = inspectorHandle;
+previewPanelRef.value = previewHandle;
 
 function handleAddOperator(operator: OperatorMetadata): void {
   if (isReadOnly.value) {
@@ -435,119 +452,81 @@ onUnmounted(() => {
       <!-- Left: Compact Floating Operator Icon Rail + Flyout Library -->
       <OperatorSidebar :operators="workspace.operators" :loading="workspace.loadingOperators" :read-only="isReadOnly" @add-operator="handleAddOperator" />
 
-      <!-- Center + Right Split Group: Dominant Engineering Canvas | Right Inspector (Properties + Preview) -->
-      <div class="flex-1 min-w-0 h-full overflow-hidden">
-        <SplitterGroup
-          auto-save-id="cv-studio-workspace-v2"
-          :storage="workspacePanelStorage"
-          direction="horizontal"
-          class="h-full w-full"
+      <!-- Center + Right Dock: Dominant Engineering Canvas | Independent Right Inspector & Preview -->
+      <div ref="dockGroupRef" class="flex flex-1 min-w-0 h-full overflow-hidden" :class="resizingPanel ? 'select-none' : ''">
+        <div class="flex-1 min-w-[360px] h-full min-h-0">
+          <FlowCanvasHost
+            ref="canvasHostRef" :flow="canvasFlow" :operator-map="workspace.operatorMap"
+            :global-variables="workspace.currentProject?.globalVariables ?? null"
+            :node-runtime-statuses="nodeRuntimeStatuses" :read-only="isReadOnly"
+            @selection-change="handleSelectionChange" @structure-change="handleStructureChange"
+            @run-node="(id) => handlePreviewNode(id)" @operator-dropped="handleOperatorDropped"
+          />
+        </div>
+
+        <div
+          v-show="!inspectorCollapsed" role="separator" aria-orientation="vertical" aria-label="调整属性面板宽度"
+          class="cv-splitter-handle group flex w-2.5 shrink-0 cursor-col-resize items-center justify-center focus:outline-none"
+          @pointerdown="startRightPanelResize('inspector', $event)" @dblclick="resetRightPanelWidth('inspector')"
         >
-          <!-- Dominant Engineering Canvas (min 400px, ~76% default with single inspector) -->
-          <SplitterPanel :default-size="56" :min-size="36" class="min-w-[360px] h-full">
-            <FlowCanvasHost
-              ref="canvasHostRef" :flow="canvasFlow" :operator-map="workspace.operatorMap"
-              :global-variables="workspace.currentProject?.globalVariables ?? null"
-              :node-runtime-statuses="nodeRuntimeStatuses" :read-only="isReadOnly"
-              @selection-change="handleSelectionChange" @structure-change="handleStructureChange"
-              @run-node="(id) => handlePreviewNode(id)" @operator-dropped="handleOperatorDropped"
-            />
-          </SplitterPanel>
-
-          <SplitterResizeHandle
-            class="cv-splitter-handle group focus:outline-none transition-[width] duration-150"
-            :class="inspectorCollapsed ? 'w-0 pointer-events-none opacity-0' : 'w-2.5'"
+          <span class="h-10 w-0.5 rounded-full transition-colors" :class="resizingPanel === 'inspector' ? 'bg-action' : 'bg-transparent group-hover:bg-action/70'" />
+        </div>
+        <div v-show="!inspectorCollapsed" class="h-full min-h-0 shrink-0 overflow-hidden" :style="{ width: `${inspectorWidthPx}px` }">
+          <ParameterPanel
+            :project-id="projectId" :node="workspace.selectedNode" :metadata="workspace.selectedMetadata"
+            :global-variables="workspace.currentProject?.globalVariables ?? null" :read-only="isReadOnly"
+            @update-parameters="handleUpdateParameters" @bind-global-variable="handleBindGlobalVariable"
+            @unbind-global-variable="handleUnbindGlobalVariable" @create-bind-global-variable="handleCreateAndBindGlobalVariable"
+            @open-global-variables="handleOpenGlobalVariables"
           >
-            <span class="h-10 w-0.5 rounded-full bg-transparent group-hover:bg-action/70 group-active:bg-action transition-colors" />
-          </SplitterResizeHandle>
+            <template #roi-editor="{ node, metadata, readOnly }">
+              <NPointCalibrationWorkbench
+                v-if="node.type === 'NPointCalibration'" class="mb-4" :project-id="activeProjectId" :node="node" :metadata="metadata"
+                :source-image-base64="roiSourceImageBase64" :preview-result="workspace.previewResult" :read-only="readOnly"
+              />
+              <RoiEditorPanel
+                v-else class="mb-4" :node="node" :metadata="metadata"
+                :source-image-base64="roiSourceImageBase64" :read-only="readOnly" @update-parameters="handleUpdateParameters"
+              />
+            </template>
+            <template #parameter-actions="{ node, metadata, readOnly }">
+              <ParameterRecommendBar
+                :node="node" :metadata="metadata" :image-base64="roiSourceImageBase64"
+                :read-only="readOnly" @update-parameters="handleUpdateParameters"
+              />
+            </template>
+          </ParameterPanel>
+        </div>
 
-          <!-- Right Inspector 1: Collapsible Full-Height Property Inspector -->
-          <SplitterPanel
-            ref="inspectorPanelRef"
-            :default-size="22"
-            :min-size="18"
-            :max-size="36"
-            :collapsed-size="0"
-            collapsible
-            class="h-full"
-            :class="!inspectorCollapsed && 'min-w-[260px]'"
-            @collapse="handleInspectorCollapse"
-            @expand="handleInspectorExpand"
+        <div
+          v-show="!previewCollapsed" role="separator" aria-orientation="vertical" aria-label="调整预览面板宽度"
+          class="cv-splitter-handle group flex w-2.5 shrink-0 cursor-col-resize items-center justify-center focus:outline-none"
+          @pointerdown="startRightPanelResize('preview', $event)" @dblclick="resetRightPanelWidth('preview')"
+        >
+          <span class="h-10 w-0.5 rounded-full transition-colors" :class="resizingPanel === 'preview' ? 'bg-action' : 'bg-transparent group-hover:bg-action/70'" />
+        </div>
+        <div v-show="!previewCollapsed" class="h-full min-h-0 shrink-0 overflow-hidden" :style="{ width: `${previewWidthPx}px` }">
+          <NodePreviewPanel
+            :node="workspace.selectedNode" :can-preview="canPreview" :loading="workspace.previewLoading"
+            :pending-debounce="workspace.previewPendingDebounce" :stale="workspace.previewStale"
+            :auto-preview-enabled="workspace.autoPreviewEnabled" :cost-policy="workspace.selectedPreviewPolicy"
+            :result="workspace.previewResult" :error="workspace.previewError"
+            :preview-warning="workspace.previewWarning" :image-source-kind="workspace.previewImageSourceKind"
+            :last-updated-at="workspace.previewLastUpdatedAt" :input-image-name="workspace.previewInputImageName" :input-image-base64="workspace.previewInputImageBase64"
+            @select-input-image="(payload) => workspace.setPreviewInputImage(payload.base64, payload.fileName)"
+            @toggle-auto-preview="(enabled) => workspace.setAutoPreviewEnabled(enabled)"
+            @manual-preview="handlePreviewNode()" @cancel-preview="workspace.cancelPreview()"
+            @select-operator="handleSelectChainOperator"
           >
-            <ParameterPanel
-              :project-id="projectId" :node="workspace.selectedNode" :metadata="workspace.selectedMetadata"
-              :global-variables="workspace.currentProject?.globalVariables ?? null" :read-only="isReadOnly"
-              @update-parameters="handleUpdateParameters"
-              @bind-global-variable="handleBindGlobalVariable"
-              @unbind-global-variable="handleUnbindGlobalVariable"
-              @create-bind-global-variable="handleCreateAndBindGlobalVariable"
-              @open-global-variables="handleOpenGlobalVariables"
-            >
-              <template #roi-editor="{ node, metadata, readOnly }">
-                <NPointCalibrationWorkbench
-                  v-if="node.type === 'NPointCalibration'"
-                  class="mb-4" :project-id="activeProjectId" :node="node" :metadata="metadata"
-                  :source-image-base64="roiSourceImageBase64" :preview-result="workspace.previewResult"
-                  :read-only="readOnly"
-                />
-                <RoiEditorPanel
-                  v-else
-                  class="mb-4" :node="node" :metadata="metadata"
-                  :source-image-base64="roiSourceImageBase64" :read-only="readOnly"
-                  @update-parameters="handleUpdateParameters"
-                />
-              </template>
-              <template #parameter-actions="{ node, metadata, readOnly }">
-                <ParameterRecommendBar
-                  :node="node" :metadata="metadata" :image-base64="roiSourceImageBase64"
-                  :read-only="readOnly" @update-parameters="handleUpdateParameters"
-                />
-              </template>
-            </ParameterPanel>
-          </SplitterPanel>
-
-          <SplitterResizeHandle
-            class="cv-splitter-handle group focus:outline-none transition-[width] duration-150"
-            :class="previewCollapsed ? 'w-0 pointer-events-none opacity-0' : 'w-2.5'"
-          >
-            <span class="h-10 w-0.5 rounded-full bg-transparent group-hover:bg-action/70 group-active:bg-action transition-colors" />
-          </SplitterResizeHandle>
-
-          <!-- Right Inspector 2: Collapsible Full-Height Optical Preview Workbench -->
-          <SplitterPanel
-            ref="previewPanelRef"
-            :default-size="22"
-            :min-size="18"
-            :max-size="42"
-            :collapsed-size="0"
-            collapsible
-            class="h-full"
-            :class="!previewCollapsed && 'min-w-[280px]'"
-            @collapse="handlePreviewCollapse"
-            @expand="handlePreviewExpand"
-          >
-            <NodePreviewPanel
-              :node="workspace.selectedNode" :can-preview="canPreview" :loading="workspace.previewLoading"
-              :pending-debounce="workspace.previewPendingDebounce" :stale="workspace.previewStale"
-              :auto-preview-enabled="workspace.autoPreviewEnabled" :cost-policy="workspace.selectedPreviewPolicy"
-              :result="workspace.previewResult" :error="workspace.previewError"
-              :preview-warning="workspace.previewWarning" :image-source-kind="workspace.previewImageSourceKind"
-              :last-updated-at="workspace.previewLastUpdatedAt" :input-image-name="workspace.previewInputImageName" :input-image-base64="workspace.previewInputImageBase64"
-              @select-input-image="(payload) => workspace.setPreviewInputImage(payload.base64, payload.fileName)"
-              @toggle-auto-preview="(enabled) => workspace.setAutoPreviewEnabled(enabled)"
-              @manual-preview="handlePreviewNode()" @cancel-preview="workspace.cancelPreview()"
-              @select-operator="handleSelectChainOperator"
-            >
-              <template #assist-bar="{ node }">
-                <WireSequenceAssistBar
-                  :node="node" :project-id="activeProjectId" :expected-project-revision="workspace.persistenceRevision"
-                  :flow="wireAssistFlow" :image-base64="roiSourceImageBase64" :read-only="isReadOnly"
-                  @apply-upstream-patch="handleWireUpstreamPatch"
-                />
-              </template>
-            </NodePreviewPanel>
-          </SplitterPanel>
-        </SplitterGroup>
+            <template #assist-bar="{ node }">
+              <WireSequenceAssistBar
+                :node="node" :project-id="activeProjectId" :expected-project-revision="workspace.persistenceRevision"
+                :flow="wireAssistFlow" :image-base64="roiSourceImageBase64" :read-only="isReadOnly"
+                @apply-upstream-patch="handleWireUpstreamPatch"
+              />
+            </template>
+          </NodePreviewPanel>
+        </div>
       </div>
     </div>
 

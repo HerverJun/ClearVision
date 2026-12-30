@@ -10,6 +10,7 @@ import {
   type CollapsiblePanelHandle,
   type PanelStorageAdapter,
 } from '@/lib/useWorkspacePanelFocus';
+import { useResizableRightPanels } from '@/lib/useResizableRightPanels';
 import { Capabilities } from '@/lib/permissions';
 import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
@@ -147,5 +148,53 @@ describe('Apple HIG Slice 1: Shell slimming, workspace responsive collapse & set
     await nextTick();
     expect(wrapper.get('[data-testid="settings-content-guide"]').classes()).toContain('max-w-[1280px]');
     wrapper.unmount();
+  });
+
+  it('collapses both right panels independently in focus mode and restores exact pixel widths', () => {
+    const storageMap = new Map<string, string>();
+    const baseStorage: PanelStorageAdapter = {
+      getItem: (k) => storageMap.get(k) ?? null,
+      setItem: vi.fn((k, v) => storageMap.set(k, v)),
+    };
+    const inspectorRef = ref<CollapsiblePanelHandle | null>(null);
+    const previewRef = ref<CollapsiblePanelHandle | null>(null);
+    const focus = useWorkspacePanelFocus({ inspectorPanelRef: inspectorRef, previewPanelRef: previewRef, baseStorage });
+    const dock = useResizableRightPanels({
+      containerRef: ref(null),
+      getStorage: () => focus.panelStorage,
+      isInspectorCollapsed: () => focus.inspectorCollapsed.value,
+      isPreviewCollapsed: () => focus.previewCollapsed.value,
+      onInspectorCollapse: focus.handleInspectorCollapse,
+      onInspectorExpand: focus.handleInspectorExpand,
+      onPreviewCollapse: focus.handlePreviewCollapse,
+      onPreviewExpand: focus.handlePreviewExpand,
+    });
+    inspectorRef.value = dock.inspectorHandle;
+    previewRef.value = dock.previewHandle;
+
+    dock.inspectorHandle.resize(310);
+    dock.previewHandle.resize(340);
+    focus.toggleFocusMode();
+    expect(focus.isFocusMode.value).toBe(true);
+    expect(focus.inspectorCollapsed.value).toBe(true);
+    expect(focus.previewCollapsed.value).toBe(true);
+
+    focus.toggleFocusMode();
+    expect(focus.isFocusMode.value).toBe(false);
+    expect(focus.inspectorCollapsed.value).toBe(false);
+    expect(focus.previewCollapsed.value).toBe(false);
+    expect(dock.inspectorWidthPx.value).toBe(310);
+    expect(dock.previewWidthPx.value).toBe(340);
+
+    // Single-panel collapse -> focus -> restore preserves only inspector
+    focus.togglePreviewPanel();
+    expect(focus.previewCollapsed.value).toBe(true);
+    expect(focus.inspectorCollapsed.value).toBe(false);
+    focus.toggleFocusMode();
+    expect(focus.inspectorCollapsed.value).toBe(true);
+    focus.toggleFocusMode();
+    expect(focus.inspectorCollapsed.value).toBe(false);
+    expect(focus.previewCollapsed.value).toBe(true);
+    expect(dock.inspectorWidthPx.value).toBe(310);
   });
 });
