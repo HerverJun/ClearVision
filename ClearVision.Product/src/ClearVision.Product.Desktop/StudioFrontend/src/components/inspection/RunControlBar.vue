@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue';
 import { m } from 'motion-v';
 import { SPRING_MAC_FLUID } from '@/lib/motion';
 import {
@@ -83,6 +83,20 @@ const emit = defineEmits<{
 
 const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 const fileInputRef = ref<HTMLInputElement | null>(null);
+const viewportWidth = ref(typeof window === 'undefined' ? 1440 : window.innerWidth);
+const syncViewportWidth = () => {
+  if (typeof window !== 'undefined') viewportWidth.value = window.innerWidth;
+};
+onMounted(() => {
+  syncViewportWidth();
+  window.addEventListener('resize', syncViewportWidth);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', syncViewportWidth);
+});
+
+const teleportLeadingToTopbar = computed(() => topbarActionsReady.value && viewportWidth.value >= 1340);
+const teleportTrailingToTopbar = computed(() => topbarActionsReady.value && viewportWidth.value >= 1120);
 
 const projectOptions = computed<UiSelectOption[]>(() =>
   props.projects.map((p) => ({ value: p.id, label: p.name }))
@@ -171,11 +185,11 @@ function handleFileChange(event: Event): void {
 </script>
 
 <template>
-  <!-- Leading Document Controls (Project + Source Mode) -->
-  <Teleport to="#studio-topbar-leading" :disabled="!topbarActionsReady">
+  <!-- Leading Document Controls (Project + Source Mode; gracefully drops to wrapping sub-bar below 1340px) -->
+  <Teleport to="#studio-topbar-leading" :disabled="!teleportLeadingToTopbar">
     <div
       class="flex items-center gap-1.5 min-w-0"
-      :class="!topbarActionsReady && 'bg-[#131418] px-3 py-1.5 text-slate-200'"
+      :class="!teleportLeadingToTopbar && 'flex-wrap border-b border-white/[0.08] bg-[#131418] px-3 py-1.5 text-slate-200'"
       data-testid="inspection-run-control-bar"
     >
       <div class="w-40 xl:w-48">
@@ -246,9 +260,12 @@ function handleFileChange(event: Event): void {
     </div>
   </Teleport>
 
-  <!-- Trailing Execution Controls -->
-  <Teleport :to="STUDIO_TOPBAR_ACTIONS_SELECTOR" :disabled="!topbarActionsReady">
-    <div class="flex items-center gap-1.5 shrink-0">
+  <!-- Trailing Execution Controls (drops to wrapping sub-bar below 1120px to prevent overlap) -->
+  <Teleport :to="STUDIO_TOPBAR_ACTIONS_SELECTOR" :disabled="!teleportTrailingToTopbar">
+    <div
+      class="flex items-center gap-1.5 shrink-0"
+      :class="!teleportTrailingToTopbar && 'flex-wrap justify-end border-b border-white/[0.08] bg-[#131418] px-3 py-1.5 text-slate-200'"
+    >
       <span
         class="inline-flex h-6 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium"
         :class="runtimeBadge.cls"
