@@ -201,6 +201,7 @@ public static class CommunicationProfileValidator
             }
 
             var bindingKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var modbusWriteKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var j = 0; j < profile.Bindings.Count; j++)
             {
                 var binding = profile.Bindings[j];
@@ -252,6 +253,18 @@ public static class CommunicationProfileValidator
                                         $"{bPath}.address",
                                         $"Modbus {space} 地址 '{reg}' 重复。"));
                                     break;
+                                }
+                            }
+
+                            foreach (var rawFc in binding.AllowedFunctionCodes)
+                            {
+                                if (ServerExecutionResourceProfileResolver.TryNormalizeModbusFunction(rawFc, out var normFc) &&
+                                    ServerExecutionResourceProfileResolver.IsModbusWrite(normFc) &&
+                                    !modbusWriteKeys.Add($"{normFc}:{reg}"))
+                                {
+                                    errors.Add(new AppConfigValidationError(
+                                        $"{bPath}.allowedFunctionCodes",
+                                        $"Modbus 地址 '{reg}' 上的写功能码 '{normFc}' 在多个绑定间存在歧义，请拆分地址或仅在一处授权该写功能码。"));
                                 }
                             }
                         }

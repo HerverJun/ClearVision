@@ -12,6 +12,7 @@ using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.AI.AgentV2;
 using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Infrastructure.Services;
+using ClearVision.Product.Tests.Runtime;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -20,6 +21,7 @@ using NSubstitute;
 namespace ClearVision.Product.Tests.Operators;
 
 [TestClassification(TestDomain.Core, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Fast, TestFlakyPolicy.Blocking, "communication-audit")]
+[Collection(RuntimeConcurrencyCollection.Name)]
 public sealed class Wave7CommunicationAuditRegressionTests
 {
     [Fact]
@@ -348,6 +350,25 @@ public sealed class Wave7CommunicationAuditRegressionTests
         CommunicationProfileValidator.ValidateAll([duplicateProfile], [], [])
             .Should().Contain(e => e.Message.Contains("重复"));
 
+        // Overlapping WriteSingle across Coil 0 (Bool) and HoldingRegister 0 (Word) must be rejected to avoid runtime ambiguity.
+        var ambiguousWriteProfile = new PlcExecutionResourceProfile
+        {
+            Id = "mb-write-ambig",
+            Name = "mb-write-ambig",
+            Protocol = ExecutionPlcProtocols.ModbusTcp,
+            Host = "127.0.0.1",
+            Port = 502,
+            UnitId = 1,
+            Enabled = true,
+            Bindings =
+            [
+                new PlcExecutionResourceBinding { Address = "0", DataType = "Bool", CanRead = true, CanWrite = true, AllowedFunctionCodes = ["ReadCoils", "WriteSingle"], MaxElementCount = 1 },
+                new PlcExecutionResourceBinding { Address = "0", DataType = "Word", CanRead = true, CanWrite = true, AllowedFunctionCodes = ["ReadHolding", "WriteSingle"], MaxElementCount = 1 }
+            ]
+        };
+        CommunicationProfileValidator.ValidateAll([ambiguousWriteProfile], [], [])
+            .Should().Contain(e => e.Field == "plcProfiles[0].bindings[1].allowedFunctionCodes" && e.Message.Contains("歧义"));
+
         var cfgService = Substitute.For<IConfigurationService>();
         cfgService.GetCurrent().Returns(config);
         var resolver = new ServerExecutionResourceProfileResolver(cfgService);
@@ -356,6 +377,7 @@ public sealed class Wave7CommunicationAuditRegressionTests
 
         resolver.ResolvePlc("mb-audit", new PlcExecutionResourceRequest(ExecutionPlcProtocols.ModbusTcp, "0", "ReadCoils", 1)).Resolved.Should().BeTrue();
         resolver.ResolvePlc("mb-audit", new PlcExecutionResourceRequest(ExecutionPlcProtocols.ModbusTcp, "0", "ReadHolding", 1)).Resolved.Should().BeTrue();
+        resolver.ResolvePlc("mb-audit", new PlcExecutionResourceRequest(ExecutionPlcProtocols.ModbusTcp, "0", "WriteSingle", 1)).Resolved.Should().BeTrue();
 
         // D2a: String with commas ("A,B" = 3 bytes = 2 regs <= MaxElementCount 2) must pass both operator & preflight.
         var strOkFlow = new OperatorFlow("str-ok");
@@ -405,19 +427,17 @@ public sealed class Wave7CommunicationAuditRegressionTests
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
         byte[]? rawReceived = null;
-        var serverTask = Task.Run(async () =>
+        var serverTask = AcceptOnceAsync(listener, async stream =>
         {
-            using var client = await listener.AcceptTcpClientAsync(cts.Token);
-            await using var stream = client.GetStream();
             var buf = new byte[64];
             var n = await stream.ReadAsync(buf, cts.Token);
             rawReceived = buf.AsSpan(0, n).ToArray();
             await stream.WriteAsync(new byte[] { 0x01, 0x02, 0xFF }, cts.Token);
             await stream.FlushAsync(cts.Token);
-        }, CancellationToken.None);
+        }, cts.Token);
 
         var config = new AppConfig();
         config.ExecutionResources.TcpProfiles.Add(new TcpCommunicationProfile
@@ -432,7 +452,7 @@ public sealed class Wave7CommunicationAuditRegressionTests
             FrameMode = TcpCommunicationProfile.FrameModeDelimiter,
             Delimiter = "FF",
             StripDelimiter = false,
-            TimeoutMs = 3000,
+            TimeoutMs = 5000,
             Reconnect = true
         });
         config.ExecutionResources.TcpProfiles.Add(new TcpCommunicationProfile
@@ -446,7 +466,7 @@ public sealed class Wave7CommunicationAuditRegressionTests
             Encoding = TcpCommunicationProfile.EncodingUtf8,
             FrameMode = TcpCommunicationProfile.FrameModeLine,
             LineEnding = TcpCommunicationProfile.LineEndingCrlf,
-            TimeoutMs = 3000,
+            TimeoutMs = 5000,
             Reconnect = true
         });
 
@@ -479,21 +499,42 @@ public sealed class Wave7CommunicationAuditRegressionTests
 
         // Second connection: ReceiveEndMode override to Raw must NOT append profile LineEnding (\r\n).
         byte[]? rawTextReceived = null;
-        var serverTask2 = Task.Run(async () =>
+        var serverTask2 = AcceptOnceAsync(listener, async stream =>
         {
-            using var client = await listener.AcceptTcpClientAsync(cts.Token);
-            await using var stream = client.GetStream();
             var buf = new byte[64];
             var n = await stream.ReadAsync(buf, cts.Token);
             rawTextReceived = buf.AsSpan(0, n).ToArray();
             await stream.WriteAsync(Encoding.UTF8.GetBytes("OK"), cts.Token);
             await stream.FlushAsync(cts.Token);
-        }, CancellationToken.None);
+        }, cts.Token);
 
         var rawRes = await manager.SendAsync("tcp-line-override", new TcpDeviceSendRequest("PING", IsHex: false, ReceiveEndModeOverride: "Raw"), cts.Token);
         await serverTask2;
         rawRes.Success.Should().BeTrue(rawRes.Message);
         rawTextReceived.Should().Equal(Encoding.UTF8.GetBytes("PING"));
+
+        // Third connection: disconnect first so SendOnly deterministically reconnects to the new server handler,
+        // and verify no framing override on a Line/CRLF profile preserves \r\n.
+        await manager.DisconnectAsync("tcp-line-override", cts.Token);
+        byte[]? sendOnlyReceived = null;
+        var serverTask3 = AcceptOnceAsync(listener, async stream =>
+        {
+            var buf = new byte[64];
+            var n = await stream.ReadAsync(buf, cts.Token);
+            sendOnlyReceived = buf.AsSpan(0, n).ToArray();
+        }, cts.Token);
+
+        var sendOnlyRes = await manager.SendAsync("tcp-line-override", new TcpDeviceSendRequest("PING", IsHex: false, WaitResponse: false, Operation: "SendOnly"), cts.Token);
+        await serverTask3;
+        sendOnlyRes.Success.Should().BeTrue(sendOnlyRes.Message);
+        sendOnlyReceived.Should().Equal(Encoding.UTF8.GetBytes("PING\r\n"));
+    }
+
+    private static async Task AcceptOnceAsync(TcpListener listener, Func<NetworkStream, Task> handler, CancellationToken ct)
+    {
+        using var client = await listener.AcceptTcpClientAsync(ct);
+        await using var stream = client.GetStream();
+        await handler(stream);
     }
 
     [Fact]

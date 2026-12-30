@@ -846,13 +846,10 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
 
     private async Task ServerClientReadLoopAsync(ServerSession session, ServerClientSession client)
     {
-        if (!TryBuildEffectiveOptions(
-                session.Profile,
-                new TcpDeviceSendRequest(
-                    IsHex: string.Equals(session.Profile.Encoding, TcpCommunicationProfile.EncodingHex, StringComparison.OrdinalIgnoreCase),
-                    Operation: "ReceiveOnly"),
-                out var logOptions,
-                out _))
+        if (!TryBuildEffectiveOptions(session.Profile, new TcpDeviceSendRequest(
+                IsHex: string.Equals(session.Profile.Encoding, TcpCommunicationProfile.EncodingHex, StringComparison.OrdinalIgnoreCase),
+                Operation: "ReceiveOnly"),
+            out var logOptions, out _))
         {
             logOptions = new EffectiveRequestOptions(
                 TcpOperationMode.ReceiveOnly,
@@ -863,6 +860,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 0,
                 StripDelimiter: false,
                 IsLineDefaultLf: false,
+                AppendProfileLineEnding: false,
                 session.Profile.TimeoutMs);
         }
 
@@ -1161,12 +1159,11 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         var fixedLength = 0;
         var isLineDefaultLf = false;
         var stripDelimiter = request.StripDelimiter;
+        var modeOverride = (request.ReceiveEndModeOverride ?? string.Empty).Trim();
+        var useProfileMode = string.IsNullOrEmpty(modeOverride) || string.Equals(modeOverride, "Profile", StringComparison.OrdinalIgnoreCase);
 
         if (operation != TcpOperationMode.SendOnly)
         {
-            var modeOverride = (request.ReceiveEndModeOverride ?? string.Empty).Trim();
-            var useProfileMode = string.IsNullOrEmpty(modeOverride) || string.Equals(modeOverride, "Profile", StringComparison.OrdinalIgnoreCase);
-
             if (useProfileMode)
             {
                 if (profile.FrameMode == TcpCommunicationProfile.FrameModeFixedLength)
@@ -1240,7 +1237,10 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             }
         }
 
-        options = new EffectiveRequestOptions(operation, isHex, textEncoding, receiveMode, delimiterBytes, fixedLength, stripDelimiter, isLineDefaultLf, timeoutMs);
+        var appendProfileLineEnding = operation == TcpOperationMode.SendOnly
+            ? useProfileMode && profile.FrameMode == TcpCommunicationProfile.FrameModeLine
+            : receiveMode == TcpReceiveMode.Line;
+        options = new EffectiveRequestOptions(operation, isHex, textEncoding, receiveMode, delimiterBytes, fixedLength, stripDelimiter, isLineDefaultLf, appendProfileLineEnding, timeoutMs);
         return true;
     }
 
@@ -1276,7 +1276,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         var text = payload ?? string.Empty;
         if (options.IsHex) return TryParseHex(text, out bytes, out error);
 
-        var lineEnding = options.ReceiveMode == TcpReceiveMode.Line
+        var lineEnding = options.AppendProfileLineEnding
             ? ResolveProfileLineEndingString(profile)
             : string.Empty;
         var wireText = !string.IsNullOrEmpty(lineEnding) && !text.EndsWith(lineEnding, StringComparison.Ordinal)
@@ -1645,6 +1645,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         int FixedLength,
         bool StripDelimiter,
         bool IsLineDefaultLf,
+        bool AppendProfileLineEnding,
         int TimeoutMs);
 
     private sealed class TcpFrameProtocolException(string message) : IOException(message);
