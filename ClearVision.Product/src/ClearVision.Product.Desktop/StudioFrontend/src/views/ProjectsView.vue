@@ -1,14 +1,8 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, inject, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { m } from 'motion-v';
-import { SPRING_MAC_FLUID } from '@/lib/motion';
 import { STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
-import { getCurrentUiStyle, type StudioUiStyle } from '@/lib/uiStyle';
-import {
-  Search, RefreshCw, FolderOpen, Clock, LayoutGrid, List,
-  BookOpen, ArrowUpDown,
-} from 'lucide-vue-next';
+import { Clock, FolderOpen } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectsStore } from '@/stores/projects';
 import { useWorkspaceStore } from '@/stores/workspace';
@@ -16,8 +10,7 @@ import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDataTable, { type UiDataTableColumn } from '@/components/ui/UiDataTable.vue';
-import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
-import UiTooltip from '@/components/ui/UiTooltip.vue';
+import type { UiSelectOption } from '@/components/ui/UiSelect.vue';
 import CreateProjectDialog from '@/components/projects/CreateProjectDialog.vue';
 import RenameProjectDialog from '@/components/projects/RenameProjectDialog.vue';
 import DeleteProjectDialog from '@/components/projects/DeleteProjectDialog.vue';
@@ -27,6 +20,7 @@ import ExportRuntimePackageDialog from '@/components/projects/ExportRuntimePacka
 import ProjectsEmptyStage from '@/components/projects/ProjectsEmptyStage.vue';
 import ProjectsTopbarActions from '@/components/projects/ProjectsTopbarActions.vue';
 import ProjectGalleryCard from '@/components/projects/ProjectGalleryCard.vue';
+import ProjectInspectorPane from '@/components/projects/ProjectInspectorPane.vue';
 import ProjectRowActions from '@/components/projects/ProjectRowActions.vue';
 import TemplateLibraryDialog from '@/components/workspace/TemplateLibraryDialog.vue';
 import type { ProjectDetail, ProjectSummary } from '@/types/studio';
@@ -40,8 +34,9 @@ const workspace = useWorkspaceStore();
 
 const keyword = ref('');
 const loadError = ref('');
-const viewMode = ref<'grid' | 'list'>('grid');
+const viewMode = ref<'grid' | 'list'>('list');
 const sortBy = ref<SortKey>('modifiedAt');
+const selectedProjectId = ref<string | null>(null);
 
 const SORT_OPTIONS: readonly UiSelectOption[] = [
   { value: 'modifiedAt', label: '最近修改' },
@@ -55,35 +50,37 @@ const projectTableColumns: readonly UiDataTableColumn<ProjectSummary>[] = [
     header: '工程名称',
     sortable: true,
     accessor: (p) => p.name,
-    cellClass: 'font-medium text-fg',
+    headerClass: 'min-w-[180px]',
+    cellClass: 'font-medium text-fg whitespace-nowrap',
   },
   {
     id: 'description',
     header: '描述',
     accessor: (p) => p.description || '',
-    cellClass: 'max-w-lg truncate text-fg-muted',
+    cellClass: 'max-w-[220px] xl:max-w-[280px] truncate text-fg-muted',
   },
   {
     id: 'revision',
     header: '版本',
     sortable: true,
     accessor: (p) => p.persistenceRevision ?? 0,
-    headerClass: 'w-28',
-    cellClass: 'font-mono tabular-nums text-fg-subtle',
+    headerClass: 'w-16',
+    cellClass: 'font-mono tabular-nums text-fg-subtle whitespace-nowrap',
   },
   {
     id: 'modifiedAt',
     header: '最近修改',
     sortable: true,
     accessor: (p) => parseTimestamp(p.modifiedAt || p.createdAt),
-    headerClass: 'w-48',
-    cellClass: 'font-mono text-xs tabular-nums text-fg-subtle',
+    headerClass: 'w-32',
+    cellClass: 'font-mono text-xs tabular-nums text-fg-subtle whitespace-nowrap',
   },
   {
     id: 'actions',
     header: '操作',
     align: 'right',
-    headerClass: 'w-52',
+    headerClass: 'w-44',
+    cellClass: 'whitespace-nowrap',
   },
 ];
 
@@ -106,11 +103,7 @@ const isTrulyEmpty = computed(
 );
 
 const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
-const uiStyle = ref<StudioUiStyle>(getCurrentUiStyle());
-function syncUiStyle(): void {
-  uiStyle.value = getCurrentUiStyle();
-}
-const useMacTopbar = computed(() => uiStyle.value === 'macos' && topbarActionsReady.value && !isTrulyEmpty.value);
+const useMacTopbar = computed(() => topbarActionsReady.value && !isTrulyEmpty.value);
 
 function handleGotoAi(): void {
   void router.push({ name: 'ai' });
@@ -148,6 +141,28 @@ const filteredProjects = computed(() => {
   return base;
 });
 
+watch(
+  filteredProjects,
+  (list) => {
+    if (list.length === 0) {
+      selectedProjectId.value = null;
+      return;
+    }
+    if (selectedProjectId.value && list.some((p) => p.id === selectedProjectId.value)) {
+      return;
+    }
+    const currentId = workspace.currentProject?.id;
+    selectedProjectId.value =
+      currentId && list.some((p) => p.id === currentId) ? currentId : list[0].id;
+  },
+  { immediate: true }
+);
+
+const selectedProject = computed<ProjectSummary | null>(() => {
+  if (!selectedProjectId.value) return filteredProjects.value[0] ?? null;
+  return filteredProjects.value.find((p) => p.id === selectedProjectId.value) ?? null;
+});
+
 async function refresh(): Promise<void> {
   loadError.value = '';
   try {
@@ -161,6 +176,14 @@ async function refresh(): Promise<void> {
 
 async function handleOpen(projectId: string): Promise<void> {
   await router.push({ name: 'workspace', params: { id: projectId } });
+}
+
+async function handleGoInspection(projectId: string): Promise<void> {
+  await router.push({ name: 'inspection', query: { projectId } });
+}
+
+function handleSelectRow(project: ProjectSummary): void {
+  selectedProjectId.value = project.id;
 }
 
 function openRenameDialog(project: ProjectSummary): void {
@@ -229,25 +252,18 @@ function revisionLabel(project: { persistenceRevision?: number; version?: string
 
 const gridColumnsClass = computed(() => {
   const count = filteredProjects.value.length;
-  if (count === 1) return 'grid-cols-1 max-w-[460px]';
-  if (count === 2) return 'grid-cols-1 md:grid-cols-2 max-w-[940px]';
-  if (count === 3) return 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
-  return 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4';
+  if (count === 1) return 'grid-cols-1 max-w-[440px]';
+  if (count === 2) return 'grid-cols-1 md:grid-cols-2 max-w-[900px]';
+  return 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3';
 });
 
 onMounted(() => {
-  syncUiStyle();
-  window.addEventListener('cv:ui-style-changed', syncUiStyle);
   void refresh();
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('cv:ui-style-changed', syncUiStyle);
 });
 </script>
 
 <template>
-  <div class="flex h-full flex-col overflow-hidden" :class="!isTrulyEmpty && 'bg-bg'">
+  <div class="flex h-full flex-col overflow-hidden bg-bg">
     <ProjectsEmptyStage
       v-if="isTrulyEmpty"
       :can-edit="canEdit"
@@ -260,274 +276,201 @@ onBeforeUnmount(() => {
       @open-guide="demoGuideOpen = true"
       @refresh="refresh"
     />
-    <!-- Apple Gallery Canvas Surface -->
-    <div v-else class="flex-1 overflow-y-auto px-5 pt-1.5 pb-6 sm:px-6">
-      <div class="mx-auto flex max-w-[1600px] flex-col gap-4">
-        <ProjectsTopbarActions
-          :use-mac-topbar="useMacTopbar"
-          :can-edit="canEdit"
-          :filtered-count="filteredProjects.length"
-          :total-count="projectsStore.projects.length"
-          @open-template="templateDialogOpen = true"
-          @open-import="importDialogOpen = true"
-          @open-create="createDialogOpen = true"
-        />
 
-        <!-- Frameless Filter, Count & View Segmented Bar -->
-        <header class="flex shrink-0 flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2.5 min-w-0">
-            <div class="relative w-64 sm:w-80">
-              <Search class="pointer-events-none absolute top-1/2 left-3.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
-              <input
-                v-model="keyword"
-                type="text"
-                placeholder="搜索工程名称、描述或 ID..."
-                data-testid="projects-search-input"
-                class="cv-mac-glass-pill h-9 w-full rounded-full border border-transparent bg-surface pl-9.5 pr-4 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action/60 focus:outline-none focus:ring-[3px] focus:ring-action/18 transition-all"
-              />
-            </div>
+    <!-- Finder Master-Detail Workspace -->
+    <template v-else>
+      <ProjectsTopbarActions
+        :use-mac-topbar="useMacTopbar"
+        :can-edit="canEdit"
+        :keyword="keyword"
+        :sort-by="sortBy"
+        :sort-options="SORT_OPTIONS"
+        :view-mode="viewMode"
+        :loading="projectsStore.loadingProjects"
+        :filtered-count="filteredProjects.length"
+        :total-count="projectsStore.projects.length"
+        @update:keyword="(v) => (keyword = v)"
+        @update:sort-by="(v) => (sortBy = v as SortKey)"
+        @update:view-mode="(v) => (viewMode = v)"
+        @open-guide="demoGuideOpen = true"
+        @refresh="refresh"
+        @open-template="templateDialogOpen = true"
+        @open-import="importDialogOpen = true"
+        @open-create="createDialogOpen = true"
+      />
 
-            <div class="w-36">
-              <UiSelect
-                :model-value="sortBy"
-                :options="SORT_OPTIONS"
-                size="sm"
-                aria-label="工程排序方式"
-                test-id="projects-sort-select"
-                trigger-class="cv-mac-glass-pill h-9 rounded-full border-transparent bg-surface px-3.5 text-[12.5px] hover:bg-surface"
-                @update:model-value="(v) => (sortBy = v as SortKey)"
-              >
-                <template #prefix>
-                  <ArrowUpDown class="size-3.5 shrink-0 text-fg-subtle" />
-                </template>
-              </UiSelect>
-            </div>
-
-            <span
-              v-if="useMacTopbar"
-              class="pl-1 font-mono text-[12px] tabular-nums text-fg-subtle"
-              data-testid="projects-count-badge"
-            >
-              {{ filteredProjects.length }} / {{ projectsStore.projects.length }} 个工程
-            </span>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <div class="cv-mac-segment-track inline-flex h-8.5 items-center rounded-full bg-toolbar p-0.5">
-              <UiTooltip content="卡片视图">
-                <button
-                  type="button"
-                  aria-label="卡片视图"
-                  data-testid="btn-view-grid"
-                  class="relative inline-flex h-7 w-8 items-center justify-center rounded-full transition-colors cursor-pointer"
-                  :class="viewMode === 'grid' ? 'text-fg' : 'text-fg-subtle hover:text-fg'"
-                  @click="viewMode = 'grid'"
-                >
-                  <m.span
-                    v-if="viewMode === 'grid'"
-                    layout-id="projects-view-pill"
-                    :transition="SPRING_MAC_FLUID"
-                    aria-hidden="true"
-                    class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface"
-                  />
-                  <LayoutGrid class="relative z-10 size-3.5" />
-                </button>
-              </UiTooltip>
-              <UiTooltip content="列表视图">
-                <button
-                  type="button"
-                  aria-label="列表视图"
-                  data-testid="btn-view-list"
-                  class="relative inline-flex h-7 w-8 items-center justify-center rounded-full transition-colors cursor-pointer"
-                  :class="viewMode === 'list' ? 'text-fg' : 'text-fg-subtle hover:text-fg'"
-                  @click="viewMode = 'list'"
-                >
-                  <m.span
-                    v-if="viewMode === 'list'"
-                    layout-id="projects-view-pill"
-                    :transition="SPRING_MAC_FLUID"
-                    aria-hidden="true"
-                    class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface"
-                  />
-                  <List class="relative z-10 size-3.5" />
-                </button>
-              </UiTooltip>
-            </div>
-
-            <div class="cv-mac-glass-pill flex h-8.5 items-center gap-0.5 rounded-full px-1">
-              <UiTooltip content="示例工程演示引导（只读）">
-                <UiButton
-                  variant="ghost"
-                  size="xs"
-                  class="size-7 rounded-full p-0"
-                  aria-label="演示引导"
-                  data-testid="btn-demo-guide"
-                  @click="demoGuideOpen = true"
-                >
-                  <BookOpen class="size-3.5" />
-                </UiButton>
-              </UiTooltip>
-
-              <UiTooltip content="刷新工程列表">
-                <UiButton
-                  variant="ghost"
-                  size="xs"
-                  class="size-7 rounded-full p-0"
-                  aria-label="刷新"
-                  :disabled="projectsStore.loadingProjects"
-                  data-testid="btn-refresh-projects"
-                  @click="refresh"
-                >
-                  <RefreshCw class="size-3.5" :class="projectsStore.loadingProjects && 'animate-spin'" />
-                </UiButton>
-              </UiTooltip>
-            </div>
-          </div>
-        </header>
-
-        <!-- Content Area -->
-        <div>
+      <div class="flex flex-1 min-h-0 overflow-hidden">
+        <!-- Main Document List / Gallery Column -->
+        <div class="flex flex-1 flex-col min-w-0 min-h-0">
           <div
             v-if="loadError"
-            class="mb-3.5 rounded-xl border border-ng/30 bg-ng-soft px-4 py-2.5 text-xs text-ng-soft-fg"
+            class="shrink-0 border-b border-ng/30 bg-ng-soft px-4 py-2 text-xs text-ng-soft-fg"
             data-testid="projects-load-error"
           >
             {{ loadError }}
           </div>
 
-          <div
-            v-if="projectsStore.loadingProjects && projectsStore.projects.length === 0"
-            class="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
-          >
+          <div class="flex-1 overflow-y-auto min-h-0">
+            <!-- Initial Skeleton Rows -->
             <div
-              v-for="idx in 6"
-              :key="idx"
-              class="rounded-xl border border-border bg-surface p-4 space-y-3"
+              v-if="projectsStore.loadingProjects && projectsStore.projects.length === 0"
+              class="divide-y divide-[var(--cv-hairline)]"
             >
-              <div class="h-5 w-2/3 rounded cv-skeleton" />
-              <div class="h-10 w-full rounded cv-skeleton" />
-              <div class="flex justify-between border-t border-border/60 pt-2.5">
-                <div class="h-4 w-28 rounded cv-skeleton" />
-                <div class="h-6 w-16 rounded cv-skeleton" />
+              <div
+                v-for="idx in 6"
+                :key="idx"
+                class="flex items-center justify-between gap-4 px-5 py-3.5"
+              >
+                <div class="h-4 w-48 rounded cv-skeleton" />
+                <div class="h-4 w-72 rounded cv-skeleton hidden md:block" />
+                <div class="h-4 w-24 rounded cv-skeleton" />
               </div>
             </div>
-          </div>
 
-          <div
-            v-else-if="filteredProjects.length === 0"
-            class="cv-panel-surface relative flex min-h-[300px] flex-col items-center justify-center overflow-hidden rounded-[18px] border border-border bg-surface py-14 text-center"
-            data-testid="projects-empty-state"
-          >
-            <div class="cv-optical-grid pointer-events-none absolute inset-0 opacity-45" aria-hidden="true" />
-            <div class="relative z-10 flex flex-col items-center">
-              <div class="mb-3 grid size-12 place-items-center rounded-[14px] bg-toolbar text-fg-subtle">
+            <!-- Empty Search Result -->
+            <div
+              v-else-if="filteredProjects.length === 0"
+              class="flex min-h-[320px] flex-col items-center justify-center px-6 py-16 text-center"
+              data-testid="projects-empty-state"
+            >
+              <div class="mb-3 grid size-11 place-items-center rounded-[12px] bg-toolbar text-fg-subtle">
                 <FolderOpen class="size-5" />
               </div>
-              <p class="text-[15px] font-semibold tracking-[-0.01em] text-fg">未找到匹配工程</p>
-              <p class="mt-1.5 max-w-md text-xs text-fg-subtle">尝试修改关键词或清空搜索框。</p>
+              <p class="text-[14px] font-semibold tracking-[-0.01em] text-fg">未找到匹配工程</p>
+              <p class="mt-1 max-w-md text-xs text-fg-subtle">尝试修改关键词或清空搜索框。</p>
               <UiButton
                 v-if="keyword.trim()"
                 variant="secondary"
                 size="sm"
-                class="mt-4 rounded-full px-4"
+                class="mt-3.5 rounded-[8px] px-3.5"
                 data-testid="btn-clear-project-search"
                 @click="keyword = ''"
               >
                 清空搜索
               </UiButton>
             </div>
-          </div>
 
-          <!-- Apple Gallery Card Grid View -->
-          <div v-else-if="viewMode === 'grid'" class="grid gap-4" :class="gridColumnsClass">
-            <ProjectGalleryCard
-              v-for="project in filteredProjects"
-              :key="project.id"
-              :project="project"
-              :is-current="workspace.currentProject?.id === project.id"
-              :revision-label="revisionLabel(project)"
-              :compact-date="formatCompactDate(project.modifiedAt || project.createdAt)"
-              :full-date="formatDate(project.modifiedAt || project.createdAt)"
-              :enable-layout="filteredProjects.length <= 60"
-              :can-edit="canEdit"
-              :can-export-runtime="canExportRuntime"
-              :exporting-json="exportingProjectId === project.id"
-              @open="handleOpen"
-              @export-json="handleExportSaved"
-              @export-runtime="openRuntimeExportDialog"
-              @rename="openRenameDialog"
-              @delete="openDeleteDialog"
-            />
-          </div>
+            <!-- Finder Compact Full-Bleed Table View (Default) -->
+            <UiDataTable
+              v-else-if="viewMode === 'list'"
+              :key="sortBy"
+              :rows="filteredProjects"
+              :columns="projectTableColumns"
+              :row-key="(project) => project.id"
+              :row-attrs="(project) => ({ 'data-project-id': project.id })"
+              :active-row-key="selectedProject?.id ?? null"
+              sticky-header
+              row-clickable
+              table-class="w-full"
+              test-id="projects-table"
+              @row-click="handleSelectRow"
+              @row-dblclick="(project) => handleOpen(project.id)"
+            >
+              <template #cell-name="{ row: project }">
+                <div class="flex items-center gap-2">
+                  <span :data-testid="`project-name-${project.id}`">{{ project.name }}</span>
+                  <span
+                    v-if="workspace.currentProject?.id === project.id"
+                    class="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-[10.5px] font-semibold text-brand"
+                    :data-testid="`project-current-badge-${project.id}`"
+                  >
+                    <span class="size-1.5 rounded-full bg-brand" aria-hidden="true" />
+                    当前
+                  </span>
+                </div>
+              </template>
 
-          <!-- Compact Table View (TanStack Table v9) -->
-          <UiDataTable
-            v-else
-            :key="sortBy"
-            :rows="filteredProjects"
-            :columns="projectTableColumns"
-            :row-key="(project) => project.id"
-            :row-attrs="(project) => ({ 'data-project-id': project.id })"
-            :active-row-key="workspace.currentProject?.id ?? null"
-            row-clickable
-            table-class="min-w-[760px]"
-            test-id="projects-table"
-            @row-click="(project) => handleOpen(project.id)"
-          >
-            <template #cell-name="{ row: project }">
-              <div class="flex items-center gap-2">
-                <span :data-testid="`project-name-${project.id}`">{{ project.name }}</span>
+              <template #cell-description="{ row: project }">
+                {{ project.description || '—' }}
+              </template>
+
+              <template #cell-revision="{ row: project }">
                 <span
-                  v-if="workspace.currentProject?.id === project.id"
-                  class="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand"
-                  :data-testid="`project-current-badge-${project.id}`"
+                  class="rounded-full bg-toolbar px-2 py-0.5 text-[11.5px] text-fg-muted"
+                  :data-testid="`project-rev-${project.id}`"
                 >
-                  <span class="size-1.5 rounded-full bg-brand" aria-hidden="true" />
-                  当前
+                  {{ revisionLabel(project) }}
                 </span>
-              </div>
-            </template>
+              </template>
 
-            <template #cell-description="{ row: project }">
-              {{ project.description || '—' }}
-            </template>
+              <template #cell-modifiedAt="{ row: project }">
+                <span class="inline-flex items-center gap-1.5">
+                  <Clock class="size-3 text-fg-subtle" />
+                  {{ formatCompactDate(project.modifiedAt || project.createdAt) }}
+                </span>
+              </template>
 
-            <template #cell-revision="{ row: project }">
-              <span
-                class="rounded-full bg-toolbar px-2.5 py-0.5 text-xs text-fg-muted"
-                :data-testid="`project-rev-${project.id}`"
-              >
-                {{ revisionLabel(project) }}
-              </span>
-            </template>
+              <template #cell-actions="{ row: project }">
+                <ProjectRowActions
+                  :project="project"
+                  :can-edit="canEdit"
+                  :can-export-runtime="canExportRuntime"
+                  :exporting-json="exportingProjectId === project.id"
+                  variant="table"
+                  @export-json="handleExportSaved"
+                  @export-runtime="openRuntimeExportDialog"
+                  @rename="openRenameDialog"
+                  @delete="openDeleteDialog"
+                  @open="handleOpen"
+                />
+              </template>
+            </UiDataTable>
 
-            <template #cell-modifiedAt="{ row: project }">
-              <span class="inline-flex items-center gap-1.5">
-                <Clock class="size-3.5" />
-                {{ formatDate(project.modifiedAt || project.createdAt) }}
-              </span>
-            </template>
-
-            <template #cell-actions="{ row: project }">
-              <ProjectRowActions
+            <!-- Gallery Grid View (Optional) -->
+            <div v-else class="grid gap-3.5 p-5" :class="gridColumnsClass">
+              <ProjectGalleryCard
+                v-for="project in filteredProjects"
+                :key="project.id"
                 :project="project"
+                :is-current="workspace.currentProject?.id === project.id"
+                :revision-label="revisionLabel(project)"
+                :compact-date="formatCompactDate(project.modifiedAt || project.createdAt)"
+                :full-date="formatDate(project.modifiedAt || project.createdAt)"
+                :enable-layout="filteredProjects.length <= 60"
                 :can-edit="canEdit"
                 :can-export-runtime="canExportRuntime"
                 :exporting-json="exportingProjectId === project.id"
-                variant="table"
+                @open="handleOpen"
                 @export-json="handleExportSaved"
                 @export-runtime="openRuntimeExportDialog"
                 @rename="openRenameDialog"
                 @delete="openDeleteDialog"
-                @open="handleOpen"
               />
-            </template>
-          </UiDataTable>
-        </div>
-      </div>
-    </div>
+            </div>
+          </div>
 
-    <!-- M1-B Management Dialogs -->
+          <!-- Finder Bottom Status Bar -->
+          <footer
+            class="flex h-7 shrink-0 items-center justify-between border-t border-[var(--cv-hairline)] bg-[var(--cv-sidebar-bg)]/55 px-4 text-[11px] text-fg-subtle"
+          >
+            <span class="font-mono tabular-nums" data-testid="projects-count-badge">
+              {{ filteredProjects.length }} / {{ projectsStore.projects.length }} 个工程
+            </span>
+            <span class="hidden sm:inline">单击预览详情 · 双击或点打开进入流程工作台</span>
+          </footer>
+        </div>
+
+        <!-- Right Finder Quick Look Inspector Pane -->
+        <ProjectInspectorPane
+          :project="selectedProject"
+          :is-current="Boolean(selectedProject && workspace.currentProject?.id === selectedProject.id)"
+          :revision-label="selectedProject ? revisionLabel(selectedProject) : 'v1'"
+          :modified-date="selectedProject ? formatDate(selectedProject.modifiedAt || selectedProject.createdAt) : '--'"
+          :created-date="selectedProject ? formatDate(selectedProject.createdAt) : '--'"
+          :can-edit="canEdit"
+          :can-export-runtime="canExportRuntime"
+          :exporting-json="Boolean(selectedProject && exportingProjectId === selectedProject.id)"
+          @open="handleOpen"
+          @go-inspection="handleGoInspection"
+          @export-json="handleExportSaved"
+          @export-runtime="openRuntimeExportDialog"
+          @rename="openRenameDialog"
+          @delete="openDeleteDialog"
+        />
+      </div>
+    </template>
+
+    <!-- Management Dialogs -->
     <CreateProjectDialog v-model:open="createDialogOpen" @created="handleCreated" @open-guide="demoGuideOpen = true" />
     <ImportProjectDialog v-model:open="importDialogOpen" @imported="handleImported" />
     <RenameProjectDialog v-model:open="renameDialogOpen" :project="renameTarget" />

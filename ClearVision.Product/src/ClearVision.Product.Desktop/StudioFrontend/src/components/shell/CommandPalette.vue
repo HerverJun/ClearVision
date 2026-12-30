@@ -22,7 +22,6 @@ import {
   Save,
   Search,
   Server,
-  Sparkles,
   Sun,
   Terminal,
   Trash2,
@@ -39,7 +38,6 @@ import {
   canAccessSettingsTab,
 } from '@/lib/settingsCatalog';
 import { getCurrentTheme } from '@/lib/theme';
-import { getCurrentUiStyle, toggleUiStyle, type StudioUiStyle } from '@/lib/uiStyle';
 import { useDesktopWindow } from '@/lib/desktopWindow';
 import { pushToast } from '@/lib/toast';
 
@@ -77,22 +75,18 @@ const activeIndex = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
 const listRef = ref<HTMLElement | null>(null);
 const currentTheme = ref<'dark' | 'light'>(getCurrentTheme());
-const currentUiStyle = ref<StudioUiStyle>(getCurrentUiStyle());
 
 function syncTheme(): void {
   currentTheme.value = getCurrentTheme();
-  currentUiStyle.value = getCurrentUiStyle();
 }
 
 onMounted(() => {
   syncTheme();
   window.addEventListener('cv:theme-changed', syncTheme);
-  window.addEventListener('cv:ui-style-changed', syncTheme);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('cv:theme-changed', syncTheme);
-  window.removeEventListener('cv:ui-style-changed', syncTheme);
 });
 
 const isWorkspaceRoute = computed(() => route.name === 'workspace');
@@ -235,29 +229,15 @@ const baseEntries = computed<CommandEntry[]>(() => {
     });
   }
 
-  list.push(
-    {
-      id: 'action-theme',
-      group: '外观与偏好',
-      label: currentTheme.value === 'dark' ? '切换为浅色主题' : '切换为深色主题',
-      subtitle: '实时切换 ClearVision 明暗主题',
-      keywords: 'theme dark light zhuti 主题 深色 浅色',
-      icon: currentTheme.value === 'dark' ? Sun : Moon,
-      run: () => emit('toggle-theme'),
-    },
-    {
-      id: 'action-ui-style',
-      group: '外观与偏好',
-      label: currentUiStyle.value === 'macos' ? '切换为经典工作台风格（回归稳定 UI）' : '切换为 Apple macOS 原生风格',
-      subtitle: '即时在 macOS 侧栏玻璃美学与经典稳定顶栏之间切换',
-      keywords: 'style macos apple classic fengge 风格 经典 回归',
-      icon: Sparkles,
-      run: () => {
-        const next = toggleUiStyle();
-        pushToast(next === 'macos' ? '已切换至 Apple macOS 原生风格' : '已切换至经典稳定工作台风格', 'info', 2200);
-      },
-    }
-  );
+  list.push({
+    id: 'action-theme',
+    group: '外观与偏好',
+    label: currentTheme.value === 'dark' ? '切换为浅色主题' : '切换为深色主题',
+    subtitle: '实时切换 ClearVision 明暗主题',
+    keywords: 'theme dark light zhuti 主题 深色 浅色',
+    icon: currentTheme.value === 'dark' ? Sun : Moon,
+    run: () => emit('toggle-theme'),
+  });
 
   if (desktop.isDesktopHost) {
     list.push(

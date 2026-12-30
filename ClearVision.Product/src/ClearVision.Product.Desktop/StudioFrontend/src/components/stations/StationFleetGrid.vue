@@ -64,12 +64,6 @@ function dotClass(severity: StationCardSeverity): string {
   return 'bg-fg-subtle/50';
 }
 
-function cardSeverityRingClass(severity: StationCardSeverity): string {
-  if (severity === 'critical') return 'ring-1 ring-ng/25 outline-1 -outline-offset-1 outline-ng/25';
-  if (severity === 'warning') return 'ring-1 ring-warn/25 outline-1 -outline-offset-1 outline-warn/25';
-  return '';
-}
-
 function badgeClass(severity: StationCardSeverity): string {
   if (severity === 'critical') return 'border-transparent bg-ng-soft text-ng-soft-fg';
   if (severity === 'warning') return 'border-transparent bg-warn-soft text-warn-soft-fg';
@@ -103,9 +97,9 @@ function formatMs(ms: number): string {
 <template>
   <div
     v-if="loading && stations.length === 0"
-    class="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+    class="grid grid-cols-1 gap-px bg-[var(--cv-hairline)] border-b border-[var(--cv-hairline)] md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
   >
-    <div v-for="idx in 4" :key="idx" class="rounded-xl border border-border bg-surface p-4 space-y-3">
+    <div v-for="idx in 4" :key="idx" class="bg-bg p-5 space-y-3">
       <div class="h-5 w-1/2 rounded cv-skeleton" />
       <div class="h-2 w-full rounded cv-skeleton" />
       <div class="h-6 w-2/3 rounded cv-skeleton" />
@@ -114,12 +108,12 @@ function formatMs(ms: number): string {
 
   <div
     v-else-if="sortedEntries.length === 0"
-    class="relative flex min-h-[340px] flex-col items-center justify-center overflow-hidden rounded-xl border border-border bg-surface px-6 py-16 text-center cv-shadow-card"
+    class="relative flex min-h-[380px] flex-col items-center justify-center overflow-hidden bg-bg px-6 py-16 text-center"
     data-testid="stations-empty-state"
   >
-    <div class="cv-optical-grid pointer-events-none absolute inset-0 opacity-55" aria-hidden="true" />
+    <div class="cv-optical-grid pointer-events-none absolute inset-0 opacity-40" aria-hidden="true" />
     <div class="relative z-10 flex flex-col items-center">
-      <div class="mb-3 grid size-11 place-items-center rounded-xl border border-border bg-toolbar text-fg-subtle">
+      <div class="mb-3 grid size-11 place-items-center rounded-[12px] bg-toolbar text-fg-subtle">
         <MonitorOff class="size-5" />
       </div>
       <p class="text-sm font-semibold text-fg">暂无匹配的工位</p>
@@ -134,7 +128,7 @@ function formatMs(ms: number): string {
 
   <div
     v-else
-    class="grid gap-3.5"
+    class="grid gap-px bg-[var(--cv-hairline)] border-b border-[var(--cv-hairline)]"
     :class="gridLayoutClass"
     data-testid="station-fleet-grid"
   >
@@ -143,11 +137,15 @@ function formatMs(ms: number): string {
       :key="station.stationId"
       type="button"
       :data-testid="`station-card-${station.stationId}`"
-      class="group relative flex flex-col justify-between overflow-hidden rounded-xl border bg-surface p-4 text-left cv-shadow-card transition-all duration-150 hover:border-border-strong cursor-pointer"
+      class="group relative flex flex-col justify-between overflow-hidden bg-bg p-5 text-left transition-colors duration-150 hover:bg-toolbar/45 cursor-pointer"
       :class="[
         selectedStationId === station.stationId
-          ? 'border-action/65 ring-2 ring-action/15 outline-2 -outline-offset-2 outline-action/60'
-          : ['border-border', cardSeverityRingClass(severity)],
+          ? 'bg-action-soft/30 shadow-[inset_2px_0_0_var(--cv-action)]'
+          : severity === 'critical'
+            ? 'shadow-[inset_2px_0_0_var(--cv-ng)]'
+            : severity === 'warning'
+              ? 'shadow-[inset_2px_0_0_var(--cv-warn)]'
+              : '',
       ]"
       @click="emit('select', station.stationId)"
     >

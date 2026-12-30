@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { ShieldAlert, AlertTriangle, RotateCcw } from 'lucide-vue-next';
-import { getCurrentUiStyle, type StudioUiStyle } from '@/lib/uiStyle';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectsStore } from '@/stores/projects';
 import { useWorkspaceStore } from '@/stores/workspace';
@@ -36,10 +35,6 @@ const canReadResults = computed(
 );
 
 const isLoading = computed(() => resultsStore.loadingList || resultsStore.loadingAnalytics);
-const uiStyle = ref<StudioUiStyle>(getCurrentUiStyle());
-function syncUiStyle(): void {
-  uiStyle.value = getCurrentUiStyle();
-}
 
 async function initializeData(): Promise<void> {
   if (!canReadResults.value) return;
@@ -78,13 +73,10 @@ async function initializeData(): Promise<void> {
 }
 
 onMounted(() => {
-  syncUiStyle();
-  window.addEventListener('cv:ui-style-changed', syncUiStyle);
   void initializeData();
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('cv:ui-style-changed', syncUiStyle);
   resultsStore.closeDetail();
   resultsStore.closeCompareDialog();
 });
@@ -231,8 +223,8 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
 </script>
 
 <template>
-  <div class="h-full overflow-y-auto bg-bg px-5 pt-1.5 pb-6 sm:px-6" data-testid="results-view">
-    <div class="mx-auto flex w-full max-w-[1600px] flex-col gap-4">
+  <div class="h-full overflow-y-auto bg-bg" data-testid="results-view">
+    <div class="flex w-full flex-col">
       <!-- 权限不足提示 -->
       <section
         v-if="!canReadResults"
@@ -249,12 +241,6 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
       </section>
 
       <template v-else>
-        <!-- Classic Fallback Title Header (omitted in macOS mode to eliminate duplicate title) -->
-        <div v-if="uiStyle !== 'macos'" class="min-w-0 pt-2">
-          <h1 class="text-[24px] font-semibold tracking-[-0.025em] text-fg leading-tight">历史追溯</h1>
-          <p class="mt-1 text-[13px] text-fg-muted">分析检测良率趋势、缺陷分布与单次视觉证据包</p>
-        </div>
-
         <!-- 顶部筛选条 -->
         <ResultsFilterBar
           :filters="resultsStore.filters"
@@ -280,7 +266,7 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
         <!-- 预算 400 报错横幅 -->
         <div
           v-if="resultsStore.budgetError"
-          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ng/40 bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-ng/30 bg-ng-soft px-5 py-2.5 text-xs text-ng-soft-fg"
           role="alert"
           data-testid="results-budget-error"
         >
@@ -297,7 +283,7 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
         <!-- 常规错误提示 -->
         <div
           v-else-if="resultsStore.listError || resultsStore.analyticsError"
-          class="flex items-center gap-2 rounded-lg border border-warn/40 bg-warn-soft px-3.5 py-2 text-xs text-warn-soft-fg"
+          class="flex items-center gap-2 border-b border-warn/30 bg-warn-soft px-5 py-2 text-xs text-warn-soft-fg"
           role="alert"
         >
           <AlertTriangle class="size-4 shrink-0 text-warn" />

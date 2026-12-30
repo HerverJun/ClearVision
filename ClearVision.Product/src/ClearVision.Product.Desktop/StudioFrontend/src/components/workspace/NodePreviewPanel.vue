@@ -7,9 +7,6 @@ import {
   ImagePlus,
   Camera,
   X,
-  ChevronDown,
-  ChevronRight,
-  AlertTriangle,
   Loader2,
 } from 'lucide-vue-next';
 import {
@@ -22,7 +19,6 @@ import { apiClient, describeApiError, isStaleSessionError } from '@/lib/apiClien
 import { Capabilities } from '@/lib/permissions';
 import type { OperatorPreviewCostPolicy } from '@/lib/previewCostPolicy';
 import { resolvePreviewCameraSource } from '@/lib/useWorkspacePreview';
-import { getOperatorTypeDisplayName } from '@/engine/shared/operatorDisplayNames.js';
 import { formatDurationMs } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore, type PreviewImageSourceKind } from '@/stores/workspace';
@@ -62,7 +58,6 @@ const emit = defineEmits<{
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const previewImgRef = ref<HTMLImageElement | null>(null);
 const imageMode = ref<'fit' | 'actual'>('fit');
-const showChain = ref(true);
 const probeText = ref(PIXEL_PROBE_DEFAULT_MESSAGE);
 const capturingFrame = ref(false);
 const captureError = ref<string | null>(null);
@@ -163,49 +158,35 @@ watch(
 );
 
 const sourceBadge = computed(() => {
-  if (!props.result) {
-    return { label: '输出图像', tone: 'neutral' as const };
-  }
-  if (props.imageSourceKind === 'output') {
-    return { label: '输出图', tone: 'ok' as const };
-  }
-  if (props.imageSourceKind === 'input-fallback') {
-    return { label: '输入图（回退）', tone: 'warn' as const };
-  }
+  if (!props.result) return { label: '输出图像', tone: 'neutral' as const };
+  if (props.imageSourceKind === 'output') return { label: '输出图', tone: 'ok' as const };
+  if (props.imageSourceKind === 'input-fallback') return { label: '输入图（回退）', tone: 'warn' as const };
   return { label: '仅结果摘要', tone: 'neutral' as const };
 });
 
-const statusPill = computed(() => {
-  if (!props.node) return { text: '未选择', cls: 'bg-surface-2 text-fg-muted border-border' };
-  if (props.loading) return { text: '运行中', cls: 'bg-info-soft text-info-soft-fg border-info/30' };
-  if (props.pendingDebounce) return { text: '待刷新', cls: 'bg-warn-soft text-warn-soft-fg border-warn/30' };
-  if (props.stale) return { text: '需重新预览', cls: 'bg-warn-soft text-warn-soft-fg border-warn/30' };
-  if (props.error || (props.result && !props.result.success)) {
-    return { text: '预览失败', cls: 'bg-ng-soft text-ng-soft-fg border-ng/30' };
-  }
-  if (props.result?.success) {
-    return { text: '预览成功', cls: 'bg-ok-soft text-ok-soft-fg border-ok/30' };
-  }
-  return { text: '等待预览', cls: 'bg-surface-2 text-fg-muted border-border' };
-});
-
-const nodeDisplayName = computed(() => {
-  if (!props.node) return '-';
-  return props.node.title || props.node.name || getOperatorTypeDisplayName(props.node.type, props.node.type);
-});
-const hasChainOps = computed(() => Boolean(props.result?.executedOperators?.length));
-
-const outputEntries = computed(() => {
+const outputMetrics = computed(() => {
   const data = props.result?.outputData;
   if (!data || typeof data !== 'object') return [];
   return Object.entries(data)
-    .filter(([key]) => !key.startsWith('_') && !/image|mat|bytes|base64/i.test(key))
-    .slice(0, 16)
-    .map(([key, value]) => ({
+    .filter(([, val]) => val !== undefined && val !== null)
+    .slice(0, 6)
+    .map(([key, val]) => ({
       key,
-      value: typeof value === 'object' ? JSON.stringify(value) : String(value ?? ''),
+      value: typeof val === 'object' ? JSON.stringify(val) : String(val),
     }));
 });
+
+const statusPill = computed(() => {
+  if (!props.node) return { text: '未选择' };
+  if (props.loading) return { text: '运行中' };
+  if (props.pendingDebounce) return { text: '待刷新' };
+  if (props.stale) return { text: '需刷新' };
+  if (props.error || (props.result && !props.result.success)) return { text: '失败' };
+  if (props.result?.success) return { text: '预览成功' };
+  return { text: '待机' };
+});
+
+const hasChainOps = computed(() => Boolean(props.result?.executedOperators?.length));
 
 function handleImagePointerMove(event: MouseEvent): void {
   if (!imageSrc.value || !previewImgRef.value) {
@@ -216,11 +197,7 @@ function handleImagePointerMove(event: MouseEvent): void {
     { clientX: event.clientX, clientY: event.clientY },
     previewImgRef.value
   );
-  if (res.kind === 'outside') {
-    probeText.value = PIXEL_PROBE_OUTSIDE_MESSAGE;
-    return;
-  }
-  probeText.value = res.message;
+  probeText.value = res.kind === 'outside' ? PIXEL_PROBE_OUTSIDE_MESSAGE : res.message;
 }
 
 function handleImagePointerLeave(): void {
@@ -230,325 +207,224 @@ function handleImagePointerLeave(): void {
 
 <template>
   <section
-    class="cv-panel-surface flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface"
+    class="flex h-full min-w-0 flex-col overflow-hidden bg-[#0e1014] text-slate-200"
     data-testid="node-preview-panel"
   >
-    <!-- Preview Workbench Header (Unified 40px Single-Row Header matching ParameterPanel) -->
-    <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--cv-hairline)] bg-transparent px-3.5">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="text-[13px] font-semibold text-fg shrink-0">预览工作台</span>
+    <input
+      ref="fileInputRef" type="file" accept="image/*" class="hidden"
+      :disabled="!canPreview" data-testid="preview-file-input" @change="handleFileChange"
+    />
+
+    <!-- Compact 32px Integrated Darkroom Control Strip -->
+    <div class="flex h-8 shrink-0 items-center justify-between gap-1.5 border-b border-white/[0.08] bg-[#15171c] px-2.5 text-[11px]">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="font-semibold text-slate-200 shrink-0">光学预览</span>
         <span
-          class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium shrink-0"
-          :class="statusPill.cls"
+          class="inline-flex items-center gap-1 rounded-full px-1.5 py-0 text-[10px] font-medium shrink-0"
+          :class="
+            result?.success
+              ? 'bg-ok/20 text-stage-ok'
+              : error || (result && !result.success)
+                ? 'bg-ng/20 text-stage-ng'
+                : 'bg-white/10 text-slate-400'
+          "
           data-testid="preview-status-badge"
         >
-          <Loader2 v-if="loading" class="size-3 animate-spin" />
+          <Loader2 v-if="loading" class="size-2.5 animate-spin" />
           {{ statusPill.text }}
+        </span>
+        <span v-if="result?.executionTimeMs" class="font-mono text-[10.5px] tabular-nums text-slate-400">
+          {{ formatDurationMs(result.executionTimeMs) }}
         </span>
       </div>
 
-      <label
-        class="inline-flex items-center gap-1.5 text-xs text-fg-muted select-none shrink-0"
-        :class="canPreview ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'"
-      >
-        <input
-          type="checkbox"
-          :checked="canPreview && autoPreviewEnabled"
-          :disabled="!canPreview"
-          class="cv-mac-switch cv-mac-switch-sm accent-[var(--cv-action)] cursor-pointer disabled:cursor-not-allowed"
-          data-testid="toggle-auto-preview"
-          @change="(e) => { if (canPreview) emit('toggle-auto-preview', (e.target as HTMLInputElement).checked); }"
-        />
-        <span>自动预览</span>
-      </label>
-    </div>
-
-    <!-- Single-Row Non-Wrapping Action Strip & Contextual Notices -->
-    <div class="shrink-0 border-b border-[var(--cv-hairline)] px-3 py-2 space-y-2">
-      <div class="flex items-center gap-1.5 min-w-0">
-        <input
-          ref="fileInputRef" type="file" accept="image/*" class="hidden"
-          :disabled="!canPreview" data-testid="preview-file-input" @change="handleFileChange"
-        />
+      <div class="flex items-center gap-0.5 shrink-0">
         <button
           type="button" :disabled="!canPreview"
-          class="inline-flex h-7.5 flex-1 min-w-0 items-center justify-center gap-1.5 rounded-lg border-0 px-2.5 text-xs font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-          :class="inputImageName ? 'bg-info-soft text-info-soft-fg hover:bg-info/18' : 'bg-toolbar text-fg-muted hover:bg-surface-2 hover:text-fg'"
+          :title="inputImageName ? `测试图：${inputImageName}` : '导入测试图'"
+          class="inline-flex size-6 items-center justify-center rounded-[5px] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
           data-testid="btn-upload-preview-image" @click="triggerFileSelect"
         >
-          <ImagePlus class="size-3.5 shrink-0" />
-          <span class="truncate">{{ inputImageName || '导入测试图' }}</span>
+          <ImagePlus class="size-3.5" />
         </button>
         <button
           v-if="inputImageName && canPreview" type="button" title="清除测试图"
-          class="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border-0 bg-toolbar text-fg-subtle hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+          class="inline-flex size-6 items-center justify-center rounded-[5px] text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
           @click="clearInputImage"
         >
-          <X class="size-3.5" />
+          <X class="size-3" />
         </button>
         <button
           type="button" :disabled="!canPreview || !node || loading"
-          :title="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '执行节点预览'"
-          class="inline-flex h-7.5 shrink-0 items-center gap-1 rounded-lg border-0 bg-action-soft px-2.5 text-xs font-medium text-action-soft-fg hover:bg-action/18 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition-colors"
+          title="运行单步预览"
+          class="inline-flex size-6 items-center justify-center rounded-[5px] text-[#66b3ff] hover:bg-white/10 disabled:opacity-40 cursor-pointer"
           data-testid="btn-preview-selected-node" @click="canPreview && emit('manual-preview')"
         >
           <Play class="size-3.5" />
-          <span>手动预览</span>
         </button>
         <button
-          type="button" :disabled="!canPreview || (!loading && !pendingDebounce)"
-          class="inline-flex h-7.5 shrink-0 items-center gap-1 rounded-lg border-0 px-2 text-xs font-medium text-fg-subtle hover:bg-surface-2 hover:text-fg disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+          v-if="loading || pendingDebounce"
+          type="button" :disabled="!canPreview"
+          title="取消预览"
+          class="inline-flex size-6 items-center justify-center rounded-[5px] text-slate-300 hover:bg-white/10 cursor-pointer"
           data-testid="btn-cancel-preview" @click="canPreview && emit('cancel-preview')"
         >
           <Square class="size-3" />
-          <span>取消</span>
         </button>
-      </div>
-
-      <!-- Read-Only Operator Preview Restriction Notice -->
-      <div
-        v-if="!canPreview"
-        class="flex items-start gap-1.5 rounded-lg border border-info/30 bg-info-soft px-2.5 py-1.5 text-xs leading-snug text-info-soft-fg"
-        data-testid="preview-permission-notice"
-      >
-        <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-info" />
-        <span>当前角色为只读浏览模式，节点预览走草稿执行准入，需要工程师或管理员权限。</span>
-      </div>
-
-      <!-- Upstream Camera Source Guidance Banner -->
-      <div
-        v-else-if="upstreamCameraSource && !inputImageBase64"
-        class="space-y-1.5 rounded-lg border border-warn/30 bg-warn-soft px-2.5 py-2 text-xs leading-snug text-warn-soft-fg"
-        data-testid="preview-camera-source-notice"
-      >
-        <div class="flex items-start gap-1.5">
-          <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
-          <span>
-            {{
-              canCaptureCamera
-                ? '当前上游为相机采集源，导入测试图或从绑定相机抓拍一帧后即可安全预览下游节点。'
-                : '当前上游为相机采集源，请先导入测试图后再预览下游节点。'
-            }}
-          </span>
-        </div>
-        <div v-if="canCaptureCamera" class="flex items-center gap-2 pl-5">
-          <button
-            type="button" :disabled="capturingFrame || loading"
-            class="inline-flex h-6.5 items-center gap-1 rounded-md border border-warn/40 bg-surface px-2 text-xs font-medium text-fg hover:border-border-strong hover:bg-surface-2 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition-colors"
-            data-testid="btn-capture-camera-preview" @click="captureCameraFrameForPreview"
-          >
-            <Loader2 v-if="capturingFrame" class="size-3 animate-spin" />
-            <Camera v-else class="size-3 text-action" />
-            <span>{{ capturingFrame ? '抓拍中...' : '从绑定相机抓一帧预览' }}</span>
-          </button>
-        </div>
-        <div v-if="captureError" class="pl-5 text-ng-soft-fg" data-testid="preview-camera-capture-error">
-          {{ captureError }}
-        </div>
-      </div>
-
-      <!-- High-Cost / Camera Auto-Preview Restriction Banner (from legacy getOperatorPreviewCostPolicy) -->
-      <div
-        v-else-if="node && !costPolicy.autoPreviewAllowed && costPolicy.reason"
-        class="flex items-start gap-1.5 rounded-lg border border-warn/30 bg-warn-soft px-2.5 py-1.5 text-xs leading-snug text-warn-soft-fg"
-        data-testid="preview-cost-policy-notice"
-      >
-        <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
-        <span>{{ costPolicy.reason }}</span>
+        <button
+          type="button"
+          class="rounded-[5px] px-1.5 py-0.5 text-[10.5px] font-medium transition-colors cursor-pointer"
+          :class="imageMode === 'fit' ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white'"
+          data-testid="btn-preview-fit" @click="imageMode = 'fit'"
+        >
+          适应
+        </button>
+        <button
+          type="button"
+          class="rounded-[5px] px-1.5 py-0.5 text-[10.5px] font-medium transition-colors cursor-pointer"
+          :class="imageMode === 'actual' ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white'"
+          data-testid="btn-preview-actual" @click="imageMode = 'actual'"
+        >
+          1:1
+        </button>
+        <label
+          class="ml-0.5 inline-flex items-center cursor-pointer"
+          title="修改参数后自动预览"
+          :class="!canPreview && 'opacity-45 cursor-not-allowed'"
+        >
+          <input
+            type="checkbox"
+            :checked="canPreview && autoPreviewEnabled"
+            :disabled="!canPreview"
+            class="cv-mac-switch cv-mac-switch-sm"
+            data-testid="toggle-auto-preview"
+            @change="(e) => { if (canPreview) emit('toggle-auto-preview', (e.target as HTMLInputElement).checked); }"
+          />
+        </label>
       </div>
     </div>
 
-    <!-- Scrollable Preview Workbench Body -->
-    <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
-      <!-- Dedicated Optical Darkroom Image Stage -->
-      <div class="overflow-hidden rounded-xl border-0 ring-1 ring-inset ring-white/10 bg-stage-bg">
-        <!-- Stage Top Bar: Source Tag + Fit / 1:1 Segmented Pill -->
-        <div class="flex h-8.5 items-center justify-between border-b border-white/10 bg-stage-chrome px-2.5 text-xs">
-          <span
-            class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold"
-            :class="
-              sourceBadge.tone === 'ok'
-                ? 'bg-ok/25 text-stage-ok'
-                : sourceBadge.tone === 'warn'
-                  ? 'bg-warn/25 text-stage-warn'
-                  : 'bg-white/10 text-slate-300'
-            "
-            data-testid="preview-source-badge"
-          >
-            {{ sourceBadge.label }}
-          </span>
-
-          <div class="inline-flex items-center rounded-md bg-white/[0.08] p-0.5">
-            <button
-              type="button"
-              class="rounded-[5px] px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer"
-              :class="imageMode === 'fit' ? 'bg-white/18 text-white shadow-xs' : 'bg-transparent text-slate-400 hover:text-white'"
-              data-testid="btn-preview-fit" @click="imageMode = 'fit'"
-            >
-              适应窗口
-            </button>
-            <button
-              type="button"
-              class="rounded-[5px] px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer"
-              :class="imageMode === 'actual' ? 'bg-white/18 text-white shadow-xs' : 'bg-transparent text-slate-400 hover:text-white'"
-              data-testid="btn-preview-actual" @click="imageMode = 'actual'"
-            >
-              原始大小
-            </button>
-          </div>
-        </div>
-
-        <!-- Stage Canvas Area -->
-        <div
-          class="relative aspect-[4/3] min-h-[228px] max-h-[52vh] w-full bg-stage-canvas"
-          :class="imageMode === 'actual' ? 'overflow-auto' : 'flex items-center justify-center overflow-hidden'"
-          data-testid="preview-image-stage"
-          @mousemove="handleImagePointerMove"
-          @mouseleave="handleImagePointerLeave"
-        >
-          <img
-            v-if="imageSrc"
-            ref="previewImgRef"
-            :src="imageSrc"
-            alt="节点预览图像"
-            draggable="false"
-            data-testid="preview-image"
-            :class="
-              imageMode === 'fit'
-                ? 'h-full w-full object-contain select-none'
-                : 'block max-w-none w-auto h-auto select-none'
-            "
-          />
-          <div v-else class="flex h-full w-full flex-col items-center justify-center px-4 text-center">
-            <svg viewBox="0 0 64 48" class="mb-2.5 h-12 w-16 text-slate-500/55" fill="none" aria-hidden="true">
-              <path d="M10 16V8h8M54 16V8h-8M10 32v8h8M54 32v8h-8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
-              <circle cx="32" cy="24" r="9.5" stroke="currentColor" stroke-width="1" stroke-dasharray="2.5 2.5" />
-              <path d="M32 11v5M32 32v5M19 24h5M40 24h5" stroke="currentColor" stroke-width="1" stroke-linecap="round" opacity="0.8" />
-              <circle cx="32" cy="24" r="1.6" fill="var(--cv-action)" opacity="0.7" />
-            </svg>
-            <span class="text-xs text-slate-400">
-              {{
-                !canPreview
-                  ? '只读浏览模式：节点预览需要工程师或管理员权限'
-                  : !node
-                    ? '请选择一个算子'
-                    : previewWarning
-                      ? '仅结果摘要（图像载荷已省略）'
-                    : result
-                      ? '该节点本次执行未产出图像，以下为结构化结果摘要'
-                      : '请导入测试图或点击「手动预览」'
-              }}
-            </span>
-            <p
-              v-if="previewWarning"
-              class="mt-2 max-w-xs rounded border border-amber-400/30 bg-amber-500/15 px-2.5 py-1 text-xs text-amber-200"
-              data-testid="preview-omitted-warning"
-            >
-              {{ previewWarning }}
-            </p>
-          </div>
-        </div>
-
-        <!-- Bottom Constant Pixel Coordinate & RGB Probe Readout (powered by legacy imagePixelProbe.mjs) -->
-        <div
-          class="flex min-h-[26px] items-center border-t border-white/10 bg-stage-chrome px-2.5 py-1 font-mono tabular-nums"
-          :class="imageSrc ? 'text-xs text-slate-300' : 'text-[11px] text-slate-500'"
-          data-testid="pixel-probe-readout"
-        >
-          <span class="truncate" :title="probeText">{{ probeText }}</span>
-        </div>
-      </div>
-
-      <!-- Error Banner -->
-      <div
-        v-if="error"
-        class="rounded-xl border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
-        data-testid="preview-error-banner"
+    <!-- Full-Bleed Optical Darkroom Stage -->
+    <div
+      class="relative flex-1 min-h-[160px] w-full bg-[#0b0c0f]"
+      :class="imageMode === 'actual' ? 'overflow-auto' : 'flex items-center justify-center overflow-hidden'"
+      data-testid="preview-image-stage"
+      @mousemove="handleImagePointerMove"
+      @mouseleave="handleImagePointerLeave"
+    >
+      <span
+        v-if="imageSrc || result"
+        class="pointer-events-none absolute top-2 left-2 z-10 inline-flex items-center rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium backdrop-blur-md"
+        :class="sourceBadge.tone === 'ok' ? 'text-stage-ok' : sourceBadge.tone === 'warn' ? 'text-stage-warn' : 'text-slate-300'"
+        data-testid="preview-source-badge"
       >
-        {{ error }}
-      </div>
+        {{ sourceBadge.label }}
+      </span>
 
-      <!-- Reserved Assist Bar Slot -->
-      <slot name="assist-bar" :node="node" :result="result" />
-
-      <!-- Structured Module Result Section (flat hairline section, deduplicated status) -->
-      <div class="border-t border-[var(--cv-hairline)] pt-3 space-y-2.5" data-testid="preview-module-result">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[13px] font-semibold text-fg">模块结果</span>
-          <span v-if="node && stale" class="text-xs font-medium text-warn-soft-fg">
-            已变更，需重新预览
-          </span>
-        </div>
-
-        <dl class="grid grid-cols-[72px_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1.5 text-[12.5px]">
-          <dt class="text-fg-subtle">耗时</dt>
-          <dd class="text-right font-mono tabular-nums text-fg">{{ formatDurationMs(result?.executionTimeMs) }}</dd>
-
-          <dt class="text-fg-subtle">节点名称</dt>
-          <dd class="truncate text-right font-medium text-fg">{{ node ? nodeDisplayName : '-' }}</dd>
-
-          <dt class="text-fg-subtle">算子类型</dt>
-          <dd class="truncate text-right font-mono text-xs text-fg-muted">{{ node?.type || '-' }}</dd>
-
-          <dt class="text-fg-subtle">最近运行</dt>
-          <dd class="text-right font-mono text-xs tabular-nums text-fg-muted">{{ lastUpdatedAt || '-' }}</dd>
-        </dl>
-
-        <div v-if="outputEntries.length > 0" class="border-t border-[var(--cv-hairline)] pt-2.5 space-y-1.5">
-          <div class="text-[13px] font-semibold text-fg">关键输出</div>
-          <div class="divide-y divide-[var(--cv-hairline)]">
-            <div
-              v-for="entry in outputEntries"
-              :key="entry.key"
-              class="flex items-start justify-between gap-2 py-1.5 text-xs"
-            >
-              <span class="font-mono text-fg-muted shrink-0">{{ entry.key }}</span>
-              <span class="font-mono font-medium tabular-nums text-fg text-right break-all">{{ entry.value }}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Collapsible Upstream Chain & Timing (hairline section) -->
-      <div class="border-t border-[var(--cv-hairline)] pt-2">
-        <button
-          type="button"
-          :disabled="!hasChainOps"
-          class="flex w-full items-center justify-between rounded-lg px-1 py-1.5 text-[13px] font-semibold text-fg transition-colors"
-          :class="hasChainOps ? 'hover:bg-surface-2/70 cursor-pointer' : 'cursor-default'"
-          @click="hasChainOps && (showChain = !showChain)"
+      <img
+        v-if="imageSrc"
+        ref="previewImgRef"
+        :src="imageSrc"
+        alt="节点预览图像"
+        draggable="false"
+        data-testid="preview-image"
+        :class="
+          imageMode === 'fit'
+            ? 'h-full w-full object-contain select-none'
+            : 'block max-w-none w-auto h-auto select-none'
+        "
+      />
+      <div v-else class="flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-center">
+        <span
+          class="text-[11.5px] text-slate-400"
+          :data-testid="upstreamCameraSource && !inputImageBase64 ? 'preview-camera-source-notice' : undefined"
         >
-          <span class="inline-flex items-center gap-1.5">
-            <ChevronDown v-if="hasChainOps && showChain" class="size-4 text-fg-subtle" />
-            <ChevronRight v-else class="size-4 text-fg-subtle" :class="!hasChainOps && 'opacity-35'" />
-            <span>上游执行链与耗时</span>
-          </span>
-          <span class="font-mono text-xs font-normal tabular-nums text-fg-subtle">
-            {{ hasChainOps ? `${result!.executedOperators!.length} 步` : '暂无耗时' }}
-          </span>
-        </button>
-
-        <div v-if="showChain && hasChainOps" class="pt-2 flex flex-wrap gap-1.5">
+          {{
+            !canPreview
+              ? '只读浏览模式'
+              : !node
+                ? '选择画布算子查看光学输出'
+                : upstreamCameraSource && !inputImageBase64
+                  ? '上游为相机源，请导入样本图或抓拍一帧'
+                  : '导入测试图或点击运行预览'
+          }}
+        </span>
+        <div v-if="canPreview && node" class="flex items-center gap-1.5">
           <button
-            v-for="op in result?.executedOperators ?? []"
-            :key="op.operatorId"
             type="button"
-            :title="`点击切换查看「${op.operatorName}」预览`"
-            :data-testid="`preview-chain-op-${op.operatorId}`"
-            class="inline-flex items-center gap-1 rounded-full border border-transparent px-2 py-0.5 font-mono text-xs tabular-nums transition-all cursor-pointer hover:brightness-95"
-            :class="[
-              op.isSuccess
-                ? 'border-ok/25 bg-ok-soft text-ok-soft-fg'
-                : 'border-ng/25 bg-ng-soft text-ng-soft-fg',
-              node?.id === op.operatorId && 'ring-1 ring-action/70 font-semibold',
-            ]"
-            @click="emit('select-operator', op.operatorId)"
+            class="inline-flex h-7 items-center gap-1 rounded-[7px] bg-white/10 px-2.5 text-[11.5px] font-medium text-slate-100 hover:bg-white/18 transition-colors cursor-pointer"
+            @click="triggerFileSelect"
           >
-            <span class="size-1.5 rounded-full" :class="op.isSuccess ? 'bg-ok' : 'bg-ng'" />
-            {{ op.operatorName }} · {{ op.executionTimeMs }}ms
+            <ImagePlus class="size-3.5" />
+            <span>导入测试图</span>
+          </button>
+          <button
+            v-if="upstreamCameraSource && canCaptureCamera"
+            type="button" :disabled="capturingFrame || loading"
+            class="inline-flex h-7 items-center gap-1 rounded-[7px] bg-action/85 px-2.5 text-[11.5px] font-medium text-white hover:bg-action transition-colors cursor-pointer"
+            data-testid="btn-capture-camera-preview"
+            @click="captureCameraFrameForPreview"
+          >
+            <Camera class="size-3.5" />
+            <span>{{ capturingFrame ? '抓拍中...' : '相机抓拍' }}</span>
           </button>
         </div>
+        <p v-if="previewWarning" class="max-w-xs text-[11px] text-amber-300" data-testid="preview-omitted-warning">
+          {{ previewWarning }}
+        </p>
+        <p v-if="error" class="max-w-xs text-[11px] text-stage-ng" data-testid="preview-error-banner">
+          {{ error }}
+        </p>
+        <p v-if="captureError" class="max-w-xs text-[11px] text-stage-ng" data-testid="preview-camera-capture-error">
+          {{ captureError }}
+        </p>
       </div>
+    </div>
+
+    <slot name="assist-bar" :node="node" :result="result" />
+    <div
+      class="flex h-6 shrink-0 items-center justify-between gap-2 border-t border-white/[0.08] bg-[#15171c] px-2.5 font-mono text-[10.5px] tabular-nums text-slate-400"
+      data-testid="pixel-probe-readout"
+    >
+      <span class="truncate" :title="probeText">{{ probeText }}</span>
+      <span v-if="hasChainOps" class="shrink-0 text-[10px] text-slate-500">
+        执行链 {{ result!.executedOperators!.length }}
+      </span>
+    </div>
+
+    <div
+      v-if="result && (outputMetrics.length > 0 || node)"
+      class="flex shrink-0 items-center gap-2 overflow-x-auto border-t border-white/[0.08] bg-[#13151b] px-2.5 py-1 text-[10.5px] whitespace-nowrap"
+      data-testid="preview-module-result"
+    >
+      <span v-if="node" class="shrink-0 font-medium text-slate-300">
+        {{ node.name || node.title || node.type }}
+      </span>
+      <span
+        v-for="item in outputMetrics"
+        :key="item.key"
+        class="inline-flex shrink-0 items-center gap-1 rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] tabular-nums"
+      >
+        <span class="text-slate-400">{{ item.key }}</span>
+        <span class="text-slate-100">{{ item.value }}</span>
+      </span>
+    </div>
+
+    <div
+      v-if="hasChainOps"
+      class="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-white/[0.08] bg-[#12141a] px-2.5 py-1 whitespace-nowrap"
+    >
+      <button
+        v-for="op in result?.executedOperators ?? []"
+        :key="op.operatorId"
+        type="button"
+        :data-testid="`preview-chain-op-${op.operatorId}`"
+        class="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/[0.08] px-2 py-0.5 font-mono text-[10px] text-slate-200 hover:bg-white/16 cursor-pointer"
+        @click="emit('select-operator', op.operatorId)"
+      >
+        <span class="size-1.5 rounded-full" :class="op.isSuccess ? 'bg-ok' : 'bg-ng'" />
+        {{ op.operatorName }} · {{ op.executionTimeMs }}ms
+      </button>
     </div>
   </section>
 </template>

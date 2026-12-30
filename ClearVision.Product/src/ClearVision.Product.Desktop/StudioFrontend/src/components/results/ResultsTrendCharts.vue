@@ -73,7 +73,6 @@ onMounted(() => {
     prefersReducedMotion.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
   window.addEventListener('cv:theme-changed', scheduleThemePaletteRefresh);
-  window.addEventListener('cv:ui-style-changed', scheduleThemePaletteRefresh);
 });
 
 onBeforeUnmount(() => {
@@ -82,7 +81,6 @@ onBeforeUnmount(() => {
     themeRefreshRaf = null;
   }
   window.removeEventListener('cv:theme-changed', scheduleThemePaletteRefresh);
-  window.removeEventListener('cv:ui-style-changed', scheduleThemePaletteRefresh);
 });
 
 const hasAnyChartData = computed(
@@ -112,7 +110,7 @@ const topDefectCount = computed(() => Math.min(8, props.defectDistribution.lengt
 
 <template>
   <section
-    class="rounded-xl border border-border bg-surface cv-shadow-card overflow-hidden"
+    class="border-b border-[var(--cv-hairline)] bg-bg overflow-hidden"
     data-testid="results-trend-charts"
   >
     <!-- Quiet header with smooth accordion toggle -->
@@ -139,7 +137,7 @@ const topDefectCount = computed(() => Math.min(8, props.defectDistribution.lengt
     <div class="cv-ai-collapse" :data-open="chartsExpanded">
       <div class="cv-ai-collapse-inner">
         <div
-          class="grid grid-cols-1 divide-y divide-border/70 border-t border-border/70 xl:grid-cols-12 xl:divide-x xl:divide-y-0"
+          class="grid grid-cols-1 divide-y divide-[var(--cv-hairline)] border-t border-[var(--cv-hairline)] xl:grid-cols-12 xl:divide-x xl:divide-y-0"
         >
           <!-- 左：良率趋势与检测量（无内层套框、无冗余半圆仪表） -->
           <div class="xl:col-span-7 px-4 py-3.5">

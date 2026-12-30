@@ -83,13 +83,13 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 
 <template>
   <Teleport v-if="topbarActionsReady" :to="STUDIO_TOPBAR_ACTIONS_SELECTOR">
-    <!-- Capsule 1: Flow Authoring & Config Symbols -->
-    <div class="cv-mac-glass-pill flex h-8 items-center gap-0.5 rounded-full px-1">
+    <!-- Group 1: Flow Authoring & Config Symbols -->
+    <div class="flex h-7.5 items-center gap-0.5">
       <UiTooltip content="流程模板库（套用模板或保存为模板）">
         <UiButton
           variant="ghost"
           size="xs"
-          class="size-6.5 rounded-full p-0"
+          class="size-7 rounded-[7px] p-0"
           aria-label="流程模板库"
           title="打开流程模板库（套用模板或保存为模板）"
           :disabled="!hasProject"
@@ -104,7 +104,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         <UiButton
           variant="ghost"
           size="xs"
-          class="h-6.5 rounded-full px-2"
+          class="h-7 rounded-[7px] px-2"
           aria-label="全局变量"
           title="管理工程全局变量与算子绑定"
           :disabled="!hasProject"
@@ -126,7 +126,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         <UiButton
           variant="ghost"
           size="xs"
-          class="size-6.5 rounded-full p-0"
+          class="size-7 rounded-[7px] p-0"
           aria-label="最终判定"
           title="配置工程最终 OK/NG 判定来源"
           :disabled="!hasProject"
@@ -143,7 +143,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
             <UiButton
               variant="ghost"
               size="xs"
-              class="size-6.5 rounded-full p-0"
+              class="size-7 rounded-[7px] p-0"
               aria-label="更多工程操作"
               title="更多工程与画布操作"
               data-testid="btn-workspace-more-actions"
@@ -205,13 +205,15 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       </DropdownMenuRoot>
     </div>
 
-    <!-- Capsule 2: Execution & Persistence Group -->
-    <div class="cv-mac-glass-pill flex h-8 items-center gap-0.5 rounded-full px-1">
+    <span class="h-4 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
+
+    <!-- Group 2: Execution & Persistence -->
+    <div class="flex h-7.5 items-center gap-0.5">
       <UiTooltip content="从服务端重新加载最新权威工程">
         <UiButton
           variant="ghost"
           size="xs"
-          class="size-6.5 rounded-full p-0"
+          class="size-7 rounded-[7px] p-0"
           aria-label="重载工程"
           title="从服务端重新加载最新权威工程"
           :disabled="loadingProject"
@@ -226,7 +228,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         <UiButton
           variant="ghost"
           size="xs"
-          class="h-6.5 rounded-full px-2.5 text-[12px]"
+          class="h-7 rounded-[7px] px-2 text-[12px]"
           aria-label="预览选中节点"
           :title="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '预览当前选中节点'"
           :disabled="!canPreview || !hasSelectedNode || previewLoading"
@@ -245,7 +247,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
         <UiButton
           :variant="dirty ? 'primary' : 'ghost'"
           size="xs"
-          :class="dirty ? 'h-6.5 rounded-full px-3 text-[12px]' : 'h-6.5 rounded-full px-2.5 text-[12px] text-fg-muted hover:text-fg'"
+          :class="dirty ? 'h-7 rounded-[7px] px-2.5 text-[12px]' : 'h-7 rounded-[7px] px-2 text-[12px] text-fg-muted hover:text-fg'"
           :disabled="isReadOnly || saving || !hasProject"
           data-testid="btn-save-project"
           @click="emit('save')"
@@ -256,8 +258,10 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       </UiTooltip>
     </div>
 
-    <!-- Capsule 3: Xcode-Style Right Pro Inspector Switcher (Inspector | Focus | Preview tab order) -->
-    <div class="cv-mac-glass-pill hidden md:inline-flex h-8 items-center gap-0.5 rounded-full px-1">
+    <span class="hidden md:inline-block h-4 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
+
+    <!-- Group 3: Xcode-Style Right Pro Inspector Switcher (Inspector | Focus | Preview tab order) -->
+    <div class="hidden md:inline-flex h-7.5 items-center gap-0.5">
       <UiTooltip :content="inspectorCollapsed ? '展开属性检查器' : '折叠属性检查器'">
         <button
           type="button"
@@ -265,8 +269,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           :aria-label="inspectorCollapsed ? '展开属性检查器' : '折叠属性检查器'"
           :aria-pressed="!inspectorCollapsed"
           data-testid="btn-toggle-inspector-panel"
-          class="inline-flex size-6.5 items-center justify-center rounded-full transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
-          :class="!inspectorCollapsed ? 'bg-action/14 text-action dark:bg-action/25 dark:text-[#66b3ff]' : 'text-fg-muted hover:text-fg'"
+          class="cv-mac-toolbar-btn size-7 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
           @click="emit('toggle-inspector')"
         >
           <SlidersHorizontal class="size-3.5" />
@@ -280,8 +283,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           :aria-label="focusMode ? '退出专注模式' : '专注模式'"
           :aria-pressed="focusMode"
           data-testid="btn-toggle-focus-mode"
-          class="inline-flex size-6.5 items-center justify-center rounded-full transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40 disabled:opacity-40 disabled:cursor-not-allowed"
-          :class="focusMode ? 'bg-action/14 text-action dark:bg-action/25 dark:text-[#66b3ff]' : 'text-fg-muted hover:text-fg'"
+          class="cv-mac-toolbar-btn size-7 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40 disabled:opacity-40 disabled:cursor-not-allowed"
           @click="emit('toggle-focus-mode')"
         >
           <Focus class="size-3.5" />
@@ -294,8 +296,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           :aria-label="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'"
           :aria-pressed="!previewCollapsed"
           data-testid="btn-toggle-preview-panel"
-          class="inline-flex size-6.5 items-center justify-center rounded-full transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
-          :class="!previewCollapsed ? 'bg-action/14 text-action dark:bg-action/25 dark:text-[#66b3ff]' : 'text-fg-muted hover:text-fg'"
+          class="cv-mac-toolbar-btn size-7 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/40"
           @click="emit('toggle-preview')"
         >
           <PanelRight class="size-3.5" />

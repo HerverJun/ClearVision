@@ -127,36 +127,36 @@ defineExpose({ appendSamples });
 </script>
 
 <template>
-  <div class="mx-auto max-w-4xl space-y-5 px-6 pt-2 pb-6" data-testid="unsupervised-train-wizard">
+  <div class="mx-auto max-w-4xl space-y-5 px-7 py-5" data-testid="unsupervised-train-wizard">
     <div>
-      <h1 class="text-[26px] font-semibold tracking-[-0.03em] leading-tight text-fg">新建无监督视觉模型</h1>
-      <p class="mt-1.5 text-[13px] text-fg-muted">
+      <h1 class="text-[22px] font-semibold tracking-[-0.025em] leading-tight text-fg">新建无监督视觉模型</h1>
+      <p class="mt-1 text-[12.5px] text-fg-muted">
         无需标注框与外部深度学习训练环境，仅导入合格品（OK）样本图即可快速建库并部署到画布与 Station 工位端。
       </p>
     </div>
 
-    <!-- Step 1: Scenario -->
-    <section class="space-y-2.5">
-      <div class="text-xs font-semibold text-fg">1. 选择无监督检测场景</div>
-      <div class="grid gap-3 md:grid-cols-3">
+    <!-- Step 1: Hairline Segmented Scenario Selector (Zero Card-itis) -->
+    <section class="space-y-2">
+      <div class="px-0.5 text-[11.5px] font-semibold tracking-[0.015em] text-fg-subtle">1. 选择无监督检测场景</div>
+      <div class="grid divide-y divide-[var(--cv-hairline)] overflow-hidden rounded-[10px] border border-[var(--cv-hairline)] bg-[var(--cv-surface-subtle)] md:grid-cols-3 md:divide-x md:divide-y-0">
         <button
           v-for="item in UNSUPERVISED_SCENARIOS"
           :key="item.id"
           type="button"
           :data-testid="`scenario-card-${item.id}`"
-          class="flex flex-col justify-between rounded-2xl border p-4 text-left cv-shadow-card transition-all cursor-pointer"
+          class="flex flex-col justify-between p-3.5 text-left transition-colors cursor-pointer"
           :class="
             scenario === item.id
-              ? 'border-action bg-action-soft/35 ring-2 ring-action/25'
-              : 'border-transparent bg-surface hover:bg-surface/95'
+              ? 'bg-action-soft/55 shadow-[inset_0_-2px_0_var(--cv-action)]'
+              : 'hover:bg-toolbar/55'
           "
           @click="scenario = item.id"
         >
           <div>
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[13.5px] font-semibold text-fg">{{ item.title }}</span>
+              <span class="text-[13px] font-semibold text-fg">{{ item.title }}</span>
             </div>
-            <p class="mt-1 text-xs text-fg-muted leading-relaxed">{{ item.subtitle }}</p>
+            <p class="mt-1 text-[12px] text-fg-muted leading-relaxed">{{ item.subtitle }}</p>
           </div>
           <div class="mt-3 flex items-center justify-between text-[11px] text-fg-subtle">
             <span class="font-mono">{{ item.operatorType }}</span>
@@ -164,7 +164,7 @@ defineExpose({ appendSamples });
           </div>
         </button>
       </div>
-      <p class="flex items-start gap-2 px-1 py-0.5 text-xs text-fg-muted leading-relaxed">
+      <p class="flex items-start gap-2 px-0.5 py-0.5 text-xs text-fg-muted leading-relaxed">
         <Info class="mt-0.5 size-3.5 shrink-0 text-action" />
         <span>{{ selectedMeta.suitableFor }}</span>
       </p>
@@ -179,7 +179,7 @@ defineExpose({ appendSamples });
           type="text"
           placeholder="例如：外壳丝印黄金模板_工位1"
           data-testid="input-model-name"
-          class="h-9 w-full rounded-lg border border-border bg-surface px-3 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none"
+          class="h-8.5 w-full rounded-[8px] border border-[var(--cv-hairline-strong)] bg-surface px-3 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/18"
         />
       </div>
       <div class="space-y-1.5">
@@ -188,12 +188,12 @@ defineExpose({ appendSamples });
           v-model="description"
           type="text"
           placeholder="记录光源条件、物料型号或工艺工位"
-          class="h-9 w-full rounded-lg border border-border bg-surface px-3 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none"
+          class="h-8.5 w-full rounded-[8px] border border-[var(--cv-hairline-strong)] bg-surface px-3 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/18"
         />
       </div>
     </section>
 
-    <section class="space-y-3 rounded-xl border border-border bg-surface p-4">
+    <section class="space-y-3 rounded-[10px] border border-[var(--cv-hairline)] bg-[var(--cv-surface-subtle)] p-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 class="text-xs font-semibold text-fg">
@@ -326,7 +326,7 @@ defineExpose({ appendSamples });
     </section>
 
     <!-- Step 3: Advanced Parameters -->
-    <section class="rounded-xl border border-border bg-surface">
+    <section class="rounded-[10px] border border-[var(--cv-hairline)] bg-[var(--cv-surface-subtle)]">
       <button
         type="button"
         class="flex w-full items-center justify-between px-4 py-2.5 text-xs font-medium text-fg-muted hover:text-fg cursor-pointer"

@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { m } from 'motion-v';
 import { RefreshCw, Search, Settings } from 'lucide-vue-next';
+import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
 import { useAuthStore } from '@/stores/auth';
 import { useStationsStore } from '@/stores/stations';
 import { Capabilities } from '@/lib/permissions';
 import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
-import { SPRING_SNAPPY } from '@/lib/motion';
 import { pushToast } from '@/lib/toast';
-import { getCurrentUiStyle, type StudioUiStyle } from '@/lib/uiStyle';
 import { useAnimatedNumber } from '@/lib/useAnimatedNumber';
 import UiButton from '@/components/ui/UiButton.vue';
 import StationFleetGrid from '@/components/stations/StationFleetGrid.vue';
@@ -33,10 +31,7 @@ const drawerOpen = ref(false);
 const confirmOpen = ref(false);
 const confirmRequest = ref<StationConfirmActionRequest | null>(null);
 const confirmError = ref('');
-const uiStyle = ref<StudioUiStyle>(getCurrentUiStyle());
-function syncUiStyle(): void {
-  uiStyle.value = getCurrentUiStyle();
-}
+const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 
 // 严格对齐 5 项 Capabilities.STATION_*，写权限靠 UI 禁用 + 后端 403 兜底
 const canReadSensitive = computed(() => auth.hasCapability(Capabilities.STATION_SENSITIVE_READ));
@@ -248,126 +243,86 @@ async function handleExecuteConfirmedAction(): Promise<void> {
 }
 
 onMounted(() => {
-  syncUiStyle();
-  window.addEventListener('cv:ui-style-changed', syncUiStyle);
   void refreshAll();
   stationsStore.connectEvents({ canReadSensitive: canReadSensitive.value });
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('cv:ui-style-changed', syncUiStyle);
   stationsStore.stopStream();
 });
 </script>
 
 <template>
   <div class="flex h-full flex-col overflow-hidden bg-bg" data-testid="stations-view">
-    <div class="flex-1 overflow-y-auto px-5 pt-1.5 pb-6 sm:px-6">
-      <div class="mx-auto flex max-w-[1600px] flex-col gap-4">
-        <!-- Classic Fallback Title Header (omitted in macOS mode to eliminate duplicate title) -->
-        <div v-if="uiStyle !== 'macos'" class="flex flex-wrap items-end justify-between gap-4 pt-2">
-          <div class="min-w-0">
-            <div class="flex items-center gap-3">
-              <h1 class="text-[24px] font-semibold tracking-[-0.025em] text-fg leading-tight">工位监控</h1>
-              <span
-                class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium shrink-0"
-                :class="streamBadge.cls"
-                :title="stationsStore.lastStreamError || `离线判定阈值 ${stationsStore.offlineThresholdSeconds}s`"
-                data-testid="stations-stream-status"
-              >
-                <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
-                <span>{{ streamBadge.label }}</span>
-              </span>
-            </div>
-            <p class="mt-1 text-[13px] text-fg-muted">实时监测产线工站在线状态、运行包部署与指令回执</p>
-          </div>
-
-          <UiButton
-            variant="secondary"
-            size="sm"
-            class="rounded-full px-3.5"
-            :disabled="stationsStore.loadingFleet"
-            data-testid="btn-refresh-stations"
-            @click="refreshAll"
-          >
-            <RefreshCw class="size-3.5" :class="stationsStore.loadingFleet && 'animate-spin'" />
-            <span>刷新</span>
-          </UiButton>
+    <!-- Unified 46px Topbar Integration (Zero Secondary Floating Header) -->
+    <Teleport :to="STUDIO_TOPBAR_ACTIONS_SELECTOR" :disabled="!topbarActionsReady">
+      <div
+        class="flex items-center gap-1.5 min-w-0"
+        :class="!topbarActionsReady && 'flex-wrap justify-between border-b border-[var(--cv-hairline)] bg-bg px-4 py-2'"
+      >
+        <div class="relative w-44 xl:w-56">
+          <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
+          <input
+            v-model="keyword"
+            type="text"
+            placeholder="搜索工位、ID 或产线..."
+            data-testid="stations-search-input"
+            class="h-7 w-full rounded-[7px] border border-[var(--cv-hairline)] bg-toolbar pl-8 pr-2.5 text-[12px] text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-all"
+          />
         </div>
 
-        <!-- Frameless Filter, Live Stream Status & Segmented Control Bar -->
-        <header class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2.5 min-w-0">
-            <div class="relative w-64 sm:w-80">
-              <Search class="pointer-events-none absolute top-1/2 left-3.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
-              <input
-                v-model="keyword"
-                type="text"
-                placeholder="搜索工位名称、ID 或产线..."
-                data-testid="stations-search-input"
-                class="cv-mac-glass-pill h-9 w-full rounded-full border border-transparent bg-surface pl-9.5 pr-4 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action/60 focus:outline-none focus:ring-[3px] focus:ring-action/18 transition-all"
-              />
-            </div>
+        <span
+          class="inline-flex h-6.5 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium shrink-0"
+          :class="streamBadge.cls"
+          :title="stationsStore.lastStreamError || `离线判定阈值 ${stationsStore.offlineThresholdSeconds}s`"
+          data-testid="stations-stream-status"
+        >
+          <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
+          <span>{{ streamBadge.label }}</span>
+        </span>
 
-            <span
-              v-if="uiStyle === 'macos'"
-              class="inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium shrink-0"
-              :class="streamBadge.cls"
-              :title="stationsStore.lastStreamError || `离线判定阈值 ${stationsStore.offlineThresholdSeconds}s`"
-              data-testid="stations-stream-status"
-            >
-              <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
-              <span>{{ streamBadge.label }}</span>
-            </span>
-          </div>
+        <span class="h-4 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
 
-          <div class="flex items-center gap-2">
-            <!-- Apple Capsule Segmented Status Filter -->
-            <div
-              class="cv-mac-segment-track inline-flex h-8.5 items-center rounded-full bg-toolbar p-0.5"
-              role="group"
-              aria-label="工位状态筛选"
-            >
-              <button
-                v-for="tab in filterOptions"
-                :key="tab.id"
-                type="button"
-                :data-testid="tab.testId"
-                class="relative inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
-                :class="statusFilter === tab.id ? 'text-fg' : 'text-fg-muted hover:text-fg'"
-                @click="statusFilter = tab.id"
-              >
-                <m.span
-                  v-if="statusFilter === tab.id"
-                  layout-id="stations-filter-pill"
-                  :transition="SPRING_SNAPPY"
-                  aria-hidden="true"
-                  class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface"
-                />
-                <span class="relative z-10">{{ tab.label }}</span>
-                <span class="relative z-10 font-mono text-[11px] tabular-nums opacity-70">{{ tab.count }}</span>
-              </button>
-            </div>
+        <!-- Native Segmented Status Filter -->
+        <div
+          class="cv-mac-segment-track inline-flex h-7 items-center p-0.5"
+          role="group"
+          aria-label="工位状态筛选"
+        >
+          <button
+            v-for="tab in filterOptions"
+            :key="tab.id"
+            type="button"
+            :data-testid="tab.testId"
+            class="inline-flex h-full items-center gap-1 rounded-[5px] px-2 text-[11.5px] font-medium whitespace-nowrap transition-colors cursor-pointer"
+            :class="statusFilter === tab.id ? 'cv-mac-segment-thumb text-fg' : 'text-fg-muted hover:text-fg'"
+            @click="statusFilter = tab.id"
+          >
+            <span>{{ tab.label }}</span>
+            <span class="font-mono text-[10.5px] tabular-nums opacity-70">{{ tab.count }}</span>
+          </button>
+        </div>
 
-            <UiButton
-              v-if="uiStyle === 'macos'"
-              variant="ghost"
-              size="xs"
-              class="cv-mac-glass-btn size-8.5 rounded-full p-0"
-              aria-label="刷新工位列表"
-              title="刷新工位列表"
-              :disabled="stationsStore.loadingFleet"
-              data-testid="btn-refresh-stations"
-              @click="refreshAll"
-            >
-              <RefreshCw class="size-3.5" :class="stationsStore.loadingFleet && 'animate-spin'" />
-            </UiButton>
-          </div>
-        </header>
+        <UiButton
+          variant="ghost"
+          size="xs"
+          class="size-7 rounded-[7px] p-0"
+          aria-label="刷新工位列表"
+          title="刷新工位列表"
+          :disabled="stationsStore.loadingFleet"
+          data-testid="btn-refresh-stations"
+          @click="refreshAll"
+        >
+          <RefreshCw class="size-3.5" :class="stationsStore.loadingFleet && 'animate-spin'" />
+        </UiButton>
+      </div>
+    </Teleport>
 
-        <!-- Seamless unified KPI strip -->
+    <div class="flex-1 overflow-y-auto bg-bg">
+      <div class="flex w-full flex-col">
+        <!-- Seamless Full-Bleed Hairline KPI Strip -->
         <section
-          class="cv-mac-panel relative overflow-hidden rounded-[16px] border border-border bg-surface cv-shadow-card"
+          class="relative overflow-hidden border-b border-[var(--cv-hairline)] bg-bg"
           :class="stationsStore.loadingFleet && 'cv-results-loading-bar'"
         >
           <div class="grid grid-cols-2 divide-y divide-[var(--cv-hairline)] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
@@ -465,7 +420,7 @@ onBeforeUnmount(() => {
 
         <div
           v-if="loadError"
-          class="rounded-xl border border-ng/30 bg-ng-soft px-4 py-2.5 text-xs text-ng-soft-fg"
+          class="border-b border-ng/30 bg-ng-soft px-5 py-2.5 text-xs text-ng-soft-fg"
           data-testid="stations-load-error"
         >
           {{ loadError }}

@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, inject, ref } from 'vue';
 import { Plus, RefreshCw } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
 import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
-import { getCurrentUiStyle, type StudioUiStyle } from '@/lib/uiStyle';
 
 defineProps<{
   hasProject: boolean;
@@ -19,22 +18,7 @@ const emit = defineEmits<{
 }>();
 
 const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
-const uiStyle = ref<StudioUiStyle>(getCurrentUiStyle());
-
-function syncUiStyle(): void {
-  uiStyle.value = getCurrentUiStyle();
-}
-
-onMounted(() => {
-  syncUiStyle();
-  window.addEventListener('cv:ui-style-changed', syncUiStyle);
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('cv:ui-style-changed', syncUiStyle);
-});
-
-const useMacTopbar = computed(() => uiStyle.value === 'macos' && topbarActionsReady.value);
+const useMacTopbar = computed(() => topbarActionsReady.value);
 </script>
 
 <template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, inject, ref } from 'vue';
 import { m } from 'motion-v';
 import { SPRING_MAC_FLUID } from '@/lib/motion';
 import {
@@ -18,6 +18,7 @@ import {
 import UiButton from '@/components/ui/UiButton.vue';
 import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
 import UiTooltip from '@/components/ui/UiTooltip.vue';
+import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
 import { pushToast } from '@/lib/toast';
 import {
   MAX_SELECTED_INSPECTION_IMAGE_BYTES,
@@ -62,7 +63,7 @@ const props = withDefaults(
     finalDecisionPrompt: null,
     latestStatusEvent: null,
     runtimeVariableCount: 0,
-    analysisCollapsed: false,
+    analysisCollapsed: true,
   }
 );
 
@@ -80,6 +81,7 @@ const emit = defineEmits<{
   'toggle-analysis': [];
 }>();
 
+const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 const fileInputRef = ref<HTMLInputElement | null>(null);
 
 const projectOptions = computed<UiSelectOption[]>(() =>
@@ -100,33 +102,25 @@ const isBusy = computed(
 
 const runtimeBadge = computed(() => {
   const s = props.runtimeState.status.toLowerCase();
-  if (s === 'running' || s === 'starting') {
-    return { label: s === 'starting' ? '启动中' : '连续运行中', cls: 'border-transparent bg-ok-soft text-ok-soft-fg' };
-  }
-  if (s === 'stopping') {
-    return { label: '停止中', cls: 'border-transparent bg-warn-soft text-warn-soft-fg' };
-  }
-  if (s === 'faulted' || s === 'error') {
-    return { label: '运行故障', cls: 'border-transparent bg-ng-soft text-ng-soft-fg' };
-  }
-  if (s === 'stopped') {
-    return { label: '已停止', cls: 'border-transparent bg-toolbar text-fg-muted' };
-  }
-  return { label: '空闲', cls: 'border-transparent bg-toolbar text-fg-muted' };
+  if (s === 'running' || s === 'starting') return { label: s === 'starting' ? '启动中' : '运行中', cls: 'bg-ok/20 text-stage-ok' };
+  if (s === 'stopping') return { label: '停止中', cls: 'bg-warn/20 text-stage-warn' };
+  if (s === 'faulted' || s === 'error') return { label: '故障', cls: 'bg-ng/20 text-stage-ng' };
+  if (s === 'stopped') return { label: '已停止', cls: 'bg-white/10 text-slate-300' };
+  return { label: '待机', cls: 'bg-white/10 text-slate-300' };
 });
 
 const streamBadge = computed(() => {
   switch (props.streamState) {
     case 'connected':
-      return { label: '实时同步', cls: 'text-ok-soft-fg', dot: 'bg-ok' };
+      return { label: '实时同步', cls: 'bg-ok/18 text-stage-ok', dot: 'bg-stage-ok' };
     case 'connecting':
-      return { label: '连接中', cls: 'text-info-soft-fg', dot: 'bg-info animate-pulse' };
+      return { label: '连接中', cls: 'bg-action/20 text-[#66b3ff]', dot: 'bg-[#66b3ff] animate-pulse' };
     case 'reconnecting':
-      return { label: '重连中', cls: 'text-warn-soft-fg', dot: 'bg-warn animate-pulse' };
+      return { label: '重连中', cls: 'bg-warn/20 text-stage-warn', dot: 'bg-stage-warn animate-pulse' };
     case 'error':
-      return { label: '通道异常', cls: 'text-ng-soft-fg', dot: 'bg-ng' };
+      return { label: '通道异常', cls: 'bg-ng/20 text-stage-ng', dot: 'bg-stage-ng' };
     default:
-      return { label: '未同步', cls: 'text-fg-subtle', dot: 'bg-fg-subtle/60' };
+      return { label: '未连接', cls: 'bg-white/10 text-slate-400', dot: 'bg-slate-400' };
   }
 });
 
@@ -177,260 +171,245 @@ function handleFileChange(event: Event): void {
 </script>
 
 <template>
-  <header class="cv-mac-glass-pill mx-2.5 mt-0.5 shrink-0 overflow-hidden rounded-[16px]" data-testid="inspection-run-control-bar">
-    <div class="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2">
-      <!-- Leading: Project & Run Mode Context (compact single-row at 1280px+) -->
-      <div class="flex flex-wrap items-center gap-2 min-w-0">
-        <div class="w-40 lg:w-44">
-          <UiSelect
-            :model-value="selectedProjectId ?? ''"
-            :options="projectOptions"
-            size="sm"
-            placeholder="选择检测工程..."
-            aria-label="选择检测工程"
-            test-id="inspection-project-select"
-            trigger-class="h-8 rounded-full border-transparent bg-toolbar pl-3 pr-2.5 text-[12.5px] hover:bg-surface-2"
-            :disabled="loadingProjects || isRealtimeActive"
-            @update:model-value="(v) => emit('select-project', v)"
-          />
-        </div>
-
-        <span class="h-3.5 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
-
-        <!-- Run Mode Switch (Apple Capsule Segmented Control with Spring Pill) -->
-        <div class="cv-mac-segment-track inline-flex h-8 items-center rounded-full bg-toolbar p-0.5" role="group" aria-label="连续运行模式">
-          <button
-            type="button"
-            :disabled="isRealtimeActive"
-            data-testid="btn-mode-camera"
-            class="relative inline-flex h-full items-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
-            :class="runMode === 'camera' ? 'text-fg' : 'text-fg-muted hover:text-fg'"
-            @click="emit('update:runMode', 'camera')"
-          >
-            <m.span
-              v-if="runMode === 'camera'"
-              layout-id="inspection-run-mode-pill"
-              :transition="SPRING_MAC_FLUID"
-              aria-hidden="true"
-              class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
-            />
-            <Camera class="relative z-10 size-3.5" />
-            <span class="relative z-10">相机</span>
-          </button>
-          <button
-            type="button"
-            :disabled="isRealtimeActive"
-            data-testid="btn-mode-flow"
-            class="relative inline-flex h-full items-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
-            :class="runMode === 'flow' ? 'text-fg' : 'text-fg-muted hover:text-fg'"
-            @click="emit('update:runMode', 'flow')"
-          >
-            <m.span
-              v-if="runMode === 'flow'"
-              layout-id="inspection-run-mode-pill"
-              :transition="SPRING_MAC_FLUID"
-              aria-hidden="true"
-              class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
-            />
-            <Workflow class="relative z-10 size-3.5" />
-            <span class="relative z-10">流程</span>
-          </button>
-        </div>
-
-        <div v-if="runMode === 'camera' && cameras.length > 0" class="w-36 lg:w-40">
-          <UiSelect
-            :model-value="selectedCameraId"
-            :options="cameraSelectOptions"
-            size="sm"
-            aria-label="选择相机"
-            test-id="inspection-camera-select"
-            trigger-class="h-8 rounded-full border-transparent bg-toolbar pl-3 pr-2.5 text-[12.5px] hover:bg-surface-2"
-            :disabled="isRealtimeActive"
-            @update:model-value="(v) => emit('update:selectedCameraId', v)"
-          />
-        </div>
+  <!-- Leading Document Controls (Project + Source Mode) -->
+  <Teleport to="#studio-topbar-leading" :disabled="!topbarActionsReady">
+    <div
+      class="flex items-center gap-1.5 min-w-0"
+      :class="!topbarActionsReady && 'bg-[#131418] px-3 py-1.5 text-slate-200'"
+      data-testid="inspection-run-control-bar"
+    >
+      <div class="w-40 xl:w-48">
+        <UiSelect
+          :model-value="selectedProjectId ?? ''"
+          :options="projectOptions"
+          size="sm"
+          placeholder="选择检测工程..."
+          aria-label="选择检测工程"
+          test-id="inspection-project-select"
+          trigger-class="h-7 rounded-[7px] border-white/10 bg-white/[0.07] pl-2.5 pr-2 text-[12px] text-slate-100 hover:bg-white/[0.12]"
+          :disabled="loadingProjects || isRealtimeActive"
+          @update:model-value="(v) => emit('select-project', v)"
+        />
       </div>
 
-      <!-- Trailing: Status & Utilities | Primary Execution Group -->
-      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-        <span
-          class="inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium"
-          :class="runtimeBadge.cls"
-          data-testid="inspection-runtime-badge"
+      <div class="inline-flex h-7 items-center rounded-[7px] border border-white/10 bg-white/[0.06] p-0.5" role="group" aria-label="连续运行模式">
+        <button
+          type="button"
+          :disabled="isRealtimeActive"
+          data-testid="btn-mode-camera"
+          class="relative inline-flex h-full items-center gap-1 rounded-[5px] px-2 text-[11.5px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+          :class="runMode === 'camera' ? 'text-white' : 'text-slate-400 hover:text-slate-200'"
+          @click="emit('update:runMode', 'camera')"
         >
-          <span class="size-1.5 rounded-full bg-current" />
-          {{ runtimeBadge.label }}
-        </span>
-
-        <span
-          class="hidden 2xl:inline-flex items-center gap-1.5 text-xs font-medium"
-          :class="streamBadge.cls"
-          :title="streamError || streamBadge.label"
-          data-testid="inspection-stream-badge"
+          <m.span
+            v-if="runMode === 'camera'"
+            layout-id="inspection-run-mode-pill"
+            :transition="SPRING_MAC_FLUID"
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-0 rounded-[5px] bg-white/16"
+          />
+          <Camera class="relative z-10 size-3" />
+          <span class="relative z-10">相机</span>
+        </button>
+        <button
+          type="button"
+          :disabled="isRealtimeActive"
+          data-testid="btn-mode-flow"
+          class="relative inline-flex h-full items-center gap-1 rounded-[5px] px-2 text-[11.5px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+          :class="runMode === 'flow' ? 'text-white' : 'text-slate-400 hover:text-slate-200'"
+          @click="emit('update:runMode', 'flow')"
         >
-          <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
-          {{ streamBadge.label }}
-        </span>
+          <m.span
+            v-if="runMode === 'flow'"
+            layout-id="inspection-run-mode-pill"
+            :transition="SPRING_MAC_FLUID"
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-0 rounded-[5px] bg-white/16"
+          />
+          <Workflow class="relative z-10 size-3" />
+          <span class="relative z-10">流程</span>
+        </button>
+      </div>
 
-        <UiTooltip content="刷新运行状态">
-          <UiButton
-            variant="ghost"
-            size="xs"
-            class="size-8 rounded-full p-0"
-            :disabled="!canRunAction"
-            aria-label="刷新运行状态"
-            data-testid="btn-refresh-runtime-state"
-            @click="emit('refresh-state')"
-          >
-            <RefreshCw class="size-3.5" />
-          </UiButton>
-        </UiTooltip>
-
-        <UiTooltip content="查看或调整运行态全局变量">
-          <UiButton
-            variant="secondary"
-            size="xs"
-            class="h-8 rounded-full px-2.5"
-            :disabled="!canRunAction"
-            aria-label="运行态变量"
-            data-testid="btn-open-runtime-variables"
-            @click="emit('open-runtime-variables')"
-          >
-            <Variable class="size-3.5" />
-            <span class="hidden 2xl:inline">运行态变量</span>
-            <span
-              v-if="runtimeVariableCount > 0"
-              class="rounded-full bg-surface-2 px-1.5 font-mono text-[11px] text-fg-muted tabular-nums"
-            >
-              {{ runtimeVariableCount }}
-            </span>
-          </UiButton>
-        </UiTooltip>
-
-        <UiTooltip :content="analysisCollapsed ? '展开分析结果面板' : '折叠分析结果面板（全屏看图）'">
-          <button
-            type="button"
-            :aria-pressed="!analysisCollapsed"
-            aria-label="切换分析结果面板"
-            data-testid="btn-toggle-analysis-panel"
-            class="inline-flex size-8 items-center justify-center rounded-full border border-transparent transition-colors cursor-pointer"
-            :class="
-              !analysisCollapsed
-                ? 'bg-action-soft text-action-soft-fg'
-                : 'bg-toolbar text-fg-muted hover:bg-surface-2 hover:text-fg'
-            "
-            @click="emit('toggle-analysis')"
-          >
-            <PanelRight class="size-3.5" />
-          </button>
-        </UiTooltip>
-
-        <span class="mx-0.5 h-3.5 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
-
-        <!-- Primary Execution Group (Trailing Edge, Single Prominent Action) -->
-        <input
-          ref="fileInputRef"
-          type="file"
-          accept="image/*"
-          class="hidden"
-          data-testid="inspection-image-file-input"
-          @change="handleFileChange"
+      <div v-if="runMode === 'camera' && cameras.length > 0" class="hidden xl:block w-36">
+        <UiSelect
+          :model-value="selectedCameraId"
+          :options="cameraSelectOptions"
+          size="sm"
+          aria-label="选择相机"
+          test-id="inspection-camera-select"
+          trigger-class="h-7 rounded-[7px] border-white/10 bg-white/[0.07] pl-2.5 pr-2 text-[12px] text-slate-100 hover:bg-white/[0.12]"
+          :disabled="isRealtimeActive"
+          @update:model-value="(v) => emit('update:selectedCameraId', v)"
         />
-        <UiButton
-          variant="secondary"
-          size="xs"
-          class="h-8 rounded-full px-3 text-[12.5px]"
-          :disabled="!canRunAction || isBusy"
-          title="选择不超过 20 MB 的图片执行单次检测"
-          data-testid="btn-run-single-image"
-          @click="triggerImagePick"
-        >
-          <ImagePlus class="size-3.5" />
-          <span>选图</span>
-        </UiButton>
-
-        <UiButton
-          v-if="!isRealtimeActive"
-          variant="secondary"
-          size="xs"
-          class="h-8 rounded-full px-3 text-[12.5px]"
-          :disabled="!canRunAction || isBusy"
-          data-testid="btn-start-realtime"
-          @click="emit('start-realtime')"
-        >
-          <Loader2 v-if="startingRealtime" class="size-3.5 animate-spin" />
-          <Radio v-else class="size-3.5 text-ok" />
-          <span>连续</span>
-        </UiButton>
-        <UiButton
-          v-else
-          variant="danger"
-          size="xs"
-          class="h-8 rounded-full px-3 text-[12.5px]"
-          :disabled="!canRunAction || stoppingRealtime"
-          data-testid="btn-stop-realtime"
-          @click="emit('stop-realtime')"
-        >
-          <Loader2 v-if="stoppingRealtime" class="size-3.5 animate-spin" />
-          <Square v-else class="size-3" />
-          <span>停止</span>
-        </UiButton>
-
-        <UiButton
-          variant="primary"
-          size="xs"
-          class="h-8 rounded-full px-3.5 text-[12.5px] font-medium"
-          :disabled="!canRunAction || isBusy"
-          data-testid="btn-run-single"
-          @click="emit('run-single')"
-        >
-          <Loader2 v-if="executingSingle" class="size-3.5 animate-spin" />
-          <Play v-else class="size-3.5" />
-          <span>单次运行</span>
-        </UiButton>
       </div>
     </div>
+  </Teleport>
 
-    <!-- ConfigureFinalDecision Prompt Banner -->
-    <div
-      v-if="finalDecisionPrompt?.required"
-      class="flex flex-wrap items-center justify-between gap-2 border-t border-warn/30 bg-warn-soft px-3.5 py-1.5 text-xs text-warn-soft-fg"
-      role="alert"
-      data-testid="banner-configure-final-decision"
-    >
-      <div class="flex items-center gap-2 min-w-0">
-        <AlertTriangle class="size-4 shrink-0 text-warn" />
-        <span class="truncate">{{ finalDecisionPrompt.message }}</span>
-      </div>
-      <UiButton variant="secondary" size="xs" data-testid="btn-go-configure-decision" @click="emit('go-configure-decision')">
-        去配置最终判定
+  <!-- Trailing Execution Controls -->
+  <Teleport :to="STUDIO_TOPBAR_ACTIONS_SELECTOR" :disabled="!topbarActionsReady">
+    <div class="flex items-center gap-1.5 shrink-0">
+      <span
+        class="inline-flex h-6 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium"
+        :class="runtimeBadge.cls"
+        data-testid="inspection-runtime-badge"
+      >
+        <span class="size-1.5 rounded-full bg-current" />
+        {{ runtimeBadge.label }}
+      </span>
+
+      <UiTooltip content="刷新运行状态">
+        <button
+          type="button"
+          class="inline-flex size-7 items-center justify-center rounded-[7px] text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          :disabled="!canRunAction"
+          aria-label="刷新运行状态"
+          data-testid="btn-refresh-runtime-state"
+          @click="emit('refresh-state')"
+        >
+          <RefreshCw class="size-3.5" />
+        </button>
+      </UiTooltip>
+
+      <UiTooltip content="查看或调整运行态全局变量">
+        <button
+          type="button"
+          class="inline-flex h-7 items-center gap-1 rounded-[7px] px-2 text-[11.5px] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          :disabled="!canRunAction"
+          aria-label="运行态变量"
+          data-testid="btn-open-runtime-variables"
+          @click="emit('open-runtime-variables')"
+        >
+          <Variable class="size-3.5" />
+          <span v-if="runtimeVariableCount > 0" class="font-mono text-[10.5px] text-[#66b3ff] tabular-nums">
+            {{ runtimeVariableCount }}
+          </span>
+        </button>
+      </UiTooltip>
+
+      <UiTooltip :content="analysisCollapsed ? '展开检测详情检视器' : '收起检测详情检视器'">
+        <button
+          type="button"
+          :aria-pressed="!analysisCollapsed"
+          aria-label="切换分析结果面板"
+          data-testid="btn-toggle-analysis-panel"
+          class="inline-flex size-7 items-center justify-center rounded-[7px] transition-colors cursor-pointer"
+          :class="!analysisCollapsed ? 'bg-action/25 text-[#66b3ff]' : 'text-slate-400 hover:bg-white/10 hover:text-white'"
+          @click="emit('toggle-analysis')"
+        >
+          <PanelRight class="size-3.5" />
+        </button>
+      </UiTooltip>
+
+      <span
+        class="inline-flex h-6 items-center gap-1 rounded-full px-2 text-[10.5px] font-medium shrink-0"
+        :class="streamBadge.cls"
+        :title="streamError || '实时状态同步通道'"
+        data-testid="inspection-stream-badge"
+      >
+        <span class="size-1.5 rounded-full" :class="streamBadge.dot" aria-hidden="true" />
+        {{ streamBadge.label }}
+      </span>
+
+      <span class="h-3.5 w-px bg-white/12 shrink-0" aria-hidden="true" />
+
+      <input
+        ref="fileInputRef"
+        type="file"
+        accept="image/*"
+        class="hidden"
+        data-testid="inspection-image-file-input"
+        @change="handleFileChange"
+      />
+      <button
+        type="button"
+        class="inline-flex h-7 items-center gap-1 rounded-[7px] border border-white/12 bg-white/[0.07] px-2.5 text-[12px] font-medium text-slate-100 hover:bg-white/[0.13] disabled:opacity-40 cursor-pointer"
+        :disabled="!canRunAction || isBusy"
+        title="选择不超过 20 MB 的图片执行单次检测"
+        data-testid="btn-run-single-image"
+        @click="triggerImagePick"
+      >
+        <ImagePlus class="size-3.5" />
+        <span>选图</span>
+      </button>
+
+      <button
+        v-if="!isRealtimeActive"
+        type="button"
+        class="inline-flex h-7 items-center gap-1 rounded-[7px] border border-white/12 bg-white/[0.07] px-2.5 text-[12px] font-medium text-slate-100 hover:bg-white/[0.13] disabled:opacity-40 cursor-pointer"
+        :disabled="!canRunAction || isBusy"
+        data-testid="btn-start-realtime"
+        @click="emit('start-realtime')"
+      >
+        <Loader2 v-if="startingRealtime" class="size-3.5 animate-spin" />
+        <Radio v-else class="size-3.5 text-stage-ok" />
+        <span>连续</span>
+      </button>
+      <button
+        v-else
+        type="button"
+        class="inline-flex h-7 items-center gap-1 rounded-[7px] bg-ng px-2.5 text-[12px] font-medium text-white hover:brightness-110 disabled:opacity-40 cursor-pointer"
+        :disabled="!canRunAction || stoppingRealtime"
+        data-testid="btn-stop-realtime"
+        @click="emit('stop-realtime')"
+      >
+        <Loader2 v-if="stoppingRealtime" class="size-3.5 animate-spin" />
+        <Square v-else class="size-3" />
+        <span>停止</span>
+      </button>
+
+      <UiButton
+        variant="primary"
+        size="xs"
+        class="h-7 rounded-[7px] px-3 text-[12px] font-medium"
+        :disabled="!canRunAction || isBusy"
+        data-testid="btn-run-single"
+        @click="emit('run-single')"
+      >
+        <Loader2 v-if="executingSingle" class="size-3.5 animate-spin" />
+        <Play v-else class="size-3.5" />
+        <span>单次运行</span>
       </UiButton>
     </div>
+  </Teleport>
 
-    <!-- Raw State / Fault Banner (Verbatim Backend SSE Payload Only) -->
-    <div
-      v-else-if="rawEventBanner"
-      class="flex items-center justify-between gap-2 border-t px-3.5 py-1.5 text-xs"
-      :class="rawEventBanner.isFault ? 'border-ng/30 bg-ng-soft text-ng-soft-fg' : 'border-border bg-toolbar text-fg-muted'"
-      data-testid="banner-runtime-raw-event"
-    >
-      <div class="flex items-center gap-2 min-w-0">
-        <AlertTriangle v-if="rawEventBanner.isFault" class="size-3.5 shrink-0 text-ng" />
-        <span class="font-mono text-xs tabular-nums shrink-0">[{{ rawEventBanner.timestamp }}]</span>
-        <span class="font-semibold shrink-0">{{ rawEventBanner.stateText }}</span>
-        <span v-if="rawEventBanner.errorMessage" class="truncate">{{ rawEventBanner.errorMessage }}</span>
-      </div>
+  <!-- Inline Darkroom Alert Strips (only visible on alert/error) -->
+  <div
+    v-if="finalDecisionPrompt?.required"
+    class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-warn/30 bg-warn/15 px-4 py-1.5 text-xs text-stage-warn"
+    role="alert"
+    data-testid="banner-configure-final-decision"
+  >
+    <div class="flex items-center gap-2 min-w-0">
+      <AlertTriangle class="size-3.5 shrink-0" />
+      <span class="truncate">{{ finalDecisionPrompt.message }}</span>
     </div>
+    <UiButton variant="secondary" size="xs" data-testid="btn-go-configure-decision" @click="emit('go-configure-decision')">
+      去配置最终判定
+    </UiButton>
+  </div>
 
-    <!-- General Execution Error Banner -->
-    <div
-      v-else-if="lastError"
-      class="flex items-center gap-2 border-t border-ng/30 bg-ng-soft px-3.5 py-1.5 text-xs text-ng-soft-fg"
-      role="alert"
-      data-testid="banner-inspection-error"
-    >
-      <AlertTriangle class="size-3.5 shrink-0 text-ng" />
-      <span class="truncate">{{ lastError }}</span>
+  <div
+    v-else-if="rawEventBanner"
+    class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 text-xs"
+    :class="rawEventBanner.isFault ? 'border-ng/30 bg-ng/15 text-stage-ng' : 'border-white/10 bg-[#17191f] text-slate-300'"
+    data-testid="banner-runtime-raw-event"
+  >
+    <div class="flex items-center gap-2 min-w-0">
+      <AlertTriangle v-if="rawEventBanner.isFault" class="size-3.5 shrink-0 text-stage-ng" />
+      <span class="font-mono text-xs tabular-nums shrink-0">[{{ rawEventBanner.timestamp }}]</span>
+      <span class="font-semibold shrink-0">{{ rawEventBanner.stateText }}</span>
+      <span v-if="rawEventBanner.errorMessage" class="truncate">{{ rawEventBanner.errorMessage }}</span>
     </div>
-  </header>
+  </div>
+
+  <div
+    v-else-if="lastError"
+    class="flex shrink-0 items-center gap-2 border-b border-ng/30 bg-ng/15 px-4 py-1.5 text-xs text-stage-ng"
+    role="alert"
+    data-testid="banner-inspection-error"
+  >
+    <AlertTriangle class="size-3.5 shrink-0" />
+    <span class="truncate">{{ lastError }}</span>
+  </div>
 </template>

@@ -6,9 +6,6 @@
 const lastCoords = new WeakMap<HTMLElement, { x: number; y: number }>();
 
 export function handleCardPointerMove(event: PointerEvent): void {
-  if (typeof document !== 'undefined' && document.documentElement.dataset.uiStyle !== 'macos') {
-    return;
-  }
   const el = event.currentTarget as HTMLElement | null;
   if (!el) return;
   const rect = el.getBoundingClientRect();

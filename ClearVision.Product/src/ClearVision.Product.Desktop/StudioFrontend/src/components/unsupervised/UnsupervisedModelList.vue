@@ -50,18 +50,18 @@ function scenarioShortLabel(scenario: string): string {
 </script>
 
 <template>
-  <aside class="cv-panel-surface my-2 ml-2.5 flex w-80 shrink-0 flex-col rounded-[16px] border border-border bg-surface overflow-hidden">
-    <div class="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
-      <div class="flex items-center gap-2 min-w-0">
-        <Layers class="size-4 shrink-0 text-action" />
-        <h2 class="truncate text-[16px] font-semibold tracking-[-0.015em] text-fg">无监督模型库</h2>
+  <aside class="flex w-[264px] shrink-0 flex-col border-r border-[var(--cv-hairline)] bg-[var(--cv-sidebar-bg)] overflow-hidden">
+    <div class="flex items-center justify-between gap-2 border-b border-[var(--cv-hairline)] px-3.5 py-2.5">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <Layers class="size-3.5 shrink-0 text-action" />
+        <h2 class="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-fg">无监督模型库</h2>
         <UiBadge tone="neutral" pill>{{ models.length }}</UiBadge>
       </div>
       <div class="flex items-center gap-1">
         <UiButton
           variant="ghost"
           size="xs"
-          class="rounded-full"
+          class="size-7 rounded-[7px] p-0"
           :disabled="loading"
           title="刷新模型库"
           data-testid="btn-refresh-unsupervised-models"
@@ -72,7 +72,7 @@ function scenarioShortLabel(scenario: string): string {
         <UiButton
           variant="primary"
           size="xs"
-          class="rounded-full px-2.5"
+          class="h-7 rounded-[7px] px-2 text-[11.5px]"
           :disabled="!canEdit"
           data-testid="btn-new-unsupervised-model"
           @click="emit('create')"
@@ -83,14 +83,14 @@ function scenarioShortLabel(scenario: string): string {
       </div>
     </div>
 
-    <div class="space-y-2 border-b border-[var(--cv-hairline)] px-3 py-2.5">
+    <div class="space-y-2 border-b border-[var(--cv-hairline)] px-3 py-2">
       <div class="relative">
-        <Search class="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-fg-subtle" />
+        <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
         <input
           v-model="searchKeyword"
           type="text"
           placeholder="搜索模型名称或算子..."
-          class="h-8.5 w-full rounded-full! border border-transparent bg-toolbar pl-8.5 pr-3 text-xs text-fg placeholder:text-fg-subtle transition-colors focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/20"
+          class="h-7.5 w-full rounded-[7px] border border-[var(--cv-hairline)] bg-surface pl-8 pr-2.5 text-xs text-fg placeholder:text-fg-subtle transition-colors focus:border-action focus:outline-none focus:ring-2 focus:ring-action/18"
         />
       </div>
 
@@ -104,11 +104,11 @@ function scenarioShortLabel(scenario: string): string {
           ]"
           :key="tab.id"
           type="button"
-          class="cursor-pointer rounded-full border border-transparent px-2.5 py-1 text-[11px] font-medium transition-colors"
+          class="cursor-pointer rounded-[6px] px-2 py-0.5 text-[11px] font-medium transition-colors"
           :class="
             scenarioFilter === tab.id
               ? 'bg-action-soft text-action-soft-fg'
-              : 'bg-toolbar/75 text-fg-muted hover:bg-surface-2 hover:text-fg'
+              : 'text-fg-muted hover:bg-black/[0.045] dark:hover:bg-white/[0.06] hover:text-fg'
           "
           @click="scenarioFilter = tab.id as typeof scenarioFilter"
         >
@@ -117,13 +117,13 @@ function scenarioShortLabel(scenario: string): string {
       </div>
     </div>
 
-    <div class="flex-1 overflow-y-auto p-2.5 space-y-2">
+    <div class="flex-1 overflow-y-auto p-2 space-y-1">
       <div
         v-if="filteredModels.length === 0"
-        class="rounded-2xl border border-dashed border-border bg-toolbar/40 px-4 py-8 text-center text-xs text-fg-muted"
+        class="rounded-[10px] border border-dashed border-[var(--cv-hairline-strong)] px-3.5 py-7 text-center text-xs text-fg-muted"
       >
         <p class="font-medium text-fg">{{ models.length === 0 ? '暂无无监督模型' : '没有匹配的模型' }}</p>
-        <p class="mt-1 text-fg-subtle">
+        <p class="mt-1 text-[11px] text-fg-subtle">
           {{ models.length === 0 ? '点击右上角「新建」导入 OK 样本即可秒级建库。' : '尝试清空筛选条件或搜索关键词。' }}
         </p>
       </div>
@@ -134,11 +134,11 @@ function scenarioShortLabel(scenario: string): string {
         role="button"
         tabindex="0"
         :data-testid="`unsupervised-model-card-${item.id}`"
-        class="group relative cursor-pointer rounded-2xl border p-3 transition-all"
+        class="group relative cursor-pointer rounded-[8px] px-2.5 py-2 transition-colors"
         :class="
           selectedModelId === item.id
-            ? 'border-action/70 bg-surface ring-[1.5px] ring-action/25 cv-shadow-card'
-            : 'border-transparent bg-toolbar/45 hover:bg-surface/85'
+            ? 'bg-action-soft/85 text-fg'
+            : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
         "
         @click="emit('select', item.id)"
         @keydown.enter="emit('select', item.id)"

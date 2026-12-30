@@ -19,6 +19,8 @@ import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiSelect from '@/components/ui/UiSelect.vue';
+import MacSettingsGroup from '@/components/ui/MacSettingsGroup.vue';
+import MacSettingsRow from '@/components/ui/MacSettingsRow.vue';
 import {
   STORAGE_SAVE_POLICIES,
   STORAGE_SAVE_POLICY_META,
@@ -118,44 +120,44 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex flex-1 flex-col gap-4" data-testid="storage-settings-tab">
-    <!-- 顶部概览与目标磁盘可用空间卡片 -->
-    <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0 space-y-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <HardDrive class="size-4 shrink-0 text-action" />
-            <h2 class="text-[16px] font-semibold tracking-[-0.015em] text-fg">文件存储设置</h2>
-            <span class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted" data-testid="storage-revision-badge">
-              rev #{{ storageStore.revision ?? '--' }}
-            </span>
-            <span v-if="storageStore.dirty" class="rounded-full border border-transparent bg-warn-soft px-2.5 py-0.5 text-[11.5px] font-medium text-warn-soft-fg" data-testid="storage-dirty-badge">
-              未保存修改
-            </span>
-          </div>
-          <p class="text-xs text-fg-muted">配置检测图像保存目录、留图策略与按天保留周期，并查看目标磁盘可用空间。</p>
+  <div class="flex flex-1 flex-col gap-5" data-testid="storage-settings-tab">
+    <!-- Native macOS System Settings Page Header (Frameless) -->
+    <header class="flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0 space-y-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <HardDrive class="size-4 shrink-0 text-action" />
+          <h2 class="text-[18px] font-semibold tracking-[-0.02em] text-fg">文件存储设置</h2>
+          <span class="rounded-full bg-toolbar px-2 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted" data-testid="storage-revision-badge">
+            rev #{{ storageStore.revision ?? '--' }}
+          </span>
+          <span v-if="storageStore.dirty" class="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn-soft-fg" data-testid="storage-dirty-badge">
+            未保存修改
+          </span>
         </div>
-
-        <UiButton variant="secondary" size="sm" :disabled="storageStore.loading || storageStore.saving" data-testid="btn-storage-reload" @click="handleLoadSettings">
-          <RefreshCw class="size-3.5" :class="storageStore.loading && 'animate-spin'" />
-          <span>刷新</span>
-        </UiButton>
+        <p class="text-[12.5px] text-fg-muted">配置检测图像保存目录、留图策略与按天保留周期，并查看目标磁盘可用空间。</p>
       </div>
 
-      <div v-if="isReadOnly" class="mt-3.5 flex items-start gap-2 rounded-xl border border-transparent bg-warn-soft/80 px-3.5 py-2.5 text-xs text-warn-soft-fg" role="status" data-testid="storage-admin-only-banner">
-        <ShieldAlert class="mt-0.5 size-4 shrink-0 text-warn" />
-        <span v-if="storageStore.safeSubset">当前账号为非管理员，服务端仅返回安全配置子集。查看和修改文件存储路径与磁盘空间需要管理员权限。</span>
-        <span v-else>当前账号缺少管理员存储设置权限（settings.update），仅支持只读查看，保存操作已禁用。</span>
-      </div>
+      <UiButton variant="secondary" size="sm" :disabled="storageStore.loading || storageStore.saving" data-testid="btn-storage-reload" @click="handleLoadSettings">
+        <RefreshCw class="size-3.5" :class="storageStore.loading && 'animate-spin'" />
+        <span>刷新</span>
+      </UiButton>
+    </header>
 
-      <div v-if="!storageStore.safeSubset" class="mt-4 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-        <div class="flex flex-col justify-between gap-3 rounded-xl bg-toolbar/55 p-4" data-testid="storage-summary-card">
-          <div class="space-y-3">
-            <div class="flex items-center gap-1.5 text-[13px] font-semibold text-fg">
+    <div v-if="isReadOnly" class="flex items-start gap-2 rounded-[10px] bg-warn-soft/80 px-3.5 py-2.5 text-xs text-warn-soft-fg" role="status" data-testid="storage-admin-only-banner">
+      <ShieldAlert class="mt-0.5 size-4 shrink-0 text-warn" />
+      <span v-if="storageStore.safeSubset">当前账号为非管理员，服务端仅返回安全配置子集。查看和修改文件存储路径与磁盘空间需要管理员权限。</span>
+      <span v-else>当前账号缺少管理员存储设置权限（settings.update），仅支持只读查看，保存操作已禁用。</span>
+    </div>
+
+    <MacSettingsGroup v-if="!storageStore.safeSubset" title="当前生效与磁盘健康">
+      <div class="grid grid-cols-1 divide-y divide-[var(--cv-hairline)] lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+        <div class="flex flex-col justify-between gap-3 p-4" data-testid="storage-summary-card">
+          <div class="space-y-2.5">
+            <div class="flex items-center gap-1.5 text-[12.5px] font-semibold text-fg">
               <FolderOpen class="size-3.5 text-action" />
               <span>当前生效存储配置</span>
             </div>
-            <dl class="space-y-2.5 text-xs">
+            <dl class="space-y-2 text-xs">
               <div class="flex items-baseline justify-between gap-3">
                 <dt class="shrink-0 text-fg-muted">保存目录</dt>
                 <dd class="truncate font-mono text-fg" :title="effectiveConfig.imageSavePath" data-testid="storage-summary-path">{{ effectiveConfig.imageSavePath || '--' }}</dd>
@@ -172,12 +174,12 @@ onMounted(() => {
               </div>
             </dl>
           </div>
-          <p class="border-t border-[var(--cv-hairline)] pt-2.5 text-[11.5px] text-fg-subtle">
+          <p class="border-t border-[var(--cv-hairline)] pt-2 text-[11px] text-fg-subtle">
             修改下方参数并保存后，新采集图像将按新路径与保留策略自动落盘。
           </p>
         </div>
 
-        <div class="space-y-3 rounded-xl bg-toolbar/55 p-4" data-testid="storage-disk-card">
+        <div class="space-y-3 p-4" data-testid="storage-disk-card">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-fg" data-testid="storage-disk-drive">
               <HardDrive class="size-3.5 text-action" />
@@ -245,7 +247,7 @@ onMounted(() => {
           </p>
         </div>
       </div>
-    </section>
+    </MacSettingsGroup>
 
     <!-- 409 版本冲突横幅 -->
     <div v-if="storageStore.conflictRevision !== null" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-transparent bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg" role="alert" data-testid="storage-conflict-banner">
@@ -267,74 +269,84 @@ onMounted(() => {
       <span>{{ errorBanner }}</span>
     </div>
 
-    <!-- 存储配置表单 -->
-    <section v-if="!storageStore.safeSubset" class="space-y-4 rounded-lg border border-border bg-surface p-5 cv-shadow-card" data-testid="storage-form-card">
-      <h3 class="text-[14px] font-semibold text-fg">图像落盘与保留策略</h3>
-
-      <div class="grid gap-1.5">
-        <label for="storage-image-save-path" class="text-xs font-medium text-fg-muted">图像保存目录</label>
-        <div class="flex flex-wrap items-center gap-2">
-          <input
-            id="storage-image-save-path"
-            type="text"
-            :value="storageStore.config.imageSavePath"
-            :disabled="isReadOnly"
-            placeholder="例如 D:\VisionData\Images"
-            data-testid="storage-path-input"
-            :class="[FIELD_CLS, 'min-w-0 flex-1 font-mono placeholder:font-sans placeholder:text-fg-subtle', getFieldErrors('storage.imageSavePath').length ? 'border-ng' : 'border-border']"
-            @input="storageStore.updateDraft({ imageSavePath: ($event.target as HTMLInputElement).value })"
-            @blur="handleCheckDiskUsage"
-          />
-          <UiButton variant="secondary" size="sm" class="h-9" :disabled="storageStore.diskUsageLoading || storageStore.loading" data-testid="btn-storage-check-disk" @click="handleCheckDiskUsage">
-            <Loader2 v-if="storageStore.diskUsageLoading" class="size-3.5 animate-spin" />
-            <HardDrive v-else class="size-3.5" />
-            <span>检测磁盘</span>
-          </UiButton>
-        </div>
-        <p class="text-xs text-fg-subtle">支持手动输入绝对路径，失焦或点击「检测磁盘」将刷新目标卷空间与写入权限提示。</p>
-        <p v-for="(msg, idx) in getFieldErrors('storage.imageSavePath')" :key="idx" class="text-xs text-ng-soft-fg" data-testid="storage-path-error">{{ msg }}</p>
-      </div>
-
-      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div class="grid gap-1.5">
-          <label class="text-xs font-medium text-fg-muted">留图策略</label>
-          <UiSelect
-            :model-value="storageStore.config.savePolicy"
-            :options="savePolicyOptions"
-            :disabled="isReadOnly"
-            aria-label="留图策略"
-            test-id="storage-policy-select"
-            :trigger-class="getFieldErrors('storage.savePolicy').length ? 'border-ng' : ''"
-            @update:model-value="(val) => storageStore.updateDraft({ savePolicy: val as StorageSavePolicy })"
-          />
-          <p class="text-xs text-fg-subtle">{{ activePolicyMeta.description }}</p>
-          <p v-for="(msg, idx) in getFieldErrors('storage.savePolicy')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
-        </div>
-
-        <div class="grid gap-1.5">
-          <label for="storage-retention-days" class="text-xs font-medium text-fg-muted">图像保留天数 (0–3650)</label>
-          <div class="flex items-center gap-2">
-            <input
-              id="storage-retention-days"
-              type="number"
-              min="0"
-              max="3650"
-              :value="storageStore.config.retentionDays"
-              :disabled="isReadOnly"
-              data-testid="storage-retention-input"
-              :class="[FIELD_CLS, 'w-36 font-mono tabular-nums', getFieldErrors('storage.retentionDays').length ? 'border-ng' : 'border-border']"
-              @input="storageStore.updateDraft({ retentionDays: parseRetentionDays($event) })"
-            />
-            <span class="text-xs text-fg-muted">天</span>
+    <!-- 存储配置表单（Grouped Inset 行式表单） -->
+    <div v-if="!storageStore.safeSubset" data-testid="storage-form-card">
+      <MacSettingsGroup title="图像落盘与保留策略">
+        <MacSettingsRow
+          label="图像保存目录"
+          description="支持手动输入绝对路径，失焦或点击「检测磁盘」刷新目标卷空间与权限提示。"
+          for-id="storage-image-save-path"
+        >
+          <div class="flex flex-col items-end gap-1 w-[360px] max-w-full">
+            <div class="flex w-full items-center gap-1.5">
+              <input
+                id="storage-image-save-path"
+                type="text"
+                :value="storageStore.config.imageSavePath"
+                :disabled="isReadOnly"
+                placeholder="例如 D:\VisionData\Images"
+                data-testid="storage-path-input"
+                :class="[FIELD_CLS, 'h-8 min-w-0 flex-1 font-mono text-[12px] placeholder:font-sans placeholder:text-fg-subtle', getFieldErrors('storage.imageSavePath').length ? 'border-ng' : 'border-[var(--cv-hairline-strong)]']"
+                @input="storageStore.updateDraft({ imageSavePath: ($event.target as HTMLInputElement).value })"
+                @blur="handleCheckDiskUsage"
+              />
+              <UiButton variant="secondary" size="xs" class="h-8 shrink-0" :disabled="storageStore.diskUsageLoading || storageStore.loading" data-testid="btn-storage-check-disk" @click="handleCheckDiskUsage">
+                <Loader2 v-if="storageStore.diskUsageLoading" class="size-3.5 animate-spin" />
+                <HardDrive v-else class="size-3.5" />
+                <span>检测</span>
+              </UiButton>
+            </div>
+            <p v-for="(msg, idx) in getFieldErrors('storage.imageSavePath')" :key="idx" class="text-xs text-ng-soft-fg" data-testid="storage-path-error">{{ msg }}</p>
           </div>
-          <p class="text-xs text-fg-subtle">允许范围 0–3650 天；设为 0 表示不按天数自动清理。</p>
-          <p v-for="(msg, idx) in getFieldErrors('storage.retentionDays')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
-        </div>
-      </div>
-    </section>
+        </MacSettingsRow>
 
-    <!-- 底部操作栏：单一主保存按钮 -->
-    <footer class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-5 py-3.5 cv-shadow-card" data-testid="storage-settings-footer">
+        <MacSettingsRow
+          label="留图策略"
+          :description="activePolicyMeta.description"
+        >
+          <div class="flex flex-col items-end gap-1 w-[260px]">
+            <UiSelect
+              :model-value="storageStore.config.savePolicy"
+              :options="savePolicyOptions"
+              :disabled="isReadOnly"
+              size="sm"
+              aria-label="留图策略"
+              test-id="storage-policy-select"
+              :trigger-class="getFieldErrors('storage.savePolicy').length ? 'border-ng' : ''"
+              @update:model-value="(val) => storageStore.updateDraft({ savePolicy: val as StorageSavePolicy })"
+            />
+            <p v-for="(msg, idx) in getFieldErrors('storage.savePolicy')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
+          </div>
+        </MacSettingsRow>
+
+        <MacSettingsRow
+          label="图像保留天数 (0–3650)"
+          description="设为 0 表示不按天数自动清理。"
+          for-id="storage-retention-days"
+        >
+          <div class="flex flex-col items-end gap-1">
+            <div class="flex items-center gap-2">
+              <input
+                id="storage-retention-days"
+                type="number"
+                min="0"
+                max="3650"
+                :value="storageStore.config.retentionDays"
+                :disabled="isReadOnly"
+                data-testid="storage-retention-input"
+                :class="[FIELD_CLS, 'h-8 w-28 text-right font-mono tabular-nums', getFieldErrors('storage.retentionDays').length ? 'border-ng' : 'border-[var(--cv-hairline-strong)]']"
+                @input="storageStore.updateDraft({ retentionDays: parseRetentionDays($event) })"
+              />
+              <span class="text-xs text-fg-muted">天</span>
+            </div>
+            <p v-for="(msg, idx) in getFieldErrors('storage.retentionDays')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
+          </div>
+        </MacSettingsRow>
+      </MacSettingsGroup>
+    </div>
+
+    <!-- 底部操作栏：扁平发丝线收口 -->
+    <footer class="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-[var(--cv-hairline)] pt-4" data-testid="storage-settings-footer">
       <p class="text-xs text-fg-subtle">仅保存文件存储设置，不会覆盖其他系统配置。</p>
       <div class="flex flex-wrap items-center gap-2">
         <UiButton variant="secondary" size="sm" :disabled="storageStore.safeSubset || !storageStore.dirty || storageStore.saving" data-testid="btn-storage-discard" @click="storageStore.discardChanges()">

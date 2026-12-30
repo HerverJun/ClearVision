@@ -47,42 +47,23 @@ export interface ChartThemePalette {
   fontMono: string;
 }
 
-const CLASSIC_FONT_SANS = '"Inter Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif';
 const MACOS_FONT_SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", "PingFang SC", sans-serif';
 const DEFAULT_FONT_MONO = '"JetBrains Mono Variable", Consolas, monospace';
 
 export const DEFAULT_LIGHT_CHART_PALETTE: ChartThemePalette = {
-  fg: '#202226', fgMuted: '#5c6068', fgSubtle: '#878b93',
-  border: '#dfe2e6', borderStrong: '#cbd0d6', surface: '#ffffff', surface2: '#f1f2f4',
-  ok: '#16866f', okSoft: 'rgba(22, 134, 111, 0.14)', ng: '#d12f3f', warn: '#b56a0a',
-  info: '#47738f', infoSoft: 'rgba(71, 115, 143, 0.14)', brand: '#b6453c',
-  action: '#b6453c', actionSoft: 'rgba(182, 69, 60, 0.1)', hairline: 'rgba(15, 23, 42, 0.08)',
-  isDark: false, isMacOs: false, fontSans: CLASSIC_FONT_SANS, fontMono: DEFAULT_FONT_MONO,
-};
-
-export const DEFAULT_DARK_CHART_PALETTE: ChartThemePalette = {
-  fg: '#eceef1', fgMuted: '#9da3ae', fgSubtle: '#6f7580',
-  border: '#2a2d33', borderStrong: '#3a3e47', surface: '#17181b', surface2: '#22252b',
-  ok: '#4eac94', okSoft: 'rgba(78, 172, 148, 0.16)', ng: '#f05b6a', warn: '#d29a4a',
-  info: '#75a4bf', infoSoft: 'rgba(117, 164, 191, 0.16)', brand: '#e06a5f',
-  action: '#e06a5f', actionSoft: 'rgba(224, 106, 95, 0.14)', hairline: 'rgba(255, 255, 255, 0.07)',
-  isDark: true, isMacOs: false, fontSans: CLASSIC_FONT_SANS, fontMono: DEFAULT_FONT_MONO,
-};
-
-const MACOS_LIGHT_CHART_PALETTE: ChartThemePalette = {
   fg: '#1d1d1f', fgMuted: '#636369', fgSubtle: '#76767c',
   border: 'rgba(0, 0, 0, 0.075)', borderStrong: 'rgba(0, 0, 0, 0.14)', surface: '#ffffff', surface2: 'rgba(118, 118, 128, 0.125)',
   ok: '#248a3d', okSoft: 'rgba(52, 199, 89, 0.13)', ng: '#d70015', warn: '#c96b00',
-  info: '#5856d6', infoSoft: 'rgba(88, 86, 214, 0.11)', brand: '#007aff',
+  info: '#5856d6', infoSoft: 'rgba(88, 86, 214, 0.11)', brand: '#b6453c',
   action: '#007aff', actionSoft: 'rgba(0, 122, 255, 0.11)', hairline: 'rgba(0, 0, 0, 0.065)',
   isDark: false, isMacOs: true, fontSans: MACOS_FONT_SANS, fontMono: DEFAULT_FONT_MONO,
 };
 
-const MACOS_DARK_CHART_PALETTE: ChartThemePalette = {
+export const DEFAULT_DARK_CHART_PALETTE: ChartThemePalette = {
   fg: '#f5f5f7', fgMuted: '#aeaeb2', fgSubtle: '#8e8e93',
   border: 'rgba(255, 255, 255, 0.085)', borderStrong: 'rgba(255, 255, 255, 0.16)', surface: '#181a1f', surface2: 'rgba(255, 255, 255, 0.105)',
   ok: '#30d158', okSoft: 'rgba(48, 209, 88, 0.17)', ng: '#ff453a', warn: '#ff9f0a',
-  info: '#7d7aff', infoSoft: 'rgba(125, 122, 255, 0.18)', brand: '#0a84ff',
+  info: '#7d7aff', infoSoft: 'rgba(125, 122, 255, 0.18)', brand: '#e06a5f',
   action: '#0a84ff', actionSoft: 'rgba(10, 132, 255, 0.18)', hairline: 'rgba(255, 255, 255, 0.08)',
   isDark: true, isMacOs: true, fontSans: MACOS_FONT_SANS, fontMono: DEFAULT_FONT_MONO,
 };
@@ -136,10 +117,8 @@ export function readChartThemePalette(root?: Element | null): ChartThemePalette 
   const el = root ?? (typeof document !== 'undefined' ? document.documentElement : null);
   const isDark =
     el?.getAttribute('data-theme') === 'dark' || el?.classList.contains('dark') === true;
-  const isMacOs = el?.getAttribute('data-ui-style') === 'macos';
-  const fallback = isMacOs
-    ? (isDark ? MACOS_DARK_CHART_PALETTE : MACOS_LIGHT_CHART_PALETTE)
-    : (isDark ? DEFAULT_DARK_CHART_PALETTE : DEFAULT_LIGHT_CHART_PALETTE);
+  const isMacOs = true;
+  const fallback = isDark ? DEFAULT_DARK_CHART_PALETTE : DEFAULT_LIGHT_CHART_PALETTE;
   if (!el || typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
     return { ...fallback, isDark, isMacOs };
   }

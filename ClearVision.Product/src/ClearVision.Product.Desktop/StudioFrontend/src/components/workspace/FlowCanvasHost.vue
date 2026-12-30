@@ -489,8 +489,8 @@ defineExpose({
 <template>
   <div
     ref="hostRef"
-    class="cv-flow-canvas-surface relative h-full w-full overflow-hidden rounded-xl border transition-shadow duration-100"
-    :class="isDragOver && 'ring-2 ring-info/70'"
+    class="cv-flow-canvas-surface relative h-full w-full overflow-hidden transition-shadow duration-100"
+    :class="isDragOver && 'ring-2 ring-inset ring-action/70'"
     data-testid="flow-canvas-host"
     @dragover="handleDragOver"
     @dragleave="(e) => { if (!(e.relatedTarget && hostRef?.contains(e.relatedTarget as Node))) isDragOver = false; }"

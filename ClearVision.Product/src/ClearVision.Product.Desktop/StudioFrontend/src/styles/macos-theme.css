@@ -1,34 +1,37 @@
 /* ============================================================================
- * ClearVision Modern Apple macOS Pro App Design System (macOS Tahoe / Xcode 27 / FCP)
- * Strictly scoped to :root[data-ui-style="macos"] so Classic main UI remains
- * 100% intact for instant one-click rollback.
+ * ClearVision Pure macOS Native Desktop Architecture Design System (v2)
+ * Edge-to-Edge Hairline Split Views, 48px Unified Titlebar Toolbar,
+ * Finder / Xcode / Final Cut Pro / System Settings Native Hierarchy.
  *
- * Design pillars:
- * 1. Dual-layer material hierarchy: Liquid Glass chrome vs. calm Standard content.
- * 2. Pro Dark Graphite optical darkroom palette (#1C1C1E / #262629 / #141416)
- *    & warm Apple cool-gray light canvas (#ECEEF2 / #FFFFFF).
- * 3. Concentric radius harmony (18px floating shell -> 16px panel -> 10px control -> 999px pill).
+ * Palette philosophy:
+ * - Light: Pure white document canvas (#FFFFFF) + calm cool-gray sidebar (#F5F5F7)
+ * - Dark:  Pro Dark Graphite (#1E1E20) + deep sidebar (#171719) + darkroom (#141416)
+ * - Accent: 98% neutral + Apple System Blue interactive + 2% Cinnabar brand touch
  * ============================================================================ */
 
-:root[data-ui-style="macos"] {
-  /* Apple macOS Tahoe Light — Warm Cool-Gray Canvas & Soft Physical Depth */
-  --cv-bg: #eceef2;
-  --cv-chrome: rgba(247, 248, 251, 0.8);
-  --cv-chrome-border: rgba(0, 0, 0, 0.065);
+:root {
+  /* Light Desktop Canvas & Hairline Hierarchy */
+  --cv-bg: #ffffff;
+  --cv-sidebar-bg: #f5f5f7;
+  --cv-chrome: #ffffff;
+  --cv-chrome-border: rgba(0, 0, 0, 0.08);
   --cv-surface: #ffffff;
-  --cv-toolbar: rgba(118, 118, 128, 0.09);
-  --cv-surface-2: rgba(118, 118, 128, 0.13);
-  --cv-surface-hover: rgba(118, 118, 128, 0.16);
-  --cv-border: rgba(0, 0, 0, 0.065);
-  --cv-border-strong: rgba(0, 0, 0, 0.13);
+  --cv-surface-subtle: #f7f7f9;
+  --cv-toolbar: rgba(0, 0, 0, 0.045);
+  --cv-surface-2: rgba(0, 0, 0, 0.065);
+  --cv-surface-hover: rgba(0, 0, 0, 0.09);
+  --cv-border: rgba(0, 0, 0, 0.08);
+  --cv-border-strong: rgba(0, 0, 0, 0.15);
+  --cv-hairline: rgba(0, 0, 0, 0.08);
+  --cv-hairline-strong: rgba(0, 0, 0, 0.15);
 
   --cv-fg: #1d1d1f;
-  --cv-fg-muted: #636366;
-  --cv-fg-subtle: #8e8e93;
+  --cv-fg-muted: #58585e;
+  --cv-fg-subtle: #86868b;
 
-  /* ClearVision Cinnabar Signature Brand Accent (2% optical signature touch) */
+  /* 2% ClearVision Cinnabar Signature Brand Accent */
   --cv-brand: #b6453c;
-  --cv-brand-soft: rgba(182, 69, 60, 0.11);
+  --cv-brand-soft: rgba(182, 69, 60, 0.1);
 
   /* Apple System Blue Interactive Accent */
   --cv-action: #007aff;
@@ -39,19 +42,19 @@
 
   /* Apple System Semantic Palette */
   --cv-info: #5856d6;
-  --cv-info-soft: rgba(88, 86, 214, 0.11);
+  --cv-info-soft: rgba(88, 86, 214, 0.1);
   --cv-info-soft-fg: #4644b8;
 
   --cv-ok: #248a3d;
-  --cv-ok-soft: rgba(52, 199, 89, 0.13);
+  --cv-ok-soft: rgba(52, 199, 89, 0.12);
   --cv-ok-soft-fg: #1e7a34;
 
   --cv-ng: #d70015;
-  --cv-ng-soft: rgba(255, 59, 48, 0.11);
+  --cv-ng-soft: rgba(255, 59, 48, 0.1);
   --cv-ng-soft-fg: #c21810;
 
   --cv-warn: #c96b00;
-  --cv-warn-soft: rgba(255, 149, 0, 0.13);
+  --cv-warn-soft: rgba(255, 149, 0, 0.12);
   --cv-warn-soft-fg: #9f5200;
 
   /* Optical Darkroom Stage Semantics */
@@ -59,59 +62,57 @@
   --cv-stage-ng: #ff7b73;
   --cv-stage-warn: #ffc466;
 
-  /* Soft Layered Apple Elevation (zero harsh 1px gray box borders) */
-  --cv-shadow-card:
-    0 1px 2px rgba(0, 0, 0, 0.03),
-    0 6px 20px -8px rgba(0, 0, 0, 0.065),
-    0 0 0 0.5px rgba(0, 0, 0, 0.055);
+  /* Subtle elevation reserved strictly for true overlays & popovers */
+  --cv-shadow-card: 0 0 0 1px rgba(0, 0, 0, 0.075);
   --cv-shadow-card-hover:
-    0 2px 6px rgba(0, 0, 0, 0.04),
-    0 14px 34px -12px rgba(0, 0, 0, 0.11),
-    0 0 0 0.5px rgba(0, 122, 255, 0.22);
+    0 4px 14px -6px rgba(0, 0, 0, 0.09),
+    0 0 0 1px rgba(0, 122, 255, 0.24);
   --cv-shadow-float:
-    inset 0 1px 0 rgba(255, 255, 255, 0.94),
-    0 20px 52px -14px rgba(0, 0, 0, 0.16),
-    0 4px 14px -4px rgba(0, 0, 0, 0.06),
-    0 0 0 0.5px rgba(0, 0, 0, 0.08);
-  --cv-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  --cv-hairline: rgba(0, 0, 0, 0.065);
+    0 18px 46px -12px rgba(0, 0, 0, 0.18),
+    0 4px 12px -4px rgba(0, 0, 0, 0.06),
+    0 0 0 0.5px rgba(0, 0, 0, 0.09);
+  --cv-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 
-  /* macOS Tahoe Concentric Radius Scale */
-  --cv-radius-shell: 18px;
-  --cv-radius-sheet: 18px;
-  --cv-radius-panel: 16px;
-  --cv-radius-control: 10px;
+  /* Native macOS Precision Radius Scale */
+  --cv-radius-shell: 0px;
+  --cv-radius-sheet: 14px;
+  --cv-radius-panel: 10px;
+  --cv-radius-control: 7px;
   --cv-radius-chip: 999px;
 
   /* Apple Typography Stack */
-  --cv-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter Variable", "PingFang SC", "Segoe UI Variable Text", "Microsoft YaHei UI", system-ui, sans-serif;
+  --cv-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter Variable", "PingFang SC", "Segoe UI Variable Text", "Microsoft YaHei UI", system-ui, sans-serif;
 
   /* Engineering Canvas Surface */
-  --flow-canvas-background: #f5f6f8;
-  --flow-canvas-border: rgba(0, 0, 0, 0.055);
-  --flow-canvas-grid: rgba(60, 60, 67, 0.13);
+  --flow-canvas-background: #f8f8fa;
+  --flow-canvas-border: rgba(0, 0, 0, 0.08);
+  --flow-canvas-grid: rgba(60, 60, 67, 0.12);
 }
 
-:root[data-ui-style="macos"][data-theme="dark"],
-:root[data-ui-style="macos"].dark {
-  /* Final Cut Pro / Xcode 27 Pro Dark Graphite Hierarchy (#1C1C1E -> #262629 -> #141416) */
-  --cv-bg: #1c1c1e;
-  --cv-chrome: rgba(38, 38, 42, 0.82);
-  --cv-chrome-border: rgba(255, 255, 255, 0.08);
-  --cv-surface: #262629;
-  --cv-toolbar: rgba(255, 255, 255, 0.075);
-  --cv-surface-2: rgba(255, 255, 255, 0.115);
-  --cv-surface-hover: rgba(255, 255, 255, 0.155);
+:root[data-theme="dark"],
+:root.dark {
+  /* Pro Dark Graphite Hierarchy (#1E1E20 canvas / #171719 sidebar / #141416 darkroom) */
+  --cv-bg: #1e1e20;
+  --cv-sidebar-bg: #171719;
+  --cv-chrome: #1e1e20;
+  --cv-chrome-border: rgba(255, 255, 255, 0.085);
+  --cv-surface: #242427;
+  --cv-surface-subtle: #232326;
+  --cv-toolbar: rgba(255, 255, 255, 0.065);
+  --cv-surface-2: rgba(255, 255, 255, 0.095);
+  --cv-surface-hover: rgba(255, 255, 255, 0.13);
   --cv-border: rgba(255, 255, 255, 0.085);
   --cv-border-strong: rgba(255, 255, 255, 0.16);
+  --cv-hairline: rgba(255, 255, 255, 0.085);
+  --cv-hairline-strong: rgba(255, 255, 255, 0.16);
 
   --cv-fg: #f5f5f7;
   --cv-fg-muted: #a1a1a6;
   --cv-fg-subtle: #787880;
 
-  /* ClearVision Cinnabar Signature Brand Accent (Dark lifted) */
+  /* 2% ClearVision Cinnabar Signature Brand Accent (Dark lifted) */
   --cv-brand: #e06a5f;
-  --cv-brand-soft: rgba(224, 106, 95, 0.17);
+  --cv-brand-soft: rgba(224, 106, 95, 0.16);
 
   /* Apple System Blue Interactive Accent */
   --cv-action: #0a84ff;
@@ -121,191 +122,145 @@
   --cv-action-soft-fg: #66b3ff;
 
   --cv-info: #7d7aff;
-  --cv-info-soft: rgba(125, 122, 255, 0.18);
+  --cv-info-soft: rgba(125, 122, 255, 0.17);
   --cv-info-soft-fg: #a9a7ff;
 
   --cv-ok: #30d158;
-  --cv-ok-soft: rgba(48, 209, 88, 0.17);
+  --cv-ok-soft: rgba(48, 209, 88, 0.16);
   --cv-ok-soft-fg: #63e685;
 
   --cv-ng: #ff453a;
-  --cv-ng-soft: rgba(255, 69, 58, 0.18);
+  --cv-ng-soft: rgba(255, 69, 58, 0.17);
   --cv-ng-soft-fg: #ff7b73;
 
   --cv-warn: #ff9f0a;
-  --cv-warn-soft: rgba(255, 159, 10, 0.18);
+  --cv-warn-soft: rgba(255, 159, 10, 0.17);
   --cv-warn-soft-fg: #ffc466;
 
-  --cv-shadow-card:
-    inset 0 1px 0 rgba(255, 255, 255, 0.065),
-    0 8px 24px -10px rgba(0, 0, 0, 0.48),
-    0 0 0 0.5px rgba(255, 255, 255, 0.075);
+  --cv-shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08);
   --cv-shadow-card-hover:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 16px 36px -12px rgba(0, 0, 0, 0.62),
-    0 0 0 0.5px rgba(10, 132, 255, 0.36);
+    0 8px 24px -10px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(10, 132, 255, 0.34);
   --cv-shadow-float:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 24px 64px -12px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 24px 60px -12px rgba(0, 0, 0, 0.68),
     0 0 0 0.5px rgba(255, 255, 255, 0.11);
-  --cv-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  --cv-hairline: rgba(255, 255, 255, 0.08);
+  --cv-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
   /* Final Cut Pro Optical Darkroom Canvas */
   --flow-canvas-background: #141416;
-  --flow-canvas-border: rgba(255, 255, 255, 0.075);
-  --flow-canvas-grid: rgba(255, 255, 255, 0.11);
+  --flow-canvas-border: rgba(255, 255, 255, 0.08);
+  --flow-canvas-grid: rgba(255, 255, 255, 0.1);
 }
 
-/* ---------- 1. Floating macOS Tahoe Liquid Glass Sidebar & Frameless Topbar ---------- */
-:root[data-ui-style="macos"] .cv-mac-sidebar {
-  margin: 8px 0 8px 8px;
-  height: calc(100% - 16px);
-  border-radius: var(--cv-radius-shell);
-  border-right: none;
-  background: linear-gradient(
-    180deg,
-    rgba(251, 251, 254, 0.86) 0%,
-    rgba(244, 245, 249, 0.8) 100%
-  );
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.94),
-    0 10px 30px -12px rgba(0, 0, 0, 0.09),
-    0 0 0 0.5px rgba(0, 0, 0, 0.07);
+/* ---------- 1. Edge-to-Edge Source-List Sidebar & 48px Unified Titlebar ---------- */
+.cv-mac-sidebar {
+  height: 100%;
+  background-color: var(--cv-sidebar-bg);
+  border-right: 1px solid var(--cv-hairline);
 }
 
-:root[data-ui-style="macos"][data-theme="dark"] .cv-mac-sidebar,
-:root[data-ui-style="macos"].dark .cv-mac-sidebar {
-  background: linear-gradient(
-    180deg,
-    rgba(44, 44, 48, 0.88) 0%,
-    rgba(36, 36, 40, 0.84) 100%
-  );
-  -webkit-backdrop-filter: blur(28px) saturate(165%);
-  backdrop-filter: blur(28px) saturate(165%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 16px 38px -14px rgba(0, 0, 0, 0.52),
-    0 0 0 0.5px rgba(255, 255, 255, 0.08);
+.cv-mac-sidebar-active {
+  background-color: var(--cv-action-soft);
+  color: var(--cv-action-soft-fg);
 }
 
-:root[data-ui-style="macos"] .cv-mac-sidebar-active {
-  background-color: rgba(255, 255, 255, 0.92);
-  color: var(--cv-action);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 2px 6px -2px rgba(0, 0, 0, 0.08),
-    0 0 0 0.5px rgba(0, 0, 0, 0.055);
-}
-
-:root[data-ui-style="macos"][data-theme="dark"] .cv-mac-sidebar-active,
-:root[data-ui-style="macos"].dark .cv-mac-sidebar-active {
-  background-color: rgba(255, 255, 255, 0.115);
+:root[data-theme="dark"] .cv-mac-sidebar-active,
+:root.dark .cv-mac-sidebar-active {
+  background-color: rgba(255, 255, 255, 0.1);
   color: #ffffff;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 2px 8px -2px rgba(0, 0, 0, 0.34),
-    0 0 0 0.5px rgba(255, 255, 255, 0.08);
 }
 
-/* Frameless Topbar: zero full-bleed horizontal rule */
-:root[data-ui-style="macos"] .cv-mac-topbar {
+.cv-mac-topbar {
+  background-color: var(--cv-bg);
+  border-bottom: 1px solid var(--cv-hairline);
+}
+
+.cv-mac-topbar[data-darkroom="true"] {
+  background-color: #131418;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+}
+
+.cv-mac-topbar[data-darkroom="true"] .cv-mac-segment-track {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.cv-mac-topbar[data-darkroom="true"] .cv-mac-segment-thumb {
+  background-color: rgba(255, 255, 255, 0.16);
+  box-shadow: none;
+}
+
+/* Native macOS Flat Toolbar Controls (no floating bubble clutter) */
+.cv-mac-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--cv-radius-control);
+  color: var(--cv-fg-muted);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.cv-mac-toolbar-btn:hover:not(:disabled) {
+  background-color: var(--cv-toolbar);
+  color: var(--cv-fg);
+}
+
+.cv-mac-toolbar-btn[aria-pressed="true"],
+.cv-mac-toolbar-btn[data-active="true"] {
+  background-color: var(--cv-action-soft);
+  color: var(--cv-action-soft-fg);
+}
+
+/* Restrained inline capsule for active project context & compact floating pills */
+.cv-mac-glass-pill {
+  background-color: var(--cv-toolbar);
+  border: 1px solid var(--cv-hairline);
+}
+
+.cv-mac-glass-btn {
   background-color: transparent;
-  border-bottom: none;
+  border: 1px solid transparent;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 
-/* Liquid Glass Floating Toolbar Capsule (21st.dev/@gughigug MIT + Apple HIG Toolbars) */
-:root[data-ui-style="macos"] .cv-mac-glass-pill {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.86) 0%,
-    rgba(250, 251, 253, 0.74) 100%
-  );
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  backdrop-filter: blur(22px) saturate(180%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    inset 0 -0.5px 0 rgba(0, 0, 0, 0.03),
-    0 3px 12px -4px rgba(0, 0, 0, 0.085),
-    0 0 0 0.5px rgba(0, 0, 0, 0.07);
+.cv-mac-glass-btn:hover:not(:disabled) {
+  background-color: var(--cv-toolbar);
+  color: var(--cv-fg);
 }
 
-:root[data-ui-style="macos"][data-theme="dark"] .cv-mac-glass-pill,
-:root[data-ui-style="macos"].dark .cv-mac-glass-pill {
-  background: linear-gradient(
-    180deg,
-    rgba(56, 56, 61, 0.82) 0%,
-    rgba(44, 44, 48, 0.76) 100%
-  );
-  -webkit-backdrop-filter: blur(22px) saturate(170%);
-  backdrop-filter: blur(22px) saturate(170%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 6px 18px -6px rgba(0, 0, 0, 0.46),
-    0 0 0 0.5px rgba(255, 255, 255, 0.1);
+/* Edge-to-Edge Hairline Resize Handle (1px visual line + 9px invisible hit target) */
+.cv-hairline-resizer {
+  position: relative;
+  width: 1px;
+  flex-shrink: 0;
+  background-color: var(--cv-hairline);
+  cursor: col-resize;
+  transition: background-color 120ms ease;
 }
 
-:root[data-ui-style="macos"] .cv-mac-glass-btn {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.86) 0%,
-    rgba(250, 251, 253, 0.74) 100%
-  );
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 2px 10px -3px rgba(0, 0, 0, 0.08),
-    0 0 0 0.5px rgba(0, 0, 0, 0.07);
-  transition: background-color 150ms ease, box-shadow 150ms ease, color 150ms ease, transform 120ms ease;
+.cv-hairline-resizer::after {
+  content: "";
+  position: absolute;
+  inset: 0 -4px;
+  z-index: 20;
 }
 
-:root[data-ui-style="macos"] .cv-mac-glass-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 4px 14px -4px rgba(0, 0, 0, 0.11),
-    0 0 0 0.5px rgba(0, 0, 0, 0.1);
+.cv-hairline-resizer:hover,
+.cv-hairline-resizer[data-resizing="true"],
+.cv-hairline-resizer[data-resize-handle-state="drag"],
+.cv-hairline-resizer[data-resize-handle-state="hover"] {
+  background-color: var(--cv-action);
 }
 
-:root[data-ui-style="macos"][data-theme="dark"] .cv-mac-glass-btn,
-:root[data-ui-style="macos"].dark .cv-mac-glass-btn {
-  background: linear-gradient(
-    180deg,
-    rgba(56, 56, 61, 0.84) 0%,
-    rgba(44, 44, 48, 0.78) 100%
-  );
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 5px 16px -6px rgba(0, 0, 0, 0.48),
-    0 0 0 0.5px rgba(255, 255, 255, 0.1);
-}
-
-:root[data-ui-style="macos"][data-theme="dark"] .cv-mac-glass-btn:hover:not(:disabled),
-:root[data-ui-style="macos"].dark .cv-mac-glass-btn:hover:not(:disabled) {
-  background: rgba(68, 68, 74, 0.92);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 6px 20px -6px rgba(0, 0, 0, 0.54),
-    0 0 0 0.5px rgba(255, 255, 255, 0.15);
-}
-
-/* Accessibility: honor prefers-reduced-transparency across macOS shell chrome surfaces */
+/* Accessibility: honor prefers-reduced-transparency */
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-ui-style="macos"] .cv-mac-sidebar,
-  :root[data-ui-style="macos"][data-theme="dark"] .cv-mac-sidebar,
-  :root[data-ui-style="macos"].dark .cv-mac-sidebar,
-  :root[data-ui-style="macos"] .cv-mac-glass-pill,
-  :root[data-ui-style="macos"][data-theme="dark"] .cv-mac-glass-pill,
-  :root[data-ui-style="macos"].dark .cv-mac-glass-pill,
-  :root[data-ui-style="macos"] .cv-mac-glass-btn,
-  :root[data-ui-style="macos"][data-theme="dark"] .cv-mac-glass-btn,
-  :root[data-ui-style="macos"].dark .cv-mac-glass-btn {
+  .cv-mac-sidebar,
+  .cv-mac-topbar,
+  .cv-mac-glass-pill,
+  .cv-mac-glass-btn {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background-image: none;
-    background-color: var(--cv-surface);
   }
 }

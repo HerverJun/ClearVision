@@ -4,10 +4,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { defineComponent, nextTick, onMounted, ref } from 'vue';
+import { nextTick } from 'vue';
 import AppShell from '@/components/shell/AppShell.vue';
 import AgentComposer from '@/components/ai/AgentComposer.vue';
-import { applyUiStyle, getCurrentUiStyle } from '@/lib/uiStyle';
 import { handleCardPointerLeave, handleCardPointerMove } from '@/lib/pointerGlow';
 import { useWorkspaceStore } from '@/stores/workspace';
 
@@ -29,36 +28,36 @@ function createTestRouter() {
   });
 }
 
-describe('Direction B macOS Redesign & Classic UI Rollback', () => {
+describe('Pure macOS Native Desktop Architecture (v2)', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     window.localStorage.clear();
-    applyUiStyle('macos', { persist: false });
   });
 
   afterEach(() => {
     document.body.innerHTML = '';
     window.localStorage.clear();
-    applyUiStyle('macos', { persist: false });
   });
 
-  it('scopes Apple system blue tokens strictly under [data-ui-style="macos"] while preserving classic tokens', () => {
+  it('defines flat native macOS hairline palette, Apple system blue & 2% cinnabar tokens without dual-mode scoping', () => {
     const mainCss = readFileSync(join(SRC_ROOT, 'styles/main.css'), 'utf-8');
     const macosCss = readFileSync(join(SRC_ROOT, 'styles/macos-theme.css'), 'utf-8');
     const controlsCss = readFileSync(join(SRC_ROOT, 'styles/macos-controls.css'), 'utf-8');
     const motionCss = readFileSync(join(SRC_ROOT, 'styles/macos-motion.css'), 'utf-8');
-    const classicTokens = readFileSync(join(SRC_ROOT, 'styles/tokens.css'), 'utf-8');
 
     expect(mainCss).toContain('@custom-variant dark');
-    expect(macosCss).toContain(':root[data-ui-style="macos"]');
+    expect(macosCss).not.toContain('data-ui-style');
+    expect(macosCss).toContain('--cv-bg: #ffffff');
+    expect(macosCss).toContain('--cv-sidebar-bg: #f5f5f7');
     expect(macosCss).toContain('--cv-action: #007aff');
     expect(macosCss).toContain('--cv-action: #0a84ff');
+    expect(macosCss).toContain('--cv-brand: #b6453c');
+    expect(macosCss).toContain('.cv-hairline-resizer');
     expect(macosCss).toContain('@media (prefers-reduced-transparency: reduce)');
     expect(controlsCss).not.toContain('data-testid');
     expect(motionCss).toContain('@media (prefers-reduced-motion: reduce)');
     expect(motionCss).toContain('cv-vt-circle-reveal');
     expect(motionCss).toContain('cv-ai-glow-spin');
-    expect(classicTokens).toContain('--cv-action: #b6453c');
   });
 
   it('activates Apple Intelligence streaming aura on AgentComposer and tracks pointer specular coordinates', async () => {
@@ -93,15 +92,9 @@ describe('Direction B macOS Redesign & Classic UI Rollback', () => {
     expect(card.style.getPropertyValue('--cv-py')).toBe('30.0px');
     handleCardPointerLeave({ currentTarget: card } as unknown as PointerEvent);
     expect(card.style.getPropertyValue('--cv-px')).toBe('');
-
-    // Classic mode skips pointer glow completely to avoid needless style recalculations
-    applyUiStyle('classic', { persist: false });
-    handleCardPointerMove({ currentTarget: card, clientX: 80, clientY: 60 } as unknown as PointerEvent);
-    expect(card.style.getPropertyValue('--cv-px')).toBe('');
-    applyUiStyle('macos', { persist: false });
   });
 
-  it('renders macOS chrome by default, auto-slims sidebar on workspace, and preserves active route instance on style toggle', async () => {
+  it('renders pure edge-to-edge macOS chrome, enters Document Window mode on workspace/inspection, slims sidebar on settings, and removes runtime classic switch', async () => {
     const router = createTestRouter();
     await router.push('/projects');
     await router.isReady();
@@ -114,21 +107,9 @@ describe('Direction B macOS Redesign & Classic UI Rollback', () => {
     } as never;
     workspace.dirty = true;
 
-    let slotMountCount = 0;
-    const StatefulRouteSlot = defineComponent({
-      setup() {
-        const unsavedEdits = ref(0);
-        onMounted(() => {
-          slotMountCount += 1;
-        });
-        return { unsavedEdits };
-      },
-      template: '<button data-testid="slot-edit-btn" @click="unsavedEdits++">edits:{{ unsavedEdits }}</button>',
-    });
-
     const wrapper = mount(AppShell, {
       slots: {
-        default: StatefulRouteSlot,
+        default: '<div data-testid="route-body" />',
       },
       global: {
         plugins: [router],
@@ -143,50 +124,32 @@ describe('Direction B macOS Redesign & Classic UI Rollback', () => {
 
     expect(wrapper.find('[data-testid="macos-app-shell"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="classic-app-shell"]').exists()).toBe(false);
-    expect(wrapper.get('[data-testid="macos-sidebar"]').classes()).toContain('w-[224px]');
+    expect(wrapper.find('[data-testid="btn-shell-toggle-ui-style"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="macos-sidebar"]').classes()).toContain('w-[216px]');
+    expect(wrapper.find('#studio-topbar-actions').exists()).toBe(true);
 
+    // Document Window Mode on workspace: permanent sidebar hidden, centered mode switcher & < 工程 back button
     await router.push('/workspace/proj-1');
     await nextTick();
-    expect(wrapper.get('[data-testid="macos-sidebar"]').classes()).toContain('w-[66px]');
-    // Collapsed rail keeps sr-only labels so E2E nav locators & screen readers remain functional
-    expect(wrapper.get('[data-testid="nav-projects"]').text()).toContain('工程');
-    expect(wrapper.get('[data-testid="nav-workspace"]').text()).toContain('流程');
+    expect(wrapper.get('[data-testid="macos-app-shell"]').attributes('data-shell-mode')).toBe('document');
+    expect(wrapper.find('[data-testid="macos-sidebar"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="document-mode-switcher"]').exists()).toBe(true);
+    expect(wrapper.get('nav[aria-label="主导航"]').text()).toContain('工程');
 
+    // Settings route keeps 54px compact icon rail and allows manual expansion
     await router.push('/settings');
     await nextTick();
-    expect(wrapper.get('[data-testid="macos-sidebar"]').classes()).toContain('w-[66px]');
-
-    await router.push('/workspace/proj-1');
-    await nextTick();
-
-    await wrapper.get('[data-testid="slot-edit-btn"]').trigger('click');
-    expect(wrapper.get('[data-testid="slot-edit-btn"]').text()).toBe('edits:1');
-    expect(slotMountCount).toBe(1);
+    expect(wrapper.get('[data-testid="macos-sidebar"]').classes()).toContain('w-[54px]');
 
     await wrapper.get('[data-testid="btn-toggle-sidebar"]').trigger('click');
     await nextTick();
-    expect(wrapper.get('[data-testid="macos-sidebar"]').classes()).toContain('w-[224px]');
+    expect(wrapper.get('[data-testid="macos-sidebar"]').classes()).toContain('w-[216px]');
 
-    // Toggle to classic and back: slotted route component MUST NOT unmount or lose unsaved state
-    await wrapper.get('[data-testid="btn-shell-toggle-ui-style"]').trigger('click');
+    // Inspection route enters Document Darkroom mode and hides workspace center project pill
+    await router.push('/inspection');
     await nextTick();
-    expect(getCurrentUiStyle()).toBe('classic');
-    expect(document.documentElement.dataset.uiStyle).toBe('classic');
-    expect(window.localStorage.getItem('cv_ui_style')).toBe('classic');
-    expect(wrapper.find('[data-testid="classic-app-shell"]').exists()).toBe(true);
-    expect(wrapper.find('#studio-topbar-actions').exists()).toBe(true);
-    expect(slotMountCount).toBe(1);
-    expect(wrapper.get('[data-testid="slot-edit-btn"]').text()).toBe('edits:1');
-    expect(workspace.dirty).toBe(true);
-
-    await wrapper.get('[data-testid="btn-shell-toggle-ui-style"]').trigger('click');
-    await nextTick();
-    expect(getCurrentUiStyle()).toBe('macos');
-    expect(wrapper.find('[data-testid="macos-app-shell"]').exists()).toBe(true);
-    expect(wrapper.find('#studio-topbar-actions').exists()).toBe(true);
-    expect(slotMountCount).toBe(1);
-    expect(wrapper.get('[data-testid="slot-edit-btn"]').text()).toBe('edits:1');
-    expect(workspace.dirty).toBe(true);
+    expect(wrapper.get('[data-testid="macos-app-shell"]').attributes('data-shell-mode')).toBe('document');
+    expect(wrapper.find('[data-testid="topbar-project-context"]').exists()).toBe(false);
 
     wrapper.unmount();
   });

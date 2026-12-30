@@ -100,59 +100,42 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
 
 <template>
   <section
-    class="cv-panel-surface cv-mac-form-scope flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface"
+    class="cv-panel-surface cv-mac-form-scope flex h-full min-w-0 flex-col overflow-hidden bg-bg"
     data-testid="property-inspector-panel"
   >
-    <!-- Panel Header -->
-    <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--cv-hairline)] bg-transparent px-3.5">
-      <div class="flex items-center gap-2 min-w-0">
-        <SlidersHorizontal class="size-3.5 shrink-0 text-action" />
-        <span class="text-[13px] font-semibold text-fg">属性检查器</span>
-        <span
-          v-if="readOnly"
-          class="rounded-full border-0 bg-info-soft px-2 py-0.5 text-[11px] font-medium text-info-soft-fg"
-          data-testid="property-readonly-badge"
-        >
-          只读
-        </span>
-      </div>
-      <span v-if="node" class="truncate font-mono text-[10.5px] text-fg-subtle/60 max-w-28" :title="node.id">
-        #{{ node.id.slice(0, 8) }}
-      </span>
-    </div>
-
     <!-- Empty State -->
-    <div v-if="!node" class="flex flex-1 flex-col items-center justify-center pb-12 px-5 text-center">
-      <svg viewBox="0 0 56 56" class="size-14 text-fg-subtle/75" fill="none" aria-hidden="true">
-        <circle cx="28" cy="28" r="21" stroke="currentColor" stroke-width="1" stroke-dasharray="3 3" opacity="0.55" />
-        <circle cx="28" cy="28" r="12" stroke="currentColor" stroke-width="1.15" opacity="0.8" />
-        <path d="M28 3v8M28 45v8M3 28h8M45 28h8" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" opacity="0.7" />
-        <path d="M11 17V11h6M45 17V11h-6M11 39v6h6M45 39v6h-6" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" opacity="0.45" />
-        <circle cx="28" cy="28" r="2.2" fill="var(--cv-action)" opacity="0.9" />
-      </svg>
-      <div class="mt-3 text-[14px] font-semibold text-fg">未选择算子</div>
-      <p class="mt-1.5 max-w-[230px] text-[12.5px] leading-relaxed text-fg-subtle">
-        点击画布中的算子节点编辑参数，或按
-        <kbd class="mx-0.5 inline-flex items-center rounded-md border border-border/80 bg-surface px-1.5 py-0.5 font-mono text-[11px] font-medium text-fg-muted shadow-[0_1px_0_rgba(0,0,0,0.08)] dark:shadow-[0_1px_0_rgba(0,0,0,0.45)]">Ctrl+K</kbd>
-        快速添加
+    <div v-if="!node" class="flex flex-1 flex-col items-center justify-center px-5 text-center">
+      <SlidersHorizontal class="size-7 text-fg-subtle/50" :stroke-width="1.5" />
+      <div class="mt-2.5 text-[13px] font-semibold text-fg">未选择算子</div>
+      <p class="mt-1 max-w-[210px] text-[12px] leading-relaxed text-fg-subtle">
+        点击画布节点编辑参数，或按
+        <kbd class="mx-0.5 inline-flex items-center rounded border border-border bg-surface px-1 py-0.25 font-mono text-[10.5px] text-fg-muted">Ctrl+K</kbd>
+        快速搜索
       </p>
     </div>
 
     <!-- Property Form -->
-    <div v-else class="flex-1 min-h-0 overflow-y-auto px-4 py-3.5">
-      <!-- Unified Operator Identity Header (borderless hairline section, zero box-in-box) -->
-      <div class="mb-4 flex items-center gap-3 border-b border-[var(--cv-hairline)] pb-3.5">
+    <div v-else class="flex-1 min-h-0 overflow-y-auto px-4 py-3">
+      <!-- Clean Single-Line Operator Identity Header -->
+      <div class="mb-3 flex items-center gap-2.5 border-b border-[var(--cv-hairline)] pb-2.5">
         <OperatorIcon
           :type="node.type"
           :category="metadata?.category"
-          size="lg"
+          size="md"
           badged
         />
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5">
-            <h4 class="truncate text-[15px] font-semibold text-fg" :title="nodeDisplayName">{{ nodeDisplayName }}</h4>
+            <h4 class="truncate text-[14px] font-semibold tracking-[-0.015em] text-fg" :title="nodeDisplayName">{{ nodeDisplayName }}</h4>
+            <span
+              v-if="readOnly"
+              class="rounded-full bg-info-soft px-1.5 py-0 text-[10.5px] font-medium text-info-soft-fg"
+              data-testid="property-readonly-badge"
+            >
+              只读
+            </span>
           </div>
-          <div class="mt-0.5 truncate font-mono text-xs text-fg-muted" :title="typeDisplayLabel">{{ typeDisplayLabel }}</div>
+          <div class="truncate font-mono text-[11px] text-fg-subtle" :title="typeDisplayLabel">{{ typeDisplayLabel }}</div>
         </div>
       </div>
 

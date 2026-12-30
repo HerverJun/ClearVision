@@ -62,6 +62,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   rowClick: [row: T];
+  rowDblclick: [row: T];
 }>();
 
 const features = tableFeatures({
@@ -162,6 +163,13 @@ function handleRowClick(event: MouseEvent, row: T): void {
   const target = event.target as HTMLElement | null;
   if (target?.closest('button, a, input, select, textarea, [role="button"]')) return;
   emit('rowClick', row);
+}
+
+function handleRowDblClick(event: MouseEvent, row: T): void {
+  if (!props.rowClickable) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('button, a, input, select, textarea, [role="button"]')) return;
+  emit('rowDblclick', row);
 }
 </script>
 
@@ -287,6 +295,7 @@ function handleRowClick(event: MouseEvent, row: T): void {
             :data-testid="rowTestId ? rowTestId(row.original) : undefined"
             v-bind="rowAttrs ? rowAttrs(row.original) : undefined"
             @click="handleRowClick($event, row.original)"
+            @dblclick="handleRowDblClick($event, row.original)"
           >
             <td
               v-for="cell in row.getVisibleCells()"
