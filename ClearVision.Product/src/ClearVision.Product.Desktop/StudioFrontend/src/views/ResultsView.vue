@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { ShieldAlert, AlertTriangle, RotateCcw } from 'lucide-vue-next';
+import { getCurrentUiStyle, type StudioUiStyle } from '@/lib/uiStyle';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectsStore } from '@/stores/projects';
 import { useWorkspaceStore } from '@/stores/workspace';
@@ -35,6 +36,10 @@ const canReadResults = computed(
 );
 
 const isLoading = computed(() => resultsStore.loadingList || resultsStore.loadingAnalytics);
+const uiStyle = ref<StudioUiStyle>(getCurrentUiStyle());
+function syncUiStyle(): void {
+  uiStyle.value = getCurrentUiStyle();
+}
 
 async function initializeData(): Promise<void> {
   if (!canReadResults.value) return;
@@ -73,10 +78,13 @@ async function initializeData(): Promise<void> {
 }
 
 onMounted(() => {
+  syncUiStyle();
+  window.addEventListener('cv:ui-style-changed', syncUiStyle);
   void initializeData();
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('cv:ui-style-changed', syncUiStyle);
   resultsStore.closeDetail();
   resultsStore.closeCompareDialog();
 });
@@ -223,12 +231,12 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
 </script>
 
 <template>
-  <div class="h-full overflow-y-auto bg-bg px-4 py-4 sm:px-5" data-testid="results-view">
-    <div class="mx-auto flex w-full max-w-[1600px] flex-col gap-3.5">
+  <div class="h-full overflow-y-auto bg-bg px-5 pt-1.5 pb-6 sm:px-6" data-testid="results-view">
+    <div class="mx-auto flex w-full max-w-[1600px] flex-col gap-4">
       <!-- 权限不足提示 -->
       <section
         v-if="!canReadResults"
-        class="mx-auto mt-16 max-w-md rounded-lg border border-warn/40 bg-surface p-6 text-center cv-shadow-card"
+        class="mx-auto mt-16 max-w-md rounded-2xl border border-warn/40 bg-surface p-6 text-center cv-shadow-card"
         data-testid="results-permission-denied"
       >
         <div class="mx-auto mb-3 grid size-10 place-items-center rounded-full border border-warn/35 bg-warn-soft text-warn">
@@ -241,6 +249,12 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
       </section>
 
       <template v-else>
+        <!-- Classic Fallback Title Header (omitted in macOS mode to eliminate duplicate title) -->
+        <div v-if="uiStyle !== 'macos'" class="min-w-0 pt-2">
+          <h1 class="text-[24px] font-semibold tracking-[-0.025em] text-fg leading-tight">历史追溯</h1>
+          <p class="mt-1 text-[13px] text-fg-muted">分析检测良率趋势、缺陷分布与单次视觉证据包</p>
+        </div>
+
         <!-- 顶部筛选条 -->
         <ResultsFilterBar
           :filters="resultsStore.filters"

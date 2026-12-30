@@ -237,7 +237,7 @@ async function main() {
     const sourceProj = await createResp.json();
     await page.waitForURL(new RegExp(`#/projects/${sourceProj.id}/workspace`), { timeout: 15000 });
 
-    await page.locator('header nav button', { hasText: '工程' }).click();
+    await page.locator('nav[aria-label="主导航"] button', { hasText: '工程' }).click();
     await page.waitForURL(/#\/projects$/, { timeout: 10000 });
 
     await page.locator(`[data-testid="rename-project-${sourceProj.id}"]`).click();
@@ -256,7 +256,7 @@ async function main() {
     await page.keyboard.press('Control+s');
     assert((await saveWait).status() === 200, 'Workspace Ctrl+S expected 200');
 
-    await page.locator('header nav button', { hasText: '工程' }).click();
+    await page.locator('nav[aria-label="主导航"] button', { hasText: '工程' }).click();
     await page.waitForURL(/#\/projects$/, { timeout: 10000 });
 
     const dlPromise = page.waitForEvent('download');
@@ -285,7 +285,7 @@ async function main() {
     const delResp = await delWait;
     assert(delResp.status() === 204, `Expected real 204 on delete, got ${delResp.status()}`);
     assert((await api('GET', `/projects/${sourceProj.id}`, adminToken)).status === 404, 'Deleted project GET must be 404');
-    assert(await page.locator('header nav button', { hasText: '流程' }).isDisabled(), 'Flow nav disabled after deleting open project');
+    assert(await page.locator('nav[aria-label="主导航"] button', { hasText: '流程' }).isDisabled(), 'Flow nav disabled after deleting open project');
 
     // 4. M3 Loop: Single-Image Inspection -> Results History & Detail -> 3 M3-2 Settings Tabs
     const inspProjRes = await api('POST', '/projects', adminToken, {
@@ -404,7 +404,7 @@ async function main() {
     await page.locator('[data-testid="ai-settings-tab"]').waitFor({ state: 'visible', timeout: 10000 });
 
     // 5. Return to Projects -> Reopen Imported Project & Verify 3-Operator Vue Flow Persistence Parity
-    await page.locator('header nav button', { hasText: '工程' }).click();
+    await page.locator('nav[aria-label="主导航"] button', { hasText: '工程' }).click();
     await page.waitForURL(/#\/projects$/, { timeout: 10000 });
     const reopenedProjWait = page.waitForResponse(
       (r) => r.url().endsWith(`/api/projects/${importedProj.id}`) && r.request().method() === 'GET'

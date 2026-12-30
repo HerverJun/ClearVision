@@ -81,12 +81,13 @@ const paintFill = computed(() => (props.tone === 'mono' ? 'currentColor' : `url(
       fill="none"
     />
 
-    <!-- Cinnabar optical eye -->
+    <!-- Cinnabar optical eye (always renders --cv-brand cinnabar even in macOS Apple Blue theme) -->
     <circle
       cx="50"
       cy="50"
       r="6.0"
       :class="tone === 'brand' ? 'fill-action' : 'fill-current'"
+      :style="tone === 'brand' ? { fill: 'var(--cv-brand)' } : undefined"
     />
     <circle
       cx="50"

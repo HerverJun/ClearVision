@@ -1,0 +1,370 @@
+/* ============================================================================
+ * ClearVision Modern Apple macOS Pro Surfaces, Controls, Atmosphere & Canvas
+ * Split from macos-theme.css to honor AGENTS.md <= 600 lines/file rule.
+ * Imported immediately after macos-theme.css so cascade order is preserved.
+ * ============================================================================ */
+
+/* ---------- 1. True Glass Overlays & Standard Content Surfaces ---------- */
+:root[data-ui-style="macos"] .cv-modal-backdrop {
+  background-color: rgba(15, 20, 30, 0.24);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-modal-backdrop,
+:root[data-ui-style="macos"].dark .cv-modal-backdrop {
+  background-color: rgba(0, 0, 0, 0.52);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+:root[data-ui-style="macos"] .cv-modal-backdrop-dark {
+  background-color: rgba(8, 10, 14, 0.62);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+:root[data-ui-style="macos"] .cv-glass-popover {
+  background-color: rgba(255, 255, 255, 0.88);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border-color: transparent;
+  box-shadow: var(--cv-shadow-float);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-glass-popover,
+:root[data-ui-style="macos"].dark .cv-glass-popover {
+  background-color: rgba(42, 42, 46, 0.9);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+  border-color: transparent;
+}
+
+:root[data-ui-style="macos"] .cv-modal-surface {
+  background-color: rgba(255, 255, 255, 0.95);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+  border-color: transparent;
+  border-radius: var(--cv-radius-sheet);
+  box-shadow: var(--cv-shadow-float);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-modal-surface,
+:root[data-ui-style="macos"].dark .cv-modal-surface {
+  background-color: rgba(38, 38, 42, 0.96);
+  border-color: transparent;
+}
+
+:root[data-ui-style="macos"] .cv-panel-surface,
+:root[data-ui-style="macos"] .cv-mac-card,
+:root[data-ui-style="macos"] .cv-mac-panel {
+  background-color: var(--cv-surface);
+  border-color: transparent;
+  border-radius: var(--cv-radius-panel);
+  box-shadow: var(--cv-shadow-card);
+}
+
+:root[data-ui-style="macos"] .cv-mac-card:hover {
+  box-shadow: var(--cv-shadow-card-hover);
+}
+
+:root[data-ui-style="macos"] .cv-mac-inset-group {
+  background-color: var(--cv-surface);
+  border-radius: var(--cv-radius-panel);
+  box-shadow: var(--cv-shadow-card);
+  overflow: hidden;
+}
+
+:root[data-ui-style="macos"] .cv-mac-inset-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.875rem 1.25rem;
+}
+
+:root[data-ui-style="macos"] .cv-mac-inset-row + .cv-mac-inset-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 1.25rem;
+  right: 0;
+  height: 1px;
+  background-color: var(--cv-hairline);
+}
+
+/* ---------- 2. Apple Tahoe Pill & Bevel Controls ---------- */
+:root[data-ui-style="macos"] .cv-btn-primary-craft {
+  border-color: transparent;
+  background-image: linear-gradient(180deg, #1b88ff 0%, #007aff 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 2px 8px -2px rgba(0, 122, 255, 0.4);
+}
+
+:root[data-ui-style="macos"] .cv-btn-primary-craft:hover:not(:disabled) {
+  background-image: linear-gradient(180deg, #0c7cf5 0%, #0066d6 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 4px 12px -2px rgba(0, 122, 255, 0.46);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-btn-primary-craft,
+:root[data-ui-style="macos"].dark .cv-btn-primary-craft {
+  background-image: linear-gradient(180deg, #2190ff 0%, #0a84ff 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 3px 10px -2px rgba(10, 132, 255, 0.44);
+}
+
+:root[data-ui-style="macos"] .cv-btn-primary-craft:disabled,
+:root[data-ui-style="macos"][data-theme="dark"] .cv-btn-primary-craft:disabled,
+:root[data-ui-style="macos"].dark .cv-btn-primary-craft:disabled {
+  background-image: none;
+  background-color: var(--cv-surface-2);
+  border-color: transparent;
+  color: var(--cv-fg-subtle);
+  box-shadow: none;
+}
+
+:root[data-ui-style="macos"] .cv-btn-secondary-craft {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(248, 249, 252, 0.9) 100%
+  );
+  background-color: var(--cv-surface);
+  border-color: transparent;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 1px 3px rgba(0, 0, 0, 0.055),
+    0 0 0 0.5px rgba(0, 0, 0, 0.085);
+}
+
+:root[data-ui-style="macos"] .cv-btn-secondary-craft:hover:not(:disabled) {
+  background-image: none;
+  background-color: #ffffff;
+  border-color: transparent;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 3px 10px -3px rgba(0, 0, 0, 0.09),
+    0 0 0 0.5px rgba(0, 0, 0, 0.12);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-btn-secondary-craft,
+:root[data-ui-style="macos"].dark .cv-btn-secondary-craft {
+  background-image: linear-gradient(
+    180deg,
+    rgba(60, 60, 65, 0.92) 0%,
+    rgba(48, 48, 52, 0.9) 100%
+  );
+  background-color: #323236;
+  border-color: transparent;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    0 2px 6px rgba(0, 0, 0, 0.34),
+    0 0 0 0.5px rgba(255, 255, 255, 0.1);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-btn-secondary-craft:hover:not(:disabled),
+:root[data-ui-style="macos"].dark .cv-btn-secondary-craft:hover:not(:disabled) {
+  background-image: none;
+  background-color: #3e3e44;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 4px 12px rgba(0, 0, 0, 0.42),
+    0 0 0 0.5px rgba(255, 255, 255, 0.16);
+}
+
+:root[data-ui-style="macos"] .cv-btn-secondary-craft:disabled,
+:root[data-ui-style="macos"][data-theme="dark"] .cv-btn-secondary-craft:disabled,
+:root[data-ui-style="macos"].dark .cv-btn-secondary-craft:disabled {
+  background-image: none;
+  background-color: var(--cv-toolbar);
+  box-shadow: none;
+  opacity: 0.52;
+}
+
+/* Card hover promotion: promote secondary Open pill cleanly to Apple System Blue */
+:root[data-ui-style="macos"] .group:hover .cv-project-open-btn.cv-btn-secondary-craft:not(:disabled),
+:root[data-ui-style="macos"][data-theme="dark"] .group:hover .cv-project-open-btn.cv-btn-secondary-craft:not(:disabled),
+:root[data-ui-style="macos"].dark .group:hover .cv-project-open-btn.cv-btn-secondary-craft:not(:disabled) {
+  background-image: linear-gradient(180deg, #1b88ff 0%, #007aff 100%);
+  background-color: var(--cv-action);
+  border-color: transparent;
+  color: var(--cv-action-fg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 3px 10px -2px rgba(0, 122, 255, 0.36);
+}
+
+:root[data-ui-style="macos"] .cv-btn-danger-craft {
+  border-color: transparent;
+  background-color: var(--cv-ng-soft);
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--cv-ng) 25%, transparent);
+}
+
+:root[data-ui-style="macos"] .cv-btn-danger-craft:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--cv-ng) 18%, transparent);
+  border-color: transparent;
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--cv-ng) 38%, transparent);
+}
+
+/* ---------- 3. Restrained Precision Atmosphere (Login & AI Stage) ---------- */
+:root[data-ui-style="macos"] .cv-optical-stage,
+:root[data-ui-style="macos"] .cv-ai-hero-stage {
+  background-color: var(--cv-bg);
+}
+
+:root[data-ui-style="macos"] .cv-optical-aura,
+:root[data-ui-style="macos"] .cv-ai-hero-aura {
+  background:
+    radial-gradient(ellipse 46% 36% at 38% 16%, rgba(0, 122, 255, 0.065) 0%, transparent 72%),
+    radial-gradient(ellipse 42% 34% at 64% 20%, rgba(182, 69, 60, 0.06) 0%, transparent 72%);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-optical-aura,
+:root[data-ui-style="macos"].dark .cv-optical-aura,
+:root[data-ui-style="macos"][data-theme="dark"] .cv-ai-hero-aura,
+:root[data-ui-style="macos"].dark .cv-ai-hero-aura {
+  background:
+    radial-gradient(ellipse 44% 34% at 38% 16%, rgba(10, 132, 255, 0.1) 0%, transparent 70%),
+    radial-gradient(ellipse 42% 32% at 64% 20%, rgba(224, 106, 95, 0.095) 0%, transparent 70%);
+}
+
+:root[data-ui-style="macos"] .cv-optical-grid,
+:root[data-ui-style="macos"] .cv-ai-hero-grid {
+  background-image: radial-gradient(circle, rgba(0, 0, 0, 0.05) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-optical-grid,
+:root[data-ui-style="macos"].dark .cv-optical-grid,
+:root[data-ui-style="macos"][data-theme="dark"] .cv-ai-hero-grid,
+:root[data-ui-style="macos"].dark .cv-ai-hero-grid {
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+}
+
+:root[data-ui-style="macos"] .cv-optical-glass-card {
+  background-color: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  backdrop-filter: blur(24px) saturate(175%);
+  border: none;
+  border-radius: var(--cv-radius-sheet);
+  box-shadow: var(--cv-shadow-float);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-optical-glass-card,
+:root[data-ui-style="macos"].dark .cv-optical-glass-card {
+  background-color: rgba(38, 38, 42, 0.92);
+  border: none;
+  box-shadow: var(--cv-shadow-float);
+}
+
+/* ---------- 4. Liquid Glass AI Composer (Xcode Coding Intelligence Inspired) ---------- */
+:root[data-ui-style="macos"] .cv-ai-pill-composer {
+  background: rgba(255, 255, 255, 0.84);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: none;
+  border-radius: 20px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 12px 36px -12px rgba(0, 0, 0, 0.12),
+    0 0 0 0.5px rgba(0, 0, 0, 0.09);
+}
+
+:root[data-ui-style="macos"] .cv-ai-pill-composer:focus-within {
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 0 0 3px rgba(0, 122, 255, 0.16),
+    0 16px 40px -12px rgba(0, 122, 255, 0.14),
+    0 0 0 0.5px rgba(0, 122, 255, 0.45);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-ai-pill-composer,
+:root[data-ui-style="macos"].dark .cv-ai-pill-composer {
+  background: rgba(44, 44, 48, 0.84);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 16px 42px -12px rgba(0, 0, 0, 0.56),
+    0 0 0 0.5px rgba(255, 255, 255, 0.11);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-ai-pill-composer:focus-within,
+:root[data-ui-style="macos"].dark .cv-ai-pill-composer:focus-within {
+  background: rgba(50, 50, 56, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 0 0 3px rgba(10, 132, 255, 0.22),
+    0 18px 44px -12px rgba(0, 0, 0, 0.62),
+    0 0 0 0.5px rgba(10, 132, 255, 0.55);
+}
+
+:root[data-ui-style="macos"] .cv-ai-composer-shell[data-streaming="true"] .cv-ai-pill-composer,
+:root[data-ui-style="macos"][data-theme="dark"] .cv-ai-composer-shell[data-streaming="true"] .cv-ai-pill-composer,
+:root[data-ui-style="macos"].dark .cv-ai-composer-shell[data-streaming="true"] .cv-ai-pill-composer {
+  box-shadow: none;
+}
+
+/* ---------- 5. Engineering Flow Canvas Surface (Dominant Stage) ---------- */
+:root[data-ui-style="macos"] .cv-flow-canvas-surface {
+  border-color: transparent;
+  border-radius: var(--cv-radius-panel);
+  background-image: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 6px 22px -10px rgba(0, 0, 0, 0.07),
+    0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+
+:root[data-ui-style="macos"][data-theme="dark"] .cv-flow-canvas-surface,
+:root[data-ui-style="macos"].dark .cv-flow-canvas-surface {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 10px 28px -12px rgba(0, 0, 0, 0.56),
+    0 0 0 0.5px rgba(255, 255, 255, 0.07);
+}
+
+/* Accessibility: reduced transparency fallback for overlay/composer/login glass surfaces */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-ui-style="macos"] .cv-ai-pill-composer,
+  :root[data-ui-style="macos"][data-theme="dark"] .cv-ai-pill-composer,
+  :root[data-ui-style="macos"].dark .cv-ai-pill-composer,
+  :root[data-ui-style="macos"] .cv-optical-glass-card,
+  :root[data-ui-style="macos"][data-theme="dark"] .cv-optical-glass-card,
+  :root[data-ui-style="macos"].dark .cv-optical-glass-card,
+  :root[data-ui-style="macos"] .cv-modal-backdrop,
+  :root[data-ui-style="macos"][data-theme="dark"] .cv-modal-backdrop,
+  :root[data-ui-style="macos"].dark .cv-modal-backdrop,
+  :root[data-ui-style="macos"] .cv-modal-backdrop-dark,
+  :root[data-ui-style="macos"] .cv-glass-popover,
+  :root[data-ui-style="macos"][data-theme="dark"] .cv-glass-popover,
+  :root[data-ui-style="macos"].dark .cv-glass-popover,
+  :root[data-ui-style="macos"] .cv-modal-surface,
+  :root[data-ui-style="macos"][data-theme="dark"] .cv-modal-surface,
+  :root[data-ui-style="macos"].dark .cv-modal-surface {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  :root[data-ui-style="macos"] .cv-ai-pill-composer,
+  :root[data-ui-style="macos"][data-theme="dark"] .cv-ai-pill-composer,
+  :root[data-ui-style="macos"].dark .cv-ai-pill-composer,
+  :root[data-ui-style="macos"] .cv-optical-glass-card,
+  :root[data-ui-style="macos"][data-theme="dark"] .cv-optical-glass-card,
+  :root[data-ui-style="macos"].dark .cv-optical-glass-card,
+  :root[data-ui-style="macos"] .cv-glass-popover,
+  :root[data-ui-style="macos"][data-theme="dark"] .cv-glass-popover,
+  :root[data-ui-style="macos"].dark .cv-glass-popover,
+  :root[data-ui-style="macos"] .cv-modal-surface,
+  :root[data-ui-style="macos"][data-theme="dark"] .cv-modal-surface,
+  :root[data-ui-style="macos"].dark .cv-modal-surface {
+    background-image: none;
+    background-color: var(--cv-surface);
+  }
+}

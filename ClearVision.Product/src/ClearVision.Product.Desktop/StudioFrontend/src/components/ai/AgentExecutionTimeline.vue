@@ -43,7 +43,7 @@ const headerTitle = computed(() => {
   if (props.status === 'error') return '思考与调试过程（执行中断）';
   if (props.status === 'cancelled') return '思考与调试过程（已停止）';
   if (props.incomplete) return '思考与调试过程（尚未完全收口）';
-  return '已完成思考与调试';
+  return '思考与调试过程';
 });
 
 function resolveImages(imageIds: string[]): AgentV2TurnImage[] {
@@ -76,19 +76,32 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
 </script>
 
 <template>
-  <section class="min-w-0" data-testid="agent-steps-trace">
-    <!-- 极简触发行：去掉重框盒与彩色跑马灯，全屏仅此一处流式单色柔光 -->
+  <!-- Trace group visual rhythm inspired by Aadi "Trace Group" (MIT, https://21st.dev/@aadixc0de/components/trace-group) -->
+  <section
+    class="min-w-0 rounded-xl border border-border bg-bg/55 px-3 py-2 dark:bg-[#111319]"
+    data-testid="agent-steps-trace"
+  >
+    <!-- 紧凑单行轨迹摘要：左侧实时状态点 + 单行标题 + 右侧等宽聚合统计 -->
     <button
       type="button"
-      class="group flex w-full cursor-pointer items-center justify-between gap-2 rounded-md py-1 text-left text-xs text-fg-muted transition-colors hover:text-fg focus:outline-none"
+      class="group flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg py-0.5 text-left text-xs text-fg-muted transition-colors hover:text-fg focus:outline-none"
       :aria-expanded="open"
       data-testid="agent-timeline-toggle"
       @click="emit('update:open', !open)"
     >
-      <span class="flex min-w-0 items-center gap-1.5">
-        <ChevronRight
-          class="size-3.5 shrink-0 text-fg-subtle transition-transform duration-200 ease-out group-hover:text-fg"
-          :class="{ 'rotate-90': open }"
+      <span class="flex min-w-0 items-center gap-2">
+        <span
+          class="size-1.5 shrink-0 rounded-full"
+          :class="
+            streaming
+              ? 'bg-action animate-pulse'
+              : status === 'error'
+                ? 'bg-ng'
+                : status === 'cancelled' || incomplete
+                  ? 'bg-warn'
+                  : 'bg-ok'
+          "
+          aria-hidden="true"
         />
         <XCircle v-if="!streaming && status === 'error'" class="size-3.5 shrink-0 text-ng" />
         <AlertTriangle v-else-if="!streaming && (status === 'cancelled' || incomplete)" class="size-3.5 shrink-0 text-warn" />
@@ -100,8 +113,14 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
         </span>
       </span>
 
-      <span v-if="summaryText" class="shrink-0 font-mono text-[11px] text-fg-subtle tabular-nums">
-        {{ summaryText }}
+      <span class="flex shrink-0 items-center gap-1.5">
+        <span v-if="summaryText" class="font-mono text-[11px] text-fg-subtle tabular-nums">
+          {{ summaryText }}
+        </span>
+        <ChevronRight
+          class="size-3.5 shrink-0 text-fg-subtle transition-transform duration-200 ease-out group-hover:text-fg"
+          :class="{ 'rotate-90': open }"
+        />
       </span>
     </button>
 
@@ -178,7 +197,7 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
                   <div
                     v-for="(ch, cIdx) in item.changes"
                     :key="`${ch.nodeAlias}-${ch.parameterName}-${cIdx}`"
-                    class="inline-flex max-w-full flex-wrap items-center gap-1 rounded bg-toolbar px-2 py-0.5 font-mono text-[11px] text-fg-muted"
+                    class="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full bg-surface/85 px-2.5 py-0.5 font-mono text-[11px] text-fg-muted"
                   >
                     <span class="font-sans text-fg">{{ ch.nodeName || ch.nodeAlias }}</span>
                     <span class="text-fg-subtle">.{{ ch.parameterName }}</span>
@@ -208,8 +227,8 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
 
                 <div
                   v-if="item.run"
-                  class="flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-md border px-2.5 py-1.5 text-xs"
-                  :class="item.run.isSuccess ? 'border-border/80 bg-toolbar/55' : 'border-ng/35 bg-ng-soft/35'"
+                  class="flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-xl border px-3 py-1.5 text-xs"
+                  :class="item.run.isSuccess ? 'border-[var(--cv-hairline)] bg-surface/75' : 'border-transparent bg-ng-soft/65'"
                   :data-testid="`sandbox-run-row-${item.run.runIndex}`"
                 >
                   <span
@@ -245,7 +264,7 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
                     v-for="img in resolveImages(item.imageIds)"
                     :key="img.imageId"
                     type="button"
-                    class="group flex flex-col overflow-hidden rounded-md border border-border/85 bg-surface text-left transition-colors hover:border-border-strong cursor-pointer"
+                    class="group flex flex-col overflow-hidden rounded-xl border border-[var(--cv-hairline)] bg-surface text-left transition-colors hover:border-border-strong cursor-pointer"
                     :data-testid="`agent-image-thumb-${img.imageId}`"
                     @click="emit('open-image', img)"
                   >
@@ -287,7 +306,7 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
                     v-for="img in resolveImages(item.imageIds)"
                     :key="img.imageId"
                     type="button"
-                    class="group flex w-44 flex-col overflow-hidden rounded-md border border-border/85 bg-surface text-left transition-colors hover:border-border-strong cursor-pointer"
+                    class="group flex w-44 flex-col overflow-hidden rounded-xl border border-[var(--cv-hairline)] bg-surface text-left transition-colors hover:border-border-strong cursor-pointer"
                     :data-testid="`agent-image-thumb-${img.imageId}`"
                     @click="emit('open-image', img)"
                   >

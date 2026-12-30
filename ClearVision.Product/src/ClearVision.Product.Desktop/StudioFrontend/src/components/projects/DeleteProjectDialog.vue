@@ -86,17 +86,17 @@ async function handleConfirmDelete(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="cv-overlay-anim cv-modal-backdrop fixed inset-0 z-[var(--cv-z-overlay)]" />
       <DialogContent
-        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] w-[min(430px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-xl border p-5 focus:outline-none"
+        class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[var(--cv-radius-sheet)] border p-6 focus:outline-none"
         data-testid="delete-project-dialog"
       >
         <div class="flex items-start justify-between gap-3">
-          <div class="flex items-center gap-2.5">
-            <div class="grid size-8 place-items-center rounded-md border border-ng/30 bg-ng-soft text-ng">
-              <Trash2 class="size-4" />
+          <div class="flex items-center gap-3">
+            <div class="grid size-10 shrink-0 place-items-center rounded-[12px] bg-ng-soft text-ng">
+              <Trash2 class="size-5" />
             </div>
             <div>
-              <DialogTitle class="text-sm font-semibold text-fg">确认删除工程</DialogTitle>
-              <DialogDescription class="text-xs text-fg-subtle">
+              <DialogTitle class="text-[16px] font-semibold tracking-[-0.015em] text-fg">确认删除工程</DialogTitle>
+              <DialogDescription class="mt-0.5 text-[12.5px] text-fg-muted">
                 删除后将移除工程配置、流程与关联状态，此操作无法撤销
               </DialogDescription>
             </div>
@@ -105,15 +105,15 @@ async function handleConfirmDelete(): Promise<void> {
             type="button"
             aria-label="关闭"
             :disabled="deleting"
-            class="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
+            class="cv-modal-close-btn grid size-7 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
             @click="handleOpenChange(false)"
           >
             <X class="size-4" />
           </button>
         </div>
 
-        <div v-if="project" class="mt-4 grid gap-3">
-          <dl class="grid grid-cols-1 gap-1.5 rounded-md border border-border bg-toolbar px-3 py-2.5 text-xs">
+        <div v-if="project" class="mt-5 grid gap-3.5">
+          <dl class="grid grid-cols-1 gap-2 rounded-[14px] bg-toolbar/70 px-3.5 py-3 text-xs">
             <div class="flex min-w-0 items-center justify-between gap-2">
               <dt class="shrink-0 text-fg-subtle">工程名称</dt>
               <dd class="min-w-0 truncate font-semibold text-fg" :title="project.name" data-testid="delete-project-name">
@@ -130,7 +130,7 @@ async function handleConfirmDelete(): Promise<void> {
 
           <div
             v-if="isCurrentProject"
-            class="flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-xs leading-relaxed text-warn-soft-fg"
+            class="flex items-start gap-2 rounded-xl border border-transparent bg-warn-soft px-3.5 py-2.5 text-xs leading-relaxed text-warn-soft-fg"
             data-testid="delete-current-project-warning"
           >
             <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
@@ -139,7 +139,7 @@ async function handleConfirmDelete(): Promise<void> {
 
           <div
             v-if="errorMessage"
-            class="flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
+            class="flex items-start gap-2 rounded-xl border border-transparent bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
             role="alert"
             data-testid="delete-error-alert"
           >
@@ -147,11 +147,12 @@ async function handleConfirmDelete(): Promise<void> {
             <span>{{ errorMessage }}</span>
           </div>
 
-          <div class="mt-1 flex items-center justify-end gap-2">
+          <div class="flex items-center justify-end gap-2 border-t border-[var(--cv-hairline)] pt-4">
             <UiButton
               type="button"
               variant="secondary"
               size="sm"
+              class="rounded-full px-4"
               :disabled="deleting"
               data-testid="delete-cancel-btn"
               @click="handleOpenChange(false)"
@@ -162,6 +163,7 @@ async function handleConfirmDelete(): Promise<void> {
               type="button"
               variant="danger"
               size="sm"
+              class="rounded-full px-4"
               :disabled="deleting"
               data-testid="delete-confirm-btn"
               @click="handleConfirmDelete"

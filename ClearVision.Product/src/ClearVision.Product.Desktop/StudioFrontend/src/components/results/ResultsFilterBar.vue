@@ -163,8 +163,8 @@ const inputCls =
 
 <template>
   <section class="space-y-2" data-testid="results-filter-bar">
-    <!-- Single-row streamlined control bar -->
-    <div class="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface px-3 py-2 cv-shadow-card">
+    <!-- Single-row Liquid Glass floating control bar -->
+    <div class="cv-mac-glass-pill flex flex-wrap items-center justify-between gap-2.5 rounded-[16px] px-3.5 py-2">
       <div class="flex flex-wrap items-center gap-2 min-w-0">
         <UiTabs
           :model-value="filters.source"
@@ -182,7 +182,7 @@ const inputCls =
           :value="filters.projectId"
           aria-label="目标工程"
           data-testid="filter-project-select"
-          class="cv-native-select appearance-none h-8.5 min-w-[180px] max-w-[260px] rounded-md border border-border bg-toolbar pl-2.5 pr-8 text-[13px] text-fg hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer"
+          class="cv-native-select appearance-none h-8.5 min-w-[180px] max-w-[260px] rounded-full! border border-transparent bg-toolbar pl-3.5 pr-8 text-[13px] text-fg transition-colors hover:bg-surface-2 focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/20 cursor-pointer"
           @change="emit('update:projectId', ($event.target as HTMLSelectElement).value)"
         >
           <option value="" disabled>请选择工程</option>
@@ -196,14 +196,14 @@ const inputCls =
             size="sm"
             aria-label="目标工站"
             test-id="filter-station-select"
-            trigger-class="bg-toolbar"
+            trigger-class="h-8.5 rounded-full border-transparent bg-toolbar pl-3.5 pr-3 text-[13px] hover:bg-surface-2 focus:border-action focus:bg-surface focus:ring-2 focus:ring-action/20"
             @update:model-value="(v) => emit('update:stationId', v)"
           />
         </div>
 
         <!-- Animated sliding time-window segmented pill -->
         <div
-          class="inline-flex h-8.5 items-center rounded-md border border-border bg-toolbar p-0.5"
+          class="cv-mac-segment-track inline-flex h-8.5 items-center rounded-full bg-toolbar p-0.5"
           role="group"
           aria-label="快捷时间窗"
         >
@@ -212,7 +212,7 @@ const inputCls =
             :key="preset.id"
             type="button"
             :data-testid="`preset-${preset.id}`"
-            class="relative inline-flex h-7 items-center rounded px-2.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+            class="relative inline-flex h-7 items-center rounded-full px-3 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
             :class="filters.timePreset === preset.id ? 'text-fg' : 'text-fg-muted hover:text-fg'"
             @click="emit('applyPreset', preset.id)"
           >
@@ -221,7 +221,7 @@ const inputCls =
               layout-id="results-time-pill"
               :transition="SPRING_SNAPPY"
               aria-hidden="true"
-              class="pointer-events-none absolute inset-0 rounded bg-surface cv-shadow-card"
+              class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
             />
             <span class="relative z-10">{{ preset.label }}</span>
           </button>
@@ -236,6 +236,7 @@ const inputCls =
               variant="secondary"
               size="sm"
               data-testid="btn-results-filters"
+              class="rounded-full px-3.5"
               :class="activeChips.length > 0 ? 'border-action/50 text-action-soft-fg bg-action-soft/60 hover:bg-action-soft' : ''"
             >
               <SlidersHorizontal class="size-3.5" />
@@ -337,6 +338,7 @@ const inputCls =
         <UiButton
           variant="primary"
           size="sm"
+          class="rounded-full px-4"
           :disabled="loading || (filters.source === 'project' && !filters.projectId)"
           data-testid="btn-results-query"
           @click="emit('search')"
@@ -351,6 +353,7 @@ const inputCls =
             <UiButton
               variant="secondary"
               size="sm"
+              class="rounded-full px-3.5"
               :disabled="!hasItems"
               :title="hasItems ? `导出当前页 ${currentPageCount} 条（共 ${totalCount} 条）` : '暂无可导出记录'"
               data-testid="btn-export-menu"
@@ -363,8 +366,8 @@ const inputCls =
           <DropdownMenuPortal>
             <DropdownMenuContent
               align="end"
-              :side-offset="5"
-              class="cv-popover-anim cv-glass-popover z-[var(--cv-z-modal-popover)] min-w-[168px] rounded-xl border border-border-strong/75 p-1.5"
+              :side-offset="6"
+              class="cv-popover-anim cv-glass-popover z-[var(--cv-z-modal-popover)] min-w-[168px] rounded-[14px] p-1.5"
             >
               <DropdownMenuItem
                 class="flex h-8.5 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-surface-2"

@@ -263,7 +263,7 @@ async function handleSubmit(): Promise<void> {
       >
         <div class="flex items-start justify-between gap-3">
           <div class="flex items-center gap-2.5">
-            <span class="grid size-8 shrink-0 place-items-center rounded-md border" :class="dialogMeta.iconClass">
+            <span class="grid size-8 shrink-0 place-items-center rounded-full border border-transparent" :class="dialogMeta.iconClass">
               <component :is="dialogMeta.icon" class="size-4" />
             </span>
             <div>
@@ -274,7 +274,7 @@ async function handleSubmit(): Promise<void> {
           <DialogClose as-child>
             <button
               type="button" aria-label="关闭" :disabled="submitting"
-              class="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
+              class="cv-modal-close-btn grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
             >
               <X class="size-4" />
             </button>
@@ -283,7 +283,7 @@ async function handleSubmit(): Promise<void> {
 
         <div
           v-if="isTargetSelf"
-          class="mt-4 flex items-start gap-2 rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-xs leading-relaxed text-warn-soft-fg"
+          class="mt-4 flex items-start gap-2 rounded-xl bg-warn-soft/85 px-3.5 py-2.5 text-xs leading-relaxed text-warn-soft-fg"
           role="alert" data-testid="self-session-revocation-warning"
         >
           <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
@@ -338,14 +338,14 @@ async function handleSubmit(): Promise<void> {
               </div>
             </div>
 
-            <label v-else class="flex items-center gap-2 rounded-md border border-border bg-toolbar px-3 py-2 text-xs text-fg cursor-pointer">
-              <input v-model="isActive" type="checkbox" :disabled="submitting" data-testid="user-dialog-active" class="size-3.5 accent-action" />
+            <label v-else class="flex items-center justify-between gap-3 rounded-xl bg-toolbar/55 px-3.5 py-2.5 text-xs text-fg cursor-pointer">
               <span>账号处于启用状态（允许登录系统）</span>
+              <input v-model="isActive" type="checkbox" :disabled="submitting" data-testid="user-dialog-active" class="cv-mac-switch cv-mac-switch-sm shrink-0 accent-action cursor-pointer" />
             </label>
           </template>
 
           <template v-else-if="mode === 'reset-password' && user">
-            <dl class="grid grid-cols-1 gap-1 rounded-md border border-border bg-toolbar px-3 py-2 text-xs">
+            <dl class="grid grid-cols-1 gap-1 rounded-xl bg-toolbar/55 px-3.5 py-2.5 text-xs">
               <div class="flex min-w-0 items-center justify-between gap-2">
                 <dt class="shrink-0 text-fg-subtle">目标账号</dt>
                 <dd class="min-w-0 truncate font-semibold text-fg" :title="`${user.username}（${user.displayName}）`">{{ user.username }}（{{ user.displayName }}）</dd>
@@ -384,7 +384,7 @@ async function handleSubmit(): Promise<void> {
             </div>
           </template>
 
-          <dl v-else-if="mode === 'delete' && user" class="grid grid-cols-1 gap-1.5 rounded-md border border-border bg-toolbar px-3 py-2.5 text-xs">
+          <dl v-else-if="mode === 'delete' && user" class="grid grid-cols-1 gap-1.5 rounded-xl bg-toolbar/55 px-3.5 py-3 text-xs">
             <div class="flex min-w-0 items-center justify-between gap-2">
               <dt class="shrink-0 text-fg-subtle">用户名</dt>
               <dd class="min-w-0 truncate font-semibold text-fg" :title="user.username" data-testid="user-dialog-target-username">{{ user.username }}</dd>
@@ -401,7 +401,7 @@ async function handleSubmit(): Promise<void> {
 
           <div
             v-if="errorMessage"
-            class="flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
+            class="flex items-start gap-2 rounded-xl bg-ng-soft px-3.5 py-2.5 text-xs text-ng-soft-fg"
             role="alert" data-testid="user-dialog-error"
           >
             <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-ng" />

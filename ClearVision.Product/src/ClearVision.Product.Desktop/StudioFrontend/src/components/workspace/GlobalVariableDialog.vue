@@ -327,18 +327,18 @@ function handleApply(): void {
         class="cv-dialog-anim cv-modal-surface fixed top-1/2 left-1/2 z-[var(--cv-z-modal)] flex h-[min(82vh,700px)] w-[min(980px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border focus:outline-none"
         data-testid="global-variable-dialog"
       >
-        <div ref="dialogPortalHost" class="relative flex min-h-0 flex-1 flex-col">
-          <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[9px]">
+        <div ref="dialogPortalHost" class="relative flex min-h-0 flex-1 flex-col rounded-[inherit]">
+          <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
             <!-- Header -->
-            <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-              <div class="flex items-center gap-2.5 min-w-0">
-                <div class="grid size-8 shrink-0 place-items-center rounded-md border border-action/25 bg-action-soft text-action">
-                  <Variable class="size-4" />
+            <div class="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--cv-hairline)] px-5 py-3.5">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="grid size-9 shrink-0 place-items-center rounded-xl border-0 bg-action-soft text-action">
+                  <Variable class="size-4.5" />
                 </div>
                 <div class="min-w-0">
                   <div class="flex items-center gap-2">
                     <DialogTitle class="text-sm font-semibold text-fg">全局变量管理</DialogTitle>
-                    <span v-if="readOnly" class="rounded border border-info/30 bg-info-soft px-1.5 py-0.25 text-xs font-medium text-info-soft-fg" data-testid="gvar-readonly-badge">只读</span>
+                    <span v-if="readOnly" class="rounded-full border-0 bg-info-soft px-2 py-0.5 text-xs font-medium text-info-soft-fg" data-testid="gvar-readonly-badge">只读</span>
                   </div>
                   <DialogDescription class="text-xs text-fg-subtle">
                     统一定义工程级变量与算子读写绑定；点击应用后写入草稿，随保存工程一并落盘
@@ -347,7 +347,7 @@ function handleApply(): void {
               </div>
               <button
                 type="button" aria-label="关闭" data-testid="gvar-close-btn"
-                class="grid size-7 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer"
+                class="cv-modal-close-btn grid size-7 shrink-0 place-items-center rounded-full text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer"
                 @click="emit('update:open', false)"
               >
                 <X class="size-4" />
@@ -357,7 +357,7 @@ function handleApply(): void {
             <!-- Validation Summary -->
             <div
               v-if="summaryError" role="alert" data-testid="gvar-summary-error"
-              class="mx-5 mt-3 flex shrink-0 items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
+              class="mx-5 mt-3 flex shrink-0 items-start gap-2 rounded-xl border border-ng/30 bg-ng-soft px-3.5 py-2 text-xs text-ng-soft-fg"
             >
               <AlertCircle class="mt-0.5 size-3.5 shrink-0 text-ng" />
               <span>{{ summaryError }}</span>
@@ -366,35 +366,35 @@ function handleApply(): void {
             <!-- Split Body -->
             <div class="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[288px_minmax(0,1fr)]">
               <!-- Left Directory -->
-              <aside class="flex min-h-0 flex-col border-b border-border bg-toolbar/40 md:border-r md:border-b-0">
-                <div class="grid shrink-0 gap-2 border-b border-border p-3">
+              <aside class="flex min-h-0 flex-col border-b border-[var(--cv-hairline)] bg-toolbar/55 md:border-r md:border-b-0">
+                <div class="grid shrink-0 gap-2 border-b border-[var(--cv-hairline)] p-3">
                   <div class="flex items-center gap-1.5">
                     <div class="relative flex-1 min-w-0">
                       <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
                       <input
                         v-model="searchQuery" type="search" placeholder="搜索名称或说明..." aria-label="搜索全局变量"
                         data-testid="gvar-search-input"
-                        class="h-8 w-full rounded-md border border-border bg-surface pr-2.5 pl-8 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+                        class="h-8.5 w-full rounded-[10px] border border-transparent bg-surface pr-2.5 pl-8 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/18 transition-colors"
                       />
                     </div>
-                    <UiButton variant="primary" size="sm" :disabled="readOnly" data-testid="gvar-add-btn" @click="handleAddVariable">
+                    <UiButton variant="primary" size="sm" class="shrink-0 rounded-[10px]" :disabled="readOnly" data-testid="gvar-add-btn" @click="handleAddVariable">
                       <Plus class="size-3.5" /><span>新增</span>
                     </UiButton>
                   </div>
 
-                  <div class="flex items-center gap-1">
+                  <div class="inline-flex items-center gap-0.5 rounded-lg bg-surface-2/80 p-0.5">
                     <button
                       type="button" data-testid="gvar-filter-all"
-                      class="rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer"
-                      :class="filterMode === 'all' ? 'bg-action-soft text-action-soft-fg' : 'text-fg-muted hover:bg-surface'"
+                      class="flex-1 rounded-[6px] px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                      :class="filterMode === 'all' ? 'bg-surface text-fg cv-shadow-card dark:bg-white/14' : 'text-fg-muted hover:text-fg'"
                       @click="filterMode = 'all'"
                     >
                       全部 ({{ draftVariables.length }})
                     </button>
                     <button
                       type="button" data-testid="gvar-filter-issues"
-                      class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer"
-                      :class="filterMode === 'issues' ? 'bg-warn-soft text-warn-soft-fg' : 'text-fg-muted hover:bg-surface'"
+                      class="inline-flex flex-1 items-center justify-center gap-1 rounded-[6px] px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                      :class="filterMode === 'issues' ? 'bg-surface text-warn-soft-fg cv-shadow-card dark:bg-white/14' : 'text-fg-muted hover:text-fg'"
                       @click="filterMode = 'issues'"
                     >
                       <span v-if="issueCount > 0" class="size-1.5 rounded-full bg-warn" />
@@ -410,8 +410,8 @@ function handleApply(): void {
                   <div v-else class="grid grid-cols-1 gap-1">
                     <div
                       v-for="(item, idx) in filteredVariables" :key="item.id" :data-testid="`gvar-item-${item.id}`"
-                      class="group flex min-w-0 items-center gap-1.5 rounded-md border px-2.5 py-2 transition-colors"
-                      :class="sameId(item.id, selectedId) ? 'border-action/55 bg-action-soft/65 text-fg' : 'border-transparent hover:border-border hover:bg-surface'"
+                      class="group flex min-w-0 items-center gap-1.5 rounded-[10px] border border-transparent px-2.5 py-2 transition-colors"
+                      :class="sameId(item.id, selectedId) ? 'bg-action-soft/75 text-fg' : 'hover:bg-surface/80'"
                     >
                       <button type="button" class="min-w-0 flex-1 text-left cursor-pointer" @click="selectedId = item.id">
                         <div class="flex items-center gap-1.5 min-w-0">
@@ -475,13 +475,16 @@ function handleApply(): void {
               </aside>
 
               <!-- Right Detail Editor -->
-              <section class="min-h-0 min-w-0 overflow-y-auto bg-bg/35 p-4">
-                <div v-if="!selectedDraft" class="flex h-full flex-col items-center justify-center gap-2 text-center">
-                  <div class="grid size-10 place-items-center rounded-lg border border-border bg-surface text-fg-subtle">
-                    <Variable class="size-5" />
+              <section class="min-h-0 min-w-0 overflow-y-auto bg-surface/50 p-4">
+                <div v-if="!selectedDraft" class="flex h-full flex-col items-center justify-center gap-2.5 text-center">
+                  <div class="grid size-12 place-items-center rounded-2xl bg-toolbar text-fg-subtle">
+                    <Variable class="size-5.5" />
                   </div>
-                  <div class="text-sm font-medium text-fg">未选择全局变量</div>
-                  <p class="text-xs text-fg-subtle">请从左侧选择一个变量，或点击“新增”创建工程级变量。</p>
+                  <div class="text-sm font-semibold text-fg">未选择全局变量</div>
+                  <p class="max-w-xs text-xs text-fg-subtle">请从左侧选择一个变量，或直接新建一个工程级变量。</p>
+                  <UiButton v-if="!readOnly" variant="primary" size="sm" class="mt-1" data-testid="gvar-empty-add-btn" @click="handleAddVariable">
+                    <Plus class="size-3.5" /><span>新建全局变量</span>
+                  </UiButton>
                 </div>
                 <div v-else class="grid min-w-0 grid-cols-1 gap-3.5">
                   <div class="flex items-center justify-between gap-2">
@@ -528,7 +531,7 @@ function handleApply(): void {
             </div>
 
             <!-- Footer -->
-            <div class="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-toolbar/50 px-5 py-3">
+            <div class="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--cv-hairline)] bg-toolbar/40 px-5 py-3">
               <span class="text-xs text-fg-subtle tabular-nums">
                 共 {{ draftVariables.length }} 个变量 · {{ draftSourceBindings.length }} 个来源绑定 · {{ draftTargetBindings.length }} 个目标绑定
               </span>

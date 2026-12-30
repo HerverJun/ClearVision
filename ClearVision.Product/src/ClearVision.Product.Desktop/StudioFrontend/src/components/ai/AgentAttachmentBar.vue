@@ -86,7 +86,7 @@ function previewAttachment(att: AgentV2Attachment): void {
 
 <template>
   <div v-if="activeAttachment" class="space-y-1.5" data-testid="ai-active-attachment-bar">
-    <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-toolbar/70 px-2.5 py-1.5">
+    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--cv-hairline)] bg-toolbar/70 px-3 py-2">
       <button
         type="button"
         class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
@@ -96,7 +96,7 @@ function previewAttachment(att: AgentV2Attachment): void {
           v-if="activeAttachment.previewUrl"
           :src="activeAttachment.previewUrl"
           :alt="activeAttachment.fileName"
-          class="size-9 shrink-0 rounded border border-border object-cover"
+          class="size-9 shrink-0 rounded-lg border border-[var(--cv-hairline)] object-cover"
         />
         <div class="min-w-0">
           <div class="truncate text-xs font-medium text-fg">{{ activeAttachment.fileName }}</div>
@@ -119,16 +119,17 @@ function previewAttachment(att: AgentV2Attachment): void {
             :disabled="disabled || effectiveCapturing"
             aria-label="选择软触发相机"
             data-testid="ai-camera-capture-select"
-            class="cv-native-select cv-native-select-compact appearance-none h-6 max-w-[140px] cursor-pointer truncate rounded-md border border-border bg-surface pl-1.5 pr-6 text-[11px] text-fg-muted focus:border-action focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            class="cv-native-select cv-native-select-compact appearance-none h-7 max-w-[148px] cursor-pointer truncate rounded-full border border-border/70 bg-surface pl-2.5 pr-6 text-[11px] text-fg-muted focus:border-action focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
             @change="handleCameraSelectChange"
           >
-            <option v-for="cam in effectiveCameras" :key="cam.id" :value="cam.id">
+            <option v-for="cam in effectiveCameras" :key="cam.id" :value="cam.id" class="bg-surface text-fg">
               {{ cam.displayName || cam.id }}
             </option>
           </select>
           <UiButton
             variant="secondary"
             size="xs"
+            class="rounded-full px-2.5"
             :disabled="disabled || effectiveCapturing"
             :title="selectedCameraName ? `从相机「${selectedCameraName}」软触发拍图作为样本` : '从绑定相机软触发拍图'"
             data-testid="btn-camera-capture"
@@ -142,6 +143,7 @@ function previewAttachment(att: AgentV2Attachment): void {
         <UiButton
           variant="ghost"
           size="xs"
+          class="rounded-full px-2.5"
           :disabled="disabled"
           data-testid="btn-remove-attachment"
           @click="emit('remove', activeAttachment.imageId)"
@@ -196,7 +198,7 @@ function previewAttachment(att: AgentV2Attachment): void {
 
   <div
     v-else-if="showCameraCapture"
-    class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/75 bg-surface/85 px-3 py-1.5 text-xs backdrop-blur-sm"
+    class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--cv-hairline)] bg-surface/85 px-3.5 py-2 text-xs backdrop-blur-sm"
     data-testid="ai-camera-capture-bar"
   >
     <div class="flex min-w-0 items-center gap-1.5 text-fg-muted">
@@ -212,16 +214,17 @@ function previewAttachment(att: AgentV2Attachment): void {
         :disabled="disabled || effectiveCapturing"
         aria-label="选择软触发相机"
         data-testid="ai-camera-capture-select"
-        class="cv-native-select cv-native-select-compact appearance-none h-6 max-w-[160px] cursor-pointer truncate rounded-md border border-border bg-toolbar/70 pl-1.5 pr-6 text-[11px] text-fg-muted focus:border-action focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        class="cv-native-select cv-native-select-compact appearance-none h-7 max-w-[168px] cursor-pointer truncate rounded-full border border-border/70 bg-toolbar/75 pl-2.5 pr-6 text-[11px] text-fg-muted focus:border-action focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         @change="handleCameraSelectChange"
       >
-        <option v-for="cam in effectiveCameras" :key="cam.id" :value="cam.id">
+        <option v-for="cam in effectiveCameras" :key="cam.id" :value="cam.id" class="bg-surface text-fg">
           {{ cam.displayName || cam.id }}
         </option>
       </select>
       <UiButton
         variant="secondary"
         size="xs"
+        class="rounded-full px-2.5"
         :disabled="disabled || effectiveCapturing"
         :title="selectedCameraName ? `从相机「${selectedCameraName}」软触发拍图作为样本` : '从绑定相机软触发拍图'"
         data-testid="btn-camera-capture"

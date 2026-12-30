@@ -51,7 +51,7 @@ export const STATION_COMMUNICATION_MODE_META: Readonly<
     id: 'LocalLoopback',
     label: '本机通讯',
     badge: '本机',
-    description: 'Studio 仅监听 127.0.0.1，仅供本机 Station 连接。',
+    description: '仅监听 127.0.0.1，仅供本机 Station 连接。',
   },
   LanController: {
     id: 'LanController',

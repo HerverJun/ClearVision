@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { m } from 'motion-v';
+import { SPRING_MAC_FLUID } from '@/lib/motion';
 import {
   Play,
   Square,
@@ -99,18 +101,18 @@ const isBusy = computed(
 const runtimeBadge = computed(() => {
   const s = props.runtimeState.status.toLowerCase();
   if (s === 'running' || s === 'starting') {
-    return { label: s === 'starting' ? '启动中' : '连续运行中', cls: 'border-ok/35 bg-ok-soft text-ok-soft-fg' };
+    return { label: s === 'starting' ? '启动中' : '连续运行中', cls: 'border-transparent bg-ok-soft text-ok-soft-fg' };
   }
   if (s === 'stopping') {
-    return { label: '停止中', cls: 'border-warn/35 bg-warn-soft text-warn-soft-fg' };
+    return { label: '停止中', cls: 'border-transparent bg-warn-soft text-warn-soft-fg' };
   }
   if (s === 'faulted' || s === 'error') {
-    return { label: '运行故障', cls: 'border-ng/35 bg-ng-soft text-ng-soft-fg' };
+    return { label: '运行故障', cls: 'border-transparent bg-ng-soft text-ng-soft-fg' };
   }
   if (s === 'stopped') {
-    return { label: '已停止', cls: 'border-border bg-surface-2 text-fg-muted' };
+    return { label: '已停止', cls: 'border-transparent bg-toolbar text-fg-muted' };
   }
-  return { label: '空闲', cls: 'border-border bg-surface-2 text-fg-muted' };
+  return { label: '空闲', cls: 'border-transparent bg-toolbar text-fg-muted' };
 });
 
 const streamBadge = computed(() => {
@@ -175,57 +177,74 @@ function handleFileChange(event: Event): void {
 </script>
 
 <template>
-  <header class="shrink-0 border-b border-border bg-surface" data-testid="inspection-run-control-bar">
-    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
-      <!-- Leading: Project & Run Mode Context -->
+  <header class="cv-mac-glass-pill mx-2.5 mt-0.5 shrink-0 overflow-hidden rounded-[16px]" data-testid="inspection-run-control-bar">
+    <div class="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2">
+      <!-- Leading: Project & Run Mode Context (compact single-row at 1280px+) -->
       <div class="flex flex-wrap items-center gap-2 min-w-0">
-        <div class="flex items-center gap-2">
-          <span class="text-[13px] font-medium text-fg-muted shrink-0">工程</span>
-          <div class="w-48 lg:w-56">
-            <UiSelect
-              :model-value="selectedProjectId ?? ''"
-              :options="projectOptions"
-              placeholder="请选择工程..."
-              aria-label="选择检测工程"
-              test-id="inspection-project-select"
-              :disabled="loadingProjects || isRealtimeActive"
-              @update:model-value="(v) => emit('select-project', v)"
-            />
-          </div>
+        <div class="w-40 lg:w-44">
+          <UiSelect
+            :model-value="selectedProjectId ?? ''"
+            :options="projectOptions"
+            size="sm"
+            placeholder="选择检测工程..."
+            aria-label="选择检测工程"
+            test-id="inspection-project-select"
+            trigger-class="h-8 rounded-full border-transparent bg-toolbar pl-3 pr-2.5 text-[12.5px] hover:bg-surface-2"
+            :disabled="loadingProjects || isRealtimeActive"
+            @update:model-value="(v) => emit('select-project', v)"
+          />
         </div>
 
-        <span class="h-4 w-px bg-border shrink-0" aria-hidden="true" />
+        <span class="h-3.5 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
 
-        <!-- Run Mode Switch -->
-        <div class="inline-flex h-8.5 items-center rounded-md border border-border bg-toolbar p-0.5" role="group" aria-label="连续运行模式">
+        <!-- Run Mode Switch (Apple Capsule Segmented Control with Spring Pill) -->
+        <div class="cv-mac-segment-track inline-flex h-8 items-center rounded-full bg-toolbar p-0.5" role="group" aria-label="连续运行模式">
           <button
             type="button"
             :disabled="isRealtimeActive"
             data-testid="btn-mode-camera"
-            class="inline-flex h-full items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
-            :class="runMode === 'camera' ? 'bg-surface text-fg shadow-xs' : 'text-fg-muted hover:text-fg'"
+            class="relative inline-flex h-full items-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+            :class="runMode === 'camera' ? 'text-fg' : 'text-fg-muted hover:text-fg'"
             @click="emit('update:runMode', 'camera')"
           >
-            <Camera class="size-3.5" /><span>相机驱动</span>
+            <m.span
+              v-if="runMode === 'camera'"
+              layout-id="inspection-run-mode-pill"
+              :transition="SPRING_MAC_FLUID"
+              aria-hidden="true"
+              class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
+            />
+            <Camera class="relative z-10 size-3.5" />
+            <span class="relative z-10">相机</span>
           </button>
           <button
             type="button"
             :disabled="isRealtimeActive"
             data-testid="btn-mode-flow"
-            class="inline-flex h-full items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
-            :class="runMode === 'flow' ? 'bg-surface text-fg shadow-xs' : 'text-fg-muted hover:text-fg'"
+            class="relative inline-flex h-full items-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+            :class="runMode === 'flow' ? 'text-fg' : 'text-fg-muted hover:text-fg'"
             @click="emit('update:runMode', 'flow')"
           >
-            <Workflow class="size-3.5" /><span>流程驱动</span>
+            <m.span
+              v-if="runMode === 'flow'"
+              layout-id="inspection-run-mode-pill"
+              :transition="SPRING_MAC_FLUID"
+              aria-hidden="true"
+              class="cv-mac-segment-thumb pointer-events-none absolute inset-0 rounded-full bg-surface cv-shadow-card"
+            />
+            <Workflow class="relative z-10 size-3.5" />
+            <span class="relative z-10">流程</span>
           </button>
         </div>
 
-        <div v-if="runMode === 'camera' && cameras.length > 0" class="w-40 lg:w-48">
+        <div v-if="runMode === 'camera' && cameras.length > 0" class="w-36 lg:w-40">
           <UiSelect
             :model-value="selectedCameraId"
             :options="cameraSelectOptions"
+            size="sm"
             aria-label="选择相机"
             test-id="inspection-camera-select"
+            trigger-class="h-8 rounded-full border-transparent bg-toolbar pl-3 pr-2.5 text-[12.5px] hover:bg-surface-2"
             :disabled="isRealtimeActive"
             @update:model-value="(v) => emit('update:selectedCameraId', v)"
           />
@@ -235,7 +254,7 @@ function handleFileChange(event: Event): void {
       <!-- Trailing: Status & Utilities | Primary Execution Group -->
       <div class="flex flex-wrap items-center gap-1.5 shrink-0">
         <span
-          class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
+          class="inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium"
           :class="runtimeBadge.cls"
           data-testid="inspection-runtime-badge"
         >
@@ -244,7 +263,7 @@ function handleFileChange(event: Event): void {
         </span>
 
         <span
-          class="hidden xl:inline-flex items-center gap-1.5 text-xs font-medium"
+          class="hidden 2xl:inline-flex items-center gap-1.5 text-xs font-medium"
           :class="streamBadge.cls"
           :title="streamError || streamBadge.label"
           data-testid="inspection-stream-badge"
@@ -257,6 +276,7 @@ function handleFileChange(event: Event): void {
           <UiButton
             variant="ghost"
             size="xs"
+            class="size-8 rounded-full p-0"
             :disabled="!canRunAction"
             aria-label="刷新运行状态"
             data-testid="btn-refresh-runtime-state"
@@ -269,18 +289,18 @@ function handleFileChange(event: Event): void {
         <UiTooltip content="查看或调整运行态全局变量">
           <UiButton
             variant="secondary"
-            size="sm"
-            class="px-2 xl:px-3"
+            size="xs"
+            class="h-8 rounded-full px-2.5"
             :disabled="!canRunAction"
             aria-label="运行态变量"
             data-testid="btn-open-runtime-variables"
             @click="emit('open-runtime-variables')"
           >
             <Variable class="size-3.5" />
-            <span class="hidden xl:inline">运行态变量</span>
+            <span class="hidden 2xl:inline">运行态变量</span>
             <span
               v-if="runtimeVariableCount > 0"
-              class="rounded bg-surface-2 px-1 font-mono text-xs text-fg-muted"
+              class="rounded-full bg-surface-2 px-1.5 font-mono text-[11px] text-fg-muted tabular-nums"
             >
               {{ runtimeVariableCount }}
             </span>
@@ -293,19 +313,19 @@ function handleFileChange(event: Event): void {
             :aria-pressed="!analysisCollapsed"
             aria-label="切换分析结果面板"
             data-testid="btn-toggle-analysis-panel"
-            class="inline-flex size-8.5 items-center justify-center rounded-md border transition-colors cursor-pointer"
+            class="inline-flex size-8 items-center justify-center rounded-full border border-transparent transition-colors cursor-pointer"
             :class="
               !analysisCollapsed
-                ? 'border-action/45 bg-action-soft text-action-soft-fg'
-                : 'border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg'
+                ? 'bg-action-soft text-action-soft-fg'
+                : 'bg-toolbar text-fg-muted hover:bg-surface-2 hover:text-fg'
             "
             @click="emit('toggle-analysis')"
           >
-            <PanelRight class="size-4" />
+            <PanelRight class="size-3.5" />
           </button>
         </UiTooltip>
 
-        <span class="mx-0.5 h-4 w-px bg-border shrink-0" aria-hidden="true" />
+        <span class="mx-0.5 h-3.5 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
 
         <!-- Primary Execution Group (Trailing Edge, Single Prominent Action) -->
         <input
@@ -318,44 +338,48 @@ function handleFileChange(event: Event): void {
         />
         <UiButton
           variant="secondary"
-          size="sm"
+          size="xs"
+          class="h-8 rounded-full px-3 text-[12.5px]"
           :disabled="!canRunAction || isBusy"
           title="选择不超过 20 MB 的图片执行单次检测"
           data-testid="btn-run-single-image"
           @click="triggerImagePick"
         >
           <ImagePlus class="size-3.5" />
-          <span>选图运行</span>
+          <span>选图</span>
         </UiButton>
 
         <UiButton
           v-if="!isRealtimeActive"
           variant="secondary"
-          size="sm"
+          size="xs"
+          class="h-8 rounded-full px-3 text-[12.5px]"
           :disabled="!canRunAction || isBusy"
           data-testid="btn-start-realtime"
           @click="emit('start-realtime')"
         >
           <Loader2 v-if="startingRealtime" class="size-3.5 animate-spin" />
           <Radio v-else class="size-3.5 text-ok" />
-          <span>开始连续</span>
+          <span>连续</span>
         </UiButton>
         <UiButton
           v-else
           variant="danger"
-          size="sm"
+          size="xs"
+          class="h-8 rounded-full px-3 text-[12.5px]"
           :disabled="!canRunAction || stoppingRealtime"
           data-testid="btn-stop-realtime"
           @click="emit('stop-realtime')"
         >
           <Loader2 v-if="stoppingRealtime" class="size-3.5 animate-spin" />
           <Square v-else class="size-3" />
-          <span>停止运行</span>
+          <span>停止</span>
         </UiButton>
 
         <UiButton
           variant="primary"
-          size="sm"
+          size="xs"
+          class="h-8 rounded-full px-3.5 text-[12.5px] font-medium"
           :disabled="!canRunAction || isBusy"
           data-testid="btn-run-single"
           @click="emit('run-single')"

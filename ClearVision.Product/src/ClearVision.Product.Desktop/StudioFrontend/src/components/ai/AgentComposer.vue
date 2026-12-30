@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { ArrowUp, ChevronDown, ImagePlus, Loader2, Square } from 'lucide-vue-next';
+import { ArrowUp, ChevronDown, ImagePlus, Loader2, Sparkles, Square } from 'lucide-vue-next';
 import AgentAttachmentBar from '@/components/ai/AgentAttachmentBar.vue';
 import type { AgentV2QuickPrompt } from '@/lib/agentV2Format';
 import type { AgentV2Attachment, AgentV2LightboxImage, AgentV2ModelItem } from '@/types/agentV2';
@@ -38,6 +38,10 @@ const emit = defineEmits<{
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
+
+const showDockedQuickPrompts = computed(
+  () => props.mode === 'docked' && props.quickPrompts.length > 0 && !props.streaming && !props.modelValue.trim()
+);
 
 const placeholderText = computed(() => {
   if (props.isForbidden) return '当前角色无权使用 AI 视觉助手';
@@ -113,133 +117,159 @@ defineExpose({ focus, openFileInput });
 </script>
 
 <template>
-  <div
-    class="cv-ai-pill-composer mx-auto w-full overflow-hidden rounded-[22px]"
-    :class="mode === 'hero' ? 'max-w-[760px]' : 'max-w-[960px]'"
-  >
-    <div v-if="activeAttachment" class="border-b border-border/55 px-3.5 pt-2.5 pb-2">
-      <AgentAttachmentBar
-        :attachments="attachments"
-        :active-attachment="activeAttachment"
-        :disabled="isForbidden || streaming || attachmentBusy"
-        @select="emit('select-attachment', $event)"
-        @remove="emit('remove-attachment', $event)"
-        @preview="emit('preview-attachment', $event)"
-      />
-    </div>
+  <!-- Composer layout inspired by Emirhan Albayrak "AI Chat Composer" (MIT, https://21st.dev/@emiralbayrak038/components/chat-composer) -->
+  <div class="mx-auto w-full" :class="mode === 'hero' ? 'max-w-[740px]' : 'max-w-[840px]'">
+    <!-- Docked Quick Prompts Bar: single-row horizontal scroll above composer shell -->
+    <Transition name="cv-fade-edge">
+      <div
+        v-if="showDockedQuickPrompts"
+        class="flex items-center gap-1.5 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        aria-label="快捷指令"
+        data-testid="ai-docked-quick-prompts"
+      >
+        <button
+          v-for="prompt in quickPrompts"
+          :key="prompt.label"
+          type="button"
+          :disabled="isForbidden || streaming"
+          class="shrink-0 whitespace-nowrap cursor-pointer rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-fg-muted transition-colors hover:border-border-strong hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30 disabled:cursor-not-allowed disabled:opacity-45"
+          @click="emit('select-prompt', prompt.text)"
+        >
+          {{ prompt.label }}
+        </button>
+      </div>
+    </Transition>
 
-    <div class="px-4 pt-3 pb-2.5">
-      <textarea
-        ref="textareaRef"
-        :value="modelValue"
-        :rows="mode === 'hero' ? 2 : 1"
-        :disabled="isForbidden || streaming"
-        :placeholder="placeholderText"
-        data-testid="ai-prompt-input"
-        class="max-h-44 w-full resize-none bg-transparent text-[14px] leading-relaxed text-fg placeholder:text-fg-subtle focus:outline-none disabled:opacity-55"
-        :class="mode === 'hero' ? 'min-h-[60px]' : 'min-h-[38px]'"
-        @input="handleInput"
-        @keydown="handleKeydown"
-        @paste="emit('paste', $event)"
-      />
-
-      <div class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/55 pt-2.5">
-        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-          <button
-            type="button"
+    <div
+      class="cv-ai-composer-shell w-full"
+      :data-streaming="streaming ? 'true' : 'false'"
+    >
+      <span aria-hidden="true" class="cv-ai-glow-track">
+        <span class="cv-ai-glow-rotor" />
+      </span>
+      <div class="cv-ai-pill-composer relative z-10 w-full overflow-hidden rounded-[20px]">
+        <div v-if="activeAttachment" class="border-b border-[var(--cv-hairline)] px-4 pt-3 pb-2.5">
+          <AgentAttachmentBar
+            :attachments="attachments"
+            :active-attachment="activeAttachment"
             :disabled="isForbidden || streaming || attachmentBusy"
-            title="选择样本图（支持多选最多 6 张、拖拽或 Ctrl+V 粘贴）"
-            aria-label="选择样本图"
-            data-testid="btn-pick-sample-image"
-            class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border/75 bg-toolbar/75 px-2.5 text-xs font-medium text-fg-muted transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30 disabled:cursor-not-allowed disabled:opacity-45"
-            @click="emit('pick-image')"
-          >
-            <Loader2 v-if="attachmentBusy" class="size-3.5 animate-spin" />
-            <ImagePlus v-else class="size-3.5" />
-            <span>{{ mode === 'hero' ? '添加样本图' : '样本图' }}</span>
-          </button>
-          <input
-            ref="fileInputRef"
-            type="file"
-            multiple
-            accept="image/png,image/jpeg,image/bmp,image/webp,image/*"
-            class="hidden"
-            data-testid="ai-sample-file-input"
-            @change="emit('file-change', $event)"
+            @select="emit('select-attachment', $event)"
+            @remove="emit('remove-attachment', $event)"
+            @preview="emit('preview-attachment', $event)"
+          />
+        </div>
+
+        <div class="px-4 pt-3.5 pb-3">
+          <textarea
+            ref="textareaRef"
+            :value="modelValue"
+            :rows="mode === 'hero' ? 2 : 1"
+            :disabled="isForbidden || streaming"
+            :placeholder="placeholderText"
+            data-testid="ai-prompt-input"
+            class="max-h-44 w-full resize-none bg-transparent text-[14.5px] leading-relaxed text-fg placeholder:text-fg-subtle focus:outline-none disabled:opacity-55"
+            :class="mode === 'hero' ? 'min-h-[60px]' : 'min-h-[36px]'"
+            @input="handleInput"
+            @keydown="handleKeydown"
+            @paste="emit('paste', $event)"
           />
 
-          <span v-if="mode === 'hero'" class="hidden pl-1 text-[11px] text-fg-subtle sm:inline">
-            支持多图拖拽或 <kbd class="rounded border border-border/80 bg-toolbar/80 px-1 py-0.25 font-mono text-[10px]">Ctrl+V</kbd> 贴图
-          </span>
-
-          <template v-else>
-            <button
-              v-for="prompt in quickPrompts"
-              :key="prompt.label"
-              type="button"
-              :disabled="isForbidden || streaming"
-              class="cursor-pointer rounded-full border border-border/75 bg-toolbar/65 px-2.5 py-1 text-xs text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:cursor-not-allowed disabled:opacity-45"
-              @click="emit('select-prompt', prompt.text)"
-            >
-              {{ prompt.label }}
-            </button>
-          </template>
-        </div>
-
-        <div class="flex shrink-0 items-center gap-2">
-          <div
-            class="relative inline-flex h-8 max-w-[164px] items-center rounded-xl border border-border/65 bg-toolbar/60 px-2.5 text-xs text-fg-muted transition-colors hover:border-border-strong hover:text-fg focus-within:border-border-strong focus-within:text-fg sm:max-w-[196px]"
-            :title="selectedModelTitle"
-          >
-            <select
-              :value="selectedModelId"
-              :disabled="streaming || modelsLoading || supportedModelsCount === 0"
-              aria-label="选择 AI 模型"
-              data-testid="ai-model-select"
-              class="w-full max-w-full cursor-pointer appearance-none truncate bg-transparent pr-6 text-xs font-medium text-inherit focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-              @change="handleModelChange"
-            >
-              <option v-if="modelsLoading && !modelsLoaded" value="">加载中...</option>
-              <option v-else-if="supportedModelsCount === 0" value="">无可用模型</option>
-              <option v-else-if="!selectedModelId" value="" disabled>选择模型...</option>
-              <option
-                v-for="item in models"
-                :key="item.id"
-                :value="item.id"
-                :disabled="!item.supportedByV2"
+          <!-- Xcode 27 Coding Intelligence Pill Controls: [Sample Image] --- [Model Pill] [Circular Send] -->
+          <div class="mt-2.5 flex items-center justify-between gap-2 pt-1">
+            <div class="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                :disabled="isForbidden || streaming || attachmentBusy"
+                title="选择样本图（支持多选最多 6 张、拖拽或 Ctrl+V 粘贴）"
+                aria-label="选择样本图"
+                data-testid="btn-pick-sample-image"
+                class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-toolbar px-3 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35 disabled:cursor-not-allowed disabled:opacity-45"
+                @click="emit('pick-image')"
               >
-                {{ formatModelOptionLabel(item) }}
-              </option>
-            </select>
-            <ChevronDown class="pointer-events-none absolute right-2 size-3.5 opacity-70" />
-          </div>
+                <Loader2 v-if="attachmentBusy" class="size-3.5 animate-spin" />
+                <ImagePlus v-else class="size-3.5" />
+                <span>{{ mode === 'hero' ? '添加样本图' : '样本图' }}</span>
+              </button>
+              <input
+                ref="fileInputRef"
+                type="file"
+                multiple
+                accept="image/png,image/jpeg,image/bmp,image/webp,image/*"
+                class="hidden"
+                data-testid="ai-sample-file-input"
+                @change="emit('file-change', $event)"
+              />
+            </div>
 
-          <button
-            v-if="streaming"
-            type="button"
-            title="停止生成"
-            aria-label="停止生成"
-            data-testid="btn-cancel-stream"
-            class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-xl bg-ng-soft text-ng-soft-fg transition-colors hover:bg-ng/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ng/30"
-            @click="emit('cancel')"
-          >
-            <Square class="size-3.5 fill-current" />
-          </button>
-          <button
-            v-else
-            type="button"
-            :disabled="!canSend"
-            title="发送（Enter）"
-            aria-label="发送"
-            data-testid="btn-send-message"
-            class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-xl transition-[background-color,color,transform,opacity] duration-150 ease-out active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35 disabled:cursor-not-allowed"
-            :class="canSend ? 'bg-action text-action-fg hover:bg-action-hover' : 'bg-surface-2 text-fg-subtle opacity-80'"
-            @click="emit('send')"
-          >
-            <ArrowUp class="size-4" :stroke-width="2.2" />
-          </button>
+            <div class="flex shrink-0 items-center gap-2">
+              <div
+                class="relative inline-flex h-8 max-w-[192px] items-center gap-1.5 rounded-full bg-toolbar pl-3 text-xs text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-within:ring-2 focus-within:ring-action/25 focus-within:text-fg sm:max-w-[228px]"
+                :title="selectedModelTitle"
+              >
+                <Sparkles class="size-3.5 shrink-0 text-action/85" aria-hidden="true" />
+                <select
+                  :value="selectedModelId"
+                  :disabled="streaming || modelsLoading || supportedModelsCount === 0"
+                  aria-label="选择 AI 模型"
+                  data-testid="ai-model-select"
+                  class="h-full w-full max-w-full cursor-pointer appearance-none truncate bg-transparent pr-6 text-xs font-medium text-inherit focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  @change="handleModelChange"
+                >
+                  <option v-if="modelsLoading && !modelsLoaded" value="" class="bg-surface text-fg">加载中...</option>
+                  <option v-else-if="supportedModelsCount === 0" value="" class="bg-surface text-fg">无可用模型</option>
+                  <option v-else-if="!selectedModelId" value="" disabled class="bg-surface text-fg">选择模型...</option>
+                  <option
+                    v-for="item in models"
+                    :key="item.id"
+                    :value="item.id"
+                    :disabled="!item.supportedByV2"
+                    class="bg-surface text-fg"
+                  >
+                    {{ formatModelOptionLabel(item) }}
+                  </option>
+                </select>
+                <ChevronDown class="pointer-events-none absolute right-2.5 size-3.5 opacity-70" />
+              </div>
+
+              <button
+                v-if="streaming"
+                type="button"
+                title="停止生成"
+                aria-label="停止生成"
+                data-testid="btn-cancel-stream"
+                class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-ng-soft text-ng-soft-fg transition-colors hover:bg-ng/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ng/30"
+                @click="emit('cancel')"
+              >
+                <Square class="size-3 fill-current" />
+              </button>
+              <button
+                v-else
+                type="button"
+                :disabled="!canSend"
+                title="发送（Enter）"
+                aria-label="发送"
+                data-testid="btn-send-message"
+                class="cv-mac-tactile grid size-8 shrink-0 cursor-pointer place-items-center rounded-full transition-[background-color,color,transform,opacity,box-shadow] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35 disabled:cursor-not-allowed"
+                :class="canSend ? 'cv-btn-primary-craft bg-action text-action-fg hover:bg-action-hover' : 'bg-surface-2 text-fg-subtle opacity-70'"
+                @click="emit('send')"
+              >
+                <ArrowUp class="size-4" :stroke-width="2.3" />
+              </button>
+            </div>
+          </div>
         </div>
       </div>
+    </div>
+
+    <div
+      v-if="mode === 'hero'"
+      class="mt-2 flex items-center justify-center gap-3 text-[11px] text-fg-subtle select-none"
+    >
+      <span><kbd class="font-mono">Enter</kbd> 发送</span>
+      <span aria-hidden="true">·</span>
+      <span><kbd class="font-mono">Shift+Enter</kbd> 换行</span>
+      <span aria-hidden="true">·</span>
+      <span>支持拖拽或 <kbd class="font-mono">Ctrl+V</kbd> 贴图</span>
     </div>
   </div>
 </template>

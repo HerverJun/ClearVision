@@ -46,7 +46,7 @@ module.exports = async function verifyCanvas(page, api, token, catalog) {
     await expect(edges).toHaveCount(4 * count);
   };
   const projects = async () => {
-    await page.locator('header nav button', { hasText: '工程' }).click();
+    await page.locator('nav[aria-label="主导航"] button', { hasText: '工程' }).click();
     await page.waitForURL(/#\/projects$/);
   };
   const edges = page.locator('.cv-studio-edge-group');
@@ -323,7 +323,7 @@ async function verifyFilteringDropAndDiagnostics(page, api, token, catalog) {
   ok(created.status === 201, 'create filtering project ' + created.status);
   const pid = created.data.id;
   try {
-    await page.locator('header nav button', { hasText: '工程' }).click();
+    await page.locator('nav[aria-label="主导航"] button', { hasText: '工程' }).click();
     await page.waitForURL(/#\/projects$/);
     await get('open-project-' + pid).click();
     await expect(page.locator('.cv-vf-node')).toHaveCount(1);
@@ -373,7 +373,7 @@ async function verifyFilteringDropAndDiagnostics(page, api, token, catalog) {
     const saved = page.waitForResponse(r => r.url().endsWith('/projects/' + pid + '/flow') && r.request().method() === 'PUT');
     await page.keyboard.press('Control+s');
     ok((await saved).status() === 200, 'save filtering project');
-    await page.locator('header nav button', { hasText: '工程' }).click();
+    await page.locator('nav[aria-label="主导航"] button', { hasText: '工程' }).click();
     await page.waitForURL(/#\/projects$/);
     await get('open-project-' + pid).click();
     await expect(page.locator('.cv-vf-node')).toHaveCount(2);
@@ -381,7 +381,7 @@ async function verifyFilteringDropAndDiagnostics(page, api, token, catalog) {
     await expect(page.locator('.cv-vf-node[data-operator-type="Filtering"] .source[data-port-name="FilterDiagnostics"]')).toBeVisible();
     console.log('filtering diagnostic connect + collapse + reopen passed');
   } finally {
-    await page.locator('header nav button', { hasText: '工程' }).click().catch(() => {});
+    await page.locator('nav[aria-label="主导航"] button', { hasText: '工程' }).click().catch(() => {});
     await api('DELETE', '/projects/' + pid, token).catch(() => {});
   }
 }
