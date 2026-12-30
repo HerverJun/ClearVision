@@ -236,8 +236,8 @@ const {
 } = useWorkspacePanelFocus({ inspectorPanelRef, previewPanelRef, baseStorage: safePanelStorage });
 
 const {
-  inspectorWidthPx, previewWidthPx, resizingPanel, inspectorHandle, previewHandle,
-  startResize: startRightPanelResize, resetWidth: resetRightPanelWidth,
+  effectiveInspectorWidthPx, effectivePreviewWidthPx, resizingPanel, inspectorHandle, previewHandle,
+  syncDockWidth, startResize: startRightPanelResize, resetWidth: resetRightPanelWidth,
 } = useResizableRightPanels({
   containerRef: dockGroupRef,
   getStorage: () => workspacePanelStorage,
@@ -376,9 +376,11 @@ onMounted(() => {
     workbenchResizeObserver = new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect.width ?? workbenchContainerRef.value?.clientWidth ?? 0;
       syncContainerWidth(width);
+      syncDockWidth(dockGroupRef.value?.clientWidth ?? 0);
     });
     workbenchResizeObserver.observe(workbenchContainerRef.value);
     syncContainerWidth(workbenchContainerRef.value.clientWidth);
+    syncDockWidth(dockGroupRef.value?.clientWidth ?? 0);
   }
   void loadProject(projectId.value);
 });
@@ -471,7 +473,7 @@ onUnmounted(() => {
         >
           <span class="h-10 w-0.5 rounded-full transition-colors" :class="resizingPanel === 'inspector' ? 'bg-action' : 'bg-transparent group-hover:bg-action/70'" />
         </div>
-        <div v-show="!inspectorCollapsed" class="h-full min-h-0 shrink-0 overflow-hidden" :style="{ width: `${inspectorWidthPx}px` }">
+        <div v-show="!inspectorCollapsed" class="h-full min-h-0 shrink-0 overflow-hidden" :style="{ width: `${effectiveInspectorWidthPx}px` }">
           <ParameterPanel
             :project-id="projectId" :node="workspace.selectedNode" :metadata="workspace.selectedMetadata"
             :global-variables="workspace.currentProject?.globalVariables ?? null" :read-only="isReadOnly"
@@ -505,7 +507,7 @@ onUnmounted(() => {
         >
           <span class="h-10 w-0.5 rounded-full transition-colors" :class="resizingPanel === 'preview' ? 'bg-action' : 'bg-transparent group-hover:bg-action/70'" />
         </div>
-        <div v-show="!previewCollapsed" class="h-full min-h-0 shrink-0 overflow-hidden" :style="{ width: `${previewWidthPx}px` }">
+        <div v-show="!previewCollapsed" class="h-full min-h-0 shrink-0 overflow-hidden" :style="{ width: `${effectivePreviewWidthPx}px` }">
           <NodePreviewPanel
             :node="workspace.selectedNode" :can-preview="canPreview" :loading="workspace.previewLoading"
             :pending-debounce="workspace.previewPendingDebounce" :stale="workspace.previewStale"

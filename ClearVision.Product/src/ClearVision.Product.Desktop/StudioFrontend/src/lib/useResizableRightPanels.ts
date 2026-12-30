@@ -1,4 +1,4 @@
-import { onUnmounted, ref, type Ref } from 'vue';
+import { computed, onUnmounted, ref, type Ref } from 'vue';
 import type { CollapsiblePanelHandle, PanelStorageAdapter } from '@/lib/useWorkspacePanelFocus';
 
 export type RightPanelKey = 'inspector' | 'preview';
@@ -56,7 +56,49 @@ export function useResizableRightPanels(options: {
   const initial = readPersistedWidths(options.getStorage());
   const inspectorWidthPx = ref(initial.inspector);
   const previewWidthPx = ref(initial.preview);
+  const dockWidthPx = ref(0);
   const resizingPanel = ref<RightPanelKey | null>(null);
+
+  const effectiveWidths = computed(() => {
+    const showInspector = !options.isInspectorCollapsed();
+    const showPreview = !options.isPreviewCollapsed();
+    const rawInspector = inspectorWidthPx.value;
+    const rawPreview = previewWidthPx.value;
+    const groupWidth = dockWidthPx.value;
+    if (groupWidth <= 0 || (!showInspector && !showPreview)) {
+      return { inspector: rawInspector, preview: rawPreview };
+    }
+    const handlesWidth = (showInspector ? HANDLE_WIDTH_PX : 0) + (showPreview ? HANDLE_WIDTH_PX : 0);
+    const budget = Math.max(0, groupWidth - MIN_CANVAS_WIDTH_PX - handlesWidth);
+    if (showInspector && !showPreview) {
+      return { inspector: Math.min(rawInspector, budget), preview: rawPreview };
+    }
+    if (!showInspector && showPreview) {
+      return { inspector: rawInspector, preview: Math.min(rawPreview, budget) };
+    }
+    const total = rawInspector + rawPreview;
+    if (total <= budget) return { inspector: rawInspector, preview: rawPreview };
+
+    const minSum = INSPECTOR_PANEL_LIMITS.minPx + PREVIEW_PANEL_LIMITS.minPx;
+    if (budget <= minSum) {
+      const inspector = Math.floor((budget * INSPECTOR_PANEL_LIMITS.minPx) / minSum);
+      return { inspector, preview: Math.max(0, budget - inspector) };
+    }
+    const excessBudget = budget - minSum;
+    const rawExcess = total - minSum;
+    const inspectorExcess = Math.round((excessBudget * (rawInspector - INSPECTOR_PANEL_LIMITS.minPx)) / rawExcess);
+    const inspector = INSPECTOR_PANEL_LIMITS.minPx + inspectorExcess;
+    return { inspector, preview: budget - inspector };
+  });
+
+  const effectiveInspectorWidthPx = computed(() => effectiveWidths.value.inspector);
+  const effectivePreviewWidthPx = computed(() => effectiveWidths.value.preview);
+
+  function syncDockWidth(width: number): void {
+    if (Number.isFinite(width) && width > 0) {
+      dockWidthPx.value = Math.round(width);
+    }
+  }
 
   let dragState: { panel: RightPanelKey; startX: number; startWidth: number } | null = null;
 
@@ -76,10 +118,10 @@ export function useResizableRightPanels(options: {
       panel === 'inspector'
         ? options.isPreviewCollapsed()
           ? 0
-          : previewWidthPx.value + HANDLE_WIDTH_PX
+          : effectivePreviewWidthPx.value + HANDLE_WIDTH_PX
         : options.isInspectorCollapsed()
           ? 0
-          : inspectorWidthPx.value + HANDLE_WIDTH_PX;
+          : effectiveInspectorWidthPx.value + HANDLE_WIDTH_PX;
 
     const available = groupWidth - MIN_CANVAS_WIDTH_PX - otherOpenWidth - HANDLE_WIDTH_PX;
     return Math.min(limits.maxPx, Math.max(limits.minPx, available));
@@ -114,7 +156,7 @@ export function useResizableRightPanels(options: {
     dragState = {
       panel,
       startX: event.clientX,
-      startWidth: panel === 'inspector' ? inspectorWidthPx.value : previewWidthPx.value,
+      startWidth: panel === 'inspector' ? effectiveInspectorWidthPx.value : effectivePreviewWidthPx.value,
     };
     resizingPanel.value = panel;
     window.addEventListener('pointermove', handlePointerMove);
@@ -156,9 +198,12 @@ export function useResizableRightPanels(options: {
   return {
     inspectorWidthPx,
     previewWidthPx,
+    effectiveInspectorWidthPx,
+    effectivePreviewWidthPx,
     resizingPanel,
     inspectorHandle,
     previewHandle,
+    syncDockWidth,
     startResize,
     resetWidth,
   };

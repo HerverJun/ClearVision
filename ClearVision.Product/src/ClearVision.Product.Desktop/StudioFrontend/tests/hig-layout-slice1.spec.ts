@@ -196,5 +196,15 @@ describe('Apple HIG Slice 1: Shell slimming, workspace responsive collapse & set
     expect(focus.inspectorCollapsed.value).toBe(false);
     expect(focus.previewCollapsed.value).toBe(true);
     expect(dock.inspectorWidthPx.value).toBe(310);
+
+    // Narrowing dock below persisted max widths (480+560) refits both panels without clipping and restores when widened
+    focus.togglePreviewPanel();
+    dock.inspectorHandle.resize(480);
+    dock.previewHandle.resize(560);
+    dock.syncDockWidth(1140);
+    expect(dock.effectiveInspectorWidthPx.value + dock.effectivePreviewWidthPx.value).toBe(1140 - 360 - 20);
+    dock.syncDockWidth(1600);
+    expect(dock.effectiveInspectorWidthPx.value).toBe(480);
+    expect(dock.effectivePreviewWidthPx.value).toBe(560);
   });
 });
