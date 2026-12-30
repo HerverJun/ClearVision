@@ -82,7 +82,7 @@
 | `ProfileId` | required; - | visible: -; hidden: - | enabled: -; disabled: - | - | tcp_profile | - | `TCP_PROFILE_REQUIRED` |
 | `ReceiveEndMode` | metadata; - | visible: -; hidden: - | enabled: -; disabled: ALL(Operation == SendOnly) | - | - | - | `TCP_RECEIVE_MODE_DISABLED_FOR_SEND_ONLY` |
 | `SendData` | optional; - | visible: -; hidden: - | enabled: -; disabled: ALL(Operation == ReceiveOnly) | - | - | - | `TCP_SEND_DATA_DISABLED_FOR_RECEIVE_ONLY` |
-| `StripDelimiter` | metadata; - | visible: -; hidden: - | enabled: -; disabled: ALL(Operation == SendOnly) | - | - | - | `TCP_STRIP_DELIMITER_DISABLED_FOR_SEND_ONLY` |
+| `StripDelimiter` | metadata; - | visible: -; hidden: - | enabled: -; disabled: ANY(Operation == SendOnly \|\| ReceiveEndMode == Profile) | - | - | - | `TCP_STRIP_DELIMITER_DISABLED_FOR_SEND_ONLY_OR_PROFILE` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -90,7 +90,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`979F881452C11CDC6F5FE0667A21D7E2315CBCC2CEF462138700C9FA1B043685`
+- 组合指纹 (Generation Fingerprint)：`CFC12D69BABDF290CF470AC1DB3B9197BE0E8AFB4E5A6F74048B8DA162FED651`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 - `type:ClearVision.Product.Infrastructure.Services.TcpDeviceManager`
 
@@ -124,4 +124,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-30 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

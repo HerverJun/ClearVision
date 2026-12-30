@@ -17,6 +17,7 @@ const EXTERNAL_IO_OPERATOR_TYPES = new Set([
   'MitsubishiMcCommunication',
   'OmronFinsCommunication',
   'SerialCommunication',
+  'HttpRequest',
 ]);
 
 const HIGH_COST_OPERATOR_TYPES = new Set([

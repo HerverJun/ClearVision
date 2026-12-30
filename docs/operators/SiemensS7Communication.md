@@ -87,7 +87,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`8DA6757B903BB9500634CFAAA0EB11D0D1900189DFF5E8C23FA68D1AF871B841`
+- 组合指纹 (Generation Fingerprint)：`3269E0E30308CCFECC6812C9702327445C54EE69C315CF6F3D91B8ABC0605CEC`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Siemens/S7AddressParser.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Siemens/SiemensS7Client.cs`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs`
@@ -125,4 +125,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-30 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

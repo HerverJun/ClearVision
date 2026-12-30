@@ -460,13 +460,33 @@ public sealed class ServerExecutionResourceProfileResolver : IExecutionResourceP
     {
         var matches = bindings
             .Where(binding => BindingAddressMatches(binding.Address, request.Address, protocol))
-            .Take(2)
             .ToArray();
         if (matches.Length == 0)
         {
             return Reject<ResolvedPlcExecutionResource>(
                 "RESOURCE_PLC_ADDRESS_NOT_AUTHORIZED",
                 "The requested PLC address is not authorized by the server profile.");
+        }
+
+        if (protocol == ExecutionPlcProtocols.ModbusTcp && matches.Length > 1)
+        {
+            if (!TryNormalizeModbusFunction(request.Operation, out var requestedFc))
+            {
+                return Reject<ResolvedPlcExecutionResource>(
+                    "RESOURCE_PLC_OPERATION_NOT_AUTHORIZED",
+                    "The requested Modbus operation is not authorized by the server profile.");
+            }
+
+            matches = matches
+                .Where(binding => binding.AllowedFunctionCodes.Any(fc =>
+                    string.Equals(StripEnumLabel(fc).Trim(), requestedFc, StringComparison.OrdinalIgnoreCase)))
+                .ToArray();
+            if (matches.Length == 0)
+            {
+                return Reject<ResolvedPlcExecutionResource>(
+                    "RESOURCE_PLC_OPERATION_NOT_AUTHORIZED",
+                    "The requested Modbus operation is not authorized by the server profile.");
+            }
         }
 
         if (matches.Length > 1)
@@ -553,9 +573,51 @@ public sealed class ServerExecutionResourceProfileResolver : IExecutionResourceP
         return protocol.Length > 0;
     }
 
+    internal static string StripEnumLabel(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        var separatorIndex = value.IndexOf('|', StringComparison.Ordinal);
+        return separatorIndex >= 0 ? value[..separatorIndex] : value;
+    }
+
+    internal static IReadOnlyList<string> GetModbusBindingAddressSpaces(PlcExecutionResourceBinding binding)
+    {
+        var normalizedType = PlcExecutionResourceBinding.NormalizeDataType(binding.DataType);
+        var isCoilType = normalizedType is "Bit" or "Bool";
+        var spaces = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var rawFc in binding.AllowedFunctionCodes)
+        {
+            if (!TryNormalizeModbusFunction(rawFc, out var fc))
+            {
+                continue;
+            }
+
+            var space = fc switch
+            {
+                "ReadCoils" => "Coil",
+                "ReadDiscreteInputs" => "DiscreteInput",
+                "ReadInputRegisters" => "InputRegister",
+                "ReadHolding" => "HoldingRegister",
+                "WriteSingle" or "WriteMultiple" => isCoilType ? "Coil" : "HoldingRegister",
+                _ => string.Empty
+            };
+            if (space.Length > 0)
+            {
+                spaces.Add(space);
+            }
+        }
+
+        return spaces.ToArray();
+    }
+
     internal static bool TryNormalizeReadWriteOperation(string? value, out string operation)
     {
-        operation = (value ?? string.Empty).Trim().ToUpperInvariant() switch
+        operation = StripEnumLabel(value).Trim().ToUpperInvariant() switch
         {
             "READ" => "Read",
             "WRITE" => "Write",
@@ -566,7 +628,7 @@ public sealed class ServerExecutionResourceProfileResolver : IExecutionResourceP
 
     internal static bool TryNormalizeModbusFunction(string? value, out string functionCode)
     {
-        functionCode = (value ?? string.Empty).Trim().ToUpperInvariant() switch
+        functionCode = StripEnumLabel(value).Trim().ToUpperInvariant() switch
         {
             "READCOILS" => "ReadCoils",
             "READDISCRETEINPUTS" => "ReadDiscreteInputs",

@@ -99,6 +99,14 @@ public class ModbusCommunicationOperator : OperatorBase
         maxConnections: 32,
         maxIdleAge: TimeSpan.FromMinutes(10));
 
+    private static readonly string[] ModbusReadFunctions = ["ReadHolding", "ReadInputRegisters", "ReadCoils", "ReadDiscreteInputs"];
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ModbusHeartbeatSchedule> HeartbeatSchedules =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object HeartbeatGate = new();
+    private static CancellationTokenSource? _heartbeatCts;
+    private static Task? _heartbeatTask;
+    private static ILogger? _heartbeatLogger;
+
     private static readonly Timer IdleSweepTimer = CreateIdleSweepTimer();
 
     private readonly IExecutionResourceProfileResolver _resolver;
@@ -124,7 +132,12 @@ public class ModbusCommunicationOperator : OperatorBase
     }
 
     public override OperatorType OperatorType => OperatorType.ModbusCommunication;
-    public static void ClearConnectionPool() => SharedConnectionPool.InvalidateAll();
+    public static void ClearConnectionPool()
+    {
+        HeartbeatSchedules.Clear();
+        StopHeartbeat();
+        SharedConnectionPool.InvalidateAll();
+    }
     public static IReadOnlyDictionary<string, bool> GetConnectionStateSnapshot() => SharedConnectionPool.GetConnectionStateSnapshot();
     internal static string BuildConnectionKey(string host, int port) => $"MODBUS:{host.Trim().ToLowerInvariant()}:{port}";
 
@@ -157,6 +170,13 @@ public class ModbusCommunicationOperator : OperatorBase
                 (conn, ct) => ExecuteModbusAsync(conn, plan, ct),
                 ShouldRetireOnException,
                 timeoutCts.Token);
+            if (ReferenceEquals(_connectionPool, SharedConnectionPool) &&
+                plan.HeartbeatIntervalMs > 0 &&
+                plan.HeartbeatFunctionCode != null)
+            {
+                RegisterHeartbeat(key, plan);
+            }
+
             return CreateSuccessOutput(result);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -343,7 +363,31 @@ public class ModbusCommunicationOperator : OperatorBase
             readPoints = (ushort)totalPoints;
         }
 
-        plan = new(res.Host, res.Port, res.UnitId, res.Operation, startAddress, requestedCount, readPoints, res.DataType, res.ByteOrder, timeoutMs, writeInput, writePayload);
+        ushort? heartbeatAddress = null;
+        string? heartbeatFunctionCode = null;
+        var heartbeatIntervalMs = 0;
+        if (ReferenceEquals(_connectionPool, SharedConnectionPool) &&
+            res.HeartbeatIntervalMs > 0 &&
+            !string.IsNullOrWhiteSpace(res.HeartbeatAddress) &&
+            ushort.TryParse(res.HeartbeatAddress.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var parsedHbAddr))
+        {
+            var hbAddrText = parsedHbAddr.ToString(CultureInfo.InvariantCulture);
+            foreach (var candidateFc in ModbusReadFunctions)
+            {
+                var hbResolution = _resolver.ResolvePlc(
+                    profileId,
+                    new PlcExecutionResourceRequest(ExecutionPlcProtocols.ModbusTcp, hbAddrText, candidateFc, 1));
+                if (hbResolution.Resolved && hbResolution.Resource != null)
+                {
+                    heartbeatAddress = parsedHbAddr;
+                    heartbeatFunctionCode = candidateFc;
+                    heartbeatIntervalMs = Math.Clamp(res.HeartbeatIntervalMs, 1000, 600000);
+                    break;
+                }
+            }
+        }
+
+        plan = new(res.Host, res.Port, res.UnitId, res.Operation, startAddress, requestedCount, readPoints, res.DataType, res.ByteOrder, timeoutMs, writeInput, writePayload, heartbeatAddress, heartbeatFunctionCode, heartbeatIntervalMs);
         return true;
     }
 
@@ -451,11 +495,12 @@ public class ModbusCommunicationOperator : OperatorBase
         if (dataType == "String")
         {
             if (writeInput is not string text || string.IsNullOrEmpty(text)) return Fail(out error, "MODBUS_INVALID_WRITE_DATA: String DataType requires non-empty text.");
+            if (text.Any(static ch => ch > 0x7F)) return Fail(out error, "MODBUS_INVALID_WRITE_DATA: Modbus STRING 仅支持 ASCII 字符（检测到非 ASCII 字符，已拒绝写入以防静默替换为 '?'）。");
             var ascii = Encoding.ASCII.GetBytes(text);
             var padded = new byte[(ascii.Length + 1) / 2 * 2];
             Buffer.BlockCopy(ascii, 0, padded, 0, ascii.Length);
             var regs = BytesToRegisters(padded);
-            if (!ValidateWriteBounds(startAddress, regs.Length, regs.Length, MaxWriteRegisters, maxElementCount, "registers", out error)) return false;
+            if (!ValidateWriteBounds(startAddress, regs.Length, MaxWriteRegisters, maxElementCount, "registers", out error)) return false;
             payload = new(null, regs, $"Write succeeded: {regs.Length} registers", text);
             return true;
         }
@@ -466,7 +511,7 @@ public class ModbusCommunicationOperator : OperatorBase
 
         if (dataType is "Bool" or "Bit")
         {
-            if (!isSingle && !ValidateWriteBounds(startAddress, items.Count, items.Count, MaxWriteCoils, maxElementCount, "coils", out error)) return false;
+            if (!isSingle && !ValidateWriteBounds(startAddress, items.Count, MaxWriteCoils, maxElementCount, "coils", out error)) return false;
             var coils = new bool[items.Count];
             for (var i = 0; i < items.Count; i++)
                 if (!TryParseStrictBool(items[i], out coils[i])) return Fail(out error, "MODBUS_INVALID_WRITE_DATA: WriteValue must be a valid boolean (true/false/1/0).");
@@ -482,15 +527,15 @@ public class ModbusCommunicationOperator : OperatorBase
             allRegs.AddRange(regs);
             typed[i] = val;
         }
-        if (!isSingle && !ValidateWriteBounds(startAddress, items.Count, allRegs.Count, MaxWriteRegisters, maxElementCount, "registers", out error)) return false;
+        if (!isSingle && !ValidateWriteBounds(startAddress, allRegs.Count, MaxWriteRegisters, maxElementCount, "registers", out error)) return false;
         var regArray = allRegs.ToArray();
         payload = new(null, regArray, isSingle ? $"Write succeeded: {Convert.ToString(typed[0], CultureInfo.InvariantCulture)}" : $"Write succeeded: {regArray.Length} registers", typed.Length == 1 ? typed[0] : typed);
         return true;
     }
 
-    private static bool ValidateWriteBounds(ushort start, int elemCount, int wireCount, int protocolMax, int profileMax, string unit, out string error)
+    private static bool ValidateWriteBounds(ushort start, int wireCount, int protocolMax, int profileMax, string unit, out string error)
     {
-        if (elemCount > profileMax) return Fail(out error, $"RESOURCE_PLC_COUNT_NOT_AUTHORIZED: Requested {elemCount} element(s), exceeding MaxElementCount {profileMax}.");
+        if (wireCount > profileMax) return Fail(out error, $"RESOURCE_PLC_COUNT_NOT_AUTHORIZED: Writing requires {wireCount} {unit}, exceeding MaxElementCount {profileMax}.");
         if (wireCount > protocolMax) return Fail(out error, $"MODBUS_WRITE_LIMIT_EXCEEDED: WriteMultiple supports at most {protocolMax} {unit} per request (requested {wireCount}).");
         if (start + wireCount > 65536) return Fail(out error, $"MODBUS_REGISTER_ADDRESS_OUT_OF_RANGE: Address {start} + {wireCount} exceeds 65535.");
         error = string.Empty;
@@ -639,15 +684,179 @@ public class ModbusCommunicationOperator : OperatorBase
 
     private static bool Fail(out string error, string message) { error = message; return false; }
 
+    private void RegisterHeartbeat(string key, ExecutionPlan plan)
+    {
+        if (!plan.HeartbeatAddress.HasValue || plan.HeartbeatFunctionCode == null || plan.HeartbeatIntervalMs <= 0)
+            return;
+
+        HeartbeatSchedules.AddOrUpdate(
+            key,
+            _ => new ModbusHeartbeatSchedule(
+                plan.UnitId,
+                plan.HeartbeatAddress.Value,
+                plan.HeartbeatFunctionCode,
+                Math.Min(plan.TimeoutMs, 2000),
+                plan.HeartbeatIntervalMs,
+                Environment.TickCount64),
+            (_, existing) => existing with
+            {
+                UnitId = plan.UnitId,
+                Address = plan.HeartbeatAddress.Value,
+                FunctionCode = plan.HeartbeatFunctionCode,
+                TimeoutMs = Math.Min(plan.TimeoutMs, 2000),
+                IntervalMs = plan.HeartbeatIntervalMs
+            });
+
+        lock (HeartbeatGate)
+        {
+            if (_heartbeatCts != null)
+                return;
+
+            _heartbeatLogger ??= Logger;
+            _heartbeatCts = new CancellationTokenSource();
+            var ct = _heartbeatCts.Token;
+            _heartbeatTask = Task.Run(() => HeartbeatLoopAsync(ct));
+        }
+    }
+
+    private static void StopHeartbeat()
+    {
+        CancellationTokenSource? cts;
+        Task? task;
+        lock (HeartbeatGate)
+        {
+            cts = _heartbeatCts;
+            task = _heartbeatTask;
+            _heartbeatCts = null;
+            _heartbeatTask = null;
+        }
+
+        if (cts == null)
+            return;
+
+        cts.Cancel();
+        if (task != null)
+        {
+            var finished = false;
+            try { finished = task.Wait(TimeSpan.FromSeconds(2)); }
+            catch (AggregateException) { finished = true; }
+            if (finished) cts.Dispose();
+            else _ = task.ContinueWith(static (_, s) => ((CancellationTokenSource)s!).Dispose(), cts, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+        else
+        {
+            cts.Dispose();
+        }
+    }
+
+    private static async Task HeartbeatLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(ComputeNextHeartbeatDelayMs(), ct);
+                await ProbePooledConnectionsOnceAsync(ct);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _heartbeatLogger?.LogError(ex, "[Heartbeat] Modbus TCP 心跳巡检异常");
+            }
+        }
+    }
+
+    private static int ComputeNextHeartbeatDelayMs()
+    {
+        const int minDelayMs = 250;
+        const int maxDelayMs = 5000;
+        var nowTicks = Environment.TickCount64;
+        var nextDelayMs = maxDelayMs;
+        foreach (var schedule in HeartbeatSchedules.Values)
+        {
+            if (schedule.IntervalMs <= 0) continue;
+            var remainingMs = schedule.IntervalMs - (nowTicks - schedule.LastProbeTickMs);
+            var bounded = (int)Math.Clamp(remainingMs, minDelayMs, maxDelayMs);
+            if (bounded < nextDelayMs) nextDelayMs = bounded;
+        }
+
+        return nextDelayMs;
+    }
+
+    private static async Task ProbePooledConnectionsOnceAsync(CancellationToken ct)
+    {
+        foreach (var (key, schedule) in HeartbeatSchedules.ToArray())
+        {
+            ct.ThrowIfCancellationRequested();
+            var nowTicks = Environment.TickCount64;
+            if (schedule.IntervalMs <= 0 || nowTicks - schedule.LastProbeTickMs < schedule.IntervalMs)
+                continue;
+
+            HeartbeatSchedules[key] = schedule with { LastProbeTickMs = nowTicks };
+            try
+            {
+                await SharedConnectionPool.TryExecuteExclusiveIfPresentAsync(
+                    key,
+                    async (conn, innerCt) =>
+                    {
+                        using var pingCts = CancellationTokenSource.CreateLinkedTokenSource(innerCt);
+                        pingCts.CancelAfter(Math.Clamp(schedule.TimeoutMs, 200, 2000));
+                        conn.ApplyTimeouts(Math.Clamp(schedule.TimeoutMs, 200, 2000));
+                        var uid = (byte)schedule.UnitId;
+                        try
+                        {
+                            switch (schedule.FunctionCode)
+                            {
+                                case "ReadCoils":
+                                    await AwaitWithObservedCancellationAsync(conn.Master.ReadCoilsAsync(uid, schedule.Address, 1), pingCts.Token);
+                                    break;
+                                case "ReadDiscreteInputs":
+                                    await AwaitWithObservedCancellationAsync(conn.Master.ReadInputsAsync(uid, schedule.Address, 1), pingCts.Token);
+                                    break;
+                                case "ReadInputRegisters":
+                                    await AwaitWithObservedCancellationAsync(conn.Master.ReadInputRegistersAsync(uid, schedule.Address, 1), pingCts.Token);
+                                    break;
+                                default:
+                                    await AwaitWithObservedCancellationAsync(conn.Master.ReadHoldingRegistersAsync(uid, schedule.Address, 1), pingCts.Token);
+                                    break;
+                            }
+                        }
+                        catch (SlaveException)
+                        {
+                            // 从站业务异常码不代表 TCP 传输中断，保留健康连接。
+                        }
+                        catch
+                        {
+                            SharedConnectionPool.Retire(key);
+                        }
+                    },
+                    TimeSpan.FromMilliseconds(200),
+                    ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _heartbeatLogger?.LogDebug(ex, "[Heartbeat] Modbus TCP 探测 {Key} 失败", key);
+            }
+        }
+    }
+
     private static Timer CreateIdleSweepTimer()
     {
         var timer = new Timer(static _ => SharedConnectionPool.SweepIdle(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { timer.Dispose(); } catch { } SharedConnectionPool.InvalidateAll(); };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { timer.Dispose(); } catch { } StopHeartbeat(); SharedConnectionPool.InvalidateAll(); };
         return timer;
     }
 
+    private sealed record ModbusHeartbeatSchedule(int UnitId, ushort Address, string FunctionCode, int TimeoutMs, int IntervalMs, long LastProbeTickMs);
     private sealed record WritePayload(bool[]? Coils, ushort[]? Registers, string Summary, object Value);
-    private sealed record ExecutionPlan(string Host, int Port, int UnitId, string FunctionCode, ushort StartAddress, int RequestedCount, ushort ReadPointCount, string DataType, string ByteOrder, int TimeoutMs, object? WriteInput, WritePayload? WritePayload);
+    private sealed record ExecutionPlan(string Host, int Port, int UnitId, string FunctionCode, ushort StartAddress, int RequestedCount, ushort ReadPointCount, string DataType, string ByteOrder, int TimeoutMs, object? WriteInput, WritePayload? WritePayload, ushort? HeartbeatAddress = null, string? HeartbeatFunctionCode = null, int HeartbeatIntervalMs = 0);
     internal sealed record ModbusDispatchRequest(string Host, int Port, int UnitId, string FunctionCode, int RegisterAddress, int RegisterCount, string DataType, string ByteOrder, object? WriteInput, int TimeoutMs);
     internal sealed record ModbusExecutionResult(string Response, object Value);
 }

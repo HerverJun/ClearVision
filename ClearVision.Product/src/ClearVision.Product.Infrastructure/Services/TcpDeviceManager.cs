@@ -846,7 +846,13 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
 
     private async Task ServerClientReadLoopAsync(ServerSession session, ServerClientSession client)
     {
-        if (!TryBuildEffectiveOptions(session.Profile, new TcpDeviceSendRequest(Operation: "ReceiveOnly"), out var logOptions, out _))
+        if (!TryBuildEffectiveOptions(
+                session.Profile,
+                new TcpDeviceSendRequest(
+                    IsHex: string.Equals(session.Profile.Encoding, TcpCommunicationProfile.EncodingHex, StringComparison.OrdinalIgnoreCase),
+                    Operation: "ReceiveOnly"),
+                out var logOptions,
+                out _))
         {
             logOptions = new EffectiveRequestOptions(
                 TcpOperationMode.ReceiveOnly,
@@ -1173,15 +1179,25 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 {
                     receiveMode = TcpReceiveMode.Line;
                     delimiterBytes = ResolveProfileLineEndingBytes(profile, out isLineDefaultLf);
+                    stripDelimiter = profile.StripDelimiter;
                 }
                 else if (profile.FrameMode == TcpCommunicationProfile.FrameModeDelimiter)
                 {
                     if (string.IsNullOrEmpty(profile.Delimiter)) { error = "Delimiter 分帧模式下必须指定非空分隔符。"; return false; }
-                    var decodedDelimiter = UnescapeControlSequences(profile.Delimiter);
-                    if (string.IsNullOrEmpty(decodedDelimiter)) { error = "Delimiter 分帧模式下分隔符反转义结果不能为空。"; return false; }
+                    if (isHex)
+                    {
+                        if (!TryParseHex(profile.Delimiter, out delimiterBytes, out var hexError)) { error = $"HEX 分隔符无效: {hexError}"; return false; }
+                        if (delimiterBytes.Length == 0) { error = "HEX 分帧模式下分隔符不能为空。"; return false; }
+                    }
+                    else
+                    {
+                        var decodedDelimiter = UnescapeControlSequences(profile.Delimiter);
+                        if (string.IsNullOrEmpty(decodedDelimiter)) { error = "Delimiter 分帧模式下分隔符反转义结果不能为空。"; return false; }
+                        delimiterBytes = textEncoding.GetBytes(decodedDelimiter);
+                        if (delimiterBytes.Length == 0) { error = "自定义分隔符编码结果不能为空。"; return false; }
+                    }
+
                     receiveMode = TcpReceiveMode.Delimiter;
-                    delimiterBytes = textEncoding.GetBytes(decodedDelimiter);
-                    if (delimiterBytes.Length == 0) { error = "自定义分隔符编码结果不能为空。"; return false; }
                     stripDelimiter = profile.StripDelimiter;
                 }
             }
@@ -1197,9 +1213,18 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             else if (string.Equals(modeOverride, "Delimiter", StringComparison.OrdinalIgnoreCase))
             {
                 if (string.IsNullOrEmpty(request.DelimiterOverride)) { error = "自定义分隔符模式下必须提供非空分隔符。"; return false; }
+                if (isHex)
+                {
+                    if (!TryParseHex(request.DelimiterOverride, out delimiterBytes, out var hexError)) { error = $"HEX 分隔符无效: {hexError}"; return false; }
+                    if (delimiterBytes.Length == 0) { error = "HEX 分帧模式下分隔符不能为空。"; return false; }
+                }
+                else
+                {
+                    delimiterBytes = textEncoding.GetBytes(request.DelimiterOverride);
+                    if (delimiterBytes.Length == 0) { error = "自定义分隔符编码结果不能为空。"; return false; }
+                }
+
                 receiveMode = TcpReceiveMode.Delimiter;
-                delimiterBytes = textEncoding.GetBytes(request.DelimiterOverride);
-                if (delimiterBytes.Length == 0) { error = "自定义分隔符编码结果不能为空。"; return false; }
             }
             else if (string.Equals(modeOverride, "FixedLength", StringComparison.OrdinalIgnoreCase))
             {
@@ -1251,7 +1276,9 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         var text = payload ?? string.Empty;
         if (options.IsHex) return TryParseHex(text, out bytes, out error);
 
-        var lineEnding = ResolveProfileLineEndingString(profile);
+        var lineEnding = options.ReceiveMode == TcpReceiveMode.Line
+            ? ResolveProfileLineEndingString(profile)
+            : string.Empty;
         var wireText = !string.IsNullOrEmpty(lineEnding) && !text.EndsWith(lineEnding, StringComparison.Ordinal)
             ? text + lineEnding
             : text;

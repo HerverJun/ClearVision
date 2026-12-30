@@ -875,6 +875,12 @@ public abstract class PlcCommunicationOperatorBase : OperatorBase
             }
 
             var asciiByteLen = Encoding.ASCII.GetByteCount(displayWriteValue);
+            if (displayWriteValue.Any(static ch => ch > 0x7F))
+            {
+                error = "PLC_WRITE_VALUE_INVALID: PLC STRING 仅支持 ASCII 字符（检测到非 ASCII 字符，已拒绝写入以防静默替换为 '?'）。";
+                return false;
+            }
+
             if (UsesS7StringHeader && asciiByteLen > SiemensS7Client.MaxS7StringLength)
             {
                 error = $"PLC_WRITE_VALUE_INVALID: S7 STRING 写入长度不能超过 {SiemensS7Client.MaxS7StringLength} 字节，实际 {asciiByteLen} 字节。";
@@ -1056,7 +1062,7 @@ public abstract class PlcCommunicationOperatorBase : OperatorBase
         {
             try
             {
-                await Task.Delay(DefaultHeartbeatIntervalMs, ct);
+                await Task.Delay(ComputeNextHeartbeatDelayMs(), ct);
                 await ProbePooledConnectionsOnceAsync(ct);
             }
             catch (OperationCanceledException)
@@ -1070,6 +1076,29 @@ public abstract class PlcCommunicationOperatorBase : OperatorBase
         }
 
         _heartbeatLogger?.LogInformation("[Heartbeat] PLC 后台心跳巡检已停止");
+    }
+
+    internal static int ComputeNextHeartbeatDelayMs()
+    {
+        const int minDelayMs = 250;
+        var nowTicks = Environment.TickCount64;
+        var nextDelayMs = DefaultHeartbeatIntervalMs;
+        foreach (var schedule in HeartbeatSchedules.Values)
+        {
+            if (schedule.IntervalMs <= 0)
+            {
+                continue;
+            }
+
+            var remainingMs = schedule.IntervalMs - (nowTicks - schedule.LastProbeTickMs);
+            var boundedRemaining = (int)Math.Clamp(remainingMs, minDelayMs, DefaultHeartbeatIntervalMs);
+            if (boundedRemaining < nextDelayMs)
+            {
+                nextDelayMs = boundedRemaining;
+            }
+        }
+
+        return nextDelayMs;
     }
 
     private static async Task ProbePooledConnectionsOnceAsync(CancellationToken ct)

@@ -87,7 +87,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`7055B0A4E6068D69B1940CD9710A90EF7573B449C48CA4AFC7DCA7BB66FA252A`
+- 组合指纹 (Generation Fingerprint)：`E5C6914FC33E36973FC51E0C69E75B6CED713EAB109A502D39A65C18CCE63DE7`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Mitsubishi/McAddressParser.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Mitsubishi/McFrameBuilder.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Mitsubishi/MitsubishiMcClient.cs`
@@ -126,4 +126,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-30 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

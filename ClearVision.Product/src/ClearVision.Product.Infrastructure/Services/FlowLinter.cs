@@ -482,8 +482,8 @@ public class FlowLinter
     /// </summary>
     private IEnumerable<LintIssue> CheckSemanticSafety(OperatorFlow flow)
     {
-        // SAFETY_001: 通信类算子上游必须有 ConditionalBranch 或 ResultJudgment
-        foreach (var commOp in flow.Operators.Where(op => IsCommunicationOperator(op.Type)))
+        // SAFETY_001: 具有外部写/未知方向副作用的通信算子上游必须有 ConditionalBranch 或 ResultJudgment
+        foreach (var commOp in flow.Operators.Where(RequiresSafetyGuardian))
         {
             var hasGuardianUpstream = HasGuardianUpstream(flow, commOp);
             if (!hasGuardianUpstream)
@@ -623,6 +623,66 @@ public class FlowLinter
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// 判断通信算子是否具有外部写入或未知方向副作用（纯读/只接收/GET 放行）。
+    /// </summary>
+    private bool RequiresSafetyGuardian(Operator op)
+    {
+        var resolvedType = OperatorTypeAliasResolver.Resolve(op.Type);
+        if (!IsCommunicationOperator(resolvedType))
+            return false;
+
+        switch (resolvedType)
+        {
+            case OperatorType.SiemensS7Communication:
+            case OperatorType.MitsubishiMcCommunication:
+            case OperatorType.OmronFinsCommunication:
+            {
+                if (HasDuplicateParameterIgnoreCase(op, "Operation")) return true;
+                var operation = ReadEnumParamToken(op, "Operation", "Read");
+                return !string.Equals(operation, "Read", StringComparison.OrdinalIgnoreCase);
+            }
+            case OperatorType.ModbusCommunication:
+            {
+                if (HasDuplicateParameterIgnoreCase(op, "FunctionCode")) return true;
+                var fc = ReadEnumParamToken(op, "FunctionCode", "ReadHolding");
+                return !string.Equals(fc, "ReadCoils", StringComparison.OrdinalIgnoreCase) &&
+                       !string.Equals(fc, "ReadDiscreteInputs", StringComparison.OrdinalIgnoreCase) &&
+                       !string.Equals(fc, "ReadHolding", StringComparison.OrdinalIgnoreCase) &&
+                       !string.Equals(fc, "ReadInputRegisters", StringComparison.OrdinalIgnoreCase);
+            }
+            case OperatorType.TcpCommunication:
+            case OperatorType.SerialCommunication:
+            {
+                if (HasDuplicateParameterIgnoreCase(op, "Operation")) return true;
+                var operation = ReadEnumParamToken(op, "Operation", "SendAndReceive");
+                return !string.Equals(operation, "ReceiveOnly", StringComparison.OrdinalIgnoreCase);
+            }
+            case OperatorType.HttpRequest:
+            {
+                if (HasDuplicateParameterIgnoreCase(op, "Method")) return true;
+                var method = ReadEnumParamToken(op, "Method", "POST").ToUpperInvariant();
+                return method is not ("GET" or "HEAD" or "OPTIONS");
+            }
+            default:
+                return true;
+        }
+    }
+
+    private static bool HasDuplicateParameterIgnoreCase(Operator op, string parameterName) =>
+        op.Parameters.Count(p => p?.Name != null && string.Equals(p.Name, parameterName, StringComparison.OrdinalIgnoreCase)) > 1;
+
+    private static string ReadEnumParamToken(Operator op, string parameterName, string defaultValue)
+    {
+        var raw = op.Parameters
+            .FirstOrDefault(p => p?.Name != null && string.Equals(p.Name, parameterName, StringComparison.OrdinalIgnoreCase))
+            ?.GetValue()?.ToString();
+        if (string.IsNullOrWhiteSpace(raw))
+            return defaultValue;
+
+        return ServerExecutionResourceProfileResolver.StripEnumLabel(raw).Trim();
     }
 
     /// <summary>

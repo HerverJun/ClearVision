@@ -425,7 +425,7 @@ internal static class PlcOperatorParameterContract
             "Int64" => transform.GetBytes(ParseStrictInt64(unwrapped)),
             "Float" => transform.GetBytes(ParseStrictFiniteFloat(unwrapped)),
             "Double" => transform.GetBytes(ParseStrictFiniteDouble(unwrapped)),
-            "String" => Encoding.ASCII.GetBytes(FormatScalarToString(unwrapped)),
+            "String" => EncodeStrictAscii(FormatScalarToString(unwrapped)),
             _ => throw new NotSupportedException($"不支持的数据类型: {dataType}")
         };
     }
@@ -460,6 +460,16 @@ internal static class PlcOperatorParameterContract
         var text = Encoding.ASCII.GetString(data);
         var nullIndex = text.IndexOf('\0');
         return nullIndex >= 0 ? text[..nullIndex] : text;
+    }
+
+    internal static byte[] EncodeStrictAscii(string text)
+    {
+        if (text.Any(static ch => ch > 0x7F))
+        {
+            throw new ArgumentException("PLC STRING 仅支持 ASCII 字符（检测到非 ASCII 字符，已拒绝写入以防静默替换为 '?'）。");
+        }
+
+        return Encoding.ASCII.GetBytes(text);
     }
 
     private static IEnumerable<string> FormatArrayElements(Array array)

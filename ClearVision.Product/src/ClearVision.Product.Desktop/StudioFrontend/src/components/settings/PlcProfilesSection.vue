@@ -356,7 +356,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
             />
           </label>
           <label class="flex min-w-0 flex-col gap-1 text-xs">
-            <span class="text-fg-muted">心跳间隔 ms（0=关闭）</span>
+            <span class="text-fg-muted">心跳间隔 ms（0=关闭，1000~600000）</span>
             <input
               v-model.number="profile.heartbeatIntervalMs"
               type="number"

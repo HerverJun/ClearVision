@@ -59,7 +59,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParameterRule("ReceiveEndMode", DisabledWhenAll = new[] { "Operation==SendOnly" }, ReasonCode = "TCP_RECEIVE_MODE_DISABLED_FOR_SEND_ONLY")]
 [OperatorParameterRule("Delimiter", RequiredWhenAll = new[] { "Operation!=SendOnly", "ReceiveEndMode==Delimiter" }, EnabledWhenAll = new[] { "Operation!=SendOnly", "ReceiveEndMode==Delimiter" }, ReasonCode = "TCP_DELIMITER_REQUIRED_FOR_DELIMITER_MODE")]
 [OperatorParameterRule("FixedLength", RequiredWhenAll = new[] { "Operation!=SendOnly", "ReceiveEndMode==FixedLength" }, EnabledWhenAll = new[] { "Operation!=SendOnly", "ReceiveEndMode==FixedLength" }, ReasonCode = "TCP_FIXED_LENGTH_REQUIRED_FOR_FIXED_LENGTH_MODE")]
-[OperatorParameterRule("StripDelimiter", DisabledWhenAll = new[] { "Operation==SendOnly" }, ReasonCode = "TCP_STRIP_DELIMITER_DISABLED_FOR_SEND_ONLY")]
+[OperatorParameterRule("StripDelimiter", DisabledWhenAny = new[] { "Operation==SendOnly", "ReceiveEndMode==Profile" }, ReasonCode = "TCP_STRIP_DELIMITER_DISABLED_FOR_SEND_ONLY_OR_PROFILE")]
 public class TcpCommunicationOperator : OperatorBase
 {
     private static readonly string[] DeclaredInputPorts = ["Data"];
@@ -285,11 +285,35 @@ public class TcpCommunicationOperator : OperatorBase
                 return false;
             }
 
-            decodedDelimiter = UnescapeControlSequences(rawDelimiter);
-            if (string.IsNullOrEmpty(decodedDelimiter))
+            if (dataFormat == "Hex")
             {
-                error = "结束分隔符 Delimiter 不能为空。";
-                return false;
+                var compact = new string(rawDelimiter.Where(c => !char.IsWhiteSpace(c) && c != '-').ToArray());
+                if (compact.Length == 0 || compact.Length % 2 != 0)
+                {
+                    error = "HEX 模式下结束分隔符 Delimiter 必须为非空偶数位十六进制字节串。";
+                    return false;
+                }
+
+                try
+                {
+                    _ = Convert.FromHexString(compact);
+                }
+                catch (FormatException)
+                {
+                    error = "HEX 模式下结束分隔符 Delimiter 包含非法字符。";
+                    return false;
+                }
+
+                decodedDelimiter = rawDelimiter.Trim();
+            }
+            else
+            {
+                decodedDelimiter = UnescapeControlSequences(rawDelimiter);
+                if (string.IsNullOrEmpty(decodedDelimiter))
+                {
+                    error = "结束分隔符 Delimiter 不能为空。";
+                    return false;
+                }
             }
         }
 

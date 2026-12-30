@@ -114,7 +114,7 @@ describe('Win QA P2 polish batch-2 regressions (B1, D-11~D-18)', () => {
   });
 
   it('D-16: pauses comm auto-preview, adds icon-only a11y labels, and blurs inspector before Ctrl+S', async () => {
-    for (const type of ['TcpCommunication', 'ModbusCommunication', 'SiemensS7Communication', 'MitsubishiMcCommunication', 'OmronFinsCommunication', 'SerialCommunication']) {
+    for (const type of ['TcpCommunication', 'ModbusCommunication', 'SiemensS7Communication', 'MitsubishiMcCommunication', 'OmronFinsCommunication', 'SerialCommunication', 'HttpRequest']) {
       expect(getOperatorPreviewCostPolicy({ type, parameters: [] }).autoPreviewAllowed).toBe(false);
     }
     const slot = document.createElement('div');

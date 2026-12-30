@@ -92,6 +92,12 @@ public class TcpCommunicationOperatorTests
         var delimiterState = delimiterStates.Single(s => s.Constraint.Parameter == "Delimiter");
         delimiterState.EffectiveDisabled.Should().BeFalse();
         delimiterState.EffectiveRequired.Should().BeTrue();
+        delimiterStates.Single(s => s.Constraint.Parameter == "StripDelimiter").EffectiveDisabled.Should().BeFalse();
+
+        var profileModeStates = OperatorParameterConstraintEvaluator.ResolveStates(
+            metadata,
+            new Dictionary<string, object?> { ["ProfileId"] = "p1", ["Operation"] = "SendAndReceive", ["ReceiveEndMode"] = "Profile" });
+        profileModeStates.Single(s => s.Constraint.Parameter == "StripDelimiter").EffectiveDisabled.Should().BeTrue();
 
         var fixedLengthStates = OperatorParameterConstraintEvaluator.ResolveStates(
             metadata,
