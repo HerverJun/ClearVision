@@ -56,8 +56,7 @@ public sealed class PlcProtectionStopOutputWriter : IProtectionStopOutputWriter
     {
         if (request == null ||
             string.IsNullOrWhiteSpace(request.PlcProfileId) ||
-            string.IsNullOrWhiteSpace(request.PlcAddress) ||
-            string.IsNullOrWhiteSpace(request.PlcValue))
+            string.IsNullOrWhiteSpace(request.PlcAddress))
         {
             return new ProtectionStopOutputResult(
                 Attempted: false,
@@ -67,7 +66,7 @@ public sealed class PlcProtectionStopOutputWriter : IProtectionStopOutputWriter
 
         var profileId = request.PlcProfileId.Trim();
         var address = request.PlcAddress.Trim();
-        var value = request.PlcValue.Trim();
+        var value = string.IsNullOrWhiteSpace(request.PlcValue) ? "1" : request.PlcValue.Trim();
 
         try
         {

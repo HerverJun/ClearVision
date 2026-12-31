@@ -5,7 +5,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
+using ClearVision.Product.Core.Decisions;
 using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Desktop.Endpoints;
@@ -452,4 +454,121 @@ public sealed class ApiEndpointsImageUploadTests
         }
     }
 
+    [Fact]
+    public async Task ExportRuntimePackageEndpoint_ShouldAllowEngineerAndRejectOperator()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "ClearVisionProjectExportRoleTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
+        builder.WebHost.UseTestServer();
+
+        var project = new Project("ExportRoleTest");
+        var projectId = project.Id;
+        var cameraOpId = Guid.NewGuid();
+        var judgmentOpId = Guid.NewGuid();
+        var portId = Guid.NewGuid();
+        var flowDto = new OperatorFlowDto
+        {
+            Id = Guid.NewGuid(),
+            Name = "export-role-flow",
+            DecisionConfiguration = new DecisionConfiguration
+            {
+                FinalDecisionBinding = new FinalDecisionBinding
+                {
+                    SourceOperatorId = judgmentOpId,
+                    SourceOutputPortId = portId,
+                    SourceOutputName = "JudgmentResult",
+                    DataType = DecisionValueType.String,
+                    Rule = DecisionInterpretationRule.StringMap,
+                    OkValue = "OK",
+                    NgValue = "NG"
+                }
+            },
+            Operators =
+            [
+                new OperatorDto
+                {
+                    Id = cameraOpId,
+                    Name = "CameraAcquire",
+                    Type = OperatorType.ImageAcquisition,
+                    Parameters =
+                    [
+                        new ParameterDto { Name = "SourceType", Value = "Camera" },
+                        new ParameterDto { Name = "CameraId", Value = "cam-1" }
+                    ]
+                },
+                new OperatorDto
+                {
+                    Id = judgmentOpId,
+                    Name = "Judgment",
+                    Type = OperatorType.ResultJudgment,
+                    OutputPorts = [new PortDto { Id = portId, Name = "JudgmentResult", Direction = PortDirection.Output, DataType = PortDataType.String }]
+                }
+            ]
+        };
+        var flowJson = JsonSerializer.Serialize(flowDto, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        var projectRepo = Substitute.For<IProjectRepository>();
+        projectRepo.GetByIdAsync(projectId).Returns(project);
+        var flowStorage = Substitute.For<IProjectFlowStorage>();
+        flowStorage.LoadFlowJsonAsync(projectId).Returns(flowJson);
+        var opFactory = Substitute.For<IOperatorFactory>();
+        var coordinator = Substitute.For<IInspectionRuntimeCoordinator>();
+        coordinator.TryAcquireMutationLeaseAsync(projectId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult<ProjectMutationLease?>(
+                new ProjectMutationLease(projectId, "runtime-package-export", static () => ValueTask.CompletedTask)));
+
+        builder.Services.AddLogging();
+        builder.Services.AddDbContext<VisionDbContext>(o => o.UseSqlite($"Data Source={Path.Combine(tempRoot, "vision.db")}"));
+        builder.Services.AddSingleton(projectRepo);
+        builder.Services.AddSingleton(flowStorage);
+        builder.Services.AddSingleton(opFactory);
+        builder.Services.AddSingleton(coordinator);
+        builder.Services.AddSingleton(sp => new ProjectService(projectRepo, flowStorage, opFactory));
+        builder.Services.AddSingleton(sp => new RuntimePackageExporter(opFactory, NullLogger<RuntimePackageExporter>.Instance));
+        builder.Services.AddSingleton(sp => new StationPackageStore(sp.GetRequiredService<IServiceScopeFactory>(), NullLogger<StationPackageStore>.Instance));
+
+        var currentRole = "Operator";
+        await using var app = builder.Build();
+        app.Use(async (ctx, next) =>
+        {
+            ctx.Items["CurrentUser"] = new ClearVision.Product.Desktop.Middleware.UserSession
+            {
+                UserId = "test-user",
+                Username = "test-user",
+                Role = currentRole
+            };
+            await next();
+        });
+        var mapProjects = typeof(ApiEndpoints).GetMethod("MapProjectEndpoints", BindingFlags.NonPublic | BindingFlags.Static)!;
+        mapProjects.Invoke(null, [app]);
+        await app.StartAsync();
+
+        try
+        {
+            using var client = app.GetTestClient();
+            var exportRequest = new ApiEndpoints.ExportRuntimePackageRequest
+            {
+                ExpectedPersistenceRevision = project.PersistenceRevision,
+                TargetRootDirectory = Path.Combine(tempRoot, "pkg-out"),
+                RegisterForStationDeployment = false
+            };
+
+            using var operatorResp = await client.PostAsJsonAsync(
+                $"/api/projects/{projectId:D}/runtime-package/export",
+                exportRequest);
+            operatorResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+            currentRole = "Engineer";
+            using var engineerResp = await client.PostAsJsonAsync(
+                $"/api/projects/{projectId:D}/runtime-package/export",
+                exportRequest);
+            engineerResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        finally
+        {
+            await app.StopAsync();
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }

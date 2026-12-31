@@ -77,7 +77,7 @@ internal sealed class RuntimeCameraLoopRunner
         return false;
     }
 
-    public async Task RunAsync(
+    public async Task<RuntimeProtectionDecision?> RunAsync(
         RuntimePackage package,
         string? cameraId,
         Func<byte[]?, string?, CancellationToken, Task<RuntimeNormalizedResult>> executeCycleAsync,
@@ -100,7 +100,7 @@ internal sealed class RuntimeCameraLoopRunner
 
         if (useFrameStream)
         {
-            await RunFrameStreamLoopAsync(
+            return await RunFrameStreamLoopAsync(
                 package,
                 effectiveCameraId!,
                 options,
@@ -109,10 +109,9 @@ internal sealed class RuntimeCameraLoopRunner
                 logCallback,
                 alarmCallback,
                 cancellationToken);
-            return;
         }
 
-        await RunSoftwareOrOperatorManagedLoopAsync(
+        return await RunSoftwareOrOperatorManagedLoopAsync(
             package,
             effectiveCameraId,
             options,
@@ -123,7 +122,7 @@ internal sealed class RuntimeCameraLoopRunner
             cancellationToken);
     }
 
-    private async Task RunFrameStreamLoopAsync(
+    private async Task<RuntimeProtectionDecision?> RunFrameStreamLoopAsync(
         RuntimePackage package,
         string cameraId,
         RuntimeProtectionOptions options,
@@ -165,12 +164,12 @@ internal sealed class RuntimeCameraLoopRunner
                         if (waitDecision.ShouldStop)
                         {
                             await HandleProtectionStopAsync(package, waitDecision, logCallback, alarmCallback);
-                            return;
+                            return waitDecision;
                         }
                     }
                     catch (OperationCanceledException)
                     {
-                        return;
+                        return null;
                     }
                     catch (Exception ex)
                     {
@@ -194,7 +193,7 @@ internal sealed class RuntimeCameraLoopRunner
                         if (failureDecision.ShouldStop)
                         {
                             await HandleProtectionStopAsync(package, failureDecision, logCallback, alarmCallback);
-                            return;
+                            return failureDecision;
                         }
 
                         await Task.Delay(500, cancellationToken);
@@ -210,7 +209,7 @@ internal sealed class RuntimeCameraLoopRunner
                 tracker.ResetMissingMaterialWait();
 
                 var imageId = $"cam-{SanitizeToken(cameraId)}-{frame.Sequence}";
-                var shouldStop = await ExecuteSingleCycleWithProtectionAsync(
+                var stopDecision = await ExecuteSingleCycleWithProtectionAsync(
                     package,
                     cameraId,
                     frame.ImageData,
@@ -221,11 +220,13 @@ internal sealed class RuntimeCameraLoopRunner
                     logCallback,
                     alarmCallback,
                     cancellationToken);
-                if (shouldStop)
+                if (stopDecision != null)
                 {
-                    return;
+                    return stopDecision;
                 }
             }
+
+            return null;
         }
         finally
         {
@@ -252,7 +253,7 @@ internal sealed class RuntimeCameraLoopRunner
         }
     }
 
-    private async Task RunSoftwareOrOperatorManagedLoopAsync(
+    private async Task<RuntimeProtectionDecision?> RunSoftwareOrOperatorManagedLoopAsync(
         RuntimePackage package,
         string? cameraId,
         RuntimeProtectionOptions options,
@@ -288,7 +289,7 @@ internal sealed class RuntimeCameraLoopRunner
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
-                    return;
+                    return null;
                 }
                 catch (Exception ex)
                 {
@@ -312,7 +313,7 @@ internal sealed class RuntimeCameraLoopRunner
                     if (failureDecision.ShouldStop)
                     {
                         await HandleProtectionStopAsync(package, failureDecision, logCallback, alarmCallback);
-                        return;
+                        return failureDecision;
                     }
 
                     await Task.Delay(250, cancellationToken);
@@ -320,7 +321,7 @@ internal sealed class RuntimeCameraLoopRunner
                 }
             }
 
-            var shouldStop = await ExecuteSingleCycleWithProtectionAsync(
+            var stopDecision = await ExecuteSingleCycleWithProtectionAsync(
                 package,
                 cameraId,
                 acquiredBytes,
@@ -331,16 +332,18 @@ internal sealed class RuntimeCameraLoopRunner
                 logCallback,
                 alarmCallback,
                 cancellationToken);
-            if (shouldStop)
+            if (stopDecision != null)
             {
-                return;
+                return stopDecision;
             }
 
             await Task.Delay(10, cancellationToken);
         }
+
+        return null;
     }
 
-    private async Task<bool> ExecuteSingleCycleWithProtectionAsync(
+    private async Task<RuntimeProtectionDecision?> ExecuteSingleCycleWithProtectionAsync(
         RuntimePackage package,
         string? cameraId,
         byte[]? sourceImageBytes,
@@ -364,11 +367,11 @@ internal sealed class RuntimeCameraLoopRunner
                 if (waitDecision.ShouldStop)
                 {
                     await HandleProtectionStopAsync(package, waitDecision, logCallback, alarmCallback);
-                    return true;
+                    return waitDecision;
                 }
 
                 await Task.Delay(50, cancellationToken);
-                return false;
+                return null;
             }
 
             tracker.ResetMissingMaterialWait();
@@ -383,14 +386,14 @@ internal sealed class RuntimeCameraLoopRunner
             if (decision.ShouldStop)
             {
                 await HandleProtectionStopAsync(package, decision, logCallback, alarmCallback);
-                return true;
+                return decision;
             }
 
-            return false;
+            return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return true;
+            return null;
         }
         catch (Exception ex)
         {
@@ -413,11 +416,11 @@ internal sealed class RuntimeCameraLoopRunner
             if (decision.ShouldStop)
             {
                 await HandleProtectionStopAsync(package, decision, logCallback, alarmCallback);
-                return true;
+                return decision;
             }
 
             await Task.Delay(200, cancellationToken);
-            return false;
+            return null;
         }
     }
 

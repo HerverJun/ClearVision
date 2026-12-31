@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Interfaces;
+using ClearVision.Product.Infrastructure.Services;
 using ClearVision.Product.Runtime;
 using ClearVision.Product.Runtime.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -257,6 +258,16 @@ public sealed class StationHardwareSettingsService
         string profileId,
         CancellationToken cancellationToken = default)
     {
+        if (_communicationProfileService is CommunicationProfileService concreteService)
+        {
+            var detailed = await concreteService.TestPlcDetailedAsync(profileId, draftProfile: null, cancellationToken);
+            return new StationHardwareTestResult(
+                detailed.Success,
+                detailed.Message,
+                detailed.VerifiedProtocol,
+                detailed.Warning);
+        }
+
         var result = await _communicationProfileService.TestPlcConnectionAsync(profileId, cancellationToken);
         return result.Success
             ? StationHardwareTestResult.Ok(result.Message)
@@ -270,16 +281,22 @@ public sealed class StationHardwareSettingsService
         ArgumentNullException.ThrowIfNull(draftProfile);
         draftProfile.Normalize();
 
-        if (string.IsNullOrWhiteSpace(draftProfile.Host) || draftProfile.Port <= 0 || draftProfile.Port > 65535)
+        if (_communicationProfileService is CommunicationProfileService concreteService)
         {
-            return StationHardwareTestResult.Fail("请先填写有效的 PLC 主机 IP 与端口 (1-65535)。");
+            var detailed = await concreteService.TestPlcDraftAsync(draftProfile, cancellationToken);
+            return new StationHardwareTestResult(
+                detailed.Success,
+                detailed.Message,
+                detailed.VerifiedProtocol,
+                detailed.Warning);
         }
 
-        return await ProbeTcpEndpointAsync(
-            draftProfile.Host,
-            draftProfile.Port,
-            $"PLC ({draftProfile.Protocol})",
-            cancellationToken);
+        if (string.IsNullOrWhiteSpace(draftProfile.Id))
+        {
+            return StationHardwareTestResult.Fail("当前通讯服务不支持无状态 PLC 草稿测试，请先保存配置后再测试。");
+        }
+
+        return await TestPlcConnectionAsync(draftProfile.Id, cancellationToken);
     }
 
     public async Task<StationHardwareTestResult> TestTcpConnectionAsync(
@@ -468,9 +485,17 @@ public sealed record StationHardwareSettingsSnapshot(
     List<SerialExecutionResourceProfile> SerialProfiles,
     long Revision);
 
-public sealed record StationHardwareTestResult(bool Success, string Message)
+public sealed record StationHardwareTestResult(
+    bool Success,
+    string Message,
+    bool VerifiedProtocol = true,
+    string? Warning = null)
 {
-    public static StationHardwareTestResult Ok(string message) => new(true, message);
+    public static StationHardwareTestResult Ok(
+        string message,
+        bool verifiedProtocol = true,
+        string? warning = null) => new(true, message, verifiedProtocol, warning);
 
-    public static StationHardwareTestResult Fail(string message) => new(false, message);
+    public static StationHardwareTestResult Fail(string message) =>
+        new(false, message, VerifiedProtocol: false, Warning: null);
 }

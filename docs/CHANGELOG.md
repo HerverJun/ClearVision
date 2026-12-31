@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-31 15:52:05 +08:00`
+> 生成时间 / Generated At: `2026-12-31 16:53:30 +08:00`
 > 算子总数 / Total Operators: **162**
 
 ## 当前版本快照 / Current Snapshot
@@ -2313,6 +2313,7 @@
 ### OperatorType.ModbusCommunication / Modbus TCP通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-31T16:53:30.5566901+08:00` | `631245AE2E36` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-31T15:52:05.4730649+08:00` | `CE1B61AABEC3` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-30T10:25:53.5098477+08:00` | `E2FDC9984B63` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-27T14:59:27.2187695+08:00` | `50EDB4EAB1F0` | `operator-runtime-metadata-v2` |
@@ -3594,6 +3595,7 @@
 ### OperatorType.TcpCommunication / TCP通信
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `2.0.0` | `2026-12-31T16:53:30.5566901+08:00` | `F88C63F4C605` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-31T15:52:05.4730649+08:00` | `99523CB79BE4` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-30T10:47:35.4728246+08:00` | `6F2365AB9A9C` | `operator-runtime-metadata-v2` |
 | `2.0.0` | `2026-12-30T10:25:53.5098477+08:00` | `CFC12D69BABD` | `operator-runtime-metadata-v2` |

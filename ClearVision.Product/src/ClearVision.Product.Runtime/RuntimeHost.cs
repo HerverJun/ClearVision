@@ -59,6 +59,9 @@ public sealed class RuntimeHost : IAsyncDisposable
     private readonly IProtectionStopOutputWriter? _protectionStopOutputWriter;
     private readonly IConfigurationService? _configurationService;
     private readonly RuntimeStorageRetentionManager _storageRetentionManager = new();
+    private RuntimeProtectionDecision? _lastProtectionStopDecision;
+    private string? _lastStopReasonCode;
+    private string? _lastStopReasonMessage;
     private string? _projectVariableStateScopeId;
     private RuntimeRunMode _currentRunMode = RuntimeRunMode.None;
     private readonly Func<RuntimeProfile, ValueTask<RuntimePreparedWriters>> _writerFactory;
@@ -215,6 +218,12 @@ public sealed class RuntimeHost : IAsyncDisposable
 
     public int PersistenceFailureCount =>
         (_resultWriter?.PersistenceFailureCount ?? 0) + (_imageWriter?.PersistenceFailureCount ?? 0);
+
+    public string? LastStopReasonCode => _lastStopReasonCode;
+
+    public string? LastStopReasonMessage => _lastStopReasonMessage;
+
+    public RuntimeProtectionDecision? LastProtectionStopDecision => _lastProtectionStopDecision;
 
     public RuntimeSiteProfile? ActiveSiteProfile
     {
@@ -415,6 +424,9 @@ public sealed class RuntimeHost : IAsyncDisposable
                 }
 
                 ResetSessionCounters();
+                _lastProtectionStopDecision = null;
+                _lastStopReasonCode = null;
+                _lastStopReasonMessage = null;
                 _state = RuntimeHostState.Loaded;
             }
             finally
@@ -519,6 +531,9 @@ public sealed class RuntimeHost : IAsyncDisposable
             runGeneration = Interlocked.Increment(ref _runGenerationCounter);
             _activeRunGeneration = runGeneration;
             _stopTimeoutPending = false;
+            _lastProtectionStopDecision = null;
+            _lastStopReasonCode = null;
+            _lastStopReasonMessage = null;
             _activeRunCts = runCts;
             _currentRunMode = RuntimeRunMode.SingleImage;
             _state = RuntimeHostState.Running;
@@ -576,6 +591,9 @@ public sealed class RuntimeHost : IAsyncDisposable
             var runGeneration = Interlocked.Increment(ref _runGenerationCounter);
             _activeRunGeneration = runGeneration;
             _stopTimeoutPending = false;
+            _lastProtectionStopDecision = null;
+            _lastStopReasonCode = null;
+            _lastStopReasonMessage = null;
             _activeRunCts = runCts;
             _currentRunMode = RuntimeRunMode.FolderSimulation;
             _state = RuntimeHostState.Running;
@@ -613,6 +631,9 @@ public sealed class RuntimeHost : IAsyncDisposable
             var runGeneration = Interlocked.Increment(ref _runGenerationCounter);
             _activeRunGeneration = runGeneration;
             _stopTimeoutPending = false;
+            _lastProtectionStopDecision = null;
+            _lastStopReasonCode = null;
+            _lastStopReasonMessage = null;
             _activeRunCts = runCts;
             _currentRunMode = RuntimeRunMode.CameraContinuous;
             _state = RuntimeHostState.Running;
@@ -859,13 +880,37 @@ public sealed class RuntimeHost : IAsyncDisposable
 
         try
         {
-            await runner.RunAsync(
+            var stopDecision = await runner.RunAsync(
                 package,
                 cameraId,
                 (imageBytes, imageId, ct) => ExecuteSingleCoreFromMemoryAsync(imageBytes, imageId, ct),
                 EmitLog,
                 EmitAlarm,
                 cancellationToken);
+            if (stopDecision != null)
+            {
+                await _stateGate.WaitAsync(CancellationToken.None);
+                try
+                {
+                    if (_activeRunGeneration == runGeneration)
+                    {
+                        _lastProtectionStopDecision = stopDecision;
+                        _lastStopReasonCode = stopDecision.StopReasonCode;
+                        _lastStopReasonMessage = stopDecision.StopReasonMessage;
+                        if (stopDecision.TargetStatus == RuntimeStatus.Faulted)
+                        {
+                            _state = RuntimeHostState.Faulted;
+                            _stopTimeoutPending = false;
+                        }
+                    }
+                }
+                finally
+                {
+                    _stateGate.Release();
+                }
+
+                EmitSnapshot();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -888,6 +933,9 @@ public sealed class RuntimeHost : IAsyncDisposable
                 {
                     if (_activeRunGeneration == runGeneration)
                     {
+                        _lastProtectionStopDecision = null;
+                        _lastStopReasonCode = "CAMERA_LOOP_FAILED";
+                        _lastStopReasonMessage = ex.Message;
                         _state = RuntimeHostState.Faulted;
                         _stopTimeoutPending = false;
                     }

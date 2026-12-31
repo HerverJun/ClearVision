@@ -109,16 +109,36 @@ public sealed class ContinuousInspectionWorker
         var workerCt = stopCts.Token;
         var protectionTracker = new RuntimeProtectionTracker();
         var protectionGate = new object();
-        var protectionStopTriggered = 0;
+        var protectionStopTaskLock = new object();
+        Task? pendingProtectionStopTask = null;
 
         RuntimeProtectionOptions GetProtectionOptions() =>
             RuntimeProtectionOptions.FromRuntimeConfig(configurationService?.GetCurrent()?.Runtime);
 
-        async Task TriggerProtectionStopAsync(RuntimeProtectionDecision decision)
+        async Task ExecuteProtectionStopAsync(RuntimeProtectionDecision decision)
         {
-            if (Interlocked.Exchange(ref protectionStopTriggered, 1) != 0)
+            // 先立即锁定上层 RuntimeCoordinator 的停机原因，再取消循环，避免竞态被 FlowCompleted 覆盖
+            if (onProtectionStop != null)
             {
-                return;
+                try
+                {
+                    await onProtectionStop(decision);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "[ContinuousInspection] Protection stop callback failed. ProjectId={ProjectId}",
+                        projectId);
+                }
+            }
+
+            try
+            {
+                await stopCts.CancelAsync();
+            }
+            catch (ObjectDisposedException)
+            {
             }
 
             if (protectionStopOutputWriter != null)
@@ -149,28 +169,14 @@ public sealed class ContinuousInspectionWorker
                     }
                 }
             }
+        }
 
-            if (onProtectionStop != null)
+        Task TriggerProtectionStopAsync(RuntimeProtectionDecision decision)
+        {
+            lock (protectionStopTaskLock)
             {
-                try
-                {
-                    await onProtectionStop(decision);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(
-                        ex,
-                        "[ContinuousInspection] Protection stop callback failed. ProjectId={ProjectId}",
-                        projectId);
-                }
-            }
-
-            try
-            {
-                await stopCts.CancelAsync();
-            }
-            catch (ObjectDisposedException)
-            {
+                pendingProtectionStopTask ??= ExecuteProtectionStopAsync(decision);
+                return pendingProtectionStopTask;
             }
         }
 
@@ -381,7 +387,73 @@ public sealed class ContinuousInspectionWorker
             }
         };
 
-        while (!workerCt.IsCancellationRequested)
+        async Task<(bool TimedOutWait, ClearVision.Product.Core.Streaming.FrameEnvelope? Frame, RuntimeProtectionDecision? StopDecision)>
+            WaitForNextFrameOrMissingMaterialAsync(
+                CameraStreamLease currentLease,
+                long? afterSequence)
+        {
+            while (!workerCt.IsCancellationRequested)
+            {
+                var options = GetProtectionOptions();
+                if (!options.ApplyProtectionRules || options.MissingMaterialTimeoutSeconds <= 0)
+                {
+                    var directFrame = await streamCoordinator.WaitForNextFrameEnvelopeAsync(
+                        currentLease,
+                        afterSequence,
+                        workerCt);
+                    return (false, directFrame, null);
+                }
+
+                TimeSpan sliceTimeout;
+                lock (protectionGate)
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    var preWaitCheck = RuntimeProtectionEvaluator.EvaluateMissingMaterialWait(
+                        options,
+                        protectionTracker,
+                        now);
+                    if (preWaitCheck.ShouldStop)
+                    {
+                        return (true, null, preWaitCheck);
+                    }
+
+                    var waitStart = protectionTracker.MissingMaterialWaitStartedAtUtc ?? now;
+                    var remaining = TimeSpan.FromSeconds(options.MissingMaterialTimeoutSeconds) - (now - waitStart);
+                    if (remaining <= TimeSpan.Zero)
+                    {
+                        remaining = TimeSpan.FromMilliseconds(50);
+                    }
+
+                    sliceTimeout = remaining <= TimeSpan.FromSeconds(1)
+                        ? remaining
+                        : TimeSpan.FromSeconds(1);
+                }
+
+                using var waitSliceCts = CancellationTokenSource.CreateLinkedTokenSource(workerCt);
+                waitSliceCts.CancelAfter(sliceTimeout);
+                try
+                {
+                    var waitedFrame = await streamCoordinator.WaitForNextFrameEnvelopeAsync(
+                        currentLease,
+                        afterSequence,
+                        waitSliceCts.Token);
+                    return (false, waitedFrame, null);
+                }
+                catch (OperationCanceledException) when (!workerCt.IsCancellationRequested)
+                {
+                }
+                catch (TimeoutException) when (!workerCt.IsCancellationRequested)
+                {
+                }
+            }
+
+            workerCt.ThrowIfCancellationRequested();
+            return (false, null, null);
+        }
+
+        try
+        {
+            while (!workerCt.IsCancellationRequested)
         {
             var restartRequested = false;
             CameraStreamLease? lease = null;
@@ -529,7 +601,30 @@ public sealed class ContinuousInspectionWorker
                         return;
                     }
 
-                    var frame = await streamCoordinator.WaitForNextFrameEnvelopeAsync(lease, lastSequence, workerCt);
+                    var (timedOutWait, frame, waitStopDecision) = await WaitForNextFrameOrMissingMaterialAsync(lease, lastSequence);
+                    if (timedOutWait || frame == null)
+                    {
+                        var decisionToTrigger = waitStopDecision;
+                        if (decisionToTrigger == null)
+                        {
+                            lock (protectionGate)
+                            {
+                                decisionToTrigger = RuntimeProtectionEvaluator.EvaluateMissingMaterialWait(
+                                    GetProtectionOptions(),
+                                    protectionTracker,
+                                    DateTimeOffset.UtcNow);
+                            }
+                        }
+
+                        if (decisionToTrigger.ShouldStop)
+                        {
+                            await TriggerProtectionStopAsync(decisionToTrigger);
+                            return;
+                        }
+
+                        continue;
+                    }
+
                     lastSequence = frame.Sequence;
                     lock (protectionGate)
                     {
@@ -539,13 +634,51 @@ public sealed class ContinuousInspectionWorker
 
                     if (frame.Sequence % config.DetectEveryNFrames != 0)
                     {
+                        RuntimeProtectionDecision? decimatedWaitDecision = null;
+                        lock (protectionGate)
+                        {
+                            if (protectionTracker.MissingMaterialWaitStartedAtUtc.HasValue)
+                            {
+                                decimatedWaitDecision = RuntimeProtectionEvaluator.EvaluateMissingMaterialWait(
+                                    GetProtectionOptions(),
+                                    protectionTracker,
+                                    DateTimeOffset.UtcNow);
+                            }
+                        }
+
+                        if (decimatedWaitDecision is { ShouldStop: true })
+                        {
+                            await TriggerProtectionStopAsync(decimatedWaitDecision);
+                            return;
+                        }
+
                         continue;
                     }
 
                     var signal = detector.Update(frame);
                     if (signal == null)
                     {
+                        RuntimeProtectionDecision missingMaterialDecision;
+                        lock (protectionGate)
+                        {
+                            missingMaterialDecision = RuntimeProtectionEvaluator.EvaluateMissingMaterialWait(
+                                GetProtectionOptions(),
+                                protectionTracker,
+                                DateTimeOffset.UtcNow);
+                        }
+
+                        if (missingMaterialDecision.ShouldStop)
+                        {
+                            await TriggerProtectionStopAsync(missingMaterialDecision);
+                            return;
+                        }
+
                         continue;
+                    }
+
+                    lock (protectionGate)
+                    {
+                        protectionTracker.ResetMissingMaterialWait();
                     }
 
                     metrics.RecordArrivalSignal();
@@ -628,6 +761,30 @@ public sealed class ContinuousInspectionWorker
             }
 
             await Task.Delay(CameraStreamRestartDelay, workerCt);
+        }
+        }
+        finally
+        {
+            Task? stopTask;
+            lock (protectionStopTaskLock)
+            {
+                stopTask = pendingProtectionStopTask;
+            }
+
+            if (stopTask != null)
+            {
+                try
+                {
+                    await stopTask;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "[ContinuousInspection] Pending protection stop completion failed. ProjectId={ProjectId}",
+                        projectId);
+                }
+            }
         }
     }
 

@@ -84,7 +84,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`CE1B61AABEC3018D37CF04139F9E57B6B777FAACC909E2AAF656D21DA486935C`
+- 组合指纹 (Generation Fingerprint)：`631245AE2E36FDD1316AA543F551443927BED4C2BC9CE01EE5DC1DA287EAB635`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
@@ -102,7 +102,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：与支持标准 Modbus TCP 的 PLC、IO 模块、温控器或智能仪表读写线圈、离散输入与 16/32/64 位寄存器。

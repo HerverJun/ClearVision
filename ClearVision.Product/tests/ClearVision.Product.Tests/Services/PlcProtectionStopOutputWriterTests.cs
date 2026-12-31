@@ -125,6 +125,36 @@ public sealed class PlcProtectionStopOutputWriterTests
     }
 
     [Fact]
+    public async Task TryWriteProtectionStopAsync_WhenPlcValueEmpty_ShouldDefaultToOne()
+    {
+        var resolver = Substitute.For<IExecutionResourceProfileResolver>();
+        resolver.ResolvePlcEndpoint("s7-alarm").Returns(
+            ExecutionResourceProfileResolution<ResolvedPlcEndpoint>.Allow(
+                new ResolvedPlcEndpoint("s7-alarm", "S7", ExecutionPlcProtocols.SiemensS7, "127.0.0.1", 102, "S71200", 0, 1, 0, "Default", "", 0)));
+
+        var capturedOperators = new List<Operator>();
+        var executor = Substitute.For<IOperatorExecutor>();
+        executor
+            .ExecuteAsync(Arg.Do<Operator>(op => capturedOperators.Add(op)), Arg.Any<Dictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object> { ["Status"] = true })));
+
+        var sut = new PlcProtectionStopOutputWriter(
+            resolver,
+            NullLogger<PlcProtectionStopOutputWriter>.Instance,
+            null,
+            NullLoggerFactory.Instance,
+            _ => executor);
+
+        var result = await sut.TryWriteProtectionStopAsync(new ProtectionStopOutputRequest(
+            "s7-alarm", "DB1.DBX0.0", "   ", "ProtectionConsecutiveNg"));
+
+        result.Attempted.Should().BeTrue();
+        result.Succeeded.Should().BeTrue();
+        capturedOperators.Should().ContainSingle();
+        capturedOperators[0].Parameters.Single(p => p.Name == "WriteValue").GetValue().Should().Be("1");
+    }
+
+    [Fact]
     public void AddCommunicationProtectionOutputWriter_ShouldRegisterPlcProtectionStopOutputWriter()
     {
         var services = new ServiceCollection();

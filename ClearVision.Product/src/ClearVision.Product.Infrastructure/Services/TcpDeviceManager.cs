@@ -928,7 +928,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             client.RxBuffer.MarkCompleted();
             if (client.RxBuffer.HasPendingDataOrFault)
             {
-                session.ArchiveUnreadBuffer(client.Id, client.RxBuffer);
+                session.ArchiveUnreadBuffer(client.Id, client.RemoteEndpoint, client.RxBuffer);
             }
 
             session.RemoveClient(client.Id);
@@ -2257,8 +2257,8 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         private const int MaxDisconnectedUnreadBuffers = MaxServerClients * 2;
         private readonly ConcurrentDictionary<string, ServerClientSession> _clients = new(StringComparer.OrdinalIgnoreCase);
         private readonly object _disconnectedSync = new();
-        private readonly Dictionary<string, LinkedListNode<(string ClientId, ServerClientRxBuffer Buffer)>> _disconnectedUnread = new(StringComparer.OrdinalIgnoreCase);
-        private readonly LinkedList<(string ClientId, ServerClientRxBuffer Buffer)> _disconnectedOrder = new();
+        private readonly Dictionary<string, LinkedListNode<(string ClientId, string? RemoteEndpoint, ServerClientRxBuffer Buffer)>> _disconnectedUnread = new(StringComparer.OrdinalIgnoreCase);
+        private readonly LinkedList<(string ClientId, string? RemoteEndpoint, ServerClientRxBuffer Buffer)> _disconnectedOrder = new();
         private readonly ConcurrentDictionary<string, Task> _clientReadTasks = new(StringComparer.OrdinalIgnoreCase);
         private readonly Channel<string> _readyClientIds;
         private int _disposed;
@@ -2292,7 +2292,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         public void UntrackClientReadTask(string id) => _clientReadTasks.TryRemove(id, out _);
         public void NotifyClientDataAvailable(string clientId) => _readyClientIds.Writer.TryWrite(clientId);
 
-        public void ArchiveUnreadBuffer(string clientId, ServerClientRxBuffer rxBuffer)
+        public void ArchiveUnreadBuffer(string clientId, string? remoteEndpoint, ServerClientRxBuffer rxBuffer)
         {
             if (!IsListening || !rxBuffer.HasPendingDataOrFault) return;
             lock (_disconnectedSync)
@@ -2303,7 +2303,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                     _disconnectedOrder.Remove(existing);
                 }
 
-                var node = _disconnectedOrder.AddLast((clientId, rxBuffer));
+                var node = _disconnectedOrder.AddLast((clientId, remoteEndpoint, rxBuffer));
                 _disconnectedUnread[clientId] = node;
 
                 while (_disconnectedOrder.Count > MaxDisconnectedUnreadBuffers && _disconnectedOrder.First is { } oldest)
@@ -2333,55 +2333,75 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         {
             var isFramed = options.ReceiveMode == TcpReceiveMode.FixedLength ||
                 (options.ReceiveMode is TcpReceiveMode.Delimiter or TcpReceiveMode.Line && options.DelimiterBytes.Length > 0);
+            var skippedReadyIds = string.IsNullOrWhiteSpace(options.TargetClientEndpoint)
+                ? null
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            while (true)
+            try
             {
-                if (!IsListening)
+                while (true)
                 {
-                    return null;
-                }
-
-                if (isFramed)
-                {
-                    if (TryDequeueAnyReadyFrame(options, out var frame, out var protocolError))
+                    if (!IsListening)
                     {
-                        if (protocolError != null)
-                        {
-                            throw new TcpFrameProtocolException(protocolError);
-                        }
-
-                        return frame;
+                        return null;
                     }
-                }
-                else
-                {
-                    if (TrySelectRawBuffer(out var rawClientId, out var rawBuffer))
+
+                    if (isFramed)
                     {
-                        try
+                        if (TryDequeueAnyReadyFrame(options, skippedReadyIds, out var frame, out var protocolError))
                         {
-                            var rawBytes = await rawBuffer!.ReadRawForReceiveOnlyAsync(options, cancellationToken);
-                            if (rawBytes.Length > 0)
+                            if (protocolError != null)
                             {
-                                return rawBytes;
+                                throw new TcpFrameProtocolException(protocolError);
                             }
-                        }
-                        finally
-                        {
-                            CleanupArchivedBufferIfEmpty(rawClientId!, rawBuffer!);
-                        }
 
-                        continue;
+                            return frame;
+                        }
+                    }
+                    else
+                    {
+                        if (TrySelectRawBuffer(options.TargetClientEndpoint, skippedReadyIds, out var rawClientId, out var rawBuffer))
+                        {
+                            try
+                            {
+                                var rawBytes = await rawBuffer!.ReadRawForReceiveOnlyAsync(options, cancellationToken);
+                                if (rawBytes.Length > 0)
+                                {
+                                    return rawBytes;
+                                }
+                            }
+                            finally
+                            {
+                                CleanupArchivedBufferIfEmpty(rawClientId!, rawBuffer!);
+                            }
+
+                            continue;
+                        }
+                    }
+
+                    if (!await _readyClientIds.Reader.WaitToReadAsync(cancellationToken))
+                    {
+                        return null;
                     }
                 }
-
-                if (!await _readyClientIds.Reader.WaitToReadAsync(cancellationToken))
+            }
+            finally
+            {
+                if (skippedReadyIds is { Count: > 0 } && IsListening)
                 {
-                    return null;
+                    foreach (var readyId in skippedReadyIds)
+                    {
+                        _readyClientIds.Writer.TryWrite(readyId);
+                    }
                 }
             }
         }
 
-        private bool TryDequeueAnyReadyFrame(EffectiveRequestOptions options, out byte[] frame, out string? protocolError)
+        private bool TryDequeueAnyReadyFrame(
+            EffectiveRequestOptions options,
+            HashSet<string>? skippedReadyIds,
+            out byte[] frame,
+            out string? protocolError)
         {
             frame = Array.Empty<byte>();
             protocolError = null;
@@ -2391,8 +2411,14 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             while (_readyClientIds.Reader.TryRead(out var readyId))
             {
                 if (!checkedIds.Add(readyId)) continue;
-                if (TryResolveBufferById(readyId, out var queuedBuffer) &&
-                    TryConsumeFramedFromBuffer(readyId, queuedBuffer!, options, out frame, out protocolError))
+                if (!TryResolveBufferById(readyId, out var queuedBuffer, out var remoteEndpoint)) continue;
+                if (!MatchesTargetEndpoint(remoteEndpoint, options.TargetClientEndpoint))
+                {
+                    skippedReadyIds?.Add(readyId);
+                    continue;
+                }
+
+                if (TryConsumeFramedFromBuffer(readyId, queuedBuffer!, options, out frame, out protocolError))
                 {
                     return true;
                 }
@@ -2401,6 +2427,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             // 2. 兜底按 FIFO 顺序检查已断连未读缓冲
             foreach (var archived in SnapshotArchivedBuffers())
             {
+                if (!MatchesTargetEndpoint(archived.RemoteEndpoint, options.TargetClientEndpoint)) continue;
                 if (!checkedIds.Add(archived.ClientId)) continue;
                 if (TryConsumeFramedFromBuffer(archived.ClientId, archived.Buffer, options, out frame, out protocolError))
                 {
@@ -2411,6 +2438,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             // 3. 兜底检查所有在线客户端
             foreach (var candidate in _clients.Values)
             {
+                if (!MatchesTargetEndpoint(candidate.RemoteEndpoint, options.TargetClientEndpoint)) continue;
                 if (!checkedIds.Add(candidate.Id)) continue;
                 if (TryConsumeFramedFromBuffer(candidate.Id, candidate.RxBuffer, options, out frame, out protocolError))
                 {
@@ -2438,13 +2466,25 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             return false;
         }
 
-        private bool TrySelectRawBuffer(out string? clientId, out ServerClientRxBuffer? buffer)
+        private bool TrySelectRawBuffer(
+            string? targetEndpoint,
+            HashSet<string>? skippedReadyIds,
+            out string? clientId,
+            out ServerClientRxBuffer? buffer)
         {
+            var checkedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             while (_readyClientIds.Reader.TryRead(out var readyId))
             {
-                if (TryResolveBufferById(readyId, out var candidate) &&
-                    !candidate!.IsExclusiveRequestActive &&
-                    candidate.HasPendingDataOrFault)
+                if (!checkedIds.Add(readyId)) continue;
+                if (!TryResolveBufferById(readyId, out var candidate, out var remoteEndpoint)) continue;
+                if (!MatchesTargetEndpoint(remoteEndpoint, targetEndpoint))
+                {
+                    skippedReadyIds?.Add(readyId);
+                    continue;
+                }
+
+                if (!candidate!.IsExclusiveRequestActive && candidate.HasPendingDataOrFault)
                 {
                     clientId = readyId;
                     buffer = candidate;
@@ -2454,6 +2494,8 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
 
             foreach (var archived in SnapshotArchivedBuffers())
             {
+                if (!MatchesTargetEndpoint(archived.RemoteEndpoint, targetEndpoint)) continue;
+                if (!checkedIds.Add(archived.ClientId)) continue;
                 if (!archived.Buffer.IsExclusiveRequestActive && archived.Buffer.HasPendingDataOrFault)
                 {
                     clientId = archived.ClientId;
@@ -2466,6 +2508,8 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
 
             foreach (var candidate in _clients.Values)
             {
+                if (!MatchesTargetEndpoint(candidate.RemoteEndpoint, targetEndpoint)) continue;
+                if (!checkedIds.Add(candidate.Id)) continue;
                 if (!candidate.RxBuffer.IsExclusiveRequestActive && candidate.RxBuffer.HasPendingDataOrFault)
                 {
                     clientId = candidate.Id;
@@ -2479,24 +2523,25 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             return false;
         }
 
-        private (string ClientId, ServerClientRxBuffer Buffer)[] SnapshotArchivedBuffers()
+        private (string ClientId, string? RemoteEndpoint, ServerClientRxBuffer Buffer)[] SnapshotArchivedBuffers()
         {
             lock (_disconnectedSync)
             {
                 if (_disconnectedOrder.Count == 0)
                 {
-                    return Array.Empty<(string, ServerClientRxBuffer)>();
+                    return Array.Empty<(string, string?, ServerClientRxBuffer)>();
                 }
 
                 return _disconnectedOrder.ToArray();
             }
         }
 
-        private bool TryResolveBufferById(string clientId, out ServerClientRxBuffer? buffer)
+        private bool TryResolveBufferById(string clientId, out ServerClientRxBuffer? buffer, out string? remoteEndpoint)
         {
             if (_clients.TryGetValue(clientId, out var liveClient))
             {
                 buffer = liveClient.RxBuffer;
+                remoteEndpoint = liveClient.RemoteEndpoint;
                 return true;
             }
 
@@ -2505,12 +2550,32 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 if (_disconnectedUnread.TryGetValue(clientId, out var node))
                 {
                     buffer = node.Value.Buffer;
+                    remoteEndpoint = node.Value.RemoteEndpoint;
                     return true;
                 }
             }
 
             buffer = null;
+            remoteEndpoint = null;
             return false;
+        }
+
+        private static bool MatchesTargetEndpoint(string? candidateEndpoint, string? targetEndpoint)
+        {
+            if (string.IsNullOrWhiteSpace(targetEndpoint))
+            {
+                return true;
+            }
+
+            if (string.IsNullOrWhiteSpace(candidateEndpoint))
+            {
+                return false;
+            }
+
+            var trimmedTarget = targetEndpoint.Trim();
+            var normalizedTarget = NormalizeEndpointString(trimmedTarget);
+            return string.Equals(NormalizeEndpointString(candidateEndpoint), normalizedTarget, StringComparison.OrdinalIgnoreCase) ||
+                   MatchesHostOnly(candidateEndpoint, trimmedTarget);
         }
 
         public ServerClientSession? GetLatestClient() =>
@@ -2583,12 +2648,20 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 return;
             }
 
-            var normalizedTarget = NormalizeEndpointString(trimmedTarget);
+            foreach (var archived in SnapshotArchivedBuffers())
+            {
+                if (!archived.Buffer.IsExclusiveRequestActive &&
+                    MatchesTargetEndpoint(archived.RemoteEndpoint, trimmedTarget))
+                {
+                    archived.Buffer.Clear();
+                    CleanupArchivedBufferIfEmpty(archived.ClientId, archived.Buffer);
+                }
+            }
+
             foreach (var client in _clients.Values)
             {
                 if (!client.RxBuffer.IsExclusiveRequestActive &&
-                    (string.Equals(NormalizeEndpointString(client.RemoteEndpoint), normalizedTarget, StringComparison.OrdinalIgnoreCase) ||
-                     MatchesHostOnly(client.RemoteEndpoint, trimmedTarget)))
+                    MatchesTargetEndpoint(client.RemoteEndpoint, trimmedTarget))
                 {
                     client.RxBuffer.Clear();
                 }

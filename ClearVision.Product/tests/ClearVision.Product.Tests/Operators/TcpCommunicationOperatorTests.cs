@@ -682,6 +682,78 @@ public class TcpCommunicationOperatorTests
         badRes.ErrorMessage.Should().Contain("未找到匹配目标");
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ServerModeReceiveOnlyWithTargetClientEndpoint_ShouldFilterAndNotMisreadOtherClient()
+    {
+        using var probeListener = new TcpListener(IPAddress.Loopback, 0);
+        probeListener.Start();
+        var port = ((IPEndPoint)probeListener.LocalEndpoint).Port;
+        probeListener.Stop();
+
+        var config = new AppConfig();
+        config.ExecutionResources.TcpProfiles.Add(new TcpCommunicationProfile
+        {
+            Id = "srv-rx-target",
+            Name = "Server Rx Target",
+            Enabled = true,
+            Mode = TcpCommunicationProfile.ModeServer,
+            LocalHost = "127.0.0.1",
+            LocalPort = port,
+            FrameMode = TcpCommunicationProfile.FrameModeLine,
+            LineEnding = TcpCommunicationProfile.LineEndingLf,
+            StripDelimiter = true,
+            TimeoutMs = 250
+        });
+        var configService = Substitute.For<IConfigurationService>();
+        configService.LoadAsync().Returns(Task.FromResult(config));
+        configService.GetCurrent().Returns(config);
+        await using var realManager = new TcpDeviceManager(configService, Substitute.For<ILogger<TcpDeviceManager>>());
+        var sut = new TcpCommunicationOperator(Substitute.For<ILogger<TcpCommunicationOperator>>(), realManager);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        (await realManager.StartServerAsync("srv-rx-target", cts.Token)).Success.Should().BeTrue();
+
+        using var clientA = new TcpClient();
+        await clientA.ConnectAsync(IPAddress.Loopback, port, cts.Token);
+        await using var streamA = clientA.GetStream();
+        var clientAEndpoint = clientA.Client.LocalEndPoint!.ToString()!;
+        await Task.Delay(40, cts.Token);
+
+        using var clientB = new TcpClient();
+        await clientB.ConnectAsync(IPAddress.Loopback, port, cts.Token);
+        await using var streamB = clientB.GetStream();
+        var clientBEndpoint = clientB.Client.LocalEndPoint!.ToString()!;
+        await Task.Delay(40, cts.Token);
+
+        // Client A sends first, but ReceiveOnly targeting Client B must timeout instead of misreading Client A.
+        await streamA.WriteAsync(Encoding.UTF8.GetBytes("FROM_A\n"), cts.Token);
+        await Task.Delay(60, cts.Token);
+
+        var opWaitB = CreateOp("srv-rx-target");
+        opWaitB.AddParameter(TestHelpers.CreateParameter("Operation", "ReceiveOnly", "enum"));
+        opWaitB.AddParameter(TestHelpers.CreateParameter("TargetClientEndpoint", clientBEndpoint, "string"));
+        var missB = await sut.ExecuteAsync(opWaitB, null, cts.Token);
+        missB.IsSuccess.Should().BeFalse();
+        missB.ErrorMessage.Should().Contain("超时");
+
+        // Now Client B sends; ReceiveOnly targeting Client B must succeed with FROM_B.
+        await streamB.WriteAsync(Encoding.UTF8.GetBytes("FROM_B\n"), cts.Token);
+        var opReadB = CreateOp("srv-rx-target");
+        opReadB.AddParameter(TestHelpers.CreateParameter("Operation", "ReceiveOnly", "enum"));
+        opReadB.AddParameter(TestHelpers.CreateParameter("TargetClientEndpoint", clientBEndpoint, "string"));
+        var hitB = await sut.ExecuteAsync(opReadB, null, cts.Token);
+        hitB.IsSuccess.Should().BeTrue(hitB.ErrorMessage);
+        hitB.OutputData!["Response"].Should().Be("FROM_B");
+
+        // Client A's buffered frame must remain intact when subsequently targeting Client A.
+        var opReadA = CreateOp("srv-rx-target");
+        opReadA.AddParameter(TestHelpers.CreateParameter("Operation", "ReceiveOnly", "enum"));
+        opReadA.AddParameter(TestHelpers.CreateParameter("TargetClientEndpoint", clientAEndpoint, "string"));
+        var hitA = await sut.ExecuteAsync(opReadA, null, cts.Token);
+        hitA.IsSuccess.Should().BeTrue(hitA.ErrorMessage);
+        hitA.OutputData!["Response"].Should().Be("FROM_A");
+    }
+
     private static Operator CreateOp(string profileId)
     {
         var op = new Operator("tcp-op", OperatorType.TcpCommunication, 0, 0);

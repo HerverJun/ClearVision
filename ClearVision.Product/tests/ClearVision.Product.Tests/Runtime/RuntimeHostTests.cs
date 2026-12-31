@@ -134,8 +134,16 @@ public sealed class RuntimeHostTests : IDisposable
         var lease = Substitute.For<ICameraLease>();
         lease.Camera.Returns(camera);
 
+        var cameraBinding = new CameraBindingConfig
+        {
+            Id = "cam-line-1",
+            IsEnabled = true,
+            SerialNumber = "SN-01",
+            TriggerMode = "Software"
+        };
         var cameraManager = Substitute.For<ICameraManager>();
-        cameraManager.GetBindings().Returns([new CameraBindingConfig { Id = "cam-line-1", IsEnabled = true, SerialNumber = "SN-01", TriggerMode = "Software" }]);
+        cameraManager.GetBindings().Returns([cameraBinding]);
+        cameraManager.FindBinding("cam-line-1").Should().BeSameAs(cameraBinding);
         cameraManager.AcquireByBindingLeaseAsync("cam-line-1", Arg.Any<CancellationToken>()).Returns(lease);
 
         var protectionWriter = Substitute.For<IProtectionStopOutputWriter>();
@@ -167,12 +175,149 @@ public sealed class RuntimeHostTests : IDisposable
 
         host.GetSnapshot().State.Should().Be(RuntimeHostState.Loaded);
         host.GetSnapshot().SessionNgCount.Should().Be(2);
+        host.LastStopReasonCode.Should().Be(RuntimeStopReasonCodes.ProtectionConsecutiveNg);
         raisedAlarms.Should().Contain(a => a.IsCritical);
+        await cameraManager.Received(2).AcquireByBindingLeaseAsync("cam-line-1", Arg.Any<CancellationToken>());
+        await camera.Received(2).AcquireSingleFrameAsync();
         await protectionWriter.Received(1).TryWriteProtectionStopAsync(
             Arg.Is<ProtectionStopOutputRequest>(r =>
                 r.PlcProfileId == "plc-main" &&
                 r.PlcAddress == "DB1.DBW10" &&
                 r.PlcValue == "99"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task StartCameraRunAsync_WhenCameraAcquireFailsToThreshold_ShouldTransitionHostToFaultedWithStopReason()
+    {
+        Directory.CreateDirectory(_root);
+        var projectId = Guid.NewGuid();
+        var cameraOperatorId = Guid.NewGuid();
+        var judgmentOperatorId = Guid.NewGuid();
+        var portId = Guid.NewGuid();
+
+        var project = new ProjectDto
+        {
+            Id = projectId,
+            Name = "CameraFaultProject",
+            PersistenceRevision = 5,
+            Flow = new OperatorFlowDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "camera-fault-flow",
+                DecisionConfiguration = new DecisionConfiguration
+                {
+                    FinalDecisionBinding = new FinalDecisionBinding
+                    {
+                        SourceOperatorId = judgmentOperatorId,
+                        SourceOutputPortId = portId,
+                        SourceOutputName = "JudgmentResult",
+                        DataType = DecisionValueType.String,
+                        Rule = DecisionInterpretationRule.StringMap,
+                        OkValue = "OK",
+                        NgValue = "NG"
+                    }
+                },
+                Operators =
+                [
+                    new OperatorDto
+                    {
+                        Id = cameraOperatorId,
+                        Name = "CameraAcquire",
+                        Type = OperatorType.ImageAcquisition,
+                        Parameters =
+                        [
+                            new ParameterDto { Name = "SourceType", Value = "Camera" },
+                            new ParameterDto { Name = "CameraId", Value = "cam-line-1" }
+                        ]
+                    },
+                    new OperatorDto
+                    {
+                        Id = judgmentOperatorId,
+                        Name = "Judgment",
+                        Type = OperatorType.ResultJudgment,
+                        OutputPorts = [new PortDto { Id = portId, Name = "JudgmentResult", Direction = PortDirection.Output, DataType = PortDataType.String }]
+                    }
+                ]
+            }
+        };
+
+        var exporter = new RuntimePackageExporter(
+            Substitute.For<IOperatorFactory>(),
+            NullLogger<RuntimePackageExporter>.Instance);
+        var exportResult = await exporter.ExportAsync(new RuntimePackageExportRequest
+        {
+            Project = project,
+            TargetRootDirectory = Path.Combine(_root, "fault-pkg"),
+            RuntimeConfig = new RuntimeConfig
+            {
+                ApplyProtectionRules = true,
+                StopOnConsecutiveNg = 0,
+                ConsecutiveFailureStopThreshold = 2,
+                ProtectionStopPlcProfileId = "plc-main",
+                ProtectionStopPlcAddress = "DB1.DBW12",
+                ProtectionStopPlcValue = "88"
+            }
+        });
+
+        var flowService = Substitute.For<IFlowExecutionService>();
+        flowService.ValidateSnapshot(Arg.Any<ExecutionSnapshot>()).Returns(new FlowValidationResult { IsValid = true });
+
+        var camera = Substitute.For<ICamera>();
+        camera.IsConnected.Returns(false);
+        camera.AcquireSingleFrameAsync().Returns<byte[]>(_ => throw new InvalidOperationException("Camera stream disconnected"));
+        var lease = Substitute.For<ICameraLease>();
+        lease.Camera.Returns(camera);
+
+        var cameraBinding = new CameraBindingConfig
+        {
+            Id = "cam-line-1",
+            IsEnabled = true,
+            SerialNumber = "SN-01",
+            TriggerMode = "Software"
+        };
+        var cameraManager = Substitute.For<ICameraManager>();
+        cameraManager.GetBindings().Returns([cameraBinding]);
+        cameraManager.GetCamera("cam-line-1").Returns(camera);
+        cameraManager.AcquireByBindingLeaseAsync("cam-line-1", Arg.Any<CancellationToken>()).Returns(lease);
+
+        var protectionWriter = Substitute.For<IProtectionStopOutputWriter>();
+        protectionWriter.TryWriteProtectionStopAsync(Arg.Any<ProtectionStopOutputRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new ProtectionStopOutputResult(true, true, "OK"));
+
+        var loader = new RuntimePackageLoader(new RuntimePackageValidator(), NullLogger<RuntimePackageLoader>.Instance);
+        await using var host = RuntimeHost.CreateForDirectExecution(
+            flowService,
+            loader,
+            new RuntimeResultNormalizer(),
+            NullLogger<RuntimeHost>.Instance,
+            cameraManager: cameraManager,
+            protectionStopOutputWriter: protectionWriter);
+
+        var raisedAlarms = new List<RuntimeAlarmNotification>();
+        host.AlarmRaised += alarm => raisedAlarms.Add(alarm);
+
+        await host.LoadPackageAsync(exportResult.PackageRootPath, RuntimePathTrustMode.UserInteractiveSelection);
+        await host.StartCameraRunAsync();
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (host.GetSnapshot().State == RuntimeHostState.Running && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(30);
+        }
+
+        host.GetSnapshot().State.Should().Be(RuntimeHostState.Faulted);
+        host.LastStopReasonCode.Should().Be(RuntimeStopReasonCodes.CameraStreamLost);
+        host.LastStopReasonMessage.Should().NotBeNullOrWhiteSpace();
+        host.LastProtectionStopDecision.Should().NotBeNull();
+        host.LastProtectionStopDecision!.TargetStatus.Should().Be(RuntimeStatus.Faulted);
+        raisedAlarms.Should().Contain(a => a.IsCritical && a.Code == RuntimeStopReasonCodes.CameraStreamLost);
+        await cameraManager.Received(2).AcquireByBindingLeaseAsync("cam-line-1", Arg.Any<CancellationToken>());
+        await protectionWriter.Received(1).TryWriteProtectionStopAsync(
+            Arg.Is<ProtectionStopOutputRequest>(r =>
+                r.PlcProfileId == "plc-main" &&
+                r.PlcAddress == "DB1.DBW12" &&
+                r.PlcValue == "88"),
             Arg.Any<CancellationToken>());
     }
 

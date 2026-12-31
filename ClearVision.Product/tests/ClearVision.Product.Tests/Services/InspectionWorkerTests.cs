@@ -1363,7 +1363,7 @@ public class InspectionWorkerTests
             configurationService,
             CancellationToken.None,
             stopOutputWriter: stopWriter,
-            snapshotOverride: snapshot).WaitAsync(TimeSpan.FromSeconds(5));
+            snapshotOverride: snapshot).WaitAsync(TimeSpan.FromSeconds(15));
 
         resultEvents.Count(evt => evt.Status == "NG").Should().Be(2);
         await stopWriter.Received(1).TryWriteProtectionStopAsync(

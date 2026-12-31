@@ -181,6 +181,11 @@ public class ModbusCommunicationOperator : OperatorBase
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (OperationCanceledException) { return OperatorExecutionOutput.Failure($"MODBUS_TIMEOUT: Modbus TCP operation timed out after {plan.TimeoutMs}ms."); }
+        catch (Exception ex) when (IsTimeoutException(ex))
+        {
+            Logger.LogWarning(ex, "Modbus TCP operation timed out on {Key} after {TimeoutMs}ms", key, plan.TimeoutMs);
+            return OperatorExecutionOutput.Failure($"MODBUS_TIMEOUT: Modbus TCP operation timed out after {plan.TimeoutMs}ms.");
+        }
         catch (SlaveException ex)
         {
             Logger.LogWarning(ex, "Modbus slave exception on {Key} (UnitId={UnitId}, Code=0x{Code:X2})", key, plan.UnitId, ex.SlaveExceptionCode);
@@ -372,8 +377,41 @@ public class ModbusCommunicationOperator : OperatorBase
         SlaveException => false,
         IOException or SocketException or ObjectDisposedException or TimeoutException or OperationCanceledException => true,
         _ when ex.InnerException is IOException or SocketException or ObjectDisposedException or TimeoutException or OperationCanceledException => true,
-        _ => false
+        _ => IsTimeoutException(ex)
     };
+
+    private static bool IsTimeoutException(Exception? ex)
+    {
+        while (ex != null)
+        {
+            if (ex is TimeoutException)
+            {
+                return true;
+            }
+
+            if (ex is SocketException socketEx && socketEx.SocketErrorCode == SocketError.TimedOut)
+            {
+                return true;
+            }
+
+            if (ex is AggregateException aggregateEx)
+            {
+                foreach (var inner in aggregateEx.InnerExceptions)
+                {
+                    if (IsTimeoutException(inner))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            ex = ex.InnerException;
+        }
+
+        return false;
+    }
 
     private bool TryResolvePlan(Operator @operator, Dictionary<string, object>? inputs, bool requireWriteValue, out ExecutionPlan? plan, out string error)
     {

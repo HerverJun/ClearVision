@@ -243,7 +243,19 @@ public sealed partial class HardwareSettingsDialog
         var draftProfile = _plcProfiles[_selectedPlcIndex];
         SetCommStatus($"正在测试 PLC '{draftProfile.Id}' ({draftProfile.Host}:{draftProfile.Port})...", StationTheme.Info);
         var result = await _settingsService.TestPlcConnectionAsync(draftProfile, CancellationToken.None);
-        SetCommStatus(result.Message, result.Success ? StationTheme.Ok : StationTheme.Ng);
+        var message = result.Message;
+        if (!string.IsNullOrWhiteSpace(result.Warning) &&
+            !message.Contains(result.Warning, StringComparison.Ordinal))
+        {
+            message = $"{message}（{result.Warning}）";
+        }
+
+        var statusColor = !result.Success
+            ? StationTheme.Ng
+            : (!result.VerifiedProtocol || !string.IsNullOrWhiteSpace(result.Warning))
+                ? StationTheme.Warn
+                : StationTheme.Ok;
+        SetCommStatus(message, statusColor);
     }
 
     private async Task TestSelectedTcpProfileAsync()

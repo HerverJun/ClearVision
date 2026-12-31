@@ -646,7 +646,7 @@ public static class ApiEndpoints
                 return ToBadRequest(ex);
             }
         })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
     }
 
     internal static void MapDecisionConfigurationEndpoints(IEndpointRouteBuilder app)
