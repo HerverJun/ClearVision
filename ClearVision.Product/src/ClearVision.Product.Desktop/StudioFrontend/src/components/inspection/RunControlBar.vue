@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, inject, ref } from 'vue';
 import { m } from 'motion-v';
 import { SPRING_MAC_FLUID } from '@/lib/motion';
 import {
@@ -18,7 +18,7 @@ import {
 import UiButton from '@/components/ui/UiButton.vue';
 import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
 import UiTooltip from '@/components/ui/UiTooltip.vue';
-import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
+import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY, useViewportWidth } from '@/lib/topbarSlot';
 import { pushToast } from '@/lib/toast';
 import {
   MAX_SELECTED_INSPECTION_IMAGE_BYTES,
@@ -83,17 +83,7 @@ const emit = defineEmits<{
 
 const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 const fileInputRef = ref<HTMLInputElement | null>(null);
-const viewportWidth = ref(typeof window === 'undefined' ? 1440 : window.innerWidth);
-const syncViewportWidth = () => {
-  if (typeof window !== 'undefined') viewportWidth.value = window.innerWidth;
-};
-onMounted(() => {
-  syncViewportWidth();
-  window.addEventListener('resize', syncViewportWidth);
-});
-onBeforeUnmount(() => {
-  window.removeEventListener('resize', syncViewportWidth);
-});
+const viewportWidth = useViewportWidth();
 
 const teleportLeadingToTopbar = computed(() => topbarActionsReady.value && viewportWidth.value >= 1340);
 const teleportTrailingToTopbar = computed(() => topbarActionsReady.value && viewportWidth.value >= 1120);

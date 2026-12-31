@@ -216,8 +216,8 @@ function handleImagePointerLeave(): void {
     />
 
     <!-- Compact 32px Integrated Darkroom Control Strip -->
-    <div class="flex h-8 shrink-0 items-center justify-between gap-1.5 border-b border-white/[0.08] bg-[#15171c] px-2.5 text-[11px]">
-      <div class="flex items-center gap-1.5 min-w-0">
+    <div class="flex h-8 shrink-0 items-center justify-between gap-1 border-b border-white/[0.08] bg-[#15171c] px-2 text-[11px]">
+      <div class="flex items-center gap-1 min-w-0 overflow-hidden">
         <span class="font-semibold text-slate-200 shrink-0">光学预览</span>
         <span
           class="inline-flex items-center gap-1 rounded-full px-1.5 py-0 text-[10px] font-medium shrink-0"
@@ -233,7 +233,7 @@ function handleImagePointerLeave(): void {
           <Loader2 v-if="loading" class="size-2.5 animate-spin" />
           {{ statusPill.text }}
         </span>
-        <span v-if="result?.executionTimeMs" class="font-mono text-[10.5px] tabular-nums text-slate-400">
+        <span v-if="result?.executionTimeMs" class="truncate font-mono text-[10.5px] tabular-nums text-slate-400">
           {{ formatDurationMs(result.executionTimeMs) }}
         </span>
       </div>
@@ -242,14 +242,25 @@ function handleImagePointerLeave(): void {
         <button
           type="button" :disabled="!canPreview"
           :title="inputImageName ? `测试图：${inputImageName}` : '导入测试图'"
-          class="inline-flex size-6 items-center justify-center rounded-[5px] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          class="inline-flex size-5.5 items-center justify-center rounded-[5px] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
           data-testid="btn-upload-preview-image" @click="triggerFileSelect"
         >
           <ImagePlus class="size-3.5" />
         </button>
         <button
+          v-if="upstreamCameraSource && canCaptureCamera"
+          type="button" :disabled="capturingFrame || loading"
+          :title="capturingFrame ? '相机抓拍中...' : '从绑定相机抓拍一帧预览'"
+          aria-label="相机抓拍"
+          class="inline-flex size-5.5 items-center justify-center rounded-[5px] text-sky-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          data-testid="btn-capture-camera-preview" @click="captureCameraFrameForPreview"
+        >
+          <Loader2 v-if="capturingFrame" class="size-3.5 animate-spin" />
+          <Camera v-else class="size-3.5" />
+        </button>
+        <button
           v-if="inputImageName && canPreview" type="button" title="清除测试图"
-          class="inline-flex size-6 items-center justify-center rounded-[5px] text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
+          class="inline-flex size-5.5 items-center justify-center rounded-[5px] text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
           @click="clearInputImage"
         >
           <X class="size-3" />
@@ -257,7 +268,7 @@ function handleImagePointerLeave(): void {
         <button
           type="button" :disabled="!canPreview || !node || loading"
           title="运行单步预览"
-          class="inline-flex size-6 items-center justify-center rounded-[5px] text-[#66b3ff] hover:bg-white/10 disabled:opacity-40 cursor-pointer"
+          class="inline-flex size-5.5 items-center justify-center rounded-[5px] text-[#66b3ff] hover:bg-white/10 disabled:opacity-40 cursor-pointer"
           data-testid="btn-preview-selected-node" @click="canPreview && emit('manual-preview')"
         >
           <Play class="size-3.5" />
@@ -266,7 +277,7 @@ function handleImagePointerLeave(): void {
           v-if="loading || pendingDebounce"
           type="button" :disabled="!canPreview"
           title="取消预览"
-          class="inline-flex size-6 items-center justify-center rounded-[5px] text-slate-300 hover:bg-white/10 cursor-pointer"
+          class="inline-flex size-5.5 items-center justify-center rounded-[5px] text-slate-300 hover:bg-white/10 cursor-pointer"
           data-testid="btn-cancel-preview" @click="canPreview && emit('cancel-preview')"
         >
           <Square class="size-3" />
@@ -364,7 +375,6 @@ function handleImagePointerLeave(): void {
             v-if="upstreamCameraSource && canCaptureCamera"
             type="button" :disabled="capturingFrame || loading"
             class="inline-flex h-7 items-center gap-1 rounded-[7px] bg-action/85 px-2.5 text-[11.5px] font-medium text-white hover:bg-action transition-colors cursor-pointer"
-            data-testid="btn-capture-camera-preview"
             @click="captureCameraFrameForPreview"
           >
             <Camera class="size-3.5" />

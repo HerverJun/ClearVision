@@ -4,6 +4,7 @@
   into the single 46px MacOsTopbar — zero secondary floating filter bars.
 -->
 <script setup lang="ts">
+import { computed } from 'vue';
 import {
   ArrowUpDown,
   BookOpen,
@@ -15,12 +16,12 @@ import {
   Search,
   Upload,
 } from 'lucide-vue-next';
-import { STUDIO_TOPBAR_ACTIONS_SELECTOR } from '@/lib/topbarSlot';
+import { STUDIO_TOPBAR_ACTIONS_SELECTOR, useViewportWidth } from '@/lib/topbarSlot';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
 import UiTooltip from '@/components/ui/UiTooltip.vue';
 
-defineProps<{
+const props = defineProps<{
   useMacTopbar: boolean;
   canEdit: boolean;
   keyword: string;
@@ -31,6 +32,9 @@ defineProps<{
   filteredCount: number;
   totalCount: number;
 }>();
+
+const viewportWidth = useViewportWidth();
+const teleportToTopbar = computed(() => props.useMacTopbar && viewportWidth.value >= 1320);
 
 const emit = defineEmits<{
   'update:keyword': [value: string];
@@ -45,11 +49,11 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <!-- Unified 46px Topbar Integration (Finder Toolbar) -->
-  <Teleport :to="STUDIO_TOPBAR_ACTIONS_SELECTOR" :disabled="!useMacTopbar">
+  <!-- Unified 46px Topbar Integration (gracefully falls back to wrapping sub-bar below 1320px) -->
+  <Teleport :to="STUDIO_TOPBAR_ACTIONS_SELECTOR" :disabled="!teleportToTopbar">
     <div
       class="flex items-center gap-1.5 min-w-0"
-      :class="!useMacTopbar && 'flex-wrap justify-between border-b border-[var(--cv-hairline)] bg-bg px-4 py-2'"
+      :class="!teleportToTopbar && 'flex-wrap justify-between border-b border-[var(--cv-hairline)] bg-bg px-4 py-2'"
     >
       <div class="relative w-44 xl:w-56">
         <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
@@ -107,7 +111,7 @@ const emit = defineEmits<{
         </UiTooltip>
       </div>
 
-      <span class="h-4 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
+      <span v-if="teleportToTopbar" class="h-4 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
 
       <div class="flex items-center gap-0.5">
         <UiTooltip content="示例工程演示引导（只读）">

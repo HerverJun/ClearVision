@@ -23,7 +23,7 @@ import {
   PopoverRoot,
   PopoverTrigger,
 } from 'reka-ui';
-import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
+import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY, useViewportWidth } from '@/lib/topbarSlot';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
 import UiTabs, { type UiTabItem } from '@/components/ui/UiTabs.vue';
@@ -63,6 +63,8 @@ const emit = defineEmits<{
 
 const filterPopoverOpen = ref(false);
 const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
+const viewportWidth = useViewportWidth();
+const teleportToTopbar = computed(() => topbarActionsReady.value && viewportWidth.value >= 1320);
 
 const TIME_PRESETS: ReadonlyArray<{ id: ResultsTimePreset; label: string }> = [
   { id: '24h', label: '24 小时' },
@@ -163,13 +165,13 @@ const inputCls =
 
 <template>
   <section data-testid="results-filter-bar">
-    <!-- Unified 46px Topbar Integration (Zero Floating Filter Card) -->
-    <Teleport :to="STUDIO_TOPBAR_ACTIONS_SELECTOR" :disabled="!topbarActionsReady">
+    <!-- Unified 46px Topbar Integration (gracefully falls back to wrapping sub-bar below 1320px) -->
+    <Teleport :to="STUDIO_TOPBAR_ACTIONS_SELECTOR" :disabled="!teleportToTopbar">
       <div
         class="flex items-center gap-1.5 min-w-0"
-        :class="!topbarActionsReady && 'flex-wrap justify-between border-b border-[var(--cv-hairline)] bg-bg px-4 py-2'"
+        :class="!teleportToTopbar && 'flex-wrap justify-between border-b border-[var(--cv-hairline)] bg-bg px-4 py-2'"
       >
-        <div class="flex items-center gap-1.5 min-w-0">
+        <div class="flex items-center gap-1.5 min-w-0" :class="!teleportToTopbar && 'flex-wrap'">
           <UiTabs
             :model-value="filters.source"
             :items="SOURCE_TABS"
@@ -223,7 +225,7 @@ const inputCls =
           </div>
         </div>
 
-        <span class="h-4 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
+        <span v-if="teleportToTopbar" class="h-4 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
 
         <div class="flex shrink-0 items-center gap-1">
           <!-- Advanced Filters Popover -->

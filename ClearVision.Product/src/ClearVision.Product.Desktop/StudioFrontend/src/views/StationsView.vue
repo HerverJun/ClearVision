@@ -2,7 +2,7 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { RefreshCw, Search, Settings } from 'lucide-vue-next';
-import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
+import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY, useViewportWidth } from '@/lib/topbarSlot';
 import { useAuthStore } from '@/stores/auth';
 import { useStationsStore } from '@/stores/stations';
 import { Capabilities } from '@/lib/permissions';
@@ -32,6 +32,8 @@ const confirmOpen = ref(false);
 const confirmRequest = ref<StationConfirmActionRequest | null>(null);
 const confirmError = ref('');
 const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
+const viewportWidth = useViewportWidth();
+const teleportToTopbar = computed(() => topbarActionsReady.value && viewportWidth.value >= 1200);
 
 // 严格对齐 5 项 Capabilities.STATION_*，写权限靠 UI 禁用 + 后端 403 兜底
 const canReadSensitive = computed(() => auth.hasCapability(Capabilities.STATION_SENSITIVE_READ));
@@ -254,11 +256,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-full flex-col overflow-hidden bg-bg" data-testid="stations-view">
-    <!-- Unified 46px Topbar Integration (Zero Secondary Floating Header) -->
-    <Teleport :to="STUDIO_TOPBAR_ACTIONS_SELECTOR" :disabled="!topbarActionsReady">
+    <!-- Unified 46px Topbar Integration (gracefully falls back to wrapping sub-bar below 1200px) -->
+    <Teleport :to="STUDIO_TOPBAR_ACTIONS_SELECTOR" :disabled="!teleportToTopbar">
       <div
         class="flex items-center gap-1.5 min-w-0"
-        :class="!topbarActionsReady && 'flex-wrap justify-between border-b border-[var(--cv-hairline)] bg-bg px-4 py-2'"
+        :class="!teleportToTopbar && 'flex-wrap justify-between border-b border-[var(--cv-hairline)] bg-bg px-4 py-2'"
       >
         <div class="relative w-44 xl:w-56">
           <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
@@ -281,7 +283,7 @@ onBeforeUnmount(() => {
           <span>{{ streamBadge.label }}</span>
         </span>
 
-        <span class="h-4 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
+        <span v-if="teleportToTopbar" class="h-4 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
 
         <!-- Native Segmented Status Filter -->
         <div
