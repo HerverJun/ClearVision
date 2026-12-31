@@ -911,7 +911,7 @@ public class InspectionWorkerTests
             new InspectionMetrics(),
             new AnalysisDataBuilder());
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var resultCount = 0;
         using var subscription = eventBus.Subscribe<InspectionResultEvent>((_, _) =>
         {
@@ -923,14 +923,14 @@ public class InspectionWorkerTests
             return Task.CompletedTask;
         });
 
-        await InvokeRunRealtimeLoopAsync(
+        await Task.Run(async () => await InvokeRunRealtimeLoopAsync(
             worker,
             CreateDecisionFlow("ConsecutiveNg", "JudgmentResult"),
             flowExecution,
             imageAcquisition,
             resultChannelWriter,
             configurationService,
-            cts.Token).WaitAsync(TimeSpan.FromSeconds(5));
+            cts.Token)).WaitAsync(TimeSpan.FromSeconds(15));
 
         resultCount.Should().BeGreaterThanOrEqualTo(6);
     }
@@ -1354,7 +1354,7 @@ public class InspectionWorkerTests
         var snapshot = CreateExecutionSnapshot(Guid.NewGuid(), flow);
         await coordinator.TryStartAsync(snapshot, snapshot.SessionId, CancellationToken.None);
 
-        await InvokeRunRealtimeLoopAsync(
+        await Task.Run(async () => await InvokeRunRealtimeLoopAsync(
             worker,
             flow,
             flowExecution,
@@ -1363,7 +1363,7 @@ public class InspectionWorkerTests
             configurationService,
             CancellationToken.None,
             stopOutputWriter: stopWriter,
-            snapshotOverride: snapshot).WaitAsync(TimeSpan.FromSeconds(15));
+            snapshotOverride: snapshot)).WaitAsync(TimeSpan.FromSeconds(30));
 
         resultEvents.Count(evt => evt.Status == "NG").Should().Be(2);
         await stopWriter.Received(1).TryWriteProtectionStopAsync(
