@@ -63,12 +63,20 @@ public sealed class StationSiteProfileStore
         ArgumentNullException.ThrowIfNull(package);
 
         var legacyPath = GetLegacyProfilePath(package);
+        var profilePath = GetProfilePath(package);
         if (TryLoadValidatedProfile(legacyPath, package, out var exactProfile))
         {
+            if (!string.Equals(legacyPath, profilePath, StringComparison.OrdinalIgnoreCase) &&
+                !File.Exists(profilePath))
+            {
+                var normalizedMigrated = PrepareProfileMetadata(package, exactProfile!, exactProfile!.Revision);
+                WriteProfileFile(profilePath, JsonSerializer.Serialize(normalizedMigrated, _jsonOptions));
+                return RuntimeParameterOverrideApplier.CloneProfile(normalizedMigrated);
+            }
+
             return exactProfile!;
         }
 
-        var profilePath = GetProfilePath(package);
         if (!string.Equals(legacyPath, profilePath, StringComparison.OrdinalIgnoreCase) &&
             TryLoadValidatedProfile(profilePath, package, out var inheritedProfile))
         {

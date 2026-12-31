@@ -641,6 +641,9 @@ public sealed class StationPackageDeploymentServiceTests
             restoredA.Overrides.Single(x => x.ParameterId == param1).Value.GetDouble().Should().BeApproximately(0.91d, 1e-9);
             restoredA.Overrides.Single(x => x.ParameterId == param2).Value.GetDouble().Should().BeApproximately(0.65d, 1e-9);
             RuntimeParameterValidator.Validate(packageA.ParameterSchema, restoredA).IsValid.Should().BeTrue();
+
+            var stillInheritedC = store.LoadOrCreate(packageC);
+            stillInheritedC.Overrides.Should().ContainSingle(x => x.ParameterId == param1 && Math.Abs(x.Value.GetDouble() - 0.73d) < 1e-9);
         }
         finally
         {

@@ -615,6 +615,14 @@ public sealed class StationSiteProfileStoreTests
             v1Package.Manifest.PackageId = "pkg-v1";
             v1Package.Manifest.PackageVersion = "1.0.1";
             v1Package.Manifest.FlowHash = "sha256:1111111111111111";
+            v1Package.ParameterSchema.ProjectId = projectId;
+            v1Package.ParameterSchema.PackageId = "pkg-v1";
+            v1Package.ParameterSchema.PackageVersion = "1.0.1";
+            v1Package.ParameterSchema.FlowHash = "sha256:1111111111111111";
+            v1Package.DefaultSiteProfile.ProjectId = projectId;
+            v1Package.DefaultSiteProfile.PackageId = "pkg-v1";
+            v1Package.DefaultSiteProfile.PackageVersion = "1.0.1";
+            v1Package.DefaultSiteProfile.FlowHash = "sha256:1111111111111111";
 
             var store = new StationSiteProfileStore(root);
             var v1Profile = store.LoadOrCreate(v1Package);
@@ -630,6 +638,14 @@ public sealed class StationSiteProfileStoreTests
             v2Package.Manifest.PackageId = "pkg-v2";
             v2Package.Manifest.PackageVersion = "1.0.2";
             v2Package.Manifest.FlowHash = "sha256:2222222222222222";
+            v2Package.ParameterSchema.ProjectId = projectId;
+            v2Package.ParameterSchema.PackageId = "pkg-v2";
+            v2Package.ParameterSchema.PackageVersion = "1.0.2";
+            v2Package.ParameterSchema.FlowHash = "sha256:2222222222222222";
+            v2Package.DefaultSiteProfile.ProjectId = projectId;
+            v2Package.DefaultSiteProfile.PackageId = "pkg-v2";
+            v2Package.DefaultSiteProfile.PackageVersion = "1.0.2";
+            v2Package.DefaultSiteProfile.FlowHash = "sha256:2222222222222222";
 
             var upgradedProfile = store.LoadOrCreate(v2Package);
             upgradedProfile.Overrides.Should().ContainSingle();
