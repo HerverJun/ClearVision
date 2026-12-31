@@ -52,6 +52,11 @@ public class InspectionResult : Entity
     public Guid? ImageId { get; private set; }
 
     /// <summary>
+    /// 确定性磁盘保存图像路径（相对于 ImageSavePath 根目录或完整归档相对路径）
+    /// </summary>
+    public string? SavedImagePath { get; private set; }
+
+    /// <summary>
     /// 置信度分数（0-1）
     /// </summary>
     public double? ConfidenceScore { get; private set; }
@@ -202,7 +207,16 @@ public class InspectionResult : Entity
     /// <summary>
     /// 是否合格
     /// </summary>
-    public bool IsOK => Status == InspectionStatus.OK && _defects.Count == 0;
+    public bool IsOK
+    {
+        get
+        {
+            var outcome = GetOutcome();
+            return outcome.Execution == ClearVision.Product.Core.Outcomes.ExecutionOutcome.Succeeded &&
+                   outcome.Decision == ClearVision.Product.Core.Outcomes.DecisionOutcome.Ok &&
+                   _defects.Count == 0;
+        }
+    }
 
     /// <summary>
     /// 设置输出图像
@@ -219,6 +233,15 @@ public class InspectionResult : Entity
     public void SetImageId(Guid? imageId)
     {
         ImageId = imageId;
+        MarkAsModified();
+    }
+
+    /// <summary>
+    /// 设置磁盘保存图像路径
+    /// </summary>
+    public void SetSavedImagePath(string? savedImagePath)
+    {
+        SavedImagePath = NormalizeOptional(savedImagePath);
         MarkAsModified();
     }
 

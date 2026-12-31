@@ -16,6 +16,11 @@ public record InspectionStateChangedEvent : IInspectionEvent
     public required string NewState { get; init; }  // Starting, Running, Stopping, Stopped, Faulted
     public required string OldState { get; init; }
     public string? ErrorMessage { get; init; }
+    public string? StopReasonCode { get; init; }
+    public string? StopReasonMessage { get; init; }
+    public string? RecoveryAction { get; init; }
+    public int ConsecutiveNgCount { get; init; }
+    public double? MissingMaterialElapsedSeconds { get; init; }
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.UtcNow;
 }
 

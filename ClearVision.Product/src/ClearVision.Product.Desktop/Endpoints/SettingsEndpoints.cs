@@ -51,7 +51,7 @@ public static class SettingsEndpoints
         // 更新配置
         app.MapPut("/api/settings", async (JsonElement request, IConfigurationService configService, HttpContext context) =>
         {
-            if (!TryGetExpectedRevision(request, out var expectedRevision))
+            if (!ApiErrorResults.TryGetExpectedRevision(request, out var expectedRevision))
             {
                 return AppConfigEndpointResults.ExpectedRevisionFailure();
             }
@@ -78,7 +78,7 @@ public static class SettingsEndpoints
             }
             catch (JsonException ex)
             {
-                return Results.UnprocessableEntity(new { errorCode = "APP_CONFIG_PATCH_INVALID", Error = ex.Message });
+                return ApiErrorResults.Unprocessable("APP_CONFIG_PATCH_INVALID", ex.Message);
             }
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
@@ -144,7 +144,9 @@ public static class SettingsEndpoints
             {
                 return Results.Json(new
                 {
+                    code = ex.ErrorCode,
                     errorCode = ex.ErrorCode,
+                    message = ex.PublicMessage,
                     publicMessage = ex.PublicMessage,
                     retryable = ex.Retryable,
                     stage = ex.Stage,
@@ -197,15 +199,14 @@ public static class SettingsEndpoints
                     return Results.Ok(firstUsage);
                 }
 
-                return Results.BadRequest(new
-                {
-                    Error = errors.FirstOrDefault() ?? "Unable to resolve disk usage path."
-                });
+                return ApiErrorResults.BadRequest(
+                    "DISK_USAGE_UNAVAILABLE",
+                    errors.FirstOrDefault() ?? "Unable to resolve disk usage path.");
             }
 
             if (!TryBuildDiskUsage(path, out var usage, out var error))
             {
-                return Results.BadRequest(new { Error = error });
+                return ApiErrorResults.BadRequest("DISK_USAGE_UNAVAILABLE", error);
             }
 
             return Results.Ok(usage);
@@ -320,6 +321,12 @@ public static class SettingsEndpoints
         if (TryGetJsonProperty(section, "autoRun", out _))
             target.AutoRun = source.AutoRun;
 
+        if (TryGetJsonProperty(section, "autoRunProjectId", out _))
+            target.AutoRunProjectId = source.AutoRunProjectId;
+
+        if (TryGetJsonProperty(section, "autoRunCameraId", out _))
+            target.AutoRunCameraId = source.AutoRunCameraId;
+
         if (TryGetJsonProperty(section, "stopOnConsecutiveNg", out _))
             target.StopOnConsecutiveNg = source.StopOnConsecutiveNg;
 
@@ -328,6 +335,18 @@ public static class SettingsEndpoints
 
         if (TryGetJsonProperty(section, "applyProtectionRules", out _))
             target.ApplyProtectionRules = source.ApplyProtectionRules;
+
+        if (TryGetJsonProperty(section, "consecutiveFailureStopThreshold", out _))
+            target.ConsecutiveFailureStopThreshold = source.ConsecutiveFailureStopThreshold;
+
+        if (TryGetJsonProperty(section, "protectionStopPlcProfileId", out _))
+            target.ProtectionStopPlcProfileId = source.ProtectionStopPlcProfileId;
+
+        if (TryGetJsonProperty(section, "protectionStopPlcAddress", out _))
+            target.ProtectionStopPlcAddress = source.ProtectionStopPlcAddress;
+
+        if (TryGetJsonProperty(section, "protectionStopPlcValue", out _))
+            target.ProtectionStopPlcValue = source.ProtectionStopPlcValue;
 
         if (TryGetJsonProperty(section, "runtimePreviewPilot", out _))
             target.RuntimePreviewPilot = source.RuntimePreviewPilot;
@@ -370,15 +389,6 @@ public static class SettingsEndpoints
 
         value = default;
         return false;
-    }
-
-    private static bool TryGetExpectedRevision(JsonElement request, out long expectedRevision)
-    {
-        expectedRevision = default;
-        return TryGetJsonProperty(request, "expectedRevision", out var revisionElement) &&
-               revisionElement.ValueKind == JsonValueKind.Number &&
-               revisionElement.TryGetInt64(out expectedRevision) &&
-               expectedRevision >= 0;
     }
 
     private static IReadOnlyList<AppConfigValidationError> ValidateSettingsCandidate(
@@ -430,6 +440,16 @@ public static class SettingsEndpoints
             if (candidate.Runtime.MissingMaterialTimeoutSeconds is < 0 or > 86400)
             {
                 errors.Add(new AppConfigValidationError("runtime.missingMaterialTimeoutSeconds", "Missing-material timeout must be between 0 and 86400."));
+            }
+
+            if (candidate.Runtime.ConsecutiveFailureStopThreshold is < 0 or > 10000)
+            {
+                errors.Add(new AppConfigValidationError("runtime.consecutiveFailureStopThreshold", "Consecutive failure stop threshold must be between 0 and 10000."));
+            }
+
+            if (candidate.Runtime.AutoRun && (!candidate.Runtime.AutoRunProjectId.HasValue || candidate.Runtime.AutoRunProjectId == Guid.Empty))
+            {
+                errors.Add(new AppConfigValidationError("runtime.autoRunProjectId", "Auto-run target project is required when AutoRun is enabled."));
             }
         }
 

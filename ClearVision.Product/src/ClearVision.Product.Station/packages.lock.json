@@ -907,6 +907,7 @@
           "ClearVision.Product.Application": "[1.0.0, )",
           "ClearVision.Product.Contracts": "[1.0.0, )",
           "ClearVision.Product.Core": "[1.0.0, )",
+          "ClearVision.Product.Runtime.Abstractions": "[1.0.0, )",
           "CsvHelper": "[33.1.0, )",
           "Microsoft.Agents.AI": "[1.28.0, )",
           "Microsoft.Agents.AI.OpenAI": "[1.28.0, )",

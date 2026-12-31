@@ -1,5 +1,6 @@
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
+using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Runtime.Abstractions;
 
 namespace ClearVision.Product.Runtime;

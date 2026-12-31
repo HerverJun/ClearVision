@@ -674,6 +674,7 @@
           "ClearVision.Product.Application": "[1.0.0, )",
           "ClearVision.Product.Contracts": "[1.0.0, )",
           "ClearVision.Product.Core": "[1.0.0, )",
+          "ClearVision.Product.Runtime.Abstractions": "[1.0.0, )",
           "CsvHelper": "[33.1.0, )",
           "Microsoft.Agents.AI": "[1.28.0, )",
           "Microsoft.Agents.AI.OpenAI": "[1.28.0, )",
@@ -703,6 +704,12 @@
           "System.IO.Ports": "[8.0.0, )",
           "System.Security.Cryptography.ProtectedData": "[8.0.0, )",
           "ZXing.Net": "[0.16.9, )"
+        }
+      },
+      "clearvision.product.runtime.abstractions": {
+        "type": "Project",
+        "dependencies": {
+          "ClearVision.Product.Core": "[1.0.0, )"
         }
       },
       "BCrypt.Net-Next": {

@@ -2,6 +2,7 @@
 // 更新算子流程
 
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using ClearVision.Product.Core.Entities.Base;
 using ClearVision.Product.Core.Enums;
@@ -17,6 +18,13 @@ namespace ClearVision.Product.Core.Entities;
 /// </summary>
 public class Project : AggregateRoot
 {
+    public const string StationUiProfileSettingsKey = "StationUiProfile";
+
+    private static readonly JsonSerializerOptions StationUiProfileJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: true) }
+    };
     /// <summary>
     /// 工程名称
     /// </summary>
@@ -122,6 +130,45 @@ public class Project : AggregateRoot
     public string? GetGlobalSetting(string key)
     {
         return GlobalSettings.TryGetValue(key, out var value) ? value : null;
+    }
+
+    public StationUiProfile? GetStationUiProfile()
+    {
+        if (GlobalSettings == null ||
+            !GlobalSettings.TryGetValue(StationUiProfileSettingsKey, out var json) ||
+            string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<StationUiProfile>(json, StationUiProfileJsonOptions)?.Normalize();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    public void SetStationUiProfile(StationUiProfile? profile)
+    {
+        var nextSettings = GlobalSettings == null
+            ? new Dictionary<string, string>()
+            : new Dictionary<string, string>(GlobalSettings);
+
+        var normalized = profile?.Normalize();
+        if (normalized == null || !normalized.HasCustomConfiguration())
+        {
+            nextSettings.Remove(StationUiProfileSettingsKey);
+        }
+        else
+        {
+            nextSettings[StationUiProfileSettingsKey] = JsonSerializer.Serialize(normalized, StationUiProfileJsonOptions);
+        }
+
+        GlobalSettings = nextSettings;
+        MarkAsModified();
     }
 
     public void UpdateGlobalVariables(ProjectGlobalVariableSchema? globalVariables)

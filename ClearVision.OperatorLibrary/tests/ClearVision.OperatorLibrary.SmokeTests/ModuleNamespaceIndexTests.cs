@@ -46,7 +46,19 @@ public class ModuleNamespaceIndexTests
             ClearVision.OperatorLibrary.Calibration.Operators.Types);
 
         Assert.Contains(
+            OperatorType.HandEyeTransform,
+            ClearVision.OperatorLibrary.Calibration.Operators.Types);
+
+        Assert.Contains(
+            OperatorType.PoseConvert,
+            ClearVision.OperatorLibrary.Calibration.Operators.Types);
+
+        Assert.Contains(
             OperatorType.ModbusCommunication,
+            ClearVision.OperatorLibrary.Communication.Operators.Types);
+
+        Assert.Contains(
+            OperatorType.RobotPoseFormat,
             ClearVision.OperatorLibrary.Communication.Operators.Types);
 
         Assert.Contains(

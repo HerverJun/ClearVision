@@ -137,18 +137,18 @@ internal static class VisionDatabaseInitializer
                 await VisionDatabaseMaintenance.TableExistsAsync(connection, "Defects", cancellationToken) &&
                 await VisionDatabaseMaintenance.TableExistsAsync(connection, "Users", cancellationToken);
 
-            var missingSchemaItems = await VisionDatabaseMaintenance.GetMissingBaselineSqliteSchemaItemsAsync(
+            var missingSchemaItems = await LegacySqliteSchemaRepairer.GetMissingBaselineSqliteSchemaItemsAsync(
                 dbContext,
                 connection,
                 cancellationToken);
 
             if (missingSchemaItems.Count > 0 &&
                 hasLegacyCoreTables &&
-                VisionDatabaseMaintenance.IsRepairableLegacySqliteSchemaGap(missingSchemaItems))
+                LegacySqliteSchemaRepairer.IsRepairableLegacySqliteSchemaGap(missingSchemaItems))
             {
-                await VisionDatabaseMaintenance.RepairLegacySqliteSchemaAsync(dbContext, cancellationToken);
+                await LegacySqliteSchemaRepairer.RepairLegacySqliteSchemaAsync(dbContext, cancellationToken);
 
-                missingSchemaItems = await VisionDatabaseMaintenance.GetMissingBaselineSqliteSchemaItemsAsync(
+                missingSchemaItems = await LegacySqliteSchemaRepairer.GetMissingBaselineSqliteSchemaItemsAsync(
                     dbContext,
                     connection,
                     cancellationToken);

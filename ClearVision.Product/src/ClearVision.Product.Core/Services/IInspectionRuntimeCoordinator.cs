@@ -59,12 +59,43 @@ public interface IInspectionRuntimeCoordinator
     /// <param name="errorMessage">错误信息</param>
     void MarkAsFaulted(Guid projectId, Guid sessionId, string errorMessage);
 
+    void MarkAsFaulted(
+        Guid projectId,
+        Guid sessionId,
+        string errorMessage,
+        string? stopReasonCode,
+        string? stopReasonMessage,
+        string? recoveryAction,
+        int consecutiveNgCount = 0,
+        double? missingMaterialElapsedSeconds = null) =>
+        MarkAsFaulted(projectId, sessionId, errorMessage);
+
     /// <summary>
     /// 标记会话为已停止
     /// </summary>
     /// <param name="projectId">项目ID</param>
     /// <param name="sessionId">会话ID</param>
     void MarkAsStopped(Guid projectId, Guid sessionId);
+
+    void MarkAsStopped(
+        Guid projectId,
+        Guid sessionId,
+        string? stopReasonCode,
+        string? stopReasonMessage = null,
+        string? recoveryAction = null,
+        int consecutiveNgCount = 0,
+        double? missingMaterialElapsedSeconds = null) =>
+        MarkAsStopped(projectId, sessionId);
+
+    void RecordAutoRunStatus(
+        Guid? projectId,
+        string? stopReasonCode,
+        string? message,
+        string? recoveryAction = null)
+    {
+    }
+
+    RuntimeState? GetAutoRunStatus() => null;
 
     /// <summary>
     /// 更新会话状态
@@ -122,6 +153,21 @@ public sealed class ProjectMutationLease : IAsyncDisposable
 }
 
 /// <summary>
+/// 运行时停机原因标准码
+/// </summary>
+public static class RuntimeStopReasonCodes
+{
+    public const string UserRequested = "UserRequested";
+    public const string FlowCompleted = "FlowCompleted";
+    public const string ProtectionConsecutiveNg = "ProtectionConsecutiveNg";
+    public const string ProtectionMissingMaterial = "ProtectionMissingMaterial";
+    public const string ProtectionConsecutiveFailure = "ProtectionConsecutiveFailure";
+    public const string DeviceNotReady = "DeviceNotReady";
+    public const string CameraStreamLost = "CameraStreamLost";
+    public const string AutoRunBlocked = "AutoRunBlocked";
+}
+
+/// <summary>
 /// 运行时状态
 /// </summary>
 public class RuntimeState
@@ -132,6 +178,12 @@ public class RuntimeState
     public required DateTime StartedAt { get; init; }
     public DateTime? StoppedAt { get; set; }
     public string? ErrorMessage { get; set; }
+    public string? StopReasonCode { get; set; }
+    public string? StopReasonMessage { get; set; }
+    public string? RecoveryAction { get; set; }
+    public int ConsecutiveNgCount { get; set; }
+    public double? MissingMaterialElapsedSeconds { get; set; }
+    public string? AutoRunLastMessage { get; set; }
     public Guid? ExecutionSnapshotId { get; init; }
     public string? FlowHash { get; init; }
     public long? ProjectRevision { get; init; }
@@ -161,5 +213,10 @@ public class StateChangedEventArgs : EventArgs
     public required RuntimeStatus NewStatus { get; init; }
     public required RuntimeStatus OldStatus { get; init; }
     public string? ErrorMessage { get; init; }
+    public string? StopReasonCode { get; init; }
+    public string? StopReasonMessage { get; init; }
+    public string? RecoveryAction { get; init; }
+    public int ConsecutiveNgCount { get; init; }
+    public double? MissingMaterialElapsedSeconds { get; init; }
     public DateTimeOffset Timestamp { get; } = DateTimeOffset.UtcNow;
 }

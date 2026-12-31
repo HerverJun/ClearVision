@@ -973,6 +973,12 @@
           "OpenCvSharp4.runtime.win": "[4.9.0.20240103, )"
         }
       },
+      "clearvision.product.runtime.abstractions": {
+        "type": "Project",
+        "dependencies": {
+          "ClearVision.Product.Core": "[1.0.0, )"
+        }
+      },
       "FluentValidation": {
         "type": "CentralTransitive",
         "requested": "[11.9.0, )",

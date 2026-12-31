@@ -1,4 +1,5 @@
 using ClearVision.Product.Application.DTOs;
+using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.RuntimeAssets;
 using ClearVision.Product.Core.Services;

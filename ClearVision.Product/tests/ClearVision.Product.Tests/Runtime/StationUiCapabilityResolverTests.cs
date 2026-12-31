@@ -1,6 +1,7 @@
 using System.Text.Json;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Decisions;
+using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Infrastructure.Services;

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Outcomes;
 
@@ -53,104 +54,6 @@ public sealed class RuntimeFieldExtensions
     public string? StationUiProfile { get; set; }
 }
 
-public enum StationUiPreset
-{
-    Auto = 0,
-    Operator = 1,
-    Engineer = 2
-}
-
-public enum StationCardVisibility
-{
-    Auto = 0,
-    Show = 1,
-    Hide = 2
-}
-
-public sealed class StationUiCardOverrides
-{
-    public StationCardVisibility CameraStatus { get; set; } = StationCardVisibility.Auto;
-
-    public StationCardVisibility PlcStatus { get; set; } = StationCardVisibility.Auto;
-
-    public StationCardVisibility YieldMetrics { get; set; } = StationCardVisibility.Auto;
-
-    public StationCardVisibility PrimaryOutputs { get; set; } = StationCardVisibility.Auto;
-
-    public StationCardVisibility RuntimeParameters { get; set; } = StationCardVisibility.Auto;
-
-    public StationCardVisibility GlobalVariables { get; set; } = StationCardVisibility.Auto;
-
-    public StationCardVisibility RecentResults { get; set; } = StationCardVisibility.Auto;
-
-    public StationCardVisibility RuntimeLog { get; set; } = StationCardVisibility.Auto;
-
-    public bool HasAnyOverride() =>
-        CameraStatus != StationCardVisibility.Auto ||
-        PlcStatus != StationCardVisibility.Auto ||
-        YieldMetrics != StationCardVisibility.Auto ||
-        PrimaryOutputs != StationCardVisibility.Auto ||
-        RuntimeParameters != StationCardVisibility.Auto ||
-        GlobalVariables != StationCardVisibility.Auto ||
-        RecentResults != StationCardVisibility.Auto ||
-        RuntimeLog != StationCardVisibility.Auto;
-}
-
-public sealed class StationUiToolbarPolicy
-{
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public bool? AllowLocalPackagePicker { get; set; }
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public bool? AllowOfflineImageTest { get; set; }
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public bool? AllowHardwareSettings { get; set; }
-
-    public bool HasAnyOverride() =>
-        AllowLocalPackagePicker.HasValue ||
-        AllowOfflineImageTest.HasValue ||
-        AllowHardwareSettings.HasValue;
-}
-
-public sealed class StationUiProfile
-{
-    public string SchemaVersion { get; set; } = "1.0";
-
-    public StationUiPreset Preset { get; set; } = StationUiPreset.Auto;
-
-    public StationUiCardOverrides Cards { get; set; } = new();
-
-    public StationUiToolbarPolicy Toolbar { get; set; } = new();
-
-    public List<string> HighlightedOutputs { get; set; } = [];
-
-    public bool HasCustomConfiguration() =>
-        Preset != StationUiPreset.Auto ||
-        (Cards?.HasAnyOverride() ?? false) ||
-        (Toolbar?.HasAnyOverride() ?? false) ||
-        (HighlightedOutputs?.Any(item => !string.IsNullOrWhiteSpace(item)) ?? false);
-
-    public StationUiProfile Normalize()
-    {
-        var normalizedOutputs = (HighlightedOutputs ?? [])
-            .Select(item => item?.Trim() ?? string.Empty)
-            .Where(item => !string.IsNullOrWhiteSpace(item))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(20)
-            .ToList();
-
-        return new StationUiProfile
-        {
-            SchemaVersion = string.IsNullOrWhiteSpace(SchemaVersion) ? "1.0" : SchemaVersion.Trim(),
-            Preset = Enum.IsDefined(Preset) ? Preset : StationUiPreset.Auto,
-            Cards = Cards ?? new StationUiCardOverrides(),
-            Toolbar = Toolbar ?? new StationUiToolbarPolicy(),
-            HighlightedOutputs = normalizedOutputs
-        };
-    }
-}
-
 public sealed class RuntimePackageAssets
 {
     public int SchemaVersion { get; set; } = 1;
@@ -201,6 +104,10 @@ public sealed class RuntimeParameterSchema
     public string SchemaVersion { get; set; } = "1.0";
 
     public string PackageId { get; set; } = string.Empty;
+
+    public Guid ProjectId { get; set; }
+
+    public string PackageVersion { get; set; } = string.Empty;
 
     public string FlowHash { get; set; } = string.Empty;
 
@@ -256,6 +163,10 @@ public sealed class RuntimeSiteProfile
 
     public string PackageId { get; set; } = string.Empty;
 
+    public Guid ProjectId { get; set; }
+
+    public string PackageVersion { get; set; } = string.Empty;
+
     public string FlowHash { get; set; } = string.Empty;
 
     public int Revision { get; set; }
@@ -280,6 +191,8 @@ public sealed class RuntimePackageManifest
 
     public string PackageName { get; set; } = string.Empty;
 
+    public string PackageVersion { get; set; } = "1.0.0";
+
     public string RuntimeApiVersion { get; set; } = "1.0";
 
     public string MinStationVersion { get; set; } = "0.1.0";
@@ -287,6 +200,8 @@ public sealed class RuntimePackageManifest
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public string CreatedBy { get; set; } = "ClearVision Studio";
+
+    public Guid ProjectId { get; set; }
 
     public Guid SourceProjectId { get; set; }
 
@@ -338,6 +253,24 @@ public sealed class RuntimeProfile
     public bool SaveNgImages { get; set; } = true;
 
     public bool SaveErrorImages { get; set; } = true;
+
+    public int StopOnConsecutiveNg { get; set; }
+
+    public int MissingMaterialTimeoutSeconds { get; set; } = RuntimeConfig.DefaultMissingMaterialTimeoutSeconds;
+
+    public bool ApplyProtectionRules { get; set; } = true;
+
+    public int ConsecutiveFailureStopThreshold { get; set; } = RuntimeConfig.DefaultConsecutiveFailureStopThreshold;
+
+    public string? ProtectionStopPlcProfileId { get; set; }
+
+    public string? ProtectionStopPlcAddress { get; set; }
+
+    public string? ProtectionStopPlcValue { get; set; }
+
+    public int RetentionDays { get; set; } = 30;
+
+    public int MinFreeSpaceGb { get; set; } = 5;
 
     public List<string> SupportedInputExtensions { get; set; } =
     [

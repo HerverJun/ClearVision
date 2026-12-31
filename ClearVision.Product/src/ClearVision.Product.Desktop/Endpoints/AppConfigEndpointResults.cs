@@ -19,6 +19,7 @@ internal static class AppConfigEndpointResults
         return Results.Json(new
         {
             success = false,
+            code = read.ErrorCode,
             errorCode = read.ErrorCode,
             message = read.Message,
             configStatus = read.Status.ToString(),
@@ -34,6 +35,7 @@ internal static class AppConfigEndpointResults
         return Results.Json(new
         {
             success = false,
+            code = ExpectedRevisionRequired,
             errorCode = ExpectedRevisionRequired,
             message = "expectedRevision is required.",
             errors = new[]
@@ -58,6 +60,7 @@ internal static class AppConfigEndpointResults
         return Results.Json(new
         {
             success = false,
+            code = mutation.ErrorCode,
             errorCode = mutation.ErrorCode,
             message = mutation.Message,
             expectedRevision = mutation.ExpectedRevision,
@@ -87,6 +90,7 @@ internal static class AppConfigEndpointResults
         return Results.Json(new
         {
             success = false,
+            code = result.ErrorCode,
             errorCode = result.ErrorCode,
             message = result.Message,
             revision = result.Revision,

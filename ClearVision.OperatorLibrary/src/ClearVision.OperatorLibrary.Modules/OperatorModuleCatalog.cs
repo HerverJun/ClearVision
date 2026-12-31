@@ -87,6 +87,8 @@ public static class OperatorModuleCatalog
                 or OperatorType.FisheyeUndistort
                 or OperatorType.StereoCalibration
                 or OperatorType.PixelToWorldTransform
+                or OperatorType.HandEyeTransform
+                or OperatorType.PoseConvert
                 => OperatorModule.Calibration,
 
             OperatorType.ModbusCommunication
@@ -98,6 +100,7 @@ public static class OperatorModuleCatalog
                 or OperatorType.ModbusRtuCommunication
                 or OperatorType.HttpRequest
                 or OperatorType.MqttPublish
+                or OperatorType.RobotPoseFormat
                 => OperatorModule.Communication,
 
             OperatorType.DeepLearning

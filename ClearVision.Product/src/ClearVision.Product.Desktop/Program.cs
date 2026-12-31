@@ -11,11 +11,13 @@ using ClearVision.Product.Desktop.Handlers;
 using ClearVision.Product.Desktop.Hubs;
 using ClearVision.Product.Desktop.Middleware;
 using ClearVision.Product.Desktop.PreviewArtifacts;
+using ClearVision.Product.Desktop.Services;
 using ClearVision.Product.Desktop.Station;
 using ClearVision.Product.Desktop.Triggers;
 using ClearVision.Product.Infrastructure.AI;
 using ClearVision.Product.Infrastructure.AI.AgentV2;
 using ClearVision.Product.Infrastructure.AI.Unsupervised;
+using ClearVision.Product.Infrastructure.DependencyInjection;
 using ClearVision.Product.Infrastructure.Logging;
 using ClearVision.Product.Infrastructure.Metrics;
 using ClearVision.Product.Infrastructure.Services;
@@ -34,7 +36,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
-using Serilog;
 
 namespace ClearVision.Product.Desktop;
 
@@ -102,12 +103,6 @@ static class Program
                 return;
             }
 
-            Log.Logger = new LoggerConfiguration()
-                .MinimumLevel.Debug()
-                .WriteTo.Console()
-                .WriteTo.File("logs/log.txt", rollingInterval: RollingInterval.Day)
-                .CreateLogger();
-
             StartWebServer();
 
             System.Windows.Forms.Application.EnableVisualStyles();
@@ -147,6 +142,7 @@ static class Program
             }
 
             ReleaseSingleInstanceMutex();
+            SerilogConfiguration.CloseAndFlush();
         }
     }
 
@@ -301,6 +297,8 @@ static class Program
         builder.Services.AddSingleton<UnsupervisedModelStore>();
         builder.Services.AddSingleton<UnsupervisedTrainingService>();
         builder.Services.AddVisionServices(builder.Configuration);
+        builder.Services.AddCommunicationProtectionOutputWriter();
+        builder.Services.AddDesktopAutoRun();
         builder.Services.AddSingleton<AutoTuneExecutionGate>();
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource
@@ -399,6 +397,7 @@ static class Program
         app.MapAnalysisEndpoints();
         app.MapAutoTuneEndpoints();
         app.MapInspectionEventEndpoints();
+        app.MapInspectionResultImageEndpoints();
 
         // Start Kestrel before loading the desktop UI so WebView2 does not
         // race the embedded backend on slower industrial PCs.
@@ -437,12 +436,10 @@ static class Program
 
                 context.Response.StatusCode = StatusCodes.Status500InternalServerError;
                 context.Response.ContentType = "application/json; charset=utf-8";
-                await context.Response.WriteAsJsonAsync(new
-                {
-                    code = "INTERNAL_SERVER_ERROR",
-                    message = "服务器内部错误，请查看服务端日志。",
-                    traceId = context.TraceIdentifier
-                });
+                await context.Response.WriteAsJsonAsync(ApiErrorResults.BuildPayload(
+                    "INTERNAL_SERVER_ERROR",
+                    "服务器内部错误，请查看服务端日志。",
+                    new { traceId = context.TraceIdentifier }));
             });
         });
     }

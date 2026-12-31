@@ -41,6 +41,7 @@ public static class StationHubMethods
     public const string ReportResultGap = nameof(ReportResultGap);
     public const string PushResult = nameof(PushResult);
     public const string PushLog = nameof(PushLog);
+    public const string ReportAlarm = nameof(ReportAlarm);
     public const string GetReplayCursor = nameof(GetReplayCursor);
     public const string PollCommand = nameof(PollCommand);
     public const string ReportCommandResult = nameof(ReportCommandResult);
@@ -52,6 +53,7 @@ public static class StationHubMethods
 public static class StationHubClientEvents
 {
     public const string CommandAvailable = nameof(CommandAvailable);
+    public const string IdentityUpdated = nameof(IdentityUpdated);
 }
 
 /// <summary>
@@ -103,7 +105,8 @@ public enum StationCommandType
     ReloadPackage = 3,
     DeployPackage = 4,
     ApplySiteProfile = 5,
-    CollectLogs = 6
+    CollectLogs = 6,
+    RollbackPackage = 7
 }
 
 /// <summary>
@@ -249,6 +252,49 @@ public sealed class StationRegisterAckDto
 
     /// <summary>When this payload was created.</summary>
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>Authoritative Station identity synced from Studio SSOT when registered.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StationIdentitySyncDto? AuthoritativeIdentity { get; set; }
+}
+
+/// <summary>
+/// Authoritative Station identity payload pushed from Studio to Station.
+/// </summary>
+public sealed class StationIdentitySyncDto
+{
+    /// <summary>Payload schema version.</summary>
+    public int SchemaVersion { get; set; } = StationSyncContractDefaults.SchemaVersion;
+
+    /// <summary>Stable station identifier.</summary>
+    public string StationId { get; set; } = string.Empty;
+
+    /// <summary>Authoritative display name configured in Studio.</summary>
+    public string StationName { get; set; } = string.Empty;
+
+    /// <summary>Optional production line name.</summary>
+    public string? LineName { get; set; }
+
+    /// <summary>Optional production area name.</summary>
+    public string? AreaName { get; set; }
+
+    /// <summary>Optional workcell name.</summary>
+    public string? WorkcellName { get; set; }
+
+    /// <summary>Optional inspection node name.</summary>
+    public string? InspectionNodeName { get; set; }
+
+    /// <summary>Optional camera alias.</summary>
+    public string? CameraAlias { get; set; }
+
+    /// <summary>Business role for the Station.</summary>
+    public string? StationRole { get; set; }
+
+    /// <summary>Owner or maintainer hint.</summary>
+    public string? Owner { get; set; }
+
+    /// <summary>When the authoritative identity was updated.</summary>
+    public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 }
 
 /// <summary>
@@ -701,6 +747,24 @@ public sealed class StationResultGapDto
 
     /// <summary>When this payload was created.</summary>
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GapId { get; set; }
+
+    public bool IsAcknowledged { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? AcknowledgedAtUtc { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcknowledgedBy { get; set; }
+}
+
+public sealed class StationResultGapAckDto
+{
+    public string? AcknowledgedBy { get; set; }
+
+    public string? Note { get; set; }
 }
 
 /// <summary>
@@ -942,6 +1006,27 @@ public sealed class StationAlarmDto
 
     /// <summary>When this payload was created.</summary>
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+
+    public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Source { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RecoveryAction { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? AcknowledgedAtUtc { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcknowledgedBy { get; set; }
+}
+
+public sealed class StationAlarmAckDto
+{
+    public string? AcknowledgedBy { get; set; }
+
+    public string? Note { get; set; }
 }
 
 /// <summary>
