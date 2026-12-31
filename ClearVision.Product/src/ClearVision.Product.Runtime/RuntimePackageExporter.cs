@@ -8,6 +8,7 @@ using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Decisions;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.Services;
@@ -52,19 +53,22 @@ public sealed class RuntimePackageExporter
     private readonly IOperatorFactory _operatorFactory;
     private readonly IReadOnlyDictionary<OperatorType, IOperatorExecutor> _executorsByType;
     private readonly IWorkflowArtifactAdmissionGate? _workflowArtifactAdmissionGate;
+    private readonly IConfigurationService? _configurationService;
     private readonly ILogger<RuntimePackageExporter> _logger;
 
     public RuntimePackageExporter(
         IOperatorFactory operatorFactory,
         ILogger<RuntimePackageExporter> logger,
         IEnumerable<IOperatorExecutor>? executors = null,
-        IWorkflowArtifactAdmissionGate? workflowArtifactAdmissionGate = null)
+        IWorkflowArtifactAdmissionGate? workflowArtifactAdmissionGate = null,
+        IConfigurationService? configurationService = null)
     {
         _operatorFactory = operatorFactory;
         _executorsByType = (executors ?? Array.Empty<IOperatorExecutor>())
             .GroupBy(executor => executor.OperatorType)
             .ToDictionary(group => group.Key, group => group.Last());
         _workflowArtifactAdmissionGate = workflowArtifactAdmissionGate;
+        _configurationService = configurationService;
         _logger = logger;
     }
 
@@ -179,17 +183,21 @@ public sealed class RuntimePackageExporter
             // formatting-only rewrite of flow.json must not create a second
             // identity for the same executable definition.
             var flowHash = ExecutionFlowIdentity.ComputeFlowHash(packagedFlow.ToEntity());
-            var normalizedStationUiProfile = request.StationUiProfile?.Normalize();
+            var normalizedStationUiProfile = (request.StationUiProfile ?? project.StationUiProfile)?.Normalize();
             var includeStationUiProfile = normalizedStationUiProfile?.HasCustomConfiguration() == true;
-            var profile = new RuntimeProfile();
+            var (runtimeConfig, storageConfig) = await ResolveAppConfigSectionsAsync(request, cancellationToken);
+            var profile = BuildRuntimeProfile(runtimeConfig, storageConfig);
+            var packageVersion = ResolvePackageVersion(request.PackageVersion, project.PersistenceRevision);
             var manifest = new RuntimePackageManifest
             {
                 PackageId = packageId,
                 PackageName = string.IsNullOrWhiteSpace(project.Name) ? packageId : project.Name.Trim(),
+                PackageVersion = packageVersion,
                 RuntimeApiVersion = profile.RuntimeApiVersion,
                 MinStationVersion = "0.1.0",
                 CreatedAt = DateTimeOffset.UtcNow,
                 CreatedBy = request.CreatedBy,
+                ProjectId = project.Id,
                 SourceProjectId = project.Id,
                 SourceProjectRevision = project.PersistenceRevision,
                 EntryFlow = "flow.json",
@@ -224,6 +232,8 @@ public sealed class RuntimePackageExporter
             {
                 ProfileId = "package-default",
                 PackageId = packageId,
+                ProjectId = project.Id,
+                PackageVersion = packageVersion,
                 FlowHash = flowHash,
                 Revision = 0,
                 UpdatedAtUtc = manifest.CreatedAt,
@@ -298,6 +308,91 @@ public sealed class RuntimePackageExporter
 
             throw;
         }
+    }
+
+    private async Task<(RuntimeConfig? Runtime, StorageConfig? Storage)> ResolveAppConfigSectionsAsync(
+        RuntimePackageExportRequest request,
+        CancellationToken cancellationToken)
+    {
+        var runtimeConfig = request.RuntimeConfig;
+        var storageConfig = request.StorageConfig;
+        if ((runtimeConfig != null && storageConfig != null) || _configurationService == null)
+        {
+            return (runtimeConfig, storageConfig);
+        }
+
+        try
+        {
+            var readResult = await _configurationService.ReadAsync(cancellationToken);
+            if (readResult.Config != null)
+            {
+                runtimeConfig ??= readResult.Config.Runtime;
+                storageConfig ??= readResult.Config.Storage;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Failed to read AppConfig runtime/storage settings during package export; using profile defaults.");
+        }
+
+        return (runtimeConfig, storageConfig);
+    }
+
+    private static RuntimeProfile BuildRuntimeProfile(RuntimeConfig? runtimeConfig, StorageConfig? storageConfig)
+    {
+        var profile = new RuntimeProfile();
+        if (runtimeConfig != null)
+        {
+            profile.ApplyProtectionRules = runtimeConfig.ApplyProtectionRules;
+            profile.StopOnConsecutiveNg = Math.Max(0, runtimeConfig.StopOnConsecutiveNg);
+            profile.MissingMaterialTimeoutSeconds = Math.Max(0, runtimeConfig.MissingMaterialTimeoutSeconds);
+            profile.ConsecutiveFailureStopThreshold = Math.Max(0, runtimeConfig.ConsecutiveFailureStopThreshold);
+            profile.ProtectionStopPlcProfileId = string.IsNullOrWhiteSpace(runtimeConfig.ProtectionStopPlcProfileId)
+                ? null
+                : runtimeConfig.ProtectionStopPlcProfileId.Trim();
+            profile.ProtectionStopPlcAddress = string.IsNullOrWhiteSpace(runtimeConfig.ProtectionStopPlcAddress)
+                ? null
+                : runtimeConfig.ProtectionStopPlcAddress.Trim();
+            profile.ProtectionStopPlcValue = string.IsNullOrWhiteSpace(runtimeConfig.ProtectionStopPlcValue)
+                ? null
+                : runtimeConfig.ProtectionStopPlcValue.Trim();
+        }
+
+        if (storageConfig != null)
+        {
+            profile.RetentionDays = Math.Max(1, storageConfig.RetentionDays);
+            profile.MinFreeSpaceGb = Math.Max(1, storageConfig.MinFreeSpaceGb);
+            switch (storageConfig.SavePolicy?.Trim().ToUpperInvariant())
+            {
+                case "ALL":
+                    profile.SaveOkImages = true;
+                    profile.SaveNgImages = true;
+                    profile.SaveErrorImages = true;
+                    break;
+                case "NONE":
+                    profile.SaveOkImages = false;
+                    profile.SaveNgImages = false;
+                    profile.SaveErrorImages = false;
+                    break;
+                case "NGONLY":
+                    profile.SaveOkImages = false;
+                    profile.SaveNgImages = true;
+                    profile.SaveErrorImages = true;
+                    break;
+            }
+        }
+
+        return profile;
+    }
+
+    private static string ResolvePackageVersion(string? requestedVersion, long projectRevision)
+    {
+        if (!string.IsNullOrWhiteSpace(requestedVersion))
+        {
+            return requestedVersion.Trim();
+        }
+
+        return $"1.0.{Math.Max(0, projectRevision)}";
     }
 
     private static IEnumerable<string> FindDisabledOperatorErrors(OperatorFlow flow)

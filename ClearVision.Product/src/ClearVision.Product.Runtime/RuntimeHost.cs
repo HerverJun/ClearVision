@@ -3,9 +3,11 @@ using System.Text.Json;
 using System.Threading.Channels;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
+using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Entities.Base;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.Outcomes;
 using ClearVision.Product.Core.RuntimeAssets;
@@ -52,7 +54,13 @@ public sealed class RuntimeHost : IAsyncDisposable
     private IRuntimeImageWriter? _imageWriter;
     private IProjectVariableSession? _projectVariableSession;
     private readonly IProjectVariableStateStore? _projectVariableStateStore;
+    private readonly ICameraManager? _cameraManager;
+    private readonly ICameraFrameStreamCoordinator? _streamCoordinator;
+    private readonly IProtectionStopOutputWriter? _protectionStopOutputWriter;
+    private readonly IConfigurationService? _configurationService;
+    private readonly RuntimeStorageRetentionManager _storageRetentionManager = new();
     private string? _projectVariableStateScopeId;
+    private RuntimeRunMode _currentRunMode = RuntimeRunMode.None;
     private readonly Func<RuntimeProfile, ValueTask<RuntimePreparedWriters>> _writerFactory;
     private readonly Func<string, RuntimeProfile, IRuntimeResultRecordWriter> _resultWriterFactory;
     private readonly Func<string, RuntimeProfile, IRuntimeImageWriter> _imageWriterFactory;
@@ -63,7 +71,11 @@ public sealed class RuntimeHost : IAsyncDisposable
         RuntimePackageLoader packageLoader,
         RuntimeResultNormalizer resultNormalizer,
         ILogger<RuntimeHost> logger,
-        IProjectVariableStateStore? projectVariableStateStore = null)
+        IProjectVariableStateStore? projectVariableStateStore = null,
+        ICameraManager? cameraManager = null,
+        ICameraFrameStreamCoordinator? streamCoordinator = null,
+        IProtectionStopOutputWriter? protectionStopOutputWriter = null,
+        IConfigurationService? configurationService = null)
         : this(
             flowExecutionService: null,
             serviceScopeFactory: serviceScopeFactory ?? throw new ArgumentNullException(nameof(serviceScopeFactory)),
@@ -71,7 +83,11 @@ public sealed class RuntimeHost : IAsyncDisposable
             resultNormalizer,
             logger,
             writerFactory: null,
-            projectVariableStateStore)
+            projectVariableStateStore,
+            cameraManager: cameraManager,
+            streamCoordinator: streamCoordinator,
+            protectionStopOutputWriter: protectionStopOutputWriter,
+            configurationService: configurationService)
     {
     }
 
@@ -80,14 +96,23 @@ public sealed class RuntimeHost : IAsyncDisposable
         RuntimePackageLoader packageLoader,
         RuntimeResultNormalizer resultNormalizer,
         ILogger<RuntimeHost> logger,
-        IProjectVariableStateStore? projectVariableStateStore = null)
+        IProjectVariableStateStore? projectVariableStateStore = null,
+        ICameraManager? cameraManager = null,
+        ICameraFrameStreamCoordinator? streamCoordinator = null,
+        IProtectionStopOutputWriter? protectionStopOutputWriter = null,
+        IConfigurationService? configurationService = null)
     {
         return new RuntimeHost(
             flowExecutionService,
             packageLoader,
             resultNormalizer,
             logger,
-            projectVariableStateStore);
+            null,
+            projectVariableStateStore,
+            cameraManager: cameraManager,
+            streamCoordinator: streamCoordinator,
+            protectionStopOutputWriter: protectionStopOutputWriter,
+            configurationService: configurationService);
     }
 
     internal RuntimeHost(
@@ -108,7 +133,11 @@ public sealed class RuntimeHost : IAsyncDisposable
         Func<RuntimeProfile, ValueTask<RuntimePreparedWriters>>? writerFactory,
         IProjectVariableStateStore? projectVariableStateStore = null,
         Func<string, RuntimeProfile, IRuntimeResultRecordWriter>? resultWriterFactory = null,
-        Func<string, RuntimeProfile, IRuntimeImageWriter>? imageWriterFactory = null)
+        Func<string, RuntimeProfile, IRuntimeImageWriter>? imageWriterFactory = null,
+        ICameraManager? cameraManager = null,
+        ICameraFrameStreamCoordinator? streamCoordinator = null,
+        IProtectionStopOutputWriter? protectionStopOutputWriter = null,
+        IConfigurationService? configurationService = null)
         : this(
             flowExecutionService ?? throw new ArgumentNullException(nameof(flowExecutionService)),
             serviceScopeFactory: null,
@@ -118,7 +147,11 @@ public sealed class RuntimeHost : IAsyncDisposable
             writerFactory,
             projectVariableStateStore,
             resultWriterFactory,
-            imageWriterFactory)
+            imageWriterFactory,
+            cameraManager,
+            streamCoordinator,
+            protectionStopOutputWriter,
+            configurationService)
     {
     }
 
@@ -131,17 +164,36 @@ public sealed class RuntimeHost : IAsyncDisposable
         Func<RuntimeProfile, ValueTask<RuntimePreparedWriters>>? writerFactory,
         IProjectVariableStateStore? projectVariableStateStore = null,
         Func<string, RuntimeProfile, IRuntimeResultRecordWriter>? resultWriterFactory = null,
-        Func<string, RuntimeProfile, IRuntimeImageWriter>? imageWriterFactory = null)
+        Func<string, RuntimeProfile, IRuntimeImageWriter>? imageWriterFactory = null,
+        ICameraManager? cameraManager = null,
+        ICameraFrameStreamCoordinator? streamCoordinator = null,
+        IProtectionStopOutputWriter? protectionStopOutputWriter = null,
+        IConfigurationService? configurationService = null)
     {
         _directFlowExecutionService = flowExecutionService;
         _serviceScopeFactory = serviceScopeFactory;
         _packageLoader = packageLoader;
         _resultNormalizer = resultNormalizer;
         _logger = logger;
+        _cameraManager = cameraManager ?? ResolveOptionalSingleton<ICameraManager>(serviceScopeFactory);
+        _streamCoordinator = streamCoordinator ?? ResolveOptionalSingleton<ICameraFrameStreamCoordinator>(serviceScopeFactory);
+        _protectionStopOutputWriter = protectionStopOutputWriter ?? ResolveOptionalSingleton<IProtectionStopOutputWriter>(serviceScopeFactory);
+        _configurationService = configurationService ?? ResolveOptionalSingleton<IConfigurationService>(serviceScopeFactory);
         _resultWriterFactory = resultWriterFactory ?? ((dataRoot, profile) =>
-            new RuntimeResultRecordWriter(dataRoot, profile.ResultRecordQueueCapacity, _logger));
+            new RuntimeResultRecordWriter(
+                dataRoot,
+                profile.ResultRecordQueueCapacity,
+                _logger,
+                retentionManager: _storageRetentionManager,
+                profile: profile,
+                alarmCallback: EmitAlarm));
         _imageWriterFactory = imageWriterFactory ?? ((dataRoot, profile) =>
-            new RuntimeImageWriter(dataRoot, profile, _logger));
+            new RuntimeImageWriter(
+                dataRoot,
+                profile,
+                _logger,
+                retentionManager: _storageRetentionManager,
+                alarmCallback: EmitAlarm));
         _writerFactory = writerFactory ?? CreateWritersAsync;
         _projectVariableStateStore = projectVariableStateStore;
     }
@@ -152,7 +204,17 @@ public sealed class RuntimeHost : IAsyncDisposable
 
     public event Action<string>? LogMessage;
 
+    public event Action<RuntimeAlarmNotification>? AlarmRaised;
+
     public RuntimePackage? LoadedPackage => _loadedPackage;
+
+    public RuntimeRunMode CurrentRunMode => _currentRunMode;
+
+    public bool IsCameraModeLoaded =>
+        _loadedPackage != null && RuntimeCameraLoopRunner.TryResolveCameraId(_loadedPackage, null, out _);
+
+    public int PersistenceFailureCount =>
+        (_resultWriter?.PersistenceFailureCount ?? 0) + (_imageWriter?.PersistenceFailureCount ?? 0);
 
     public RuntimeSiteProfile? ActiveSiteProfile
     {
@@ -458,6 +520,7 @@ public sealed class RuntimeHost : IAsyncDisposable
             _activeRunGeneration = runGeneration;
             _stopTimeoutPending = false;
             _activeRunCts = runCts;
+            _currentRunMode = RuntimeRunMode.SingleImage;
             _state = RuntimeHostState.Running;
             backgroundRunTask = Task.Run(
                 () => ExecuteSingleCoreAsync(imagePath, runCts.Token),
@@ -514,6 +577,7 @@ public sealed class RuntimeHost : IAsyncDisposable
             _activeRunGeneration = runGeneration;
             _stopTimeoutPending = false;
             _activeRunCts = runCts;
+            _currentRunMode = RuntimeRunMode.FolderSimulation;
             _state = RuntimeHostState.Running;
             _backgroundRunTask = Task.Run(
                 () => ExecuteFolderReplayAsync(files, runGeneration, runCts),
@@ -526,6 +590,43 @@ public sealed class RuntimeHost : IAsyncDisposable
 
         EmitSnapshot();
         EmitLog($"已开始批量运行，共 {_pendingCount} 张图片。");
+    }
+
+    public async Task StartCameraRunAsync(
+        string? cameraId = null,
+        CancellationToken cancellationToken = default)
+    {
+        await _stateGate.WaitAsync(cancellationToken);
+        try
+        {
+            EnsurePackageLoaded();
+            EnsureNotRunning();
+            ValidateRuntimeAdmission(_loadedPackage!);
+
+            if (!RuntimeCameraLoopRunner.TryResolveCameraId(_loadedPackage!, cameraId, out var resolvedCameraId))
+            {
+                throw new RuntimePackageException("当前运行包未配置相机采图源，无法启动连续相机采集。");
+            }
+
+            _pendingCount = 0;
+            var runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var runGeneration = Interlocked.Increment(ref _runGenerationCounter);
+            _activeRunGeneration = runGeneration;
+            _stopTimeoutPending = false;
+            _activeRunCts = runCts;
+            _currentRunMode = RuntimeRunMode.CameraContinuous;
+            _state = RuntimeHostState.Running;
+            _backgroundRunTask = Task.Run(
+                () => ExecuteCameraLoopAsync(_loadedPackage!, resolvedCameraId, runGeneration, runCts),
+                CancellationToken.None);
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+
+        EmitSnapshot();
+        EmitLog("已启动连续相机采集检测。");
     }
 
     public async Task<RuntimeStopSummary> StopAsync(CancellationToken cancellationToken = default)
@@ -742,15 +843,96 @@ public sealed class RuntimeHost : IAsyncDisposable
         }
     }
 
-    private async Task<RuntimeNormalizedResult> ExecuteSingleCoreAsync(string? imagePath, CancellationToken cancellationToken)
+    private async Task ExecuteCameraLoopAsync(
+        RuntimePackage package,
+        string cameraId,
+        long runGeneration,
+        CancellationTokenSource runCts)
+    {
+        var cancellationToken = runCts.Token;
+        var runner = new RuntimeCameraLoopRunner(
+            _cameraManager,
+            _streamCoordinator,
+            _protectionStopOutputWriter,
+            _configurationService,
+            _logger);
+
+        try
+        {
+            await runner.RunAsync(
+                package,
+                cameraId,
+                (imageBytes, imageId, ct) => ExecuteSingleCoreFromMemoryAsync(imageBytes, imageId, ct),
+                EmitLog,
+                EmitAlarm,
+                cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            EmitLog("连续相机采集已停止。");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Continuous camera run failed.");
+            EmitLog($"连续相机采集异常停止：{ex.Message}");
+            EmitAlarm(new RuntimeAlarmNotification(
+                "CAMERA_LOOP_FAILED",
+                $"连续相机采集异常停止：{ex.Message}",
+                IsCritical: true,
+                OccurredAtUtc: DateTimeOffset.UtcNow,
+                Source: "RuntimeHost"));
+            try
+            {
+                await _stateGate.WaitAsync(CancellationToken.None);
+                try
+                {
+                    if (_activeRunGeneration == runGeneration)
+                    {
+                        _state = RuntimeHostState.Faulted;
+                        _stopTimeoutPending = false;
+                    }
+                }
+                finally
+                {
+                    _stateGate.Release();
+                }
+
+                EmitSnapshot();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+        finally
+        {
+            await FinalizeRunAsync(runGeneration, runCts);
+        }
+    }
+
+    private Task<RuntimeNormalizedResult> ExecuteSingleCoreAsync(string? imagePath, CancellationToken cancellationToken) =>
+        ExecuteSingleCoreInternalAsync(imagePath, preloadedImageBytes: null, overrideImageId: null, cancellationToken);
+
+    private Task<RuntimeNormalizedResult> ExecuteSingleCoreFromMemoryAsync(
+        byte[]? sourceImageBytes,
+        string? imageId,
+        CancellationToken cancellationToken) =>
+        ExecuteSingleCoreInternalAsync(imagePath: null, preloadedImageBytes: sourceImageBytes, overrideImageId: imageId, cancellationToken);
+
+    private async Task<RuntimeNormalizedResult> ExecuteSingleCoreInternalAsync(
+        string? imagePath,
+        byte[]? preloadedImageBytes,
+        string? overrideImageId,
+        CancellationToken cancellationToken)
     {
         var package = _loadedPackage ?? throw new RuntimePackageException("当前尚未加载运行包。");
-        var imageId = string.IsNullOrWhiteSpace(imagePath)
-            ? BuildGeneratedImageId()
-            : BuildImageId(imagePath);
+        var imageId = !string.IsNullOrWhiteSpace(overrideImageId)
+            ? overrideImageId.Trim()
+            : string.IsNullOrWhiteSpace(imagePath)
+                ? BuildGeneratedImageId()
+                : BuildImageId(imagePath);
         var startedAt = DateTimeOffset.UtcNow;
         var runId = Guid.NewGuid().ToString("N");
-        byte[]? sourceImageBytes = null;
+        byte[]? sourceImageBytes = preloadedImageBytes;
         var runtimeSnapshot = package.ExecutionSnapshot
             ?? throw new RuntimePackageException("The loaded package does not contain a runtime execution snapshot.");
         CancellationTokenSource? timeoutCts = null;
@@ -785,7 +967,7 @@ public sealed class RuntimeHost : IAsyncDisposable
                 return invalidResult;
             }
 
-            sourceImageBytes = await PrepareRuntimeInputAsync(imagePath, cancellationToken);
+            sourceImageBytes ??= await PrepareRuntimeInputAsync(imagePath, cancellationToken);
             var variableSession = _projectVariableSession ?? new ProjectVariableSession(package.GlobalVariables);
             var variableContext = new ProjectVariableExecutionContext(
                 variableSession,
@@ -1185,6 +1367,7 @@ public sealed class RuntimeHost : IAsyncDisposable
                 _currentFlowId = null;
                 _currentRunId = null;
                 _pendingCount = 0;
+                _currentRunMode = RuntimeRunMode.None;
 
                 if (_state != RuntimeHostState.Faulted || _stopTimeoutPending)
                 {
@@ -1211,6 +1394,7 @@ public sealed class RuntimeHost : IAsyncDisposable
     {
         var dataRoot = RuntimePathGuard.GetDefaultStationDataRoot();
         Directory.CreateDirectory(dataRoot);
+        _storageRetentionManager.EnforceIfDue(dataRoot, profile, _logger, EmitAlarm, force: true);
         IRuntimeResultRecordWriter? resultWriter = null;
 
         try
@@ -1442,6 +1626,30 @@ public sealed class RuntimeHost : IAsyncDisposable
     {
         InvokeRuntimeEventHandlers(LogMessage, message, nameof(LogMessage));
         _logger.LogInformation("{Message}", message);
+    }
+
+    private void EmitAlarm(RuntimeAlarmNotification alarm)
+    {
+        InvokeRuntimeEventHandlers(AlarmRaised, alarm, nameof(AlarmRaised));
+    }
+
+    private static T? ResolveOptionalSingleton<T>(IServiceScopeFactory? scopeFactory)
+        where T : class
+    {
+        if (scopeFactory == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            return scope.ServiceProvider.GetService<T>();
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void InvokeRuntimeEventHandlers<T>(Action<T>? handlers, T value, string eventName)
@@ -1945,12 +2153,16 @@ internal interface IRuntimeResultRecordWriter : IAsyncDisposable
 {
     int DroppedCount { get; }
 
+    int PersistenceFailureCount => 0;
+
     ValueTask<bool> EnqueueAsync(RuntimeNormalizedResult result, CancellationToken cancellationToken);
 }
 
 internal interface IRuntimeImageWriter : IAsyncDisposable
 {
     int DroppedCount { get; }
+
+    int PersistenceFailureCount => 0;
 
     bool ShouldPersist(RuntimeNormalizedResult result);
 
@@ -2072,6 +2284,9 @@ internal sealed class RuntimeResultRecordWriter : IRuntimeResultRecordWriter
     private readonly Task _consumerTask;
     private readonly ILogger _logger;
     private readonly TimeSpan _disposeDrainTimeout;
+    private readonly RuntimeStorageRetentionManager? _retentionManager;
+    private readonly RuntimeProfile? _profile;
+    private readonly Action<RuntimeAlarmNotification>? _alarmCallback;
     private int _backpressureWaitCount;
     private int _droppedCount;
     private int _persistenceFailureCount;
@@ -2090,11 +2305,17 @@ internal sealed class RuntimeResultRecordWriter : IRuntimeResultRecordWriter
         int capacity,
         ILogger logger,
         TimeSpan disposeDrainTimeout = default,
-        Task? consumerTaskOverride = null)
+        Task? consumerTaskOverride = null,
+        RuntimeStorageRetentionManager? retentionManager = null,
+        RuntimeProfile? profile = null,
+        Action<RuntimeAlarmNotification>? alarmCallback = null)
     {
         DataRoot = dataRoot;
         _logger = logger;
         _disposeDrainTimeout = disposeDrainTimeout > TimeSpan.Zero ? disposeDrainTimeout : TimeSpan.FromSeconds(10);
+        _retentionManager = retentionManager;
+        _profile = profile;
+        _alarmCallback = alarmCallback;
         _channel = Channel.CreateBounded<RuntimeNormalizedResult>(new BoundedChannelOptions(Math.Max(1, capacity))
         {
             FullMode = BoundedChannelFullMode.Wait,
@@ -2202,6 +2423,10 @@ internal sealed class RuntimeResultRecordWriter : IRuntimeResultRecordWriter
                         var targetPath = Path.Combine(targetDirectory, "runtime-results.jsonl");
                         var line = JsonSerializer.Serialize(result, RuntimeJson.StableSerializerOptions);
                         await File.AppendAllTextAsync(targetPath, line + Environment.NewLine, Encoding.UTF8, cancellationToken);
+                        if (_retentionManager != null && _profile != null)
+                        {
+                            _retentionManager.EnforceIfDue(DataRoot, _profile, _logger, _alarmCallback);
+                        }
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
@@ -2215,6 +2440,15 @@ internal sealed class RuntimeResultRecordWriter : IRuntimeResultRecordWriter
                             "Failed to persist runtime result record for run {RunId}. PersistenceFailureCount={PersistenceFailureCount}",
                             result.RunId,
                             failureCount);
+                        if (failureCount == 1 || failureCount % 10 == 0)
+                        {
+                            _alarmCallback?.Invoke(new RuntimeAlarmNotification(
+                                "STORAGE_RESULT_WRITE_FAILED",
+                                $"运行结果落盘失败（累计 {failureCount} 次）：{ex.Message}",
+                                IsCritical: true,
+                                OccurredAtUtc: DateTimeOffset.UtcNow,
+                                Source: "RuntimeResultRecordWriter"));
+                        }
                     }
                 }
             }
@@ -2233,6 +2467,8 @@ internal sealed class RuntimeImageWriter : IRuntimeImageWriter
     private readonly RuntimeProfile _profile;
     private readonly ILogger _logger;
     private readonly TimeSpan _disposeDrainTimeout;
+    private readonly RuntimeStorageRetentionManager? _retentionManager;
+    private readonly Action<RuntimeAlarmNotification>? _alarmCallback;
     private int _backpressureWaitCount;
     private int _droppedCount;
     private int _persistenceFailureCount;
@@ -2251,12 +2487,16 @@ internal sealed class RuntimeImageWriter : IRuntimeImageWriter
         RuntimeProfile profile,
         ILogger logger,
         TimeSpan disposeDrainTimeout = default,
-        Task? consumerTaskOverride = null)
+        Task? consumerTaskOverride = null,
+        RuntimeStorageRetentionManager? retentionManager = null,
+        Action<RuntimeAlarmNotification>? alarmCallback = null)
     {
         DataRoot = dataRoot;
         _profile = profile;
         _logger = logger;
         _disposeDrainTimeout = disposeDrainTimeout > TimeSpan.Zero ? disposeDrainTimeout : TimeSpan.FromSeconds(10);
+        _retentionManager = retentionManager;
+        _alarmCallback = alarmCallback;
         _channel = Channel.CreateBounded<RuntimeNormalizedResult>(new BoundedChannelOptions(Math.Max(1, profile.ImageQueueCapacity))
         {
             FullMode = BoundedChannelFullMode.Wait,
@@ -2405,6 +2645,7 @@ internal sealed class RuntimeImageWriter : IRuntimeImageWriter
                         }
 
                         await File.WriteAllBytesAsync(result.SavedImagePath, bytes, cancellationToken);
+                        _retentionManager?.EnforceIfDue(DataRoot, _profile, _logger, _alarmCallback);
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
@@ -2418,6 +2659,15 @@ internal sealed class RuntimeImageWriter : IRuntimeImageWriter
                             "Failed to persist runtime image for run {RunId}. PersistenceFailureCount={PersistenceFailureCount}",
                             result.RunId,
                             failureCount);
+                        if (failureCount == 1 || failureCount % 10 == 0)
+                        {
+                            _alarmCallback?.Invoke(new RuntimeAlarmNotification(
+                                "STORAGE_IMAGE_WRITE_FAILED",
+                                $"运行图像落盘失败（累计 {failureCount} 次）：{ex.Message}",
+                                IsCritical: true,
+                                OccurredAtUtc: DateTimeOffset.UtcNow,
+                                Source: "RuntimeImageWriter"));
+                        }
                     }
                 }
             }

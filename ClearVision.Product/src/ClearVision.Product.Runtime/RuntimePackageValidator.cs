@@ -51,6 +51,26 @@ public sealed partial class RuntimePackageValidator
                 $"Unsupported runtimeApiVersion '{manifest.RuntimeApiVersion}'. Expected '1.0'.");
         }
 
+        if (string.IsNullOrWhiteSpace(manifest.PackageVersion))
+        {
+            AddIssue(
+                result,
+                RuntimeIssueSeverity.Error,
+                "PackageVersionMissing",
+                "packageVersion is required in package.json.");
+        }
+
+        if (manifest.ProjectId != Guid.Empty &&
+            manifest.SourceProjectId != Guid.Empty &&
+            manifest.ProjectId != manifest.SourceProjectId)
+        {
+            AddIssue(
+                result,
+                RuntimeIssueSeverity.Error,
+                "ProjectIdMismatch",
+                $"The manifest projectId '{manifest.ProjectId:D}' does not match sourceProjectId '{manifest.SourceProjectId:D}'.");
+        }
+
         if (!manifest.ExportAllowed)
         {
             AddIssue(result, RuntimeIssueSeverity.Error, "ExportBlocked", "The package manifest marks exportAllowed as false.");

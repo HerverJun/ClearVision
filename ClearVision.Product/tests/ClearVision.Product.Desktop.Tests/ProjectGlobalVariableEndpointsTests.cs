@@ -308,7 +308,7 @@ public sealed class ProjectGlobalVariableEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         body.GetProperty("code").GetString().Should().Be("PSV012");
-        body.GetProperty("error").GetString().Should().Contain("state failed");
+        body.GetProperty("message").GetString().Should().Contain("state failed");
         host.Project.GlobalVariables.Variables.Single().InitialValue.GetInt64().Should().Be(5L);
         host.Project.PersistenceRevision.Should().Be(1);
         host.Registry.GetOrCreate(host.Project.Id, host.Project.GlobalVariables).Should().BeSameAs(oldSession);
@@ -332,6 +332,7 @@ public sealed class ProjectGlobalVariableEndpointsTests
             $"/api/projects/{host.Project.Id}/runtime-package/export",
             new ApiEndpoints.ExportRuntimePackageRequest
             {
+                ExpectedPersistenceRevision = host.Project.PersistenceRevision,
                 RegisterForStationDeployment = false
             });
         projectRead.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -658,8 +659,8 @@ public sealed class ProjectGlobalVariableEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         body.GetProperty("code").GetString().Should().Be("PSV011");
-        body.GetProperty("error").GetString().Should().Contain("Refresh and retry");
-        body.GetProperty("detail").GetString().Should().Contain("Expected=1");
+        body.GetProperty("message").GetString().Should().Contain("Refresh and retry");
+        body.GetProperty("details").GetProperty("detail").GetString().Should().Contain("Expected=1");
         host.Project.PersistenceRevision.Should().Be(2);
         flowStorage.SaveCount.Should().Be(0);
         await host.Repository.DidNotReceive().UpdateAsync(Arg.Any<Project>());
@@ -753,6 +754,7 @@ public sealed class ProjectGlobalVariableEndpointsTests
             $"/api/projects/{host.Project.Id}/runtime-package/export",
             new ApiEndpoints.ExportRuntimePackageRequest
             {
+                ExpectedPersistenceRevision = host.Project.PersistenceRevision,
                 RegisterForStationDeployment = false
             });
 
@@ -783,12 +785,13 @@ public sealed class ProjectGlobalVariableEndpointsTests
             $"/api/projects/{host.Project.Id}/runtime-package/export",
             new ApiEndpoints.ExportRuntimePackageRequest
             {
+                ExpectedPersistenceRevision = host.Project.PersistenceRevision,
                 RegisterForStationDeployment = false
             });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        body.GetProperty("error").GetString().Should().Contain("RPA003");
+        body.GetProperty("message").GetString().Should().Contain("RPA003");
     }
 
     [Theory]

@@ -40,6 +40,19 @@ public sealed class StationSiteProfileStore
     {
         ArgumentNullException.ThrowIfNull(package);
 
+        var projectId = ResolveProjectId(package);
+        if (projectId != Guid.Empty)
+        {
+            return Path.Combine(_rootPath, "profiles", $"project-{projectId:N}", "site-profile.json");
+        }
+
+        return GetLegacyProfilePath(package);
+    }
+
+    public string GetLegacyProfilePath(RuntimePackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+
         var profileDirectoryName =
             $"{SanitizePathSegment(package.Manifest.PackageId, "package")}_{SanitizeFlowHash(package.Manifest.FlowHash)}";
         return Path.Combine(_rootPath, "profiles", profileDirectoryName, "site-profile.json");
@@ -50,25 +63,18 @@ public sealed class StationSiteProfileStore
         ArgumentNullException.ThrowIfNull(package);
 
         var profilePath = GetProfilePath(package);
-        if (File.Exists(profilePath))
+        if (TryLoadValidatedProfile(profilePath, package, out var loaded))
         {
-            try
-            {
-                var json = File.ReadAllText(profilePath);
-                var profile = JsonSerializer.Deserialize<RuntimeSiteProfile>(json, _jsonOptions);
-                if (profile != null && MatchesPackage(profile, package))
-                {
-                    var validation = RuntimeParameterValidator.Validate(package.ParameterSchema, profile);
-                    if (validation.IsValid)
-                    {
-                        return RuntimeParameterOverrideApplier.CloneProfile(profile);
-                    }
-                }
-            }
-            catch
-            {
-                // Invalid local profiles are ignored so the package default remains runnable.
-            }
+            return loaded!;
+        }
+
+        var legacyPath = GetLegacyProfilePath(package);
+        if (!string.Equals(legacyPath, profilePath, StringComparison.OrdinalIgnoreCase) &&
+            TryLoadValidatedProfile(legacyPath, package, out var migrated))
+        {
+            var normalizedMigrated = PrepareProfileMetadata(package, migrated!, migrated!.Revision);
+            WriteProfile(package, normalizedMigrated);
+            return RuntimeParameterOverrideApplier.CloneProfile(normalizedMigrated);
         }
 
         return CreateLocalProfileFromPackageDefault(package);
@@ -154,7 +160,9 @@ public sealed class StationSiteProfileStore
         var profile = new RuntimeSiteProfile
         {
             ProfileId = LocalProfileId,
+            ProjectId = ResolveProjectId(package),
             PackageId = package.Manifest.PackageId,
+            PackageVersion = package.Manifest.PackageVersion,
             FlowHash = package.Manifest.FlowHash,
             Revision = revision + 1,
             UpdatedAtUtc = DateTimeOffset.UtcNow,
@@ -171,7 +179,9 @@ public sealed class StationSiteProfileStore
     {
         var profile = RuntimeParameterOverrideApplier.CloneProfile(package.DefaultSiteProfile);
         profile.ProfileId = LocalProfileId;
+        profile.ProjectId = ResolveProjectId(package);
         profile.PackageId = package.Manifest.PackageId;
+        profile.PackageVersion = package.Manifest.PackageVersion;
         profile.FlowHash = package.Manifest.FlowHash;
         profile.UpdatedBy = LocalUpdatedBy;
         return profile;
@@ -185,7 +195,9 @@ public sealed class StationSiteProfileStore
         exportProfile.ProfileId = string.IsNullOrWhiteSpace(exportProfile.ProfileId)
             ? LocalProfileId
             : exportProfile.ProfileId;
+        exportProfile.ProjectId = ResolveProjectId(package);
         exportProfile.PackageId = package.Manifest.PackageId;
+        exportProfile.PackageVersion = package.Manifest.PackageVersion;
         exportProfile.FlowHash = package.Manifest.FlowHash;
         exportProfile.UpdatedAtUtc = exportProfile.UpdatedAtUtc == default
             ? DateTimeOffset.UtcNow
@@ -200,16 +212,79 @@ public sealed class StationSiteProfileStore
 
     private RuntimeSiteProfile PrepareProfileForWrite(RuntimePackage package, RuntimeSiteProfile sourceProfile, int revision)
     {
+        var nextProfile = PrepareProfileMetadata(package, sourceProfile, revision);
+        RuntimeParameterValidator.ThrowIfInvalid(package.ParameterSchema, nextProfile);
+        return nextProfile;
+    }
+
+    private static RuntimeSiteProfile PrepareProfileMetadata(RuntimePackage package, RuntimeSiteProfile sourceProfile, int revision)
+    {
         var nextProfile = RuntimeParameterOverrideApplier.CloneProfile(sourceProfile);
         nextProfile.ProfileId = LocalProfileId;
+        nextProfile.ProjectId = ResolveProjectId(package);
         nextProfile.PackageId = package.Manifest.PackageId;
+        nextProfile.PackageVersion = package.Manifest.PackageVersion;
         nextProfile.FlowHash = package.Manifest.FlowHash;
         nextProfile.Revision = revision;
         nextProfile.UpdatedAtUtc = DateTimeOffset.UtcNow;
         nextProfile.UpdatedBy = LocalUpdatedBy;
-
-        RuntimeParameterValidator.ThrowIfInvalid(package.ParameterSchema, nextProfile);
         return nextProfile;
+    }
+
+    private bool TryLoadValidatedProfile(string profilePath, RuntimePackage package, out RuntimeSiteProfile? loadedProfile)
+    {
+        loadedProfile = null;
+        if (!File.Exists(profilePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var json = File.ReadAllText(profilePath);
+            var profile = JsonSerializer.Deserialize<RuntimeSiteProfile>(json, _jsonOptions);
+            if (profile == null || !MatchesPackage(profile, package))
+            {
+                return false;
+            }
+
+            var validation = RuntimeParameterValidator.Validate(package.ParameterSchema, profile);
+            if (validation.IsValid)
+            {
+                loadedProfile = RuntimeParameterOverrideApplier.CloneProfile(profile);
+                return true;
+            }
+
+            // 包升级删改了部分参数定义时，保留仍匹配的现场调参覆盖项，不丢失历史调参
+            var schemaIds = package.ParameterSchema.Parameters
+                .Select(p => p.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            var filtered = RuntimeParameterOverrideApplier.CloneProfile(profile);
+            filtered.Overrides = filtered.Overrides
+                .Where(item => schemaIds.Contains(item.ParameterId))
+                .ToList();
+            if (RuntimeParameterValidator.Validate(package.ParameterSchema, filtered).IsValid)
+            {
+                loadedProfile = filtered;
+                return true;
+            }
+        }
+        catch
+        {
+            // Invalid local profiles are ignored so the package default remains runnable.
+        }
+
+        return false;
+    }
+
+    private static Guid ResolveProjectId(RuntimePackage package)
+    {
+        if (package.Manifest.ProjectId != Guid.Empty)
+        {
+            return package.Manifest.ProjectId;
+        }
+
+        return package.Manifest.SourceProjectId;
     }
 
     private void WriteProfile(RuntimePackage package, RuntimeSiteProfile profile)
@@ -227,6 +302,12 @@ public sealed class StationSiteProfileStore
 
     private static bool MatchesPackage(RuntimeSiteProfile profile, RuntimePackage package)
     {
+        var projectId = ResolveProjectId(package);
+        if (projectId != Guid.Empty && profile.ProjectId != Guid.Empty)
+        {
+            return profile.ProjectId == projectId;
+        }
+
         return string.Equals(profile.PackageId, package.Manifest.PackageId, StringComparison.Ordinal) &&
                string.Equals(profile.FlowHash, package.Manifest.FlowHash, StringComparison.OrdinalIgnoreCase);
     }

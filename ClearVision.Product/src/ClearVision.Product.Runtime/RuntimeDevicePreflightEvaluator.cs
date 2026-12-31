@@ -79,6 +79,7 @@ public static class RuntimeDevicePreflightEvaluator
         var plcMap = new Dictionary<(string ProfileId, string Protocol), Dictionary<(string Address, string FunctionCode), RuntimeRequiredPlcBinding>>(
             new ProfileProtocolKeyComparer());
         var tcpMap = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var serialMap = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var op in enabledOperators)
         {
@@ -102,6 +103,9 @@ public static class RuntimeDevicePreflightEvaluator
                     break;
                 case OperatorType.TcpCommunication:
                     CollectTcpRequirement(op, tcpMap);
+                    break;
+                case OperatorType.SerialCommunication:
+                    CollectSerialRequirement(op, serialMap);
                     break;
             }
         }
@@ -138,6 +142,17 @@ public static class RuntimeDevicePreflightEvaluator
                 ProfileId = pair.Key,
                 RequiredOperations = pair.Value
                     .OrderBy(opName => opName, StringComparer.OrdinalIgnoreCase)
+                    .ToList()
+            })
+            .ToList();
+
+        requirements.RequiredSerialProfiles = serialMap
+            .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => new RuntimeRequiredSerialProfile
+            {
+                ProfileId = pair.Key,
+                NodeNames = pair.Value
+                    .Distinct(StringComparer.Ordinal)
                     .ToList()
             })
             .ToList();
@@ -209,6 +224,7 @@ public static class RuntimeDevicePreflightEvaluator
         EvaluateCamerasCore(requirements.RequiredCameras, localConfig.Cameras, issues);
         EvaluatePlcCore(requirements.RequiredPlcProfiles, localConfig.ExecutionResources?.PlcProfiles, issues);
         EvaluateTcpCore(requirements.RequiredTcpProfiles, localConfig.ExecutionResources?.TcpProfiles, issues);
+        EvaluateSerialCore(requirements.RequiredSerialProfiles, localConfig.ExecutionResources?.SerialProfiles, issues);
 
         return issues.Count == 0
             ? RuntimeDevicePreflightResult.Ready
@@ -235,6 +251,19 @@ public static class RuntimeDevicePreflightEvaluator
         ArgumentNullException.ThrowIfNull(localConfig);
         var issues = new List<RuntimeDevicePreflightIssue>();
         EvaluatePlcCore(requirements.RequiredPlcProfiles, localConfig.ExecutionResources?.PlcProfiles, issues);
+        return issues.Count == 0
+            ? RuntimeDevicePreflightResult.Ready
+            : new RuntimeDevicePreflightResult(false, issues);
+    }
+
+    public static RuntimeDevicePreflightResult EvaluateSerial(
+        RuntimeStationProfileRequirements requirements,
+        AppConfig localConfig)
+    {
+        ArgumentNullException.ThrowIfNull(requirements);
+        ArgumentNullException.ThrowIfNull(localConfig);
+        var issues = new List<RuntimeDevicePreflightIssue>();
+        EvaluateSerialCore(requirements.RequiredSerialProfiles, localConfig.ExecutionResources?.SerialProfiles, issues);
         return issues.Count == 0
             ? RuntimeDevicePreflightResult.Ready
             : new RuntimeDevicePreflightResult(false, issues);
@@ -1149,6 +1178,79 @@ public static class RuntimeDevicePreflightEvaluator
         }
     }
 
+    private static void EvaluateSerialCore(
+        IEnumerable<RuntimeRequiredSerialProfile>? requiredSerialProfiles,
+        IEnumerable<SerialExecutionResourceProfile>? localSerialProfiles,
+        List<RuntimeDevicePreflightIssue> issues)
+    {
+        var configuredProfiles = (localSerialProfiles ?? [])
+            .OfType<SerialExecutionResourceProfile>()
+            .ToList();
+
+        foreach (var required in requiredSerialProfiles ?? [])
+        {
+            var profileId = (required.ProfileId ?? string.Empty).Trim();
+            var nodeHint = required.NodeNames is { Count: > 0 }
+                ? $"（节点：{string.Join("、", required.NodeNames)}）"
+                : string.Empty;
+
+            if (string.IsNullOrWhiteSpace(profileId))
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "Serial",
+                    "(unspecified)",
+                    "SERIAL_PROFILE_ID_MISSING",
+                    $"流程中的串口通信算子未指定 ProfileId{nodeHint}。"));
+                continue;
+            }
+
+            var matches = configuredProfiles
+                .Where(profile => string.Equals((profile.Id ?? string.Empty).Trim(), profileId, StringComparison.OrdinalIgnoreCase))
+                .Take(2)
+                .ToArray();
+
+            if (matches.Length == 0)
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "Serial",
+                    profileId,
+                    "SERIAL_PROFILE_NOT_FOUND",
+                    $"缺少本地串口 Profile '{profileId}'{nodeHint}。"));
+                continue;
+            }
+
+            if (matches.Length > 1)
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "Serial",
+                    profileId,
+                    "SERIAL_PROFILE_AMBIGUOUS",
+                    $"本地串口 Profile '{profileId}' 存在重复配置。"));
+                continue;
+            }
+
+            var profile = matches[0];
+            if (!profile.Enabled)
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "Serial",
+                    profileId,
+                    "SERIAL_PROFILE_DISABLED",
+                    $"串口 Profile '{profileId}' 已被禁用。"));
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(profile.PortName))
+            {
+                issues.Add(new RuntimeDevicePreflightIssue(
+                    "Serial",
+                    profileId,
+                    "SERIAL_PORT_MISSING",
+                    $"串口 Profile '{profileId}' 尚未配置物理串口号 (PortName)。"));
+            }
+        }
+    }
+
     private static void CollectCameraRequirement(
         OperatorScanItem op,
         Dictionary<string, List<string>> cameraMap)
@@ -1304,6 +1406,20 @@ public static class RuntimeDevicePreflightEvaluator
         {
             operations.Add(operation);
         }
+    }
+
+    private static void CollectSerialRequirement(
+        OperatorScanItem op,
+        Dictionary<string, List<string>> serialMap)
+    {
+        var profileId = op.GetParameterString("ProfileId", "profileId") ?? string.Empty;
+        if (!serialMap.TryGetValue(profileId, out var nodeNames))
+        {
+            nodeNames = [];
+            serialMap[profileId] = nodeNames;
+        }
+
+        nodeNames.Add(op.DisplayName);
     }
 
     private static void AddPlcBindingRequirement(

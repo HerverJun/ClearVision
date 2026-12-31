@@ -483,4 +483,89 @@ public sealed class StationPackageDeploymentServiceTests
         deployHandler.UseProxy.Should().BeFalse();
         probeHandler.UseProxy.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task RollbackAsync_ShouldRestoreLastKnownGoodPackageAndUpdateSettings()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ClearVisionPackageRollbackCmdTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var exporter = new RuntimePackageExporter(
+                Substitute.For<IOperatorFactory>(),
+                NullLogger<RuntimePackageExporter>.Instance);
+
+            var oldProject = CreateProjectWithCalibrationAsset("RollbackProject", "asset-1", "bundle-1");
+            oldProject.PersistenceRevision = 1;
+            var newProject = CreateProjectWithCalibrationAsset("RollbackProject", "asset-2", "bundle-2");
+            newProject.Id = oldProject.Id;
+            newProject.PersistenceRevision = 2;
+
+            var oldExport = await exporter.ExportAsync(new RuntimePackageExportRequest
+            {
+                Project = oldProject,
+                TargetRootDirectory = Path.Combine(root, "exports-old")
+            });
+            var newExport = await exporter.ExportAsync(new RuntimePackageExportRequest
+            {
+                Project = newProject,
+                TargetRootDirectory = Path.Combine(root, "exports-new")
+            });
+
+            var packageRoot = Path.Combine(root, "packages");
+            var activeRoot = Path.Combine(packageRoot, "active");
+            var lastKnownGoodRoot = Path.Combine(packageRoot, "last-known-good");
+            Directory.CreateDirectory(packageRoot);
+            CopyDirectoryRecursive(newExport.PackageRootPath, activeRoot);
+            CopyDirectoryRecursive(oldExport.PackageRootPath, lastKnownGoodRoot);
+
+            var loader = new RuntimePackageLoader(new RuntimePackageValidator(), NullLogger<RuntimePackageLoader>.Instance);
+            await using var runtimeHost = RuntimeHost.CreateForDirectExecution(
+                CreateValidatingFlowExecutionService(),
+                loader,
+                new RuntimeResultNormalizer(),
+                NullLogger<RuntimeHost>.Instance);
+            var settingsStore = new StationLocalSettingsStore(Path.Combine(root, "settings"));
+            var service = new StationPackageDeploymentService(
+                Options.Create(new StationSyncOptions
+                {
+                    PackageDirectory = packageRoot,
+                    StudioHubUrl = "http://localhost/hubs/station-ingest"
+                }),
+                runtimeHost,
+                settingsStore,
+                new StationSiteProfileStore(Path.Combine(root, "station")),
+                NullLogger<StationPackageDeploymentService>.Instance);
+
+            await runtimeHost.LoadPackageAsync(activeRoot, RuntimePathTrustMode.UserInteractiveSelection);
+            runtimeHost.LoadedPackage!.Manifest.PackageVersion.Should().Be("1.0.2");
+
+            var message = await service.RollbackAsync(CancellationToken.None);
+
+            message.Should().Contain("1.0.1");
+            runtimeHost.LoadedPackage.Should().NotBeNull();
+            runtimeHost.LoadedPackage!.Manifest.PackageId.Should().Be(oldExport.Manifest.PackageId);
+            runtimeHost.LoadedPackage.Manifest.PackageVersion.Should().Be("1.0.1");
+            settingsStore.Current.CurrentPackageVersion.Should().Be("1.0.1");
+            settingsStore.Current.LastGoodPackagePath.Should().Be(activeRoot);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    private static void CopyDirectoryRecursive(string source, string target)
+    {
+        Directory.CreateDirectory(target);
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(source, file);
+            var dst = Path.Combine(target, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+            File.Copy(file, dst, overwrite: true);
+        }
+    }
 }

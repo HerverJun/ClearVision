@@ -30,6 +30,7 @@ public sealed class MainForm : Form
     private readonly ICameraManager _cameraManager;
     private readonly IExecutionResourceProfileResolver? _profileResolver;
     private readonly ICommunicationLifecycleCoordinator? _lifecycleCoordinator;
+    private readonly StationPackageDeploymentService? _packageDeploymentService;
     private readonly System.Windows.Forms.Timer _statusRefreshTimer = new();
 
     // Top toolbar buttons (streamlined primary actions + overflow menu)
@@ -40,6 +41,7 @@ public sealed class MainForm : Form
     private readonly AntdUI.Button _moreMenuButton;
     private readonly ContextMenuStrip _moreMenu = new();
     private readonly ToolStripMenuItem _loadLastGoodMenuItem = new("加载上次可用运行包");
+    private readonly ToolStripMenuItem _rollbackPackageMenuItem = new("回退上一可用版本...");
     private readonly ToolStripMenuItem _chooseImageMenuItem = new("选择测试图片...");
     private readonly ToolStripMenuItem _chooseFolderMenuItem = new("选择批量目录...");
     private readonly ToolStripMenuItem _hardwareSettingsMenuItem = new("现场硬件设置...");
@@ -87,7 +89,8 @@ public sealed class MainForm : Form
         StationHardwareSettingsService hardwareSettingsService,
         ICameraManager cameraManager,
         IExecutionResourceProfileResolver? profileResolver = null,
-        ICommunicationLifecycleCoordinator? lifecycleCoordinator = null)
+        ICommunicationLifecycleCoordinator? lifecycleCoordinator = null,
+        StationPackageDeploymentService? packageDeploymentService = null)
     {
         _runtimeHost = runtimeHost;
         _settingsStore = settingsStore;
@@ -99,6 +102,7 @@ public sealed class MainForm : Form
         _cameraManager = cameraManager;
         _profileResolver = profileResolver;
         _lifecycleCoordinator = lifecycleCoordinator;
+        _packageDeploymentService = packageDeploymentService;
 
         StationTheme.InitializeApplication();
 
@@ -115,7 +119,7 @@ public sealed class MainForm : Form
         var toolbarMargin = new Padding(0, 0, 6, 0);
         _loadPackageButton = StationTheme.CreateButton("加载运行包", AntdUI.TTypeMini.Default, async (_, _) => await LoadPackageFromPickerAsync(), padding: toolbarPad, margin: toolbarMargin);
         _runSingleButton = StationTheme.CreateButton("单张测试", AntdUI.TTypeMini.Default, async (_, _) => await RunSingleAsync(), padding: toolbarPad, margin: toolbarMargin);
-        _runFolderButton = StationTheme.CreateButton("启动系统", AntdUI.TTypeMini.Primary, async (_, _) => await RunFolderAsync(), padding: toolbarPad, margin: toolbarMargin);
+        _runFolderButton = StationTheme.CreateButton("启动系统", AntdUI.TTypeMini.Primary, async (_, _) => await StartPrimaryRunAsync(), padding: toolbarPad, margin: toolbarMargin);
         _stopButton = StationTheme.CreateButton("停止", AntdUI.TTypeMini.Error, async (_, _) => await StopAsync(), padding: toolbarPad, margin: toolbarMargin);
         _moreMenuButton = StationTheme.CreateButton("更多 ⋯", AntdUI.TTypeMini.Default, (_, _) => ShowMoreMenu(), ghost: true, padding: toolbarPad, margin: new Padding(0));
 
@@ -141,6 +145,12 @@ public sealed class MainForm : Form
             FlushPendingLastRun(force: false);
         };
         _statusRefreshTimer.Start();
+    }
+
+    protected override async void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        await AutoLoadStartupPackageAsync();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -458,6 +468,23 @@ public sealed class MainForm : Form
         await LoadPackageAsync(dialog.SelectedPath);
     }
 
+    private async Task AutoLoadStartupPackageAsync()
+    {
+        if (_runtimeHost.LoadedPackage != null)
+        {
+            SyncLoadedPackageFromRuntimeHost();
+            return;
+        }
+
+        var lastGood = _settingsStore.Current.LastGoodPackagePath;
+        if (string.IsNullOrWhiteSpace(lastGood) || !Directory.Exists(lastGood))
+        {
+            return;
+        }
+
+        await LoadPackageAsync(lastGood, showErrorDialog: false);
+    }
+
     private async Task LoadLastGoodPackageAsync()
     {
         var lastGood = _settingsStore.Current.LastGoodPackagePath;
@@ -467,10 +494,12 @@ public sealed class MainForm : Form
             return;
         }
 
-        await LoadPackageAsync(lastGood);
+        await LoadPackageAsync(lastGood, showErrorDialog: true);
     }
 
-    private async Task LoadPackageAsync(string packagePath)
+    private Task LoadPackageAsync(string packagePath) => LoadPackageAsync(packagePath, showErrorDialog: true);
+
+    private async Task LoadPackageAsync(string packagePath, bool showErrorDialog)
     {
         try
         {
@@ -494,7 +523,11 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "加载运行包失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (showErrorDialog)
+            {
+                MessageBox.Show(this, ex.Message, "加载运行包失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+
             AppendLog($"运行包加载失败：{ex.Message}");
         }
         finally
@@ -691,6 +724,31 @@ public sealed class MainForm : Form
         {
             UpdateButtonStates();
         }
+    }
+
+    private async Task StartPrimaryRunAsync()
+    {
+        if (_loadedPackage != null &&
+            (_capabilities.InputMode == StationInputMode.Camera || _runtimeHost.IsCameraModeLoaded))
+        {
+            try
+            {
+                await _runtimeHost.StartCameraRunAsync();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "启动采集失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                AppendLog($"启动采集失败：{ex.Message}");
+            }
+            finally
+            {
+                UpdateButtonStates();
+            }
+
+            return;
+        }
+
+        await RunFolderAsync();
     }
 
     private async Task RunFolderAsync()
@@ -1116,6 +1174,7 @@ public sealed class MainForm : Form
         StationTheme.StyleContextMenu(_moreMenu);
 
         _loadLastGoodMenuItem.Click += async (_, _) => await LoadLastGoodPackageAsync();
+        _rollbackPackageMenuItem.Click += async (_, _) => await RollbackPackageFromMenuAsync();
         _chooseImageMenuItem.Click += (_, _) => ChooseImage();
         _chooseFolderMenuItem.Click += (_, _) => ChooseFolder();
         _hardwareSettingsMenuItem.Click += (_, _) => ShowHardwareSettingsDialog();
@@ -1123,6 +1182,7 @@ public sealed class MainForm : Form
         _toggleThemeMenuItem.Click += (_, _) => ToggleThemePreference();
 
         _moreMenu.Items.Add(_loadLastGoodMenuItem);
+        _moreMenu.Items.Add(_rollbackPackageMenuItem);
         _moreMenu.Items.Add(_chooseImageMenuItem);
         _moreMenu.Items.Add(_chooseFolderMenuItem);
         _moreMenu.Items.Add(new ToolStripSeparator());
@@ -1149,6 +1209,9 @@ public sealed class MainForm : Form
         _loadLastGoodMenuItem.Visible = _capabilities.AllowLocalPackagePicker;
         _loadLastGoodMenuItem.Enabled = !running && _capabilities.AllowLocalPackagePicker && hasLastGood;
 
+        _rollbackPackageMenuItem.Visible = _packageDeploymentService != null;
+        _rollbackPackageMenuItem.Enabled = !running && _packageDeploymentService != null;
+
         _chooseImageMenuItem.Visible = _capabilities.ShowOfflineInputButtons;
         _chooseImageMenuItem.Enabled = !running && _capabilities.ShowOfflineInputButtons;
 
@@ -1161,6 +1224,40 @@ public sealed class MainForm : Form
         var pendingRestart = !string.Equals(localSettings.Theme, StationTheme.CurrentTheme, StringComparison.OrdinalIgnoreCase);
         var targetLabel = savedIsDark ? "切换为浅色主题" : "切换为暗室深色主题";
         _toggleThemeMenuItem.Text = pendingRestart ? $"{targetLabel}（重启后生效）" : targetLabel;
+    }
+
+    private async Task RollbackPackageFromMenuAsync()
+    {
+        if (_packageDeploymentService == null)
+        {
+            return;
+        }
+
+        var confirm = MessageBox.Show(
+            this,
+            "确定要回退并加载上一可用运行包版本吗？当前现场参数将按工程维度保留。",
+            "确认回退运行包",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Question);
+        if (confirm != DialogResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            var message = await _packageDeploymentService.RollbackAsync();
+            SyncLoadedPackageFromRuntimeHost();
+            ApplySnapshot(_runtimeHost.GetSnapshot());
+            RefreshHeaderCards();
+            UpdateButtonStates();
+            AppendLog(message);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "回退运行包失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            AppendLog($"回退运行包失败：{ex.Message}");
+        }
     }
 
     private void ToggleThemePreference()

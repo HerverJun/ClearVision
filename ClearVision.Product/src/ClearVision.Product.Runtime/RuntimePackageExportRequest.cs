@@ -18,4 +18,10 @@ public sealed class RuntimePackageExportRequest
     public bool RequireProjectAssetStorageMetadata { get; init; }
 
     public StationUiProfile? StationUiProfile { get; init; }
+
+    public string? PackageVersion { get; init; }
+
+    public RuntimeConfig? RuntimeConfig { get; init; }
+
+    public StorageConfig? StorageConfig { get; init; }
 }

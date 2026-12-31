@@ -20,7 +20,7 @@ public static class StationCommunicationEndpoints
         {
             if (!IsAdmin(context))
             {
-                return Results.Json(new { error = "AdminRequired" }, statusCode: StatusCodes.Status403Forbidden);
+                return ForbiddenAdmin();
             }
 
             try
@@ -42,7 +42,7 @@ public static class StationCommunicationEndpoints
         {
             if (!IsAdmin(context))
             {
-                return Results.Json(new { error = "AdminRequired" }, statusCode: StatusCodes.Status403Forbidden);
+                return ForbiddenAdmin();
             }
 
             var result = store.SaveSettings(request, runningIngressOptions.Value);
@@ -53,7 +53,10 @@ public static class StationCommunicationEndpoints
                     return Results.Json(result, statusCode: StatusCodes.Status503ServiceUnavailable);
                 }
 
-                return Results.BadRequest(result);
+                return ApiErrorResults.BadRequest(
+                    "StationCommunicationValidationFailed",
+                    result.Message,
+                    new { errors = result.Errors });
             }
 
             if (store.TryHotApplyToRunningIngress(runningIngressOptions.Value))
@@ -75,7 +78,7 @@ public static class StationCommunicationEndpoints
         {
             if (!IsAdmin(context))
             {
-                return Results.Json(new { error = "AdminRequired" }, statusCode: StatusCodes.Status403Forbidden);
+                return ForbiddenAdmin();
             }
 
             var operation = (request.Operation ?? request.Action ?? string.Empty).Trim();
@@ -100,7 +103,10 @@ public static class StationCommunicationEndpoints
                         return Results.Json(result, statusCode: StatusCodes.Status503ServiceUnavailable);
                     }
 
-                    return Results.BadRequest(result);
+                    return ApiErrorResults.BadRequest(
+                        "TokenRegenerationBlocked",
+                        result.Message,
+                        new { errors = result.Errors });
                 }
 
                 if (store.TryHotApplyToRunningIngress(runningIngressOptions.Value))
@@ -112,20 +118,25 @@ public static class StationCommunicationEndpoints
                 return Results.Ok(result);
             }
 
-            return Results.BadRequest(new
-            {
-                success = false,
-                message = "Token operation must be reveal or regenerate."
-            });
+            return ApiErrorResults.BadRequest(
+                "TokenOperationInvalid",
+                "Token operation must be reveal or regenerate.");
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
 
         return app;
     }
 
+    private static IResult ForbiddenAdmin() =>
+        Results.Json(
+            ApiErrorResults.BuildPayload("AdminRequired", "需要管理员权限。"),
+            statusCode: StatusCodes.Status403Forbidden);
+
     private static IResult BuildPersistenceError(StationCommunicationPersistenceException ex) =>
         Results.Json(new
         {
+            code = ex.ErrorCode,
+            message = ex.PublicMessage,
             success = false,
             errorCode = ex.ErrorCode,
             publicMessage = ex.PublicMessage,

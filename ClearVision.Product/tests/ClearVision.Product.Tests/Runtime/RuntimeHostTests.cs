@@ -1,0 +1,258 @@
+using System.Text.Json;
+using ClearVision.Product.Application.DTOs;
+using ClearVision.Product.Application.Services;
+using ClearVision.Product.Core.Cameras;
+using ClearVision.Product.Core.Decisions;
+using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Outcomes;
+using ClearVision.Product.Core.ProjectVariables;
+using ClearVision.Product.Core.Services;
+using ClearVision.Product.Runtime;
+using ClearVision.Product.Runtime.Abstractions;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+
+namespace ClearVision.Product.Tests.Runtime;
+
+[TestClassification(TestDomain.Runtime, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Fast, TestFlakyPolicy.Blocking, "runtime")]
+public sealed class RuntimeHostTests : IDisposable
+{
+    private readonly string _root = Path.Combine(
+        Path.GetTempPath(),
+        "clearvision-runtime-host-m4-tests",
+        Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public async Task StartCameraRunAsync_WhenConsecutiveNgReachesThreshold_ShouldStopAndWriteProtectionOutput()
+    {
+        Directory.CreateDirectory(_root);
+        var projectId = Guid.NewGuid();
+        var cameraOperatorId = Guid.NewGuid();
+        var judgmentOperatorId = Guid.NewGuid();
+        var portId = Guid.NewGuid();
+
+        var project = new ProjectDto
+        {
+            Id = projectId,
+            Name = "CameraProtectionProject",
+            PersistenceRevision = 4,
+            Flow = new OperatorFlowDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "camera-flow",
+                DecisionConfiguration = new DecisionConfiguration
+                {
+                    FinalDecisionBinding = new FinalDecisionBinding
+                    {
+                        SourceOperatorId = judgmentOperatorId,
+                        SourceOutputPortId = portId,
+                        SourceOutputName = "JudgmentResult",
+                        DataType = DecisionValueType.String,
+                        Rule = DecisionInterpretationRule.StringMap,
+                        OkValue = "OK",
+                        NgValue = "NG"
+                    }
+                },
+                Operators =
+                [
+                    new OperatorDto
+                    {
+                        Id = cameraOperatorId,
+                        Name = "CameraAcquire",
+                        Type = OperatorType.ImageAcquisition,
+                        Parameters =
+                        [
+                            new ParameterDto { Name = "SourceType", Value = "Camera" },
+                            new ParameterDto { Name = "CameraId", Value = "cam-line-1" }
+                        ]
+                    },
+                    new OperatorDto
+                    {
+                        Id = judgmentOperatorId,
+                        Name = "Judgment",
+                        Type = OperatorType.ResultJudgment,
+                        OutputPorts = [new PortDto { Id = portId, Name = "JudgmentResult", Direction = PortDirection.Output, DataType = PortDataType.String }]
+                    }
+                ]
+            }
+        };
+
+        var exporter = new RuntimePackageExporter(
+            Substitute.For<IOperatorFactory>(),
+            NullLogger<RuntimePackageExporter>.Instance);
+        var exportResult = await exporter.ExportAsync(new RuntimePackageExportRequest
+        {
+            Project = project,
+            TargetRootDirectory = _root,
+            RuntimeConfig = new RuntimeConfig
+            {
+                ApplyProtectionRules = true,
+                StopOnConsecutiveNg = 2,
+                ProtectionStopPlcProfileId = "plc-main",
+                ProtectionStopPlcAddress = "DB1.DBW10",
+                ProtectionStopPlcValue = "99"
+            },
+            StorageConfig = new StorageConfig
+            {
+                RetentionDays = 7,
+                MinFreeSpaceGb = 2
+            }
+        });
+
+        exportResult.Manifest.ProjectId.Should().Be(projectId);
+        exportResult.Manifest.PackageVersion.Should().Be("1.0.4");
+
+        var flowService = Substitute.For<IFlowExecutionService>();
+        flowService.ValidateSnapshot(Arg.Any<ExecutionSnapshot>()).Returns(new FlowValidationResult { IsValid = true });
+        flowService.ExecuteWithSnapshotAsync(
+                Arg.Any<ExecutionSnapshot>(),
+                Arg.Any<Dictionary<string, object>?>(),
+                Arg.Any<ProjectVariableExecutionContext>(),
+                Arg.Any<bool>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new FlowExecutionResult
+            {
+                IsSuccess = true,
+                OutputData = new Dictionary<string, object> { ["JudgmentResult"] = "NG" },
+                OperatorResults =
+                [
+                    new OperatorExecutionResult
+                    {
+                        OperatorId = judgmentOperatorId,
+                        OperatorName = "Judgment",
+                        IsSuccess = true,
+                        OutputData = new Dictionary<string, object> { ["JudgmentResult"] = "NG" }
+                    }
+                ]
+            });
+
+        var camera = Substitute.For<ICamera>();
+        camera.IsConnected.Returns(true);
+        camera.AcquireSingleFrameAsync().Returns([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        var lease = Substitute.For<ICameraLease>();
+        lease.Camera.Returns(camera);
+
+        var cameraManager = Substitute.For<ICameraManager>();
+        cameraManager.GetBindings().Returns([new CameraBindingConfig { Id = "cam-line-1", IsEnabled = true, SerialNumber = "SN-01", TriggerMode = "Software" }]);
+        cameraManager.AcquireByBindingLeaseAsync("cam-line-1", Arg.Any<CancellationToken>()).Returns(lease);
+
+        var protectionWriter = Substitute.For<IProtectionStopOutputWriter>();
+        protectionWriter.TryWriteProtectionStopAsync(Arg.Any<ProtectionStopOutputRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new ProtectionStopOutputResult(true, true, "OK"));
+
+        var loader = new RuntimePackageLoader(new RuntimePackageValidator(), NullLogger<RuntimePackageLoader>.Instance);
+        await using var host = RuntimeHost.CreateForDirectExecution(
+            flowService,
+            loader,
+            new RuntimeResultNormalizer(),
+            NullLogger<RuntimeHost>.Instance,
+            cameraManager: cameraManager,
+            protectionStopOutputWriter: protectionWriter);
+
+        var raisedAlarms = new List<RuntimeAlarmNotification>();
+        host.AlarmRaised += alarm => raisedAlarms.Add(alarm);
+
+        await host.LoadPackageAsync(exportResult.PackageRootPath, RuntimePathTrustMode.UserInteractiveSelection);
+        host.IsCameraModeLoaded.Should().BeTrue();
+
+        await host.StartCameraRunAsync();
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (host.GetSnapshot().State == RuntimeHostState.Running && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(30);
+        }
+
+        host.GetSnapshot().State.Should().Be(RuntimeHostState.Loaded);
+        host.GetSnapshot().SessionNgCount.Should().Be(2);
+        raisedAlarms.Should().Contain(a => a.IsCritical);
+        await protectionWriter.Received(1).TryWriteProtectionStopAsync(
+            Arg.Is<ProtectionStopOutputRequest>(r =>
+                r.PlcProfileId == "plc-main" &&
+                r.PlcAddress == "DB1.DBW10" &&
+                r.PlcValue == "99"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void DevicePreflightEvaluator_ShouldExtractAndValidateSerialCommunicationProfiles()
+    {
+        var flow = new OperatorFlowDto
+        {
+            Id = Guid.NewGuid(),
+            Name = "serial-flow",
+            Operators =
+            [
+                new OperatorDto
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "LightController",
+                    Type = OperatorType.SerialCommunication,
+                    Parameters = [new ParameterDto { Name = "ProfileId", Value = "serial-light-1" }]
+                }
+            ]
+        };
+
+        var req = RuntimeDevicePreflightEvaluator.ExtractRequirements(flow, "pkg-serial", "hash-serial");
+        req.RequiredSerialProfiles.Should().ContainSingle(s => s.ProfileId == "serial-light-1");
+
+        var missingConfig = new AppConfig();
+        var missingResult = RuntimeDevicePreflightEvaluator.Evaluate(req, missingConfig);
+        missingResult.IsReady.Should().BeFalse();
+        missingResult.Issues.Should().ContainSingle(i => i.Code == "SERIAL_PROFILE_NOT_FOUND");
+
+        var readyConfig = new AppConfig
+        {
+            ExecutionResources = new ExecutionResourceProfilesConfig
+            {
+                SerialProfiles =
+                [
+                    new SerialExecutionResourceProfile
+                    {
+                        Id = "serial-light-1",
+                        Name = "Light",
+                        Enabled = true,
+                        PortName = "COM3",
+                        BaudRate = 9600
+                    }
+                ]
+            }
+        };
+        RuntimeDevicePreflightEvaluator.Evaluate(req, readyConfig).IsReady.Should().BeTrue();
+    }
+
+    [Fact]
+    public void StorageRetention_ShouldCleanupExpiredDateDirectories()
+    {
+        var dataRoot = Path.Combine(_root, "retention-data");
+        var expiredDay = DateTime.Now.Date.AddDays(-10).ToString("yyyyMMdd");
+        var recentDay = DateTime.Now.Date.ToString("yyyyMMdd");
+        var expiredImages = Path.Combine(dataRoot, "images", expiredDay);
+        var recentImages = Path.Combine(dataRoot, "images", recentDay);
+        var expiredRuns = Path.Combine(dataRoot, "runs", expiredDay);
+
+        Directory.CreateDirectory(expiredImages);
+        Directory.CreateDirectory(recentImages);
+        Directory.CreateDirectory(expiredRuns);
+        File.WriteAllText(Path.Combine(expiredImages, "old.png"), "old");
+        File.WriteAllText(Path.Combine(recentImages, "new.png"), "new");
+        File.WriteAllText(Path.Combine(expiredRuns, "runtime-results.jsonl"), "{}");
+
+        var result = RuntimeStorageRetentionManager.EnforceRetention(dataRoot, retentionDays: 5, minFreeSpaceGb: 0);
+
+        result.DeletedDirectoryCount.Should().Be(2);
+        Directory.Exists(expiredImages).Should().BeFalse();
+        Directory.Exists(expiredRuns).Should().BeFalse();
+        Directory.Exists(recentImages).Should().BeTrue();
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+    }
+}

@@ -64,14 +64,14 @@ public sealed class StationCentralStore
                 });
             }
 
-            node.StationName = Choose(dto.StationName, node.StationName);
-            node.LineName = ChooseNullable(dto.LineName, node.LineName);
-            node.AreaName = ChooseNullable(dto.AreaName, node.AreaName);
-            node.WorkcellName = ChooseNullable(dto.WorkcellName, node.WorkcellName);
-            node.InspectionNodeName = ChooseNullable(dto.InspectionNodeName, node.InspectionNodeName);
-            node.CameraAlias = ChooseNullable(dto.CameraAlias, node.CameraAlias);
-            node.StationRole = Choose(dto.StationRole, node.StationRole);
-            node.Owner = ChooseNullable(dto.Owner, node.Owner);
+            node.StationName = Choose(node.StationName, dto.StationName);
+            node.LineName = ChooseNullable(node.LineName, dto.LineName);
+            node.AreaName = ChooseNullable(node.AreaName, dto.AreaName);
+            node.WorkcellName = ChooseNullable(node.WorkcellName, dto.WorkcellName);
+            node.InspectionNodeName = ChooseNullable(node.InspectionNodeName, dto.InspectionNodeName);
+            node.CameraAlias = ChooseNullable(node.CameraAlias, dto.CameraAlias);
+            node.StationRole = Choose(node.StationRole, dto.StationRole);
+            node.Owner = ChooseNullable(node.Owner, dto.Owner);
             node.MachineName = dto.MachineName;
             node.IpAddressHint = ChooseNullable(dto.IpAddressHint, node.IpAddressHint);
             node.MacAddressHash = ChooseNullable(dto.MacAddressHash, node.MacAddressHash);
@@ -100,7 +100,7 @@ public sealed class StationCentralStore
             var db = scope.ServiceProvider.GetRequiredService<VisionDbContext>();
             var now = DateTimeOffset.UtcNow;
             var node = GetOrCreateNode(db, dto.StationId, now);
-            node.LineName = ChooseNullable(dto.LineName, node.LineName);
+            node.LineName = ChooseNullable(node.LineName, dto.LineName);
             node.LastSeenAtUtc = now;
             node.OnlineState = StationOnlineState.Online.ToString();
             node.RuntimeState = dto.RuntimeState.ToString();
@@ -174,7 +174,7 @@ public sealed class StationCentralStore
             var db = scope.ServiceProvider.GetRequiredService<VisionDbContext>();
             var now = DateTimeOffset.UtcNow;
             var node = GetOrCreateNode(db, dto.StationId, now);
-            node.LineName = ChooseNullable(dto.LineName, node.LineName);
+            node.LineName = ChooseNullable(node.LineName, dto.LineName);
             node.LastSeenAtUtc = now;
             node.LastHeartbeatAtUtc = dto.CreatedAtUtc == default ? now : dto.CreatedAtUtc;
             node.OnlineState = StationOnlineState.Online.ToString();
@@ -215,7 +215,7 @@ public sealed class StationCentralStore
                 cursor.UpdatedAtUtc = now;
 
                 var node = GetOrCreateNode(db, dto.StationId, now);
-                node.LineName = ChooseNullable(dto.LineName, node.LineName);
+                node.LineName = ChooseNullable(node.LineName, dto.LineName);
                 node.LastSeenAtUtc = now;
                 node.OnlineState = StationOnlineState.Online.ToString();
                 node.CurrentPackageId = ChooseNullable(dto.PackageId, node.CurrentPackageId);
@@ -368,11 +368,19 @@ public sealed class StationCentralStore
                 node.LastSeenAtUtc = now;
                 node.OnlineState = StationOnlineState.Online.ToString();
 
+                var gapId = string.IsNullOrWhiteSpace(dto.GapId)
+                    ? $"gap_{Guid.NewGuid():N}"[..24]
+                    : dto.GapId.Trim();
                 db.StationConnectionEvents.Add(new StationConnectionEventEntity
                 {
                     StationId = dto.StationId,
-                    EventType = "ResultGap",
-                    Message = $"Station reported unavailable result sequence range {droppedFrom}-{droppedThrough}; Studio cursor advanced from {previousCursor} to {droppedThrough}.",
+                    EventType = StationAlarmAndGapStoreHelpers.ResultGapEventType,
+                    Message = StationAlarmAndGapStoreHelpers.BuildResultGapEventMessage(
+                        gapId,
+                        droppedFrom,
+                        droppedThrough,
+                        previousCursor,
+                        dto.Reason),
                     CreatedAtUtc = now
                 });
             }
@@ -394,6 +402,50 @@ public sealed class StationCentralStore
                 dto.DroppedThroughSequenceId);
             return BuildAck(dto.StationId, dto.DroppedThroughSequenceId, GetLastPersistedSequenceId(dto.StationId), false, "Result gap persistence failed.");
         }
+    }
+
+    public StationAckDto UpsertAlarm(StationAlarmDto dto)
+    {
+        ArgumentNullException.ThrowIfNull(dto);
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<VisionDbContext>();
+            return StationAlarmAndGapStoreHelpers.UpsertAlarm(db, dto, DateTimeOffset.UtcNow);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to persist Station alarm {AlarmId} for {StationId}", dto.AlarmId, dto.StationId);
+            return BuildAck(dto.StationId, 0, 0, false, "Alarm persistence failed.");
+        }
+    }
+
+    public IReadOnlyList<StationAlarmDto> GetAlarms(string? stationId, bool? activeOnly, int take)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<VisionDbContext>();
+        return StationAlarmAndGapStoreHelpers.GetAlarms(db, stationId, activeOnly, take);
+    }
+
+    public StationAlarmDto? AcknowledgeAlarm(string stationId, string alarmId, string acknowledgedBy, string? note)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<VisionDbContext>();
+        return StationAlarmAndGapStoreHelpers.AcknowledgeAlarm(db, stationId, alarmId, acknowledgedBy, note, DateTimeOffset.UtcNow);
+    }
+
+    public IReadOnlyList<StationResultGapDto> GetResultGaps(string? stationId, int take)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<VisionDbContext>();
+        return StationAlarmAndGapStoreHelpers.GetResultGaps(db, stationId, take);
+    }
+
+    public StationResultGapDto? AcknowledgeResultGap(string stationId, string gapId, string acknowledgedBy, string? note)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<VisionDbContext>();
+        return StationAlarmAndGapStoreHelpers.AcknowledgeResultGap(db, stationId, gapId, acknowledgedBy, note, DateTimeOffset.UtcNow);
     }
 
     public StationResultsPageViewModel GetResultsPage(

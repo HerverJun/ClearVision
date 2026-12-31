@@ -148,6 +148,100 @@ public sealed class StationPackageDeploymentService
         }
     }
 
+    public async Task<string> RollbackAsync(CancellationToken cancellationToken = default)
+    {
+        await _deploymentGate.WaitAsync(cancellationToken);
+        try
+        {
+            var packageRoot = Path.GetFullPath(_options.ResolvedPackageDirectory);
+            var activeRoot = Path.Combine(packageRoot, "active");
+            var lastKnownGoodRoot = Path.Combine(packageRoot, "last-known-good");
+            var archiveRoot = Path.Combine(packageRoot, "archive");
+
+            var rollbackSource = ResolveRollbackSourceDirectory(activeRoot, lastKnownGoodRoot, archiveRoot);
+            if (string.IsNullOrWhiteSpace(rollbackSource))
+                throw new InvalidOperationException("没有可回退的上一可用运行包版本。");
+
+            if (_runtimeHost.GetSnapshot().State == RuntimeHostState.Running)
+                await _runtimeHost.StopAsync(cancellationToken);
+
+            var preRollbackBackup = Path.Combine(packageRoot, $".pre-rollback-{Guid.NewGuid():N}");
+            var activeExisted = File.Exists(Path.Combine(activeRoot, "package.json"));
+            try
+            {
+                if (activeExisted) CopyDirectory(activeRoot, preRollbackBackup);
+
+                RollBack(activeRoot, rollbackSource);
+                if (!File.Exists(Path.Combine(activeRoot, "package.json")))
+                    throw new InvalidOperationException("回退目标运行包缺少 package.json。");
+
+                await LoadPackageWithLocalProfileAsync(activeRoot, cancellationToken);
+                var loaded = _runtimeHost.LoadedPackage;
+                var packageVersion = loaded?.Manifest.PackageVersion ?? loaded?.Manifest.RuntimeApiVersion;
+                _settingsStore.UpdateLastGoodPackage(activeRoot, packageVersion);
+
+                if (activeExisted && Directory.Exists(preRollbackBackup))
+                {
+                    ResetDirectory(lastKnownGoodRoot);
+                    CopyDirectory(preRollbackBackup, lastKnownGoodRoot);
+                }
+
+                return $"已回退至运行包 {loaded?.Manifest.PackageName ?? loaded?.Manifest.PackageId}（{packageVersion ?? "1.0.0"}）。";
+            }
+            catch
+            {
+                if (activeExisted && Directory.Exists(preRollbackBackup))
+                {
+                    RollBack(activeRoot, preRollbackBackup);
+                    await TryReloadRolledBackPackageAsync(activeRoot);
+                }
+                throw;
+            }
+            finally
+            {
+                if (Directory.Exists(preRollbackBackup))
+                    try { Directory.Delete(preRollbackBackup, recursive: true); } catch { }
+            }
+        }
+        finally { _deploymentGate.Release(); }
+    }
+
+    private static string? ResolveRollbackSourceDirectory(string activeRoot, string lastKnownGoodRoot, string archiveRoot)
+    {
+        var currentPackageId = TryReadPackageId(activeRoot);
+        bool IsDifferentValidPackage(string dir)
+        {
+            if (!File.Exists(Path.Combine(dir, "package.json"))) return false;
+            var candidateId = TryReadPackageId(dir);
+            return string.IsNullOrWhiteSpace(currentPackageId) || !string.Equals(candidateId, currentPackageId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (Directory.Exists(lastKnownGoodRoot) && IsDifferentValidPackage(lastKnownGoodRoot))
+            return lastKnownGoodRoot;
+
+        if (Directory.Exists(archiveRoot))
+        {
+            var archived = new DirectoryInfo(archiveRoot).EnumerateDirectories()
+                .OrderByDescending(d => d.CreationTimeUtc).ThenByDescending(d => d.LastWriteTimeUtc).ThenByDescending(d => d.Name, StringComparer.Ordinal)
+                .FirstOrDefault(d => IsDifferentValidPackage(d.FullName));
+            if (archived != null) return archived.FullName;
+        }
+
+        return File.Exists(Path.Combine(lastKnownGoodRoot, "package.json")) ? lastKnownGoodRoot : null;
+    }
+
+    private static string? TryReadPackageId(string packageDirectory)
+    {
+        var packageJson = Path.Combine(packageDirectory, "package.json");
+        if (!File.Exists(packageJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(packageJson));
+            return doc.RootElement.TryGetProperty("packageId", out var p) || doc.RootElement.TryGetProperty("PackageId", out p) ? p.GetString() : null;
+        }
+        catch { return null; }
+    }
+
     private async Task DownloadAsync(DeployPackagePayload payload, string targetPath, CancellationToken cancellationToken)
     {
         var downloadUri = BuildDownloadUri(payload.DownloadUrl);

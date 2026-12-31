@@ -133,6 +133,25 @@ public partial class MainForm : Form
             var timeout = e.CloseReason == CloseReason.WindowsShutDown
                 ? TimeSpan.FromSeconds(2)
                 : TimeSpan.FromSeconds(5);
+            var unsavedCheck = await CheckUnsavedChangesBeforeCloseAsync(timeout);
+            if (unsavedCheck.HasUnsavedChanges && e.CloseReason != CloseReason.WindowsShutDown)
+            {
+                var prompt = string.IsNullOrWhiteSpace(unsavedCheck.Message)
+                    ? "当前工程或 AI 工作区存在未保存修改，仍要退出吗？"
+                    : unsavedCheck.Message;
+                var choice = MessageBox.Show(
+                    prompt,
+                    "ClearVision",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2);
+                if (choice != DialogResult.Yes)
+                {
+                    _closingInProgress = false;
+                    return;
+                }
+            }
+
             var flushed = await FlushWorkspaceBeforeCloseAsync(timeout);
             if (!flushed && e.CloseReason != CloseReason.WindowsShutDown)
             {
@@ -171,6 +190,92 @@ public partial class MainForm : Form
             _closingInProgress = false;
         }
     }
+
+    private async Task<UnsavedChangesCheckResult> CheckUnsavedChangesBeforeCloseAsync(TimeSpan timeout)
+    {
+        try
+        {
+            var rawResult = await ExecuteScriptWithTimeoutAsync(
+                BuildUnsavedChangesCheckScript(),
+                timeout);
+            return ParseUnsavedChangesCheckResult(rawResult);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[MainForm] Unsaved changes check failed: {ex}");
+            return new UnsavedChangesCheckResult(false, null);
+        }
+    }
+
+    internal static string BuildUnsavedChangesCheckScript()
+    {
+        return """
+            (() => {
+                try {
+                    const checker = window.__clearVisionCheckUnsavedChanges;
+                    if (typeof checker !== 'function') {
+                        return { hasUnsavedChanges: false, reason: '' };
+                    }
+
+                    const result = checker();
+                    if (typeof result === 'boolean') {
+                        return { hasUnsavedChanges: result, reason: '' };
+                    }
+
+                    if (result && typeof result === 'object') {
+                        const dirty = Boolean(result.hasUnsavedChanges ?? result.hasUnsaved ?? result.dirty);
+                        const reason = typeof result.reason === 'string'
+                            ? result.reason
+                            : typeof result.message === 'string'
+                                ? result.message
+                                : '';
+                        return { hasUnsavedChanges: dirty, reason };
+                    }
+
+                    return { hasUnsavedChanges: false, reason: '' };
+                } catch {
+                    return { hasUnsavedChanges: false, reason: '' };
+                }
+            })()
+            """;
+    }
+
+    internal static UnsavedChangesCheckResult ParseUnsavedChangesCheckResult(string? rawScriptResult)
+    {
+        if (string.IsNullOrWhiteSpace(rawScriptResult) ||
+            string.Equals(rawScriptResult.Trim(), "null", StringComparison.OrdinalIgnoreCase))
+        {
+            return new UnsavedChangesCheckResult(false, null);
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(rawScriptResult);
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.True)
+            {
+                return new UnsavedChangesCheckResult(true, null);
+            }
+
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                var hasUnsaved = root.TryGetProperty("hasUnsavedChanges", out var flagEl) &&
+                                 flagEl.ValueKind == JsonValueKind.True;
+                var reason = root.TryGetProperty("reason", out var reasonEl) &&
+                             reasonEl.ValueKind == JsonValueKind.String
+                    ? reasonEl.GetString()
+                    : null;
+                return new UnsavedChangesCheckResult(hasUnsaved, string.IsNullOrWhiteSpace(reason) ? null : reason.Trim());
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return new UnsavedChangesCheckResult(false, null);
+    }
+
+    internal readonly record struct UnsavedChangesCheckResult(bool HasUnsavedChanges, string? Message);
 
     private async Task<bool> FlushWorkspaceBeforeCloseAsync(TimeSpan timeout)
     {

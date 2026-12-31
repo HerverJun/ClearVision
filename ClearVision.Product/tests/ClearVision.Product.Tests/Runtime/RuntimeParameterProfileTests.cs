@@ -598,6 +598,79 @@ public sealed class StationSiteProfileStoreTests
             RuntimeParameterTestData.SafeDeleteDirectory(root);
         }
     }
+
+    [Fact]
+    public void Store_ShouldPersistByProjectIdAndPreserveAcrossPackageUpgrade()
+    {
+        var root = RuntimeParameterTestData.CreateTempDirectory("ClearVisionStationSiteProfileProjectId");
+        try
+        {
+            var projectId = Guid.NewGuid();
+            var operatorId = Guid.NewGuid();
+            var parameterId = RuntimeParameterTestData.ParameterId(operatorId);
+
+            var v1Package = RuntimeParameterTestData.CreateRuntimePackage(operatorId, parameterId, rootPath: root);
+            v1Package.Manifest.ProjectId = projectId;
+            v1Package.Manifest.SourceProjectId = projectId;
+            v1Package.Manifest.PackageId = "pkg-v1";
+            v1Package.Manifest.PackageVersion = "1.0.1";
+            v1Package.Manifest.FlowHash = "sha256:1111111111111111";
+
+            var store = new StationSiteProfileStore(root);
+            var v1Profile = store.LoadOrCreate(v1Package);
+            v1Profile.Overrides = [RuntimeParameterTestData.CreateOverride(parameterId, 0.82d)];
+            store.Save(v1Package, v1Profile);
+
+            var profilePath = store.GetProfilePath(v1Package);
+            profilePath.Should().Contain($"project-{projectId:N}");
+
+            var v2Package = RuntimeParameterTestData.CreateRuntimePackage(operatorId, parameterId, rootPath: root);
+            v2Package.Manifest.ProjectId = projectId;
+            v2Package.Manifest.SourceProjectId = projectId;
+            v2Package.Manifest.PackageId = "pkg-v2";
+            v2Package.Manifest.PackageVersion = "1.0.2";
+            v2Package.Manifest.FlowHash = "sha256:2222222222222222";
+
+            var upgradedProfile = store.LoadOrCreate(v2Package);
+            upgradedProfile.Overrides.Should().ContainSingle();
+            upgradedProfile.Overrides.Single().Value.GetDouble().Should().Be(0.82d);
+        }
+        finally
+        {
+            RuntimeParameterTestData.SafeDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public void Store_ShouldMigrateLegacyPackageFlowHashProfileToProjectId()
+    {
+        var root = RuntimeParameterTestData.CreateTempDirectory("ClearVisionStationSiteProfileMigrate");
+        try
+        {
+            var projectId = Guid.NewGuid();
+            var operatorId = Guid.NewGuid();
+            var parameterId = RuntimeParameterTestData.ParameterId(operatorId);
+
+            var legacyPackage = RuntimeParameterTestData.CreateRuntimePackage(operatorId, parameterId, rootPath: root);
+            var store = new StationSiteProfileStore(root);
+            var legacyProfile = store.LoadOrCreate(legacyPackage);
+            legacyProfile.Overrides = [RuntimeParameterTestData.CreateOverride(parameterId, 0.64d)];
+            store.Save(legacyPackage, legacyProfile);
+            File.Exists(store.GetLegacyProfilePath(legacyPackage)).Should().BeTrue();
+
+            legacyPackage.Manifest.ProjectId = projectId;
+            legacyPackage.Manifest.SourceProjectId = projectId;
+
+            var migrated = store.LoadOrCreate(legacyPackage);
+            migrated.Overrides.Should().ContainSingle();
+            migrated.Overrides.Single().Value.GetDouble().Should().Be(0.64d);
+            File.Exists(store.GetProfilePath(legacyPackage)).Should().BeTrue();
+        }
+        finally
+        {
+            RuntimeParameterTestData.SafeDeleteDirectory(root);
+        }
+    }
 }
 
 internal static class RuntimeParameterTestData

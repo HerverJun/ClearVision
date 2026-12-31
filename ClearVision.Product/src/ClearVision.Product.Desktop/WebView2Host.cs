@@ -321,15 +321,10 @@ public sealed class WebView2Host : IAsyncDisposable
             apiBaseUrl,
             cssVersion,
             _studioOptions.NodePreviewInspectorEnabled,
-            _studioOptions.PropertyPanelCapabilityEnabled,
-            _studioOptions.PreviewPanelCapabilityEnabled,
-            _studioOptions.GlobalVariablesCapabilityEnabled,
-            _studioOptions.ProjectPageCapabilityEnabled,
-            _studioOptions.ResultsReviewCapabilityEnabled,
-            _studioOptions.CircleSearchV2ToolEnabled,
-            _studioOptions.NPointCalibrationWorkbenchEnabled,
-            SupportsNativeDragRegion,
-            isDebugBuild);
+            circleSearchV2ToolEnabled: _studioOptions.CircleSearchV2ToolEnabled,
+            nPointCalibrationWorkbenchEnabled: _studioOptions.NPointCalibrationWorkbenchEnabled,
+            supportsNativeDragRegion: SupportsNativeDragRegion,
+            isDebugBuild: isDebugBuild);
         await core.AddScriptToExecuteOnDocumentCreatedAsync(initScript);
         System.Diagnostics.Debug.WriteLine($"[WebView2Host] 已注入 API 配置脚本: {apiBaseUrl}");
         System.Diagnostics.Debug.WriteLine($"[WebView2Host] CSS版本号: {cssVersion}");
@@ -584,21 +579,12 @@ public sealed class WebView2Host : IAsyncDisposable
 #endif
     }
 
-    /// <summary>
-    /// 异步释放资源。
-    /// </summary>
+    /// <summary>异步释放资源。</summary>
     public async ValueTask DisposeAsync()
     {
-        if (_isDisposed)
-        {
-            return;
-        }
-
+        if (_isDisposed) return;
         _isDisposed = true;
-
-        // 释放 WebView2 控件
         _webView.Dispose();
-
         await Task.CompletedTask;
     }
 }

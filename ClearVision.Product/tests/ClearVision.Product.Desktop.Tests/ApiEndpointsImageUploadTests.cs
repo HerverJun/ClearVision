@@ -1,19 +1,28 @@
 using System.Reflection;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Interfaces;
+using ClearVision.Product.Core.Services;
 using ClearVision.Product.Desktop.Endpoints;
 using ClearVision.Product.Desktop.Middleware;
+using ClearVision.Product.Desktop.Station;
+using ClearVision.Product.Infrastructure.Data;
 using ClearVision.Product.Infrastructure.Services;
+using ClearVision.Product.Runtime;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace ClearVision.Product.Desktop.Tests;
@@ -354,6 +363,7 @@ public sealed class ApiEndpointsImageUploadTests
 
             var app = builder.Build();
             app.UseMiddleware<AuthMiddleware>();
+            app.MapInspectionResultImageEndpoints();
             var mapper = typeof(ApiEndpoints).GetMethod(
                 "MapImageEndpoints",
                 BindingFlags.NonPublic | BindingFlags.Static);
@@ -371,4 +381,75 @@ public sealed class ApiEndpointsImageUploadTests
             await _app.DisposeAsync();
         }
     }
+
+    [Fact]
+    public async Task ExportRuntimePackageEndpoint_ShouldRejectUnsavedFlowAndMissingRevision()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "ClearVisionProjectExportTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
+        builder.WebHost.UseTestServer();
+
+        var project = new Project("ExportTest");
+        var projectId = project.Id;
+        var projectRepo = Substitute.For<IProjectRepository>();
+        projectRepo.GetByIdAsync(projectId).Returns(project);
+        var flowStorage = Substitute.For<IProjectFlowStorage>();
+        var opFactory = Substitute.For<IOperatorFactory>();
+        var coordinator = Substitute.For<IInspectionRuntimeCoordinator>();
+        coordinator.TryAcquireMutationLeaseAsync(projectId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<ProjectMutationLease?>(new ProjectMutationLease(projectId, "runtime-package-export", static () => ValueTask.CompletedTask)));
+
+        builder.Services.AddLogging();
+        builder.Services.AddDbContext<VisionDbContext>(o => o.UseSqlite($"Data Source={Path.Combine(tempRoot, "vision.db")}"));
+        builder.Services.AddSingleton(projectRepo);
+        builder.Services.AddSingleton(flowStorage);
+        builder.Services.AddSingleton(opFactory);
+        builder.Services.AddSingleton(coordinator);
+        builder.Services.AddSingleton(sp => new ProjectService(projectRepo, flowStorage, opFactory));
+        builder.Services.AddSingleton(sp => new RuntimePackageExporter(opFactory, NullLogger<RuntimePackageExporter>.Instance));
+        builder.Services.AddSingleton(sp => new StationPackageStore(sp.GetRequiredService<IServiceScopeFactory>(), NullLogger<StationPackageStore>.Instance));
+
+        await using var app = builder.Build();
+        app.Use(async (ctx, next) =>
+        {
+            ctx.Items["CurrentUser"] = new ClearVision.Product.Desktop.Middleware.UserSession
+            {
+                UserId = "admin",
+                Username = "admin",
+                Role = "Admin"
+            };
+            await next();
+        });
+        var mapProjects = typeof(ApiEndpoints).GetMethod("MapProjectEndpoints", BindingFlags.NonPublic | BindingFlags.Static)!;
+        mapProjects.Invoke(null, [app]);
+        await app.StartAsync();
+
+        try
+        {
+            using var client = app.GetTestClient();
+
+            using var unsavedFlowResp = await client.PostAsJsonAsync(
+                $"/api/projects/{projectId:D}/runtime-package/export",
+                new ApiEndpoints.ExportRuntimePackageRequest
+                {
+                    ExpectedPersistenceRevision = project.PersistenceRevision,
+                    Flow = new OperatorFlowDto { Id = Guid.NewGuid(), Name = "unsaved" }
+                });
+            unsavedFlowResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await unsavedFlowResp.Content.ReadAsStringAsync()).Should().Contain("UnsavedFlowExportNotAllowed");
+
+            using var missingRevResp = await client.PostAsJsonAsync(
+                $"/api/projects/{projectId:D}/runtime-package/export",
+                new ApiEndpoints.ExportRuntimePackageRequest());
+            missingRevResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await missingRevResp.Content.ReadAsStringAsync()).Should().Contain("ExpectedPersistenceRevisionRequired");
+        }
+        finally
+        {
+            await app.StopAsync();
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
 }
