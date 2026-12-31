@@ -143,12 +143,14 @@ describe('Pure macOS Native Desktop Architecture (v2)', () => {
     expect(wrapper.get('[data-testid="macos-sidebar"]').classes()).toContain('w-[216px]');
     expect(wrapper.find('#studio-topbar-actions').exists()).toBe(true);
 
-    // Document Window Mode on workspace: permanent sidebar hidden, centered mode switcher & < 工程 back button
+    // Document Window Mode on workspace: permanent sidebar hidden, centered mode switcher & shrinkable leading project identity
     await router.push('/workspace/proj-1');
     await nextTick();
     expect(wrapper.get('[data-testid="macos-app-shell"]').attributes('data-shell-mode')).toBe('document');
     expect(wrapper.find('[data-testid="macos-sidebar"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="document-mode-switcher"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="topbar-leading-zone"]').classes()).not.toContain('shrink-0');
+    expect(wrapper.get('[data-testid="titlebar-drag-spacer"]').classes()).toContain('shrink-0');
     expect(wrapper.get('nav[aria-label="主导航"]').text()).toContain('工程');
 
     // Settings route keeps 54px compact icon rail and allows manual expansion

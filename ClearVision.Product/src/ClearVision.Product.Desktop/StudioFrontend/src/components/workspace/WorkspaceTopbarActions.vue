@@ -236,7 +236,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
           @click="emit('preview')"
         >
           <Play class="size-3.5 shrink-0 text-action" />
-          <span class="hidden min-[1140px]:inline">预览</span>
+          <span class="hidden xl:inline">预览</span>
         </UiButton>
       </UiTooltip>
 

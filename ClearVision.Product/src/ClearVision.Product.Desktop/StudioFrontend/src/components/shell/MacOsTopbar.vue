@@ -131,7 +131,7 @@ function handleProjectPillClick(): void {
 
 <template>
   <header
-    class="cv-mac-topbar relative z-20 flex h-[46px] shrink-0 items-center justify-between gap-2 pl-2.5 select-none transition-colors duration-150"
+    class="cv-mac-topbar relative z-20 flex h-[46px] shrink-0 items-center justify-between gap-1.5 xl:gap-2 pl-2.5 select-none transition-colors duration-150"
     :class="[
       desktop.isDesktopHost ? 'cv-window-drag pr-0' : 'pr-3',
       isInspectionRoute && 'text-slate-100',
@@ -143,13 +143,14 @@ function handleProjectPillClick(): void {
     @dblclick="onDragDblClick"
     @contextmenu="onDragContextMenu"
   >
-    <!-- Leading Zone -->
+    <!-- Leading Zone (allows project identity / title to shrink cleanly on narrow 1040px windows) -->
     <div
-      class="cv-window-no-drag flex min-w-0 shrink-0 items-center gap-1.5 transition-opacity duration-150"
+      class="cv-window-no-drag flex min-w-0 shrink items-center gap-1.5 transition-opacity duration-150"
       :class="desktop.isDesktopHost && !desktop.isActive && 'opacity-70'"
+      data-testid="topbar-leading-zone"
     >
       <template v-if="props.isDocumentMode">
-        <nav aria-label="主导航" class="flex items-center gap-1">
+        <nav aria-label="主导航" class="flex shrink-0 items-center gap-1">
           <UiTooltip content="打开全部模块导航" side="bottom">
             <button
               type="button"
@@ -186,11 +187,14 @@ function handleProjectPillClick(): void {
         <!-- Active Project Identity in Workspace Document Mode -->
         <div
           v-if="isWorkspaceRoute && workspace.currentProject"
-          class="flex min-w-0 max-w-[260px] items-center gap-2 pl-1"
+          class="flex min-w-0 flex-1 max-w-[260px] items-center gap-1.5 xl:gap-2 pl-0.5 xl:pl-1"
           data-testid="topbar-project-context"
         >
           <ClearVisionLogo class="size-4 shrink-0" />
-          <span class="truncate text-[13px] font-semibold tracking-[-0.015em] text-fg">
+          <span
+            class="min-w-0 truncate text-[13px] font-semibold tracking-[-0.015em] text-fg"
+            :title="workspace.currentProject.name"
+          >
             {{ workspace.currentProject.name }}
           </span>
           <span
@@ -200,7 +204,7 @@ function handleProjectPillClick(): void {
           />
           <span
             v-if="workspace.persistenceRevision !== null"
-            class="shrink-0 font-mono text-[11px] tabular-nums text-fg-subtle"
+            class="hidden xl:inline shrink-0 font-mono text-[11px] tabular-nums text-fg-subtle"
             data-testid="workspace-revision-badge"
           >
             rev #{{ workspace.persistenceRevision }}
@@ -246,12 +250,13 @@ function handleProjectPillClick(): void {
 
     <!-- Center Zone: Apple Pro Mode Switcher (Document Mode) OR Active Project Context Pill (Browser Mode) -->
     <div
-      class="flex flex-1 min-w-4 h-full items-center justify-center px-2"
+      class="flex flex-1 h-full items-center justify-center"
+      :class="props.isDocumentMode ? 'shrink-0 min-w-max px-1 xl:px-2' : 'min-w-0 px-2'"
       data-testid="titlebar-drag-spacer"
     >
       <div
         v-if="props.isDocumentMode"
-        class="cv-window-no-drag inline-flex h-7.5 items-center rounded-[8px] p-0.5 border"
+        class="cv-window-no-drag inline-flex h-7.5 shrink-0 items-center rounded-[8px] p-0.5 border"
         :class="isInspectionRoute ? 'border-white/10 bg-white/[0.06]' : 'cv-mac-segment-track'"
         role="tablist"
         aria-label="专业工作模式切换"
@@ -265,7 +270,7 @@ function handleProjectPillClick(): void {
           :aria-selected="mode.active"
           :disabled="mode.disabled"
           :data-testid="`mode-switch-${mode.id}`"
-          class="inline-flex h-full items-center rounded-[6px] px-3 text-[12px] font-medium transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+          class="inline-flex h-full items-center whitespace-nowrap rounded-[6px] px-2 xl:px-3 text-[12px] font-medium transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
           :class="
             mode.active
               ? isInspectionRoute
