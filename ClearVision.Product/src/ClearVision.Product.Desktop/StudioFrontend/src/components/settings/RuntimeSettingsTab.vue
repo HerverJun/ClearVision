@@ -217,7 +217,7 @@ onMounted(() => {
       <MacSettingsRow
         label="连续 NG 停机报警阈值（件/次）"
         description="允许范围 0 - 100000；设为 0 关闭。连续检测失败达到阈值时将暂停并触发停机保护。"
-        for-id="runtime-stop-ng-input"
+        html-for="runtime-stop-ng-input"
       >
         <div class="flex flex-col items-end gap-1">
           <input
@@ -239,7 +239,7 @@ onMounted(() => {
       <MacSettingsRow
         label="缺料等待超时（秒）"
         description="允许范围 0 - 86400 秒（0 为关闭，默认 120 秒）；30 秒将被后端自动规范为 120 秒。"
-        for-id="runtime-missing-timeout-input"
+        html-for="runtime-missing-timeout-input"
       >
         <div class="flex flex-col items-end gap-1">
           <input
@@ -267,8 +267,10 @@ onMounted(() => {
       <MacSettingsRow
         label="软件就绪后自动进入「连续运行」状态"
         description="启用后程序启动即自动开始连续检测，请确保外部硬件与产线触发环境安全。"
+        html-for="runtime-auto-run-checkbox"
       >
         <input
+          id="runtime-auto-run-checkbox"
           type="checkbox"
           class="cv-mac-switch shrink-0 accent-action cursor-pointer disabled:opacity-60"
           :checked="runtimeStore.config.autoRun"
@@ -281,8 +283,10 @@ onMounted(() => {
       <MacSettingsRow
         label="保存后立即启用运行保护规则"
         description="控制连续 NG 停机与缺料等待超时等保护规则是否生效，随运行保护配置持久化。"
+        html-for="runtime-apply-protection-checkbox"
       >
         <input
+          id="runtime-apply-protection-checkbox"
           type="checkbox"
           class="cv-mac-switch shrink-0 accent-action cursor-pointer disabled:opacity-60"
           :checked="runtimeStore.config.applyProtectionRules"

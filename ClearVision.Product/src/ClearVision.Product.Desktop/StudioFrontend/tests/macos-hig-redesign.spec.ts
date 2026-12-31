@@ -50,12 +50,18 @@ describe('Pure macOS Native Desktop Architecture (v2)', () => {
     const controlsCss = readFileSync(join(SRC_ROOT, 'styles/macos-controls.css'), 'utf-8');
     const motionCss = readFileSync(join(SRC_ROOT, 'styles/macos-motion.css'), 'utf-8');
     const indexHtml = readFileSync(resolve(SRC_ROOT, '../index.html'), 'utf-8');
+    const runtimeTab = readFileSync(join(SRC_ROOT, 'components/settings/RuntimeSettingsTab.vue'), 'utf-8');
+    const storageTab = readFileSync(join(SRC_ROOT, 'components/settings/StorageSettingsTab.vue'), 'utf-8');
 
     expect(mainCss).toContain('@custom-variant dark');
     expect(macosCss).not.toContain('data-ui-style');
     expect(motionCss).not.toContain('data-ui-style');
     expect(indexHtml).not.toContain('data-ui-style');
     expect(indexHtml).not.toContain('cv_ui_style');
+    expect(runtimeTab).not.toContain('for-id=');
+    expect(storageTab).not.toContain('for-id=');
+    expect(runtimeTab).toContain('html-for="runtime-stop-ng-input"');
+    expect(storageTab).toContain('html-for="storage-image-save-path"');
     expect(macosCss).toContain('--cv-bg: #ffffff');
     expect(macosCss).toContain('--cv-sidebar-bg: #f5f5f7');
     expect(macosCss).toContain('--cv-action: #007aff');

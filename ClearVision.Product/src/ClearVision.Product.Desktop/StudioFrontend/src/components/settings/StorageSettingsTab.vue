@@ -275,7 +275,7 @@ onMounted(() => {
         <MacSettingsRow
           label="图像保存目录"
           description="支持手动输入绝对路径，失焦或点击「检测磁盘」刷新目标卷空间与权限提示。"
-          for-id="storage-image-save-path"
+          html-for="storage-image-save-path"
         >
           <div class="flex flex-col items-end gap-1 w-[360px] max-w-full">
             <div class="flex w-full items-center gap-1.5">
@@ -322,7 +322,7 @@ onMounted(() => {
         <MacSettingsRow
           label="图像保留天数 (0–3650)"
           description="设为 0 表示不按天数自动清理。"
-          for-id="storage-retention-days"
+          html-for="storage-retention-days"
         >
           <div class="flex flex-col items-end gap-1">
             <div class="flex items-center gap-2">
