@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { m } from 'motion-v';
 import { Lock } from 'lucide-vue-next';
 import { SPRING_SNAPPY } from '@/lib/motion';
-import { getCurrentUiStyle, type StudioUiStyle } from '@/lib/uiStyle';
 import {
   SETTINGS_NAV_GROUPS,
   canAccessSettingsTab,
@@ -30,17 +29,6 @@ const UserManagementTab = defineAsyncComponent(() => import('@/components/settin
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
-const uiStyle = ref<StudioUiStyle>(getCurrentUiStyle());
-function syncUiStyle(): void {
-  uiStyle.value = getCurrentUiStyle();
-}
-onMounted(() => {
-  syncUiStyle();
-  window.addEventListener('cv:ui-style-changed', syncUiStyle);
-});
-onBeforeUnmount(() => {
-  window.removeEventListener('cv:ui-style-changed', syncUiStyle);
-});
 
 const resolvedTarget = computed(() =>
   resolveSettingsRouteTarget(route.query.tab, route.query.section)
@@ -110,12 +98,8 @@ function selectCommSection(section: CommSectionId): void {
 <template>
   <div class="flex h-full overflow-hidden bg-bg" data-testid="settings-view">
     <!-- Left Settings Navigation (macOS System Settings Source List) -->
-    <aside class="cv-mac-settings-rail flex w-[204px] shrink-0 flex-col border-r border-border bg-surface/90">
-      <div v-if="uiStyle !== 'macos'" class="shrink-0 px-4 pt-4 pb-2.5">
-        <h1 class="text-[16px] font-semibold tracking-[-0.02em] text-fg">系统设置</h1>
-      </div>
-
-      <nav class="flex flex-1 flex-col gap-3.5 overflow-y-auto px-2.5 py-2.5" aria-label="设置目录">
+    <aside class="cv-mac-settings-rail flex w-[196px] shrink-0 flex-col">
+      <nav class="flex flex-1 flex-col gap-3.5 overflow-y-auto px-2 py-2.5" aria-label="设置目录">
         <div
           v-for="group in visibleGroups"
           :key="group.id"

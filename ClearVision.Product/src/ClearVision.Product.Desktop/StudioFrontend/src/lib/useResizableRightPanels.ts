@@ -11,7 +11,7 @@ export interface RightPanelLimits {
 
 const STORAGE_KEY = 'cv-studio-workspace-right-panels-v1';
 const MIN_CANVAS_WIDTH_PX = 360;
-const HANDLE_WIDTH_PX = 10;
+const HANDLE_WIDTH_PX = 1;
 
 export const INSPECTOR_PANEL_LIMITS: RightPanelLimits = { defaultPx: 268, minPx: 240, maxPx: 480 };
 export const PREVIEW_PANEL_LIMITS: RightPanelLimits = { defaultPx: 292, minPx: 260, maxPx: 560 };

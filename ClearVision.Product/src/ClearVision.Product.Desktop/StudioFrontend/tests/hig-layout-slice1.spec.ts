@@ -202,7 +202,7 @@ describe('Apple HIG Slice 1: Shell slimming, workspace responsive collapse & set
     dock.inspectorHandle.resize(480);
     dock.previewHandle.resize(560);
     dock.syncDockWidth(1140);
-    expect(dock.effectiveInspectorWidthPx.value + dock.effectivePreviewWidthPx.value).toBe(1140 - 360 - 20);
+    expect(dock.effectiveInspectorWidthPx.value + dock.effectivePreviewWidthPx.value).toBe(1140 - 360 - 2);
     dock.syncDockWidth(1600);
     expect(dock.effectiveInspectorWidthPx.value).toBe(480);
     expect(dock.effectivePreviewWidthPx.value).toBe(560);

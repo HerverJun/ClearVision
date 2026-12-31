@@ -9,6 +9,8 @@ import { describeApiError, isPersistenceConflictError, isStaleSessionError } fro
 import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
+import MacSettingsGroup from '@/components/ui/MacSettingsGroup.vue';
+import MacSettingsRow from '@/components/ui/MacSettingsRow.vue';
 import {
   DEFAULT_MISSING_MATERIAL_TIMEOUT_SECONDS,
   LEGACY_MISSING_MATERIAL_TIMEOUT_SECONDS,
@@ -106,52 +108,53 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex flex-1 flex-col gap-4" data-testid="runtime-settings-tab">
-    <!-- 顶部当前运行保护生效摘要 -->
-    <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0 space-y-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <ShieldCheck class="size-4 shrink-0 text-action" />
-            <h2 class="text-[16px] font-semibold tracking-[-0.015em] text-fg">生产运行保护</h2>
-            <span class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted" data-testid="runtime-revision-badge">
-              rev #{{ runtimeStore.revision ?? '--' }}
-            </span>
-            <span v-if="runtimeStore.dirty" class="rounded-full border border-transparent bg-warn-soft px-2.5 py-0.5 text-[11.5px] font-medium text-warn-soft-fg" data-testid="runtime-dirty-badge">
-              未保存修改
-            </span>
-          </div>
-          <p class="text-xs text-fg-muted">配置连续检测自动运行逻辑、连续 NG 停机阈值与缺料等待超时保护规则。</p>
-        </div>
-
+  <div class="flex flex-1 flex-col gap-5" data-testid="runtime-settings-tab">
+    <!-- Native macOS System Settings Page Header (Frameless) -->
+    <header class="flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0 space-y-1">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="inline-flex items-center gap-1.5 rounded-full border border-transparent px-2.5 py-1 text-[11.5px] font-medium" :class="protectionStatusBadge.classes" data-testid="runtime-protection-status-badge">
-            <span class="size-1.5 rounded-full" :class="protectionStatusBadge.dot" />
-            <span>{{ protectionStatusBadge.text }}</span>
+          <ShieldCheck class="size-4 shrink-0 text-action" />
+          <h2 class="text-[18px] font-semibold tracking-[-0.02em] text-fg">生产运行保护</h2>
+          <span class="rounded-full bg-toolbar px-2 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted" data-testid="runtime-revision-badge">
+            rev #{{ runtimeStore.revision ?? '--' }}
           </span>
-          <UiButton variant="secondary" size="sm" :disabled="runtimeStore.loading || runtimeStore.saving" data-testid="btn-runtime-reload" @click="handleLoadSettings">
-            <RefreshCw class="size-3.5" :class="runtimeStore.loading && 'animate-spin'" />
-            <span>刷新</span>
-          </UiButton>
+          <span v-if="runtimeStore.dirty" class="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn-soft-fg" data-testid="runtime-dirty-badge">
+            未保存修改
+          </span>
         </div>
+        <p class="text-[12.5px] text-fg-muted">配置连续检测自动运行逻辑、连续 NG 停机阈值与缺料等待超时保护规则。</p>
       </div>
 
-      <div v-if="summaryCards.length > 0" class="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="runtime-effective-summary">
-        <div v-for="item in summaryCards" :key="item.key" class="rounded-xl bg-toolbar/55 px-3.5 py-2.5">
-          <div class="text-xs text-fg-subtle">{{ item.label }}</div>
-          <div class="mt-1 font-mono text-[13px] font-semibold tabular-nums" :class="item.tone">{{ item.value }}</div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium" :class="protectionStatusBadge.classes" data-testid="runtime-protection-status-badge">
+          <span class="size-1.5 rounded-full" :class="protectionStatusBadge.dot" />
+          <span>{{ protectionStatusBadge.text }}</span>
+        </span>
+        <UiButton variant="secondary" size="sm" :disabled="runtimeStore.loading || runtimeStore.saving" data-testid="btn-runtime-reload" @click="handleLoadSettings">
+          <RefreshCw class="size-3.5" :class="runtimeStore.loading && 'animate-spin'" />
+          <span>刷新</span>
+        </UiButton>
+      </div>
+    </header>
+
+    <!-- Effective Summary Grouped Strip -->
+    <MacSettingsGroup v-if="summaryCards.length > 0" title="当前生效保护摘要">
+      <div class="grid grid-cols-2 divide-y divide-[var(--cv-hairline)] lg:grid-cols-4 lg:divide-x lg:divide-y-0" data-testid="runtime-effective-summary">
+        <div v-for="item in summaryCards" :key="item.key" class="px-4 py-3">
+          <div class="text-[11.5px] text-fg-subtle">{{ item.label }}</div>
+          <div class="mt-1 font-mono text-[13.5px] font-semibold tabular-nums" :class="item.tone">{{ item.value }}</div>
         </div>
       </div>
-      <p v-else-if="runtimeStore.loading" class="mt-3 text-xs text-fg-subtle" data-testid="runtime-summary-loading">
-        正在读取当前生效的运行保护配置...
-      </p>
-      <p v-else-if="runtimeStore.safeSubset" class="mt-3 text-xs text-fg-subtle" data-testid="runtime-summary-restricted">
-        当前接口返回非管理员安全子集，服务端未下发运行保护生效详情。
-      </p>
-      <p v-if="runtimeStore.degradedDetail?.hasLastGood && summaryCards.length > 0" class="mt-2 text-xs text-warn-soft-fg">
-        以上摘要来自最近一次可用配置快照（降级参考）。
-      </p>
-    </section>
+    </MacSettingsGroup>
+    <p v-else-if="runtimeStore.loading" class="text-xs text-fg-subtle" data-testid="runtime-summary-loading">
+      正在读取当前生效的运行保护配置...
+    </p>
+    <p v-else-if="runtimeStore.safeSubset" class="text-xs text-fg-subtle" data-testid="runtime-summary-restricted">
+      当前接口返回非管理员安全子集，服务端未下发运行保护生效详情。
+    </p>
+    <p v-if="runtimeStore.degradedDetail?.hasLastGood && summaryCards.length > 0" class="-mt-3 text-xs text-warn-soft-fg">
+      以上摘要来自最近一次可用配置快照（降级参考）。
+    </p>
 
     <!-- 非 Admin / 只读权限提示 -->
     <div v-if="isReadOnly" class="flex items-start gap-2 rounded-xl border border-transparent bg-info-soft px-4 py-3 text-xs text-info-soft-fg" role="status" data-testid="runtime-readonly-banner">
@@ -209,13 +212,14 @@ onMounted(() => {
       <span>{{ errorBanner }}</span>
     </div>
 
-    <!-- 运行保护配置表单 -->
-    <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card">
-      <h3 class="mb-4 text-[14px] font-semibold text-fg">生产保护机制</h3>
-
-      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div class="grid gap-1.5">
-          <label for="runtime-stop-ng-input" class="text-xs font-medium text-fg-muted">连续 NG 停机报警阈值（件/次）</label>
+    <!-- 运行保护配置表单（Grouped Inset 行式表单） -->
+    <MacSettingsGroup title="阈值参数">
+      <MacSettingsRow
+        label="连续 NG 停机报警阈值（件/次）"
+        description="允许范围 0 - 100000；设为 0 关闭。连续检测失败达到阈值时将暂停并触发停机保护。"
+        html-for="runtime-stop-ng-input"
+      >
+        <div class="flex flex-col items-end gap-1">
           <input
             id="runtime-stop-ng-input"
             type="number"
@@ -224,18 +228,20 @@ onMounted(() => {
             :value="runtimeStore.config.stopOnConsecutiveNg"
             :disabled="formDisabled"
             data-testid="runtime-stop-ng-input"
-            class="h-9 rounded-md border bg-surface px-3 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
-            :class="getFieldErrors('runtime.stopOnConsecutiveNg').length ? 'border-ng' : 'border-border'"
+            class="h-8 w-36 rounded-[7px] border bg-surface px-2.5 text-right font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/18 disabled:bg-toolbar disabled:opacity-60"
+            :class="getFieldErrors('runtime.stopOnConsecutiveNg').length ? 'border-ng' : 'border-[var(--cv-hairline-strong)]'"
             @input="runtimeStore.updateConfig({ stopOnConsecutiveNg: parseIntField($event, runtimeStore.config.stopOnConsecutiveNg) })"
           />
-          <p class="text-xs leading-relaxed text-fg-subtle">
-            允许范围 0 - 100000；设为 0 关闭。连续检测失败达到阈值时将暂停并触发停机保护。
-          </p>
           <p v-for="(msg, idx) in getFieldErrors('runtime.stopOnConsecutiveNg')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
         </div>
+      </MacSettingsRow>
 
-        <div class="grid gap-1.5">
-          <label for="runtime-missing-timeout-input" class="text-xs font-medium text-fg-muted">缺料等待超时（秒）</label>
+      <MacSettingsRow
+        label="缺料等待超时（秒）"
+        description="允许范围 0 - 86400 秒（0 为关闭，默认 120 秒）；30 秒将被后端自动规范为 120 秒。"
+        html-for="runtime-missing-timeout-input"
+      >
+        <div class="flex flex-col items-end gap-1">
           <input
             id="runtime-missing-timeout-input"
             type="number"
@@ -244,65 +250,55 @@ onMounted(() => {
             :value="runtimeStore.config.missingMaterialTimeoutSeconds"
             :disabled="formDisabled"
             data-testid="runtime-missing-timeout-input"
-            class="h-9 rounded-md border bg-surface px-3 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
-            :class="getFieldErrors('runtime.missingMaterialTimeoutSeconds').length ? 'border-ng' : 'border-border'"
+            class="h-8 w-36 rounded-[7px] border bg-surface px-2.5 text-right font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/18 disabled:bg-toolbar disabled:opacity-60"
+            :class="getFieldErrors('runtime.missingMaterialTimeoutSeconds').length ? 'border-ng' : 'border-[var(--cv-hairline-strong)]'"
             @input="runtimeStore.updateConfig({ missingMaterialTimeoutSeconds: parseIntField($event, runtimeStore.config.missingMaterialTimeoutSeconds) })"
           />
-          <p class="text-xs leading-relaxed text-fg-subtle">
-            允许范围 0 - 86400 秒（设为 0 关闭，默认 120 秒）。注意：后端会将
-            <span class="font-mono font-medium text-fg-muted">30</span> 秒自动规范为
-            <span class="font-mono font-medium text-fg-muted">120</span> 秒。
-          </p>
           <p v-if="runtimeStore.config.missingMaterialTimeoutSeconds === LEGACY_MISSING_MATERIAL_TIMEOUT_SECONDS" class="flex items-center gap-1 text-xs text-warn-soft-fg" data-testid="runtime-timeout-30-notice">
             <Info class="size-3 shrink-0 text-warn" />
-            <span>当前值为 30 秒，保存后将被后端自动规范为 120 秒。</span>
+            <span>保存后将被后端自动规范为 120 秒</span>
           </p>
           <p v-for="(msg, idx) in getFieldErrors('runtime.missingMaterialTimeoutSeconds')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
         </div>
-      </div>
+      </MacSettingsRow>
+    </MacSettingsGroup>
 
-      <!-- macOS Inset Grouped 布尔开关设置行 -->
-      <div class="mt-5 divide-y divide-[var(--cv-hairline)] overflow-hidden rounded-xl bg-toolbar/45">
-        <label
-          class="flex items-center justify-between gap-4 px-4 py-3.5 text-xs text-fg"
-          :class="formDisabled ? 'cursor-not-allowed opacity-65' : 'cursor-pointer'"
-        >
-          <span class="min-w-0 space-y-0.5">
-            <span class="block text-[13px] font-medium text-fg">软件就绪后自动进入「连续运行」状态</span>
-            <span class="block text-xs text-fg-subtle">启用后程序启动即自动开始连续检测，请确保外部硬件与产线触发环境安全。</span>
-          </span>
-          <input
-            type="checkbox"
-            class="cv-mac-switch shrink-0 accent-action cursor-pointer disabled:opacity-60"
-            :checked="runtimeStore.config.autoRun"
-            :disabled="formDisabled"
-            data-testid="runtime-auto-run-checkbox"
-            @change="runtimeStore.updateConfig({ autoRun: ($event.target as HTMLInputElement).checked })"
-          />
-        </label>
+    <MacSettingsGroup title="运行保护开关">
+      <MacSettingsRow
+        label="软件就绪后自动进入「连续运行」状态"
+        description="启用后程序启动即自动开始连续检测，请确保外部硬件与产线触发环境安全。"
+        html-for="runtime-auto-run-checkbox"
+      >
+        <input
+          id="runtime-auto-run-checkbox"
+          type="checkbox"
+          class="cv-mac-switch shrink-0 accent-action cursor-pointer disabled:opacity-60"
+          :checked="runtimeStore.config.autoRun"
+          :disabled="formDisabled"
+          data-testid="runtime-auto-run-checkbox"
+          @change="runtimeStore.updateConfig({ autoRun: ($event.target as HTMLInputElement).checked })"
+        />
+      </MacSettingsRow>
 
-        <label
-          class="flex items-center justify-between gap-4 px-4 py-3.5 text-xs text-fg"
-          :class="formDisabled ? 'cursor-not-allowed opacity-65' : 'cursor-pointer'"
-        >
-          <span class="min-w-0 space-y-0.5">
-            <span class="block text-[13px] font-medium text-fg">保存后立即启用运行保护规则</span>
-            <span class="block text-xs text-fg-subtle">控制连续 NG 停机与缺料等待超时等保护规则是否生效，随运行保护配置持久化。</span>
-          </span>
-          <input
-            type="checkbox"
-            class="cv-mac-switch shrink-0 accent-action cursor-pointer disabled:opacity-60"
-            :checked="runtimeStore.config.applyProtectionRules"
-            :disabled="formDisabled"
-            data-testid="runtime-apply-protection-checkbox"
-            @change="runtimeStore.updateConfig({ applyProtectionRules: ($event.target as HTMLInputElement).checked })"
-          />
-        </label>
-      </div>
-    </section>
+      <MacSettingsRow
+        label="保存后立即启用运行保护规则"
+        description="控制连续 NG 停机与缺料等待超时等保护规则是否生效，随运行保护配置持久化。"
+        html-for="runtime-apply-protection-checkbox"
+      >
+        <input
+          id="runtime-apply-protection-checkbox"
+          type="checkbox"
+          class="cv-mac-switch shrink-0 accent-action cursor-pointer disabled:opacity-60"
+          :checked="runtimeStore.config.applyProtectionRules"
+          :disabled="formDisabled"
+          data-testid="runtime-apply-protection-checkbox"
+          @change="runtimeStore.updateConfig({ applyProtectionRules: ($event.target as HTMLInputElement).checked })"
+        />
+      </MacSettingsRow>
+    </MacSettingsGroup>
 
-    <!-- 底部单一主保存操作栏 -->
-    <footer class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-5 py-3.5 cv-shadow-card" data-testid="runtime-settings-footer">
+    <!-- 底部单一主保存操作栏（扁平发丝线收口） -->
+    <footer class="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-[var(--cv-hairline)] pt-4" data-testid="runtime-settings-footer">
       <p class="text-xs text-fg-subtle">仅保存运行保护设置，不会覆盖其他系统配置。</p>
       <div class="flex flex-wrap items-center gap-2">
         <UiButton variant="secondary" size="sm" :disabled="formDisabled || !runtimeStore.dirty || runtimeStore.saving" data-testid="btn-runtime-discard" @click="runtimeStore.discardChanges()">

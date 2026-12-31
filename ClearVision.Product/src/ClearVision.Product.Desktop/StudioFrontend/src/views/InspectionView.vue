@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import AnalysisCardsList from '@/components/inspection/AnalysisCardsList.vue';
 import InspectionCanvas from '@/components/inspection/InspectionCanvas.vue';
 import RunControlBar, { type CameraOptionItem } from '@/components/inspection/RunControlBar.vue';
@@ -9,7 +8,7 @@ import RuntimeVariablesDrawer from '@/components/inspection/RuntimeVariablesDraw
 import { apiClient, describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
-import { readPersistenceRevision, safePanelStorage } from '@/lib/utils';
+import { readPersistenceRevision } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth';
 import { useCameraStore } from '@/stores/camera';
 import { useInspectionStore } from '@/stores/inspection';
@@ -31,14 +30,10 @@ const loadedProjectDetail = ref<ProjectDetail | null>(null);
 const runMode = ref<InspectionRunMode>('camera');
 const selectedCameraId = ref<string>('');
 const variablesDrawerOpen = ref(false);
-const analysisPanelRef = ref<InstanceType<typeof SplitterPanel> | null>(null);
-const analysisCollapsed = ref(false);
+const analysisCollapsed = ref(true);
 
 function toggleAnalysisPanel(): void {
-  const panel = analysisPanelRef.value;
-  if (!panel) return;
-  if (analysisCollapsed.value) panel.expand();
-  else panel.collapse();
+  analysisCollapsed.value = !analysisCollapsed.value;
 }
 
 const canEditRuntimeVariables = computed(() => auth.hasCapability(Capabilities.PROJECT_EDIT));
@@ -94,6 +89,9 @@ async function activateProject(nextProjectId: string | null): Promise<void> {
   const normalized = nextProjectId && nextProjectId.trim() ? nextProjectId.trim() : null;
   selectedProjectId.value = normalized;
   inspectionStore.switchProject(normalized);
+  if (route.name === 'inspection' && normalized && readRouteProjectId() !== normalized) {
+    void router.replace({ name: 'inspection', query: { ...route.query, projectId: normalized } });
+  }
   if (!normalized) {
     loadedProjectDetail.value = null;
     return;
@@ -324,47 +322,39 @@ onBeforeUnmount(() => {
       @toggle-analysis="toggleAnalysisPanel"
     />
 
-    <div class="flex-1 min-h-0 overflow-hidden p-2.5">
-      <SplitterGroup auto-save-id="cv-studio-inspection-v1" :storage="safePanelStorage" direction="horizontal" class="h-full w-full">
-        <SplitterPanel :default-size="75" :min-size="50" class="min-w-[360px] h-full min-h-0">
-          <InspectionCanvas
-            :image-url="inspectionStore.resultImageUrl"
-            :loading="inspectionStore.resultImageLoading"
-            :error="inspectionStore.resultImageError"
-            :outcome-label="inspectionStore.latestResult?.outcomeLabel ?? null"
-            :outcome-tone="inspectionStore.latestResult?.outcomeTone ?? null"
-            :result-key="inspectionStore.latestResult ? `${inspectionStore.latestResult.id}:${inspectionStore.latestResult.timestamp}` : null"
-          />
-        </SplitterPanel>
+    <!-- Full-Bleed Final Cut Pro / Zeiss Darkroom Optical Monitor (100% Width by default) -->
+    <div class="relative flex-1 min-h-0 overflow-hidden bg-[#0a0b0e]">
+      <InspectionCanvas
+        :image-url="inspectionStore.resultImageUrl"
+        :loading="inspectionStore.resultImageLoading"
+        :error="inspectionStore.resultImageError"
+        :outcome-label="inspectionStore.latestResult?.outcomeLabel ?? null"
+        :outcome-tone="inspectionStore.latestResult?.outcomeTone ?? null"
+        :processing-time-ms="inspectionStore.latestResult?.processingTimeMs ?? null"
+        :defect-count="inspectionStore.latestResult?.defectCount ?? null"
+        :stats="inspectionStore.sessionStats"
+        :recent-results="inspectionStore.recentResults"
+        :active-result-id="inspectionStore.latestResult?.id ?? null"
+        :analysis-open="!analysisCollapsed"
+        :result-key="inspectionStore.latestResult ? `${inspectionStore.latestResult.id}:${inspectionStore.latestResult.timestamp}` : null"
+        @toggle-analysis="toggleAnalysisPanel"
+        @select-result="inspectionStore.selectRecentResult"
+      />
 
-        <SplitterResizeHandle
-          class="cv-splitter-handle group focus:outline-none transition-[width] duration-150"
-          :class="analysisCollapsed ? 'w-0 pointer-events-none opacity-0' : 'w-2.5'"
-        >
-          <span class="h-10 w-0.5 rounded-full bg-transparent group-hover:bg-action/70 group-active:bg-action transition-colors" />
-        </SplitterResizeHandle>
-
-        <SplitterPanel
-          ref="analysisPanelRef"
-          :default-size="25"
-          :min-size="18"
-          :max-size="42"
-          :collapsed-size="0"
-          collapsible
-          class="h-full min-h-0"
-          :class="!analysisCollapsed && 'min-w-[320px]'"
-          @collapse="analysisCollapsed = true"
-          @expand="analysisCollapsed = false"
-        >
-          <AnalysisCardsList
-            :result="inspectionStore.latestResult"
-            :recent-results="inspectionStore.recentResults"
-            :event-logs="inspectionStore.eventLogs"
-            :stats="inspectionStore.sessionStats"
-            @select-result="inspectionStore.selectRecentResult"
-          />
-        </SplitterPanel>
-      </SplitterGroup>
+      <!-- On-Demand Floating Darkroom Inspector Slide-Over -->
+      <aside
+        v-if="!analysisCollapsed"
+        class="absolute inset-y-0 right-0 z-30 flex w-[340px] max-w-[90vw] flex-col border-l border-white/10 bg-[#14161b]/95 shadow-2xl backdrop-blur-xl"
+        data-testid="inspection-analysis-drawer"
+      >
+        <AnalysisCardsList
+          :result="inspectionStore.latestResult"
+          :recent-results="inspectionStore.recentResults"
+          :event-logs="inspectionStore.eventLogs"
+          :stats="inspectionStore.sessionStats"
+          @select-result="inspectionStore.selectRecentResult"
+        />
+      </aside>
     </div>
 
     <RuntimeVariablesDrawer

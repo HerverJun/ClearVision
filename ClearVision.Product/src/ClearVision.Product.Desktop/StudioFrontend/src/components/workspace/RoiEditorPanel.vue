@@ -194,63 +194,59 @@ onBeforeUnmount(() => disposeCanvas());
 <template>
   <section
     v-if="roiState.supported"
-    class="rounded-md border border-border bg-toolbar/60 p-2.5 space-y-2"
+    class="border-b border-[var(--cv-hairline)] pb-3 space-y-1.5"
     data-testid="roi-editor-card"
   >
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-1.5 min-w-0">
         <Crop class="size-3.5 shrink-0 text-action" />
-        <span class="text-xs font-semibold text-fg truncate">图上 ROI 编辑</span>
-      </div>
-      <span
-        class="shrink-0 rounded border px-1.5 py-0.25 text-xs font-medium"
-        :class="roiState.editable ? 'border-action/30 bg-action-soft text-action-soft-fg' : 'border-info/30 bg-info-soft text-info-soft-fg'"
-        data-testid="roi-shape-badge"
-      >
-        {{ roiState.shapeLabel }}
-      </span>
-    </div>
-
-    <template v-if="roiState.editable">
-      <div class="rounded border border-border bg-surface px-2 py-1.5 font-mono text-xs tabular-nums text-fg" data-testid="roi-summary">
-        {{ roiState.summary }}
+        <span class="text-[12.5px] font-semibold text-fg truncate">ROI 区域</span>
+        <span
+          class="shrink-0 rounded-full bg-toolbar px-1.5 py-0 text-[10.5px] font-medium text-fg-muted"
+          data-testid="roi-shape-badge"
+        >
+          {{ roiState.shapeLabel }}
+        </span>
       </div>
 
-      <p v-if="roiState.description" class="text-xs leading-snug text-fg-subtle">
-        {{ roiState.description }}
-      </p>
-
-      <div
-        v-if="!imageSrc"
-        class="flex items-start gap-1.5 rounded border border-warn/30 bg-warn-soft px-2 py-1.5 text-xs leading-snug text-warn-soft-fg"
-        data-testid="roi-no-image-hint"
-      >
-        <ImageOff class="mt-0.5 size-3.5 shrink-0 text-warn" />
-        <span>{{ ROI_MISSING_IMAGE_MESSAGE }}</span>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
-        <UiButton variant="primary" size="xs" :disabled="readOnly" data-testid="btn-open-roi-modal" @click="handleOpenModal">
-          <Crop class="size-3.5" />
-          <span>打开 ROI 编辑弹窗</span>
+      <div v-if="roiState.editable" class="flex shrink-0 items-center gap-1">
+        <UiButton variant="secondary" size="xs" class="h-6.5 rounded-[6px] px-2 text-[11.5px]" :disabled="readOnly" data-testid="btn-open-roi-modal" @click="handleOpenModal">
+          <Crop class="size-3" />
+          <span>绘制</span>
         </UiButton>
         <UiButton
           v-if="roiState.canClear"
-          variant="secondary"
+          variant="ghost"
           size="xs"
+          class="size-6.5 rounded-[6px] p-0 text-fg-subtle hover:text-ng"
           :disabled="readOnly || !roiState.geometry"
+          title="清除 ROI"
+          aria-label="清除 ROI"
           data-testid="btn-clear-roi"
           @click="handleClearRoi"
         >
-          <Trash2 class="size-3.5" />
-          <span>清除 ROI</span>
+          <Trash2 class="size-3" />
         </UiButton>
+      </div>
+    </div>
+
+    <template v-if="roiState.editable">
+      <div class="font-mono text-[11.5px] tabular-nums text-fg-muted" data-testid="roi-summary">
+        {{ roiState.summary }}
+      </div>
+      <div
+        v-if="!imageSrc"
+        class="flex items-center gap-1 text-[11px] text-fg-subtle"
+        data-testid="roi-no-image-hint"
+      >
+        <ImageOff class="size-3 shrink-0 text-warn" />
+        <span class="truncate">{{ ROI_MISSING_IMAGE_MESSAGE }}</span>
       </div>
     </template>
 
     <div
       v-else
-      class="flex items-start gap-1.5 rounded border border-info/25 bg-info-soft px-2 py-1.5 text-xs leading-snug text-info-soft-fg"
+      class="flex items-start gap-1.5 text-[11.5px] leading-snug text-fg-subtle"
       data-testid="roi-readonly-notice"
     >
       <Info class="mt-0.5 size-3.5 shrink-0 text-info" />

@@ -236,7 +236,7 @@ const {
 } = useWorkspacePanelFocus({ inspectorPanelRef, previewPanelRef, baseStorage: safePanelStorage });
 
 const {
-  effectiveInspectorWidthPx, effectivePreviewWidthPx, resizingPanel, inspectorHandle, previewHandle,
+  effectiveInspectorWidthPx, resizingPanel, inspectorHandle, previewHandle,
   syncDockWidth, startResize: startRightPanelResize, resetWidth: resetRightPanelWidth,
 } = useResizableRightPanels({
   containerRef: dockGroupRef,
@@ -432,7 +432,7 @@ onUnmounted(() => {
     <!-- Conflict / Error Banner -->
     <div
       v-if="workspace.conflictMessage || loadError"
-      class="mx-2 mt-2 flex shrink-0 items-center justify-between gap-3 rounded-lg border border-ng/35 bg-ng-soft px-3.5 py-2 text-xs text-ng-soft-fg"
+      class="flex shrink-0 items-center justify-between gap-3 border-b border-ng/25 bg-ng-soft px-4 py-1.5 text-xs text-ng-soft-fg"
       data-testid="workspace-conflict-banner"
     >
       <div class="flex items-center gap-2 min-w-0">
@@ -449,12 +449,12 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Xcode / FCP Pro 3-Pane Split View: Compact Operator Rail | Dominant Canvas | Right Pro Inspector -->
-    <div ref="workbenchContainerRef" class="flex flex-1 min-h-0 gap-2.5 px-2.5 pt-0.5 pb-2.5 overflow-hidden">
-      <!-- Left: Compact Floating Operator Icon Rail + Flyout Library -->
+    <!-- Figma / Reality Composer Full-Bleed Infinite Canvas + Single Right Pro Inspector -->
+    <div ref="workbenchContainerRef" class="relative flex flex-1 min-h-0 gap-0 p-0 overflow-hidden">
+      <!-- Floating 44px Creative Tool Capsule & Library Popover -->
       <OperatorSidebar :operators="workspace.operators" :loading="workspace.loadingOperators" :read-only="isReadOnly" @add-operator="handleAddOperator" />
 
-      <!-- Center + Right Dock: Dominant Engineering Canvas | Independent Right Inspector & Preview -->
+      <!-- Full-Bleed Canvas | Single Unified Right Pro Inspector (Top Darkroom Preview + Bottom Parameters) -->
       <div ref="dockGroupRef" class="flex flex-1 min-w-0 h-full overflow-hidden" :class="resizingPanel ? 'select-none' : ''">
         <div class="flex-1 min-w-[360px] h-full min-h-0">
           <FlowCanvasHost
@@ -467,68 +467,75 @@ onUnmounted(() => {
         </div>
 
         <div
-          v-show="!inspectorCollapsed" role="separator" aria-orientation="vertical" aria-label="调整属性面板宽度"
-          class="cv-splitter-handle group flex w-2.5 shrink-0 cursor-col-resize items-center justify-center focus:outline-none"
+          v-show="!inspectorCollapsed || !previewCollapsed" role="separator" aria-orientation="vertical" aria-label="调整检视器宽度"
+          :data-resizing="resizingPanel ? 'true' : undefined"
+          class="cv-hairline-resizer focus:outline-none"
           @pointerdown="startRightPanelResize('inspector', $event)" @dblclick="resetRightPanelWidth('inspector')"
-        >
-          <span class="h-10 w-0.5 rounded-full transition-colors" :class="resizingPanel === 'inspector' ? 'bg-action' : 'bg-transparent group-hover:bg-action/70'" />
-        </div>
-        <div v-show="!inspectorCollapsed" class="h-full min-h-0 shrink-0 overflow-hidden" :style="{ width: `${effectiveInspectorWidthPx}px` }">
-          <ParameterPanel
-            :project-id="projectId" :node="workspace.selectedNode" :metadata="workspace.selectedMetadata"
-            :global-variables="workspace.currentProject?.globalVariables ?? null" :read-only="isReadOnly"
-            @update-parameters="handleUpdateParameters" @bind-global-variable="handleBindGlobalVariable"
-            @unbind-global-variable="handleUnbindGlobalVariable" @create-bind-global-variable="handleCreateAndBindGlobalVariable"
-            @open-global-variables="handleOpenGlobalVariables"
-          >
-            <template #roi-editor="{ node, metadata, readOnly }">
-              <NPointCalibrationWorkbench
-                v-if="node.type === 'NPointCalibration'" class="mb-4" :project-id="activeProjectId" :node="node" :metadata="metadata"
-                :source-image-base64="roiSourceImageBase64" :preview-result="workspace.previewResult" :read-only="readOnly"
-              />
-              <RoiEditorPanel
-                v-else class="mb-4" :node="node" :metadata="metadata"
-                :source-image-base64="roiSourceImageBase64" :read-only="readOnly" @update-parameters="handleUpdateParameters"
-              />
-            </template>
-            <template #parameter-actions="{ node, metadata, readOnly }">
-              <ParameterRecommendBar
-                :node="node" :metadata="metadata" :image-base64="roiSourceImageBase64"
-                :read-only="readOnly" @update-parameters="handleUpdateParameters"
-              />
-            </template>
-          </ParameterPanel>
-        </div>
+        />
 
-        <div
-          v-show="!previewCollapsed" role="separator" aria-orientation="vertical" aria-label="调整预览面板宽度"
-          class="cv-splitter-handle group flex w-2.5 shrink-0 cursor-col-resize items-center justify-center focus:outline-none"
-          @pointerdown="startRightPanelResize('preview', $event)" @dblclick="resetRightPanelWidth('preview')"
+        <!-- Single Unified Right Pro Inspector Column (328px default) -->
+        <aside
+          v-show="!inspectorCollapsed || !previewCollapsed"
+          class="flex h-full min-h-0 shrink-0 flex-col overflow-hidden bg-bg"
+          :style="{ width: `${Math.max(328, Math.min(460, effectiveInspectorWidthPx + 60))}px` }"
+          data-testid="workspace-pro-inspector"
         >
-          <span class="h-10 w-0.5 rounded-full transition-colors" :class="resizingPanel === 'preview' ? 'bg-action' : 'bg-transparent group-hover:bg-action/70'" />
-        </div>
-        <div v-show="!previewCollapsed" class="h-full min-h-0 shrink-0 overflow-hidden" :style="{ width: `${effectivePreviewWidthPx}px` }">
-          <NodePreviewPanel
-            :node="workspace.selectedNode" :can-preview="canPreview" :loading="workspace.previewLoading"
-            :pending-debounce="workspace.previewPendingDebounce" :stale="workspace.previewStale"
-            :auto-preview-enabled="workspace.autoPreviewEnabled" :cost-policy="workspace.selectedPreviewPolicy"
-            :result="workspace.previewResult" :error="workspace.previewError"
-            :preview-warning="workspace.previewWarning" :image-source-kind="workspace.previewImageSourceKind"
-            :last-updated-at="workspace.previewLastUpdatedAt" :input-image-name="workspace.previewInputImageName" :input-image-base64="workspace.previewInputImageBase64"
-            @select-input-image="(payload) => workspace.setPreviewInputImage(payload.base64, payload.fileName)"
-            @toggle-auto-preview="(enabled) => workspace.setAutoPreviewEnabled(enabled)"
-            @manual-preview="handlePreviewNode()" @cancel-preview="workspace.cancelPreview()"
-            @select-operator="handleSelectChainOperator"
+          <!-- Upper: Integrated Darkroom Optical Preview Stage -->
+          <div
+            v-show="!previewCollapsed"
+            class="shrink-0 overflow-hidden"
+            :class="inspectorCollapsed ? 'flex-1 min-h-0' : 'h-[268px] border-b border-[var(--cv-hairline)]'"
           >
-            <template #assist-bar="{ node }">
-              <WireSequenceAssistBar
-                :node="node" :project-id="activeProjectId" :expected-project-revision="workspace.persistenceRevision"
-                :flow="wireAssistFlow" :image-base64="roiSourceImageBase64" :read-only="isReadOnly"
-                @apply-upstream-patch="handleWireUpstreamPatch"
-              />
-            </template>
-          </NodePreviewPanel>
-        </div>
+            <NodePreviewPanel
+              :node="workspace.selectedNode" :can-preview="canPreview" :loading="workspace.previewLoading"
+              :pending-debounce="workspace.previewPendingDebounce" :stale="workspace.previewStale"
+              :auto-preview-enabled="workspace.autoPreviewEnabled" :cost-policy="workspace.selectedPreviewPolicy"
+              :result="workspace.previewResult" :error="workspace.previewError"
+              :preview-warning="workspace.previewWarning" :image-source-kind="workspace.previewImageSourceKind"
+              :last-updated-at="workspace.previewLastUpdatedAt" :input-image-name="workspace.previewInputImageName" :input-image-base64="workspace.previewInputImageBase64"
+              @select-input-image="(payload) => workspace.setPreviewInputImage(payload.base64, payload.fileName)"
+              @toggle-auto-preview="(enabled) => workspace.setAutoPreviewEnabled(enabled)"
+              @manual-preview="handlePreviewNode()" @cancel-preview="workspace.cancelPreview()"
+              @select-operator="handleSelectChainOperator"
+            >
+              <template #assist-bar="{ node }">
+                <WireSequenceAssistBar
+                  :node="node" :project-id="activeProjectId" :expected-project-revision="workspace.persistenceRevision"
+                  :flow="wireAssistFlow" :image-base64="roiSourceImageBase64" :read-only="isReadOnly"
+                  @apply-upstream-patch="handleWireUpstreamPatch"
+                />
+              </template>
+            </NodePreviewPanel>
+          </div>
+
+          <!-- Lower: Clean Borderless Property Inspector -->
+          <div v-show="!inspectorCollapsed" class="flex-1 min-h-0 overflow-hidden">
+            <ParameterPanel
+              :project-id="projectId" :node="workspace.selectedNode" :metadata="workspace.selectedMetadata"
+              :global-variables="workspace.currentProject?.globalVariables ?? null" :read-only="isReadOnly"
+              @update-parameters="handleUpdateParameters" @bind-global-variable="handleBindGlobalVariable"
+              @unbind-global-variable="handleUnbindGlobalVariable" @create-bind-global-variable="handleCreateAndBindGlobalVariable"
+              @open-global-variables="handleOpenGlobalVariables"
+            >
+              <template #roi-editor="{ node, metadata, readOnly }">
+                <NPointCalibrationWorkbench
+                  v-if="node.type === 'NPointCalibration'" class="mb-3" :project-id="activeProjectId" :node="node" :metadata="metadata"
+                  :source-image-base64="roiSourceImageBase64" :preview-result="workspace.previewResult" :read-only="readOnly"
+                />
+                <RoiEditorPanel
+                  v-else class="mb-3" :node="node" :metadata="metadata"
+                  :source-image-base64="roiSourceImageBase64" :read-only="readOnly" @update-parameters="handleUpdateParameters"
+                />
+              </template>
+              <template #parameter-actions="{ node, metadata, readOnly }">
+                <ParameterRecommendBar
+                  :node="node" :metadata="metadata" :image-base64="roiSourceImageBase64"
+                  :read-only="readOnly" @update-parameters="handleUpdateParameters"
+                />
+              </template>
+            </ParameterPanel>
+          </div>
+        </aside>
       </div>
     </div>
 

@@ -55,7 +55,7 @@ export function runCircularViewTransition(
   }
 
   const root = document.documentElement;
-  const useCircle = Boolean(origin && root.dataset.uiStyle === 'macos');
+  const useCircle = Boolean(origin);
   if (useCircle && origin) {
     const maxRadius = Math.hypot(
       Math.max(origin.x, window.innerWidth - origin.x),

@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, inject, ref } from 'vue';
 import { Plus, RefreshCw } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
 import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
-import { getCurrentUiStyle, type StudioUiStyle } from '@/lib/uiStyle';
 
 defineProps<{
   hasProject: boolean;
@@ -19,28 +18,13 @@ const emit = defineEmits<{
 }>();
 
 const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
-const uiStyle = ref<StudioUiStyle>(getCurrentUiStyle());
-
-function syncUiStyle(): void {
-  uiStyle.value = getCurrentUiStyle();
-}
-
-onMounted(() => {
-  syncUiStyle();
-  window.addEventListener('cv:ui-style-changed', syncUiStyle);
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('cv:ui-style-changed', syncUiStyle);
-});
-
-const useMacTopbar = computed(() => uiStyle.value === 'macos' && topbarActionsReady.value);
+const useMacTopbar = computed(() => topbarActionsReady.value);
 </script>
 
 <template>
-  <!-- macOS Unified Topbar Integration: Teleport compact capsule actions into #studio-topbar-actions -->
+  <!-- macOS Unified Topbar Integration: Flat native toolbar actions in #studio-topbar-actions -->
   <Teleport v-if="useMacTopbar" :to="STUDIO_TOPBAR_ACTIONS_SELECTOR">
-    <div class="cv-mac-glass-pill flex h-8 items-center gap-0.5 rounded-full px-1">
+    <div class="flex items-center gap-1">
       <UiButton
         variant="ghost"
         size="xs"
@@ -48,19 +32,19 @@ const useMacTopbar = computed(() => uiStyle.value === 'macos' && topbarActionsRe
         title="刷新模型列表"
         aria-label="刷新模型列表"
         data-testid="btn-refresh-models"
-        class="size-7 rounded-full p-0"
+        class="size-7 rounded-[7px] p-0"
         @click="emit('refresh-models')"
       >
         <RefreshCw class="size-3.5" :class="{ 'animate-spin': modelsLoading }" />
       </UiButton>
       <UiButton
-        variant="ghost"
+        variant="secondary"
         size="xs"
         :disabled="newSessionDisabled"
         title="新建对话"
         aria-label="新建对话"
         data-testid="btn-new-session"
-        class="h-7 rounded-full px-2.5"
+        class="h-7 rounded-[7px] px-2.5 text-[12px]"
         @click="emit('new-session')"
       >
         <Plus class="size-3.5" />

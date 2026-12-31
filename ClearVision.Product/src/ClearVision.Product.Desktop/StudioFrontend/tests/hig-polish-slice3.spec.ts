@@ -37,37 +37,25 @@ describe('Apple HIG Slice 3: Workbench polish & adaptive controls', () => {
     document.body.innerHTML = '';
   });
 
-  it('toggles top and bottom scroll edge hints on OperatorSidebar as rail scrolls', async () => {
+  it('opens floating Figma-style OperatorSidebar library popover with full non-truncated Chinese operator names', async () => {
     const wrapper = mount(OperatorSidebar, {
       props: { operators: SAMPLE_OPERATORS, loading: false, readOnly: false },
     });
 
-    const scrollEl = wrapper.find('aside > div.overflow-y-auto').element as HTMLElement;
-    let scrollTop = 0;
-    Object.defineProperty(scrollEl, 'scrollHeight', { configurable: true, get: () => 900 });
-    Object.defineProperty(scrollEl, 'clientHeight', { configurable: true, get: () => 320 });
-    Object.defineProperty(scrollEl, 'scrollTop', {
-      configurable: true,
-      get: () => scrollTop,
-      set: (v: number) => { scrollTop = v; },
-    });
-
-    scrollEl.dispatchEvent(new Event('scroll'));
+    expect(wrapper.find('[data-testid="operator-flyout"]').exists()).toBe(false);
+    await wrapper.get('[data-testid="rail-btn-search"]').trigger('click');
     await nextTick();
-    expect(wrapper.find('[data-testid="operator-rail-scroll-top-hint"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="operator-rail-scroll-bottom-hint"]').exists()).toBe(true);
 
-    scrollTop = 180;
-    scrollEl.dispatchEvent(new Event('scroll'));
-    await nextTick();
-    expect(wrapper.find('[data-testid="operator-rail-scroll-top-hint"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="operator-rail-scroll-bottom-hint"]').exists()).toBe(true);
+    const flyout = wrapper.get('[data-testid="operator-flyout"]');
+    expect(flyout.text()).toContain('图像采集');
+    expect(flyout.text()).toContain('高斯滤波');
+    expect(flyout.text()).toContain('阈值分割');
+    expect(flyout.find('[data-testid="flyout-operator-ImageAcquisition"]').exists()).toBe(true);
 
-    scrollTop = 580;
-    scrollEl.dispatchEvent(new Event('scroll'));
+    await wrapper.get('[data-testid="operator-search-input"]').setValue('高斯');
     await nextTick();
-    expect(wrapper.find('[data-testid="operator-rail-scroll-top-hint"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="operator-rail-scroll-bottom-hint"]').exists()).toBe(false);
+    expect(flyout.find('[data-testid="flyout-operator-GaussianBlur"]').exists()).toBe(true);
+    expect(flyout.find('[data-testid="flyout-operator-ImageAcquisition"]').exists()).toBe(false);
 
     wrapper.unmount();
   });

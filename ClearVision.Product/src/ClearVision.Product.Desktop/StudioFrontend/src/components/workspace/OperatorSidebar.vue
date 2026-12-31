@@ -253,82 +253,78 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="relative flex h-full shrink-0">
-    <!-- 78px Operator Category Icon Rail (Floating Island, 1080P comfortable scale) -->
+  <div ref="rootRef" class="pointer-events-none absolute top-3.5 left-3.5 bottom-16 z-20 flex items-start gap-2.5">
+    <!-- Figma / Freeform Floating Vertical Tool Capsule (44px) -->
     <aside
-      class="cv-operator-rail cv-panel-surface relative flex h-full w-[78px] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-surface"
+      class="pointer-events-auto cv-glass-popover relative flex max-h-full w-[44px] shrink-0 flex-col overflow-hidden rounded-[12px]"
       aria-label="算子分类轨"
       data-testid="operator-rail"
     >
-      <!-- Top Scroll Edge Effect -->
-      <Transition name="cv-fade-edge">
-        <div
-          v-if="canScrollTop"
-          aria-hidden="true"
-          data-testid="operator-rail-scroll-top-hint"
-          class="pointer-events-none absolute inset-x-0 top-0 z-10 h-5 bg-gradient-to-b from-surface via-surface/80 to-transparent"
-        />
-      </Transition>
-
       <div
         ref="railScrollRef"
-        class="flex-1 min-h-0 overflow-y-auto p-1.5 pb-5 space-y-1 [scrollbar-width:none]"
+        class="flex-1 min-h-0 overflow-y-auto p-1 space-y-1 [scrollbar-width:none]"
         @scroll="updateRailScrollHints"
       >
-        <!-- Quick Utilities: Search / Recent / Favorites -->
-        <button
-          type="button"
-          class="flex w-full min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-[10px] border border-transparent px-1 py-1 text-center transition-colors duration-100 cursor-pointer"
-          :class="
-            isRailSelected({ kind: 'search' })
-              ? 'bg-action-soft text-action-soft-fg dark:bg-action/20'
-              : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
-          "
-          :aria-pressed="isRailSelected({ kind: 'search' })"
-          data-testid="rail-btn-search"
-          @click="toggleRail({ kind: 'search' })"
-        >
-          <Search class="size-4.5" />
-          <span class="max-w-[66px] truncate text-xs font-semibold leading-tight">搜索</span>
-        </button>
+        <!-- Primary Add / Search Operator Action -->
+        <UiTooltip content="搜索并添加算子" side="right">
+          <button
+            type="button"
+            class="flex size-8.5 items-center justify-center rounded-[8px] transition-colors duration-100 cursor-pointer"
+            :class="
+              isRailSelected({ kind: 'search' })
+                ? 'bg-action text-action-fg shadow-xs'
+                : 'bg-action-soft text-action-soft-fg hover:bg-action hover:text-action-fg'
+            "
+            :aria-pressed="isRailSelected({ kind: 'search' })"
+            aria-label="搜索算子"
+            data-testid="rail-btn-search"
+            @click="toggleRail({ kind: 'search' })"
+          >
+            <Plus class="size-4" :stroke-width="2.2" />
+          </button>
+        </UiTooltip>
 
-        <button
-          type="button"
-          class="flex w-full min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-[10px] border border-transparent px-1 py-1 text-center transition-colors duration-100 cursor-pointer"
-          :class="
-            isRailSelected({ kind: 'recent' })
-              ? 'bg-action-soft text-action-soft-fg dark:bg-action/20'
-              : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
-          "
-          :aria-pressed="isRailSelected({ kind: 'recent' })"
-          data-testid="rail-btn-recent"
-          @click="toggleRail({ kind: 'recent' })"
-        >
-          <Clock class="size-4.5" />
-          <span class="max-w-[66px] truncate text-xs font-semibold leading-tight">最近</span>
-        </button>
+        <UiTooltip content="最近使用" side="right">
+          <button
+            type="button"
+            class="flex size-8.5 items-center justify-center rounded-[8px] transition-colors duration-100 cursor-pointer"
+            :class="
+              isRailSelected({ kind: 'recent' })
+                ? 'bg-action-soft text-action-soft-fg'
+                : 'text-fg-muted hover:bg-toolbar hover:text-fg'
+            "
+            :aria-pressed="isRailSelected({ kind: 'recent' })"
+            aria-label="最近使用"
+            data-testid="rail-btn-recent"
+            @click="toggleRail({ kind: 'recent' })"
+          >
+            <Clock class="size-4" />
+          </button>
+        </UiTooltip>
 
-        <button
-          type="button"
-          class="flex w-full min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-[10px] border border-transparent px-1 py-1 text-center transition-colors duration-100 cursor-pointer"
-          :class="
-            isRailSelected({ kind: 'favorites' })
-              ? 'bg-action-soft text-action-soft-fg dark:bg-action/20'
-              : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
-          "
-          :aria-pressed="isRailSelected({ kind: 'favorites' })"
-          data-testid="rail-btn-favorites"
-          @click="toggleRail({ kind: 'favorites' })"
-        >
-          <Star class="size-4.5" />
-          <span class="max-w-[66px] truncate text-xs font-semibold leading-tight">收藏</span>
-        </button>
+        <UiTooltip content="收藏算子" side="right">
+          <button
+            type="button"
+            class="flex size-8.5 items-center justify-center rounded-[8px] transition-colors duration-100 cursor-pointer"
+            :class="
+              isRailSelected({ kind: 'favorites' })
+                ? 'bg-action-soft text-action-soft-fg'
+                : 'text-fg-muted hover:bg-toolbar hover:text-fg'
+            "
+            :aria-pressed="isRailSelected({ kind: 'favorites' })"
+            aria-label="收藏算子"
+            data-testid="rail-btn-favorites"
+            @click="toggleRail({ kind: 'favorites' })"
+          >
+            <Star class="size-4" />
+          </button>
+        </UiTooltip>
 
-        <div class="my-1.5 h-px bg-[var(--cv-hairline)]" aria-hidden="true" />
+        <div class="mx-1.5 my-1 h-px bg-[var(--cv-hairline)]" aria-hidden="true" />
 
-        <div v-if="loading" class="py-4 text-center text-xs text-fg-subtle">加载中</div>
+        <div v-if="loading" class="py-2 text-center text-[10px] text-fg-subtle">…</div>
 
-        <!-- Built-in Category SVG Icons -->
+        <!-- Category Icons (Icon-only with clean tooltips) -->
         <UiTooltip
           v-for="cat in categories"
           :key="cat.category"
@@ -337,13 +333,14 @@ onUnmounted(() => {
         >
           <button
             type="button"
-            class="flex w-full min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-[10px] border border-transparent px-1 py-1 text-center transition-colors duration-100 cursor-pointer"
+            class="flex size-8.5 items-center justify-center rounded-[8px] transition-colors duration-100 cursor-pointer"
             :class="
               isRailSelected({ kind: 'category', category: cat.category })
-                ? 'bg-action-soft text-action-soft-fg dark:bg-action/20'
-                : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
+                ? 'bg-action-soft text-action-soft-fg'
+                : 'text-fg-muted hover:bg-toolbar hover:text-fg'
             "
             :aria-pressed="isRailSelected({ kind: 'category', category: cat.category })"
+            :aria-label="cat.category"
             :data-testid="`rail-category-${cat.category}`"
             @click="toggleRail({ kind: 'category', category: cat.category })"
           >
@@ -353,29 +350,16 @@ onUnmounted(() => {
               size="md"
               :monochrome="!isRailSelected({ kind: 'category', category: cat.category })"
             />
-            <span class="max-w-[66px] truncate text-xs font-semibold leading-tight">
-              {{ cat.shortLabel }}
-            </span>
           </button>
         </UiTooltip>
       </div>
-
-      <!-- Bottom Scroll Edge Effect (Soft fade without occluding text) -->
-      <Transition name="cv-fade-edge">
-        <div
-          v-if="canScrollBottom"
-          aria-hidden="true"
-          data-testid="operator-rail-scroll-bottom-hint"
-          class="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-4 bg-gradient-to-t from-surface via-surface/75 to-transparent"
-        />
-      </Transition>
     </aside>
 
-    <!-- Floating Flyout Drawer (Overlays Without Compressing Canvas) -->
+    <!-- Floating Library Popover -->
     <Transition name="cv-flyout">
       <section
         v-if="activeRail"
-        class="cv-glass-popover absolute top-0 bottom-0 left-[86px] z-[var(--cv-z-flyout)] flex w-[min(320px,calc(100vw-110px))] flex-col overflow-hidden rounded-2xl border border-border/70"
+        class="pointer-events-auto cv-glass-popover flex max-h-full w-[min(320px,calc(100vw-110px))] flex-col overflow-hidden rounded-[14px]"
         data-testid="operator-flyout"
         aria-label="算子选择抽屉"
       >
@@ -457,12 +441,11 @@ onUnmounted(() => {
                 badged
               />
               <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5 min-w-0">
-                  <strong class="truncate text-[13px] font-semibold text-fg">{{ labelOf(op) }}</strong>
-                  <span class="shrink-0 font-mono text-[11px] text-fg-subtle">{{ op.type }}</span>
-                </div>
-                <div v-if="op.description" class="mt-0.5 truncate text-xs text-fg-muted">
-                  {{ op.description }}
+                <strong class="block truncate text-[13px] font-semibold leading-snug text-fg" :title="labelOf(op)">
+                  {{ labelOf(op) }}
+                </strong>
+                <div class="mt-0.5 truncate font-mono text-[11px] text-fg-subtle" :title="op.description ? `${op.type} · ${op.description}` : op.type">
+                  {{ op.type }}<template v-if="op.description"> · {{ op.description }}</template>
                 </div>
               </div>
               <div class="flex items-center gap-1 shrink-0">

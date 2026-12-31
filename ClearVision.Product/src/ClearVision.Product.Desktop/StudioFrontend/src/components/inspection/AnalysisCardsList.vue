@@ -96,7 +96,7 @@ function formatConfidence(score: number | null | undefined): string {
 
 <template>
   <aside
-    class="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface"
+    class="flex h-full min-h-0 flex-col overflow-hidden bg-bg"
     data-testid="analysis-cards-list"
   >
     <!-- Session Statistics Strip (unified hairline divide-x) -->

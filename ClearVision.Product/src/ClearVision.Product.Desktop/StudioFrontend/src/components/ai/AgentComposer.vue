@@ -147,7 +147,7 @@ defineExpose({ focus, openFileInput });
       <span aria-hidden="true" class="cv-ai-glow-track">
         <span class="cv-ai-glow-rotor" />
       </span>
-      <div class="cv-ai-pill-composer relative z-10 w-full overflow-hidden rounded-[20px]">
+      <div class="cv-ai-pill-composer relative z-10 w-full overflow-hidden rounded-[14px]">
         <div v-if="activeAttachment" class="border-b border-[var(--cv-hairline)] px-4 pt-3 pb-2.5">
           <AgentAttachmentBar
             :attachments="attachments"
@@ -183,7 +183,7 @@ defineExpose({ focus, openFileInput });
                 title="选择样本图（支持多选最多 6 张、拖拽或 Ctrl+V 粘贴）"
                 aria-label="选择样本图"
                 data-testid="btn-pick-sample-image"
-                class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-toolbar px-3 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35 disabled:cursor-not-allowed disabled:opacity-45"
+                class="inline-flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-[8px] bg-toolbar px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/35 disabled:cursor-not-allowed disabled:opacity-45"
                 @click="emit('pick-image')"
               >
                 <Loader2 v-if="attachmentBusy" class="size-3.5 animate-spin" />
@@ -201,9 +201,9 @@ defineExpose({ focus, openFileInput });
               />
             </div>
 
-            <div class="flex shrink-0 items-center gap-2">
+            <div class="flex shrink-0 items-center gap-1.5">
               <div
-                class="relative inline-flex h-8 max-w-[192px] items-center gap-1.5 rounded-full bg-toolbar pl-3 text-xs text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-within:ring-2 focus-within:ring-action/25 focus-within:text-fg sm:max-w-[228px]"
+                class="relative inline-flex h-7.5 max-w-[192px] items-center gap-1.5 rounded-[8px] bg-toolbar pl-2.5 text-xs text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-within:ring-2 focus-within:ring-action/25 focus-within:text-fg sm:max-w-[228px]"
                 :title="selectedModelTitle"
               >
                 <Sparkles class="size-3.5 shrink-0 text-action/85" aria-hidden="true" />
