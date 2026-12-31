@@ -55,6 +55,7 @@ describe('Pure macOS Native Desktop Architecture (v2)', () => {
 
     expect(mainCss).toContain('@custom-variant dark');
     expect(macosCss).not.toContain('data-ui-style');
+    expect(macosCss).not.toContain('data-darkroom');
     expect(motionCss).not.toContain('data-ui-style');
     expect(indexHtml).not.toContain('data-ui-style');
     expect(indexHtml).not.toContain('cv_ui_style');
@@ -162,11 +163,13 @@ describe('Pure macOS Native Desktop Architecture (v2)', () => {
     await nextTick();
     expect(wrapper.get('[data-testid="macos-sidebar"]').classes()).toContain('w-[216px]');
 
-    // Inspection route enters Document Darkroom mode and tracks inspectionStore.projectId for mode navigation
+    // Inspection route follows the global theme (no forced darkroom) and keeps theme toggle + project sync
     const inspection = useInspectionStore();
     await router.push('/inspection?projectId=proj-1');
     await nextTick();
     expect(wrapper.get('[data-testid="macos-app-shell"]').attributes('data-shell-mode')).toBe('document');
+    expect(wrapper.get('[data-testid="studio-titlebar"]').attributes('data-darkroom')).toBeUndefined();
+    expect(wrapper.find('[data-testid="btn-toggle-theme"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="topbar-project-context"]').exists()).toBe(false);
 
     inspection.projectId = 'proj-2';

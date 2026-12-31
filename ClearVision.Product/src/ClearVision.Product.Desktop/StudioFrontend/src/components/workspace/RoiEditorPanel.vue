@@ -103,7 +103,7 @@ async function mountCanvasSession(): Promise<void> {
 
   imageCanvas = new ImageCanvas(canvasId, {
     interactionMode: 'roi-rect',
-    stageTone: 'darkroom',
+    stageTone: 'theme',
     showLegacyInfoOverlay: false,
     onOverlayChanged: handleOverlayChanged,
     onViewStateChange: (state) => {
@@ -308,14 +308,14 @@ onBeforeUnmount(() => disposeCanvas());
 
             <div
               v-if="!imageSrc"
-              class="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center text-slate-300"
+              class="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center text-fg-muted"
               data-testid="roi-modal-empty-state"
             >
-              <ImageOff class="size-7 text-slate-400" />
+              <ImageOff class="size-7 text-fg-subtle" />
               <p class="text-xs font-medium">{{ ROI_MISSING_IMAGE_MESSAGE }}</p>
             </div>
 
-            <div v-else-if="loadingImage" class="absolute inset-0 flex items-center justify-center gap-2 bg-stage-bg/80 text-xs text-slate-200">
+            <div v-else-if="loadingImage" class="absolute inset-0 flex items-center justify-center gap-2 bg-stage-bg/80 text-xs text-fg-muted">
               <Loader2 class="size-4 animate-spin text-action" />
               <span>正在加载底图...</span>
             </div>
