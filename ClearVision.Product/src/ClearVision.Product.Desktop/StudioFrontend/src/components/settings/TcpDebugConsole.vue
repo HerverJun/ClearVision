@@ -57,8 +57,8 @@ const canStopOrDisconnect = computed(() => {
 
 const sendDisabledReason = computed(() => {
   if (!props.canOperate) return '需要硬件操作权限';
-  if (props.hasUnsavedChanges) return '当前 Profile 存在未保存修改，请先保存后再调试发送';
-  if (!props.profile.enabled) return '当前 Profile 已禁用';
+  if (props.hasUnsavedChanges) return '当前设备连接存在未保存修改，请先保存后再调试发送';
+  if (!props.profile.enabled) return '当前设备连接已禁用';
   if (isServer.value) {
     if (!isListening.value) return '服务端尚未启动监听';
     if (connectedClients.value <= 0) return '当前没有客户端接入，无法向对端下发报文';

@@ -92,6 +92,19 @@ export interface VisionDatabaseCleanupResult {
   deletedRows: Record<string, number>;
 }
 
+export interface VisionDatabaseBackupCatalogItem {
+  fileName: string;
+  fullPath: string;
+  sizeBytes: number;
+  createdAtUtc: string;
+  format: string;
+}
+
+export interface VisionDatabaseBackupCatalog {
+  backupRootDirectory: string;
+  backups: VisionDatabaseBackupCatalogItem[];
+}
+
 export interface VisionDatabaseRestoreRequest {
   backupPath: string;
 }

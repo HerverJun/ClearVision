@@ -2,12 +2,10 @@
 import {
   ArrowUpRight,
   Clock,
-  Download,
+  Copy,
   FolderOpen,
   Package,
-  Pencil,
   Play,
-  Trash2,
 } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
 import type { ProjectSummary } from '@/types/studio';
@@ -15,21 +13,17 @@ import type { ProjectSummary } from '@/types/studio';
 defineProps<{
   project: ProjectSummary | null;
   isCurrent: boolean;
-  revisionLabel: string;
   modifiedDate: string;
   createdDate: string;
   canEdit: boolean;
   canExportRuntime: boolean;
-  exportingJson: boolean;
 }>();
 
 const emit = defineEmits<{
   open: [id: string];
   'go-inspection': [id: string];
-  'export-json': [project: ProjectSummary];
+  clone: [project: ProjectSummary];
   'export-runtime': [project: ProjectSummary];
-  rename: [project: ProjectSummary];
-  delete: [project: ProjectSummary];
 }>();
 </script>
 
@@ -74,9 +68,6 @@ const emit = defineEmits<{
           <span class="size-1.5 rounded-full bg-brand" />
           当前打开
         </span>
-        <span class="absolute top-2.5 right-2.5 rounded-full bg-surface/85 px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-fg-muted border border-[var(--cv-hairline)]">
-          {{ revisionLabel }}
-        </span>
       </div>
 
       <!-- Identity & Description -->
@@ -116,14 +107,6 @@ const emit = defineEmits<{
         <div class="text-[11px] font-semibold tracking-[0.02em] text-fg-subtle">工程信息</div>
         <dl class="divide-y divide-[var(--cv-hairline)] text-[12px]">
           <div class="flex items-center justify-between gap-2 py-1.5">
-            <dt class="text-fg-subtle">工程 ID</dt>
-            <dd class="truncate font-mono text-[11px] text-fg-muted max-w-[165px]" :title="project.id">{{ project.id }}</dd>
-          </div>
-          <div class="flex items-center justify-between gap-2 py-1.5">
-            <dt class="text-fg-subtle">持久化版本</dt>
-            <dd class="font-mono text-[11.5px] tabular-nums text-fg">{{ revisionLabel }}</dd>
-          </div>
-          <div class="flex items-center justify-between gap-2 py-1.5">
             <dt class="text-fg-subtle inline-flex items-center gap-1"><Clock class="size-3" />最近修改</dt>
             <dd class="font-mono text-[11px] tabular-nums text-fg-muted">{{ modifiedDate }}</dd>
           </div>
@@ -138,39 +121,23 @@ const emit = defineEmits<{
       <div class="mt-auto border-t border-[var(--cv-hairline)] pt-3 space-y-0.5">
         <button
           type="button"
-          :disabled="exportingJson"
-          class="flex h-8 w-full items-center gap-2 rounded-[7px] px-2 text-[12.5px] text-fg-muted hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-45"
-          @click="emit('export-json', project)"
+          :disabled="!canEdit"
+          :data-testid="`inspector-clone-project-${project.id}`"
+          class="flex h-8 w-full items-center gap-2 rounded-[7px] px-2 text-[12.5px] text-fg-muted hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
+          @click="emit('clone', project)"
         >
-          <Download class="size-3.5" />
-          <span>导出工程 JSON</span>
+          <Copy class="size-3.5" />
+          <span>复制工程副本</span>
         </button>
         <button
           v-if="canExportRuntime"
           type="button"
+          :data-testid="`export-runtime-package-${project.id}`"
           class="flex h-8 w-full items-center gap-2 rounded-[7px] px-2 text-[12.5px] text-fg-muted hover:bg-toolbar hover:text-fg transition-colors cursor-pointer"
           @click="emit('export-runtime', project)"
         >
           <Package class="size-3.5" />
           <span>导出工站运行包</span>
-        </button>
-        <button
-          type="button"
-          :disabled="!canEdit"
-          class="flex h-8 w-full items-center gap-2 rounded-[7px] px-2 text-[12.5px] text-fg-muted hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
-          @click="emit('rename', project)"
-        >
-          <Pencil class="size-3.5" />
-          <span>重命名工程</span>
-        </button>
-        <button
-          type="button"
-          :disabled="!canEdit"
-          class="flex h-8 w-full items-center gap-2 rounded-[7px] px-2 text-[12.5px] text-ng-soft-fg hover:bg-ng-soft transition-colors cursor-pointer disabled:opacity-40"
-          @click="emit('delete', project)"
-        >
-          <Trash2 class="size-3.5" />
-          <span>删除工程</span>
         </button>
       </div>
     </div>

@@ -12,21 +12,24 @@ import {
   RefreshCw,
   RotateCcw,
   ScrollText,
-  Send,
   SlidersHorizontal,
   Square,
   Terminal,
+  Undo2,
 } from 'lucide-vue-next';
 import UiBadge from '@/components/ui/UiBadge.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDrawer from '@/components/ui/UiDrawer.vue';
 import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
+import StationAlarmsPanel from '@/components/stations/StationAlarmsPanel.vue';
 import StationResultsSection from '@/components/stations/StationResultsSection.vue';
 import StationSensitivePanels from '@/components/stations/StationSensitivePanels.vue';
+import StationSiteProfileForm from '@/components/stations/StationSiteProfileForm.vue';
 import {
   formatRelativeTime,
   getStationCardSeverity,
   getStationRuntimeStateLabel,
+  type StationAlarmRecord,
   type StationAuditRecord,
   type StationCommandRecord,
   type StationCommandType,
@@ -34,35 +37,46 @@ import {
   type StationHealthRecord,
   type StationLogRecord,
   type StationPackageManifest,
+  type StationResultGapRecord,
   type StationResultRecord,
   type StationStatus,
 } from '@/types/stations';
 
 type DrawerTab = 'overview' | 'results' | 'commands' | 'logs';
-const DEFAULT_SITE_PROFILE_JSON = '{\n  "overrides": []\n}';
 
-const props = defineProps<{
-  open: boolean;
-  station: StationStatus | null;
-  isOnline: boolean;
-  health: StationHealthRecord[];
-  results: StationResultRecord[];
-  logs: StationLogRecord[];
-  commands: StationCommandRecord[];
-  audits: StationAuditRecord[];
-  productionPackages: StationPackageManifest[];
-  testPackages: StationPackageManifest[];
-  loadingDetail: boolean;
-  loadingPackages: boolean;
-  commandBusy: boolean;
-  detailError?: string | null;
-  nowMs: number;
-  canReadSensitive: boolean;
-  canReadPackages: boolean;
-  canCreateCommands: boolean;
-  canDeployPackages: boolean;
-  canCreateTestPackages: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    open: boolean;
+    station: StationStatus | null;
+    isOnline: boolean;
+    health: StationHealthRecord[];
+    results: StationResultRecord[];
+    logs: StationLogRecord[];
+    commands: StationCommandRecord[];
+    audits: StationAuditRecord[];
+    alarms?: StationAlarmRecord[];
+    resultGaps?: StationResultGapRecord[];
+    productionPackages: StationPackageManifest[];
+    testPackages: StationPackageManifest[];
+    loadingDetail: boolean;
+    loadingPackages: boolean;
+    commandBusy: boolean;
+    alarmBusy?: boolean;
+    detailError?: string | null;
+    nowMs: number;
+    canReadSensitive: boolean;
+    canReadPackages: boolean;
+    canCreateCommands: boolean;
+    canDeployPackages: boolean;
+    canCreateTestPackages: boolean;
+  }>(),
+  {
+    alarms: () => [],
+    resultGaps: () => [],
+    alarmBusy: false,
+    detailError: null,
+  }
+);
 
 const productionPackageOptions = computed<UiSelectOption[]>(() =>
   props.productionPackages.map((pkg) => ({
@@ -89,20 +103,18 @@ const emit = defineEmits<{
   'refresh-packages': [];
   'send-command': [payload: { commandType: StationCommandType; payloadJson?: string }];
   'request-confirm': [request: StationConfirmActionRequest];
+  'ack-alarm': [alarmId: string];
+  'ack-gap': [gapId: string];
 }>();
 
 const activeTab = ref<DrawerTab>('overview');
 const selectedProdId = ref('');
 const selectedTestId = ref('');
 const siteProfileOpen = ref(false);
-const siteProfileJson = ref(DEFAULT_SITE_PROFILE_JSON);
-const siteProfileError = ref('');
 
 function resetTransientState(): void {
   activeTab.value = 'overview';
   siteProfileOpen.value = false;
-  siteProfileJson.value = DEFAULT_SITE_PROFILE_JSON;
-  siteProfileError.value = '';
 }
 
 // 切换工站或关闭抽屉时重置标签与未发送的配置草稿，防止串工站误操作
@@ -161,15 +173,8 @@ const headerStatus = computed(() => {
   return { tone: 'ok' as const, label: `在线 · ${runtimeLabel}` };
 });
 
-function handleApplySiteProfile(): void {
-  siteProfileError.value = '';
-  try {
-    JSON.parse(siteProfileJson.value);
-  } catch {
-    siteProfileError.value = '站点配置必须是合法 JSON 格式';
-    return;
-  }
-  emit('send-command', { commandType: 'ApplySiteProfile', payloadJson: siteProfileJson.value });
+function handleApplySiteProfile(payloadJson: string): void {
+  emit('send-command', { commandType: 'ApplySiteProfile', payloadJson });
 }
 
 function triggerHighRisk(
@@ -402,40 +407,49 @@ function tabCls(tab: DrawerTab): string {
           </UiButton>
         </div>
 
-        <div v-if="siteProfileOpen" class="mt-3 grid gap-2 rounded-lg border border-border bg-toolbar/70 p-2.5">
-          <label class="text-xs font-medium text-fg-muted">站点配置 JSON</label>
-          <textarea
-            v-model="siteProfileJson"
-            rows="3"
-            class="w-full rounded border border-border bg-surface p-2 font-mono text-xs text-fg focus:border-action focus:outline-none"
-          />
-          <div class="flex items-center justify-between gap-2">
-            <span v-if="siteProfileError" class="text-xs text-ng-soft-fg">{{ siteProfileError }}</span>
-            <span v-else class="text-[11px] text-fg-subtle">下发前将自动校验 JSON 格式</span>
-            <UiButton
-              size="xs"
-              variant="secondary"
-              :disabled="!canCreateCommands || commandBusy"
-              @click="handleApplySiteProfile"
-            >
-              <Send class="size-3" /> 下发配置
-            </UiButton>
-          </div>
-        </div>
+        <StationSiteProfileForm
+          v-if="siteProfileOpen"
+          :station="station"
+          :disabled="!canCreateCommands || commandBusy"
+          @apply="handleApplySiteProfile"
+        />
       </section>
+
+      <StationAlarmsPanel
+        :alarms="alarms"
+        :result-gaps="resultGaps"
+        :can-acknowledge="canCreateCommands"
+        :can-read-sensitive="canReadSensitive"
+        :busy="Boolean(alarmBusy)"
+        :now-ms="nowMs"
+        @ack-alarm="(id) => emit('ack-alarm', id)"
+        @ack-gap="(id) => emit('ack-gap', id)"
+      />
 
       <!-- 运行包下发区：正式包主按钮，测试包次按钮，视觉层级分明 -->
       <section class="grid gap-3 rounded-xl border border-border bg-surface p-3.5">
         <div class="flex items-center justify-between gap-2">
           <h4 class="text-xs font-semibold text-fg">运行包部署</h4>
-          <UiButton
-            size="xs"
-            variant="ghost"
-            :disabled="!canReadPackages || loadingPackages"
-            @click="emit('refresh-packages')"
-          >
-            <RefreshCw class="size-3" :class="loadingPackages && 'animate-spin'" /> 刷新列表
-          </UiButton>
+          <div class="flex items-center gap-1.5">
+            <UiButton
+              size="xs"
+              variant="secondary"
+              :disabled="!canDeployPackages || !isOnline || commandBusy"
+              :title="!canDeployPackages ? '需要正式包部署权限' : !isOnline ? '工站离线不可回滚' : '回滚至上一可用运行包（需二次确认）'"
+              data-testid="cmd-rollback-package"
+              @click="triggerHighRisk('RollbackPackage')"
+            >
+              <Undo2 class="size-3" /> 回滚上一版本
+            </UiButton>
+            <UiButton
+              size="xs"
+              variant="ghost"
+              :disabled="!canReadPackages || loadingPackages"
+              @click="emit('refresh-packages')"
+            >
+              <RefreshCw class="size-3" :class="loadingPackages && 'animate-spin'" /> 刷新列表
+            </UiButton>
+          </div>
         </div>
 
         <div class="rounded-lg border border-border bg-toolbar/45 p-3" data-testid="production-package-zone">

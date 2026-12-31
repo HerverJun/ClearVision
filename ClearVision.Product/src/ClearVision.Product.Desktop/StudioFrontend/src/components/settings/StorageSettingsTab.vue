@@ -48,7 +48,7 @@ const canSave = computed(
 const effectiveConfig = computed(() => storageStore.savedConfig ?? storageStore.config);
 const savePolicyOptions = STORAGE_SAVE_POLICIES.map((policy) => ({
   value: policy,
-  label: `${STORAGE_SAVE_POLICY_META[policy].label} (${policy})`,
+  label: STORAGE_SAVE_POLICY_META[policy].label,
   description: STORAGE_SAVE_POLICY_META[policy].description,
 }));
 const activePolicyMeta = computed(() => STORAGE_SAVE_POLICY_META[storageStore.config.savePolicy]);
@@ -81,6 +81,13 @@ function parseRetentionDays(event: Event): number {
   if (!raw) return 0;
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) ? parsed : storageStore.config.retentionDays;
+}
+
+function parseMinFreeSpaceGb(event: Event): number {
+  const raw = (event.target as HTMLInputElement).value.trim();
+  if (!raw) return 0;
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) ? Math.max(0, Math.min(10000, parsed)) : storageStore.config.minFreeSpaceGb;
 }
 
 async function handleLoadSettings(): Promise<void> {
@@ -127,9 +134,6 @@ onMounted(() => {
         <div class="flex flex-wrap items-center gap-2">
           <HardDrive class="size-4 shrink-0 text-action" />
           <h2 class="text-[18px] font-semibold tracking-[-0.02em] text-fg">文件存储设置</h2>
-          <span class="rounded-full bg-toolbar px-2 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted" data-testid="storage-revision-badge">
-            rev #{{ storageStore.revision ?? '--' }}
-          </span>
           <span v-if="storageStore.dirty" class="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn-soft-fg" data-testid="storage-dirty-badge">
             未保存修改
           </span>
@@ -146,7 +150,7 @@ onMounted(() => {
     <div v-if="isReadOnly" class="flex items-start gap-2 rounded-[10px] bg-warn-soft/80 px-3.5 py-2.5 text-xs text-warn-soft-fg" role="status" data-testid="storage-admin-only-banner">
       <ShieldAlert class="mt-0.5 size-4 shrink-0 text-warn" />
       <span v-if="storageStore.safeSubset">当前账号为非管理员，服务端仅返回安全配置子集。查看和修改文件存储路径与磁盘空间需要管理员权限。</span>
-      <span v-else>当前账号缺少管理员存储设置权限（settings.update），仅支持只读查看，保存操作已禁用。</span>
+      <span v-else>当前账号缺少系统配置修改权限，仅支持只读查看，保存操作已禁用。</span>
     </div>
 
     <MacSettingsGroup v-if="!storageStore.safeSubset" title="当前生效与磁盘健康">
@@ -254,7 +258,7 @@ onMounted(() => {
       <div class="flex min-w-0 items-start gap-2">
         <AlertTriangle class="mt-0.5 size-4 shrink-0 text-ng" />
         <div>
-          <p class="font-semibold">存储配置版本冲突（服务端已更新至 rev #{{ storageStore.conflictRevision }}）</p>
+          <p class="font-semibold">存储配置版本冲突</p>
           <p class="mt-0.5 opacity-90">您当前的未保存输入已保留，尚未覆盖服务端配置。请刷新最新配置后再确认保存。</p>
         </div>
       </div>
@@ -322,12 +326,12 @@ onMounted(() => {
         <MacSettingsRow
           label="图像保留天数 (0–3650)"
           description="设为 0 表示不按天数自动清理。"
-          html-for="storage-retention-days"
+          html-for="storage-retention-input"
         >
           <div class="flex flex-col items-end gap-1">
             <div class="flex items-center gap-2">
               <input
-                id="storage-retention-days"
+                id="storage-retention-input"
                 type="number"
                 min="0"
                 max="3650"
@@ -340,6 +344,31 @@ onMounted(() => {
               <span class="text-xs text-fg-muted">天</span>
             </div>
             <p v-for="(msg, idx) in getFieldErrors('storage.retentionDays')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
+          </div>
+        </MacSettingsRow>
+
+        <MacSettingsRow
+          label="磁盘最低预留空间 (GB)"
+          description="剩余空间低于此阈值时触发存储空间告警（设为 0 不限制）。"
+          html-for="storage-min-free-gb-input"
+        >
+          <div class="flex flex-col items-end gap-1">
+            <div class="flex items-center gap-2">
+              <input
+                id="storage-min-free-gb-input"
+                type="number"
+                min="0"
+                max="10000"
+                step="1"
+                :value="storageStore.config.minFreeSpaceGb"
+                :disabled="isReadOnly"
+                data-testid="storage-min-free-gb-input"
+                :class="[FIELD_CLS, 'h-8 w-28 text-right font-mono tabular-nums', getFieldErrors('storage.minFreeSpaceGb').length ? 'border-ng' : 'border-[var(--cv-hairline-strong)]']"
+                @input="storageStore.updateDraft({ minFreeSpaceGb: parseMinFreeSpaceGb($event) })"
+              />
+              <span class="text-xs text-fg-muted">GB</span>
+            </div>
+            <p v-for="(msg, idx) in getFieldErrors('storage.minFreeSpaceGb')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
           </div>
         </MacSettingsRow>
       </MacSettingsGroup>

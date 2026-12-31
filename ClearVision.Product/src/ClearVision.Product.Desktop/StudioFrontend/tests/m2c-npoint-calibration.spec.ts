@@ -178,7 +178,7 @@ describe('M2C-B NPointCalibration workbench', () => {
     expect(store.dirty).toBe(false); expect(wrapper.emitted('saved')?.[0]?.[0]).toEqual(savedRes);
     expect(wrapper.emitted('update-parameters')).toBeUndefined();
 
-    for (const expected of ['GV031', 'PSV011', '422']) {
+    for (const expected of ['运行检测中', '版本冲突', 'Calibration quality']) {
       await wrapper.get('[data-testid="btn-npoint-formal-save"]').trigger('click'); await flushPromises();
       expect(wrapper.get('[data-testid="npoint-save-error"]').text()).toContain(expected);
     }

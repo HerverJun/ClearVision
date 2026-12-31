@@ -33,8 +33,8 @@ export interface TemplateUpsertPayload {
 }
 
 export interface ExportRuntimePackageRequest {
+  expectedPersistenceRevision?: number;
   targetRootDirectory?: string;
-  flow?: ProjectFlowData;
   registerForStationDeployment?: boolean;
   stationUiProfile?: StationUiProfileDto;
 }
@@ -512,9 +512,15 @@ export async function exportRuntimePackage(
   request: ExportRuntimePackageRequest = {}
 ): Promise<ExportRuntimePackageResponse> {
   const body: ExportRuntimePackageRequest = {};
+  if (
+    request.expectedPersistenceRevision !== undefined &&
+    request.expectedPersistenceRevision !== null &&
+    Number.isFinite(request.expectedPersistenceRevision)
+  ) {
+    body.expectedPersistenceRevision = request.expectedPersistenceRevision;
+  }
   const trimmedDir = request.targetRootDirectory?.trim();
   if (trimmedDir) body.targetRootDirectory = trimmedDir;
-  if (request.flow) body.flow = request.flow;
   if (request.registerForStationDeployment !== undefined) {
     body.registerForStationDeployment = request.registerForStationDeployment;
   }

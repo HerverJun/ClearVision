@@ -362,17 +362,42 @@ export function buildPlcAddressSelectOptions(
   nodeType: string,
   profileId: string,
   snapshot: CommunicationProfileOptionsSnapshot,
-  currentValue?: unknown
+  currentValue?: unknown,
+  functionCodeHint?: string
 ): OperatorParameterOption[] {
   const trimmedId = profileId.trim();
   if (!trimmedId) return [];
   const candidates = filterCommunicationProfileOptions('plcProfile', nodeType, snapshot);
   const matched = candidates.find((opt) => opt.id.toLowerCase() === trimmedId.toLowerCase());
-  const bindings = matched?.bindings ?? [];
-  if (bindings.length === 0) return [];
-  const mapped: OperatorParameterOption[] = bindings.map((b) => ({
-    value: b.address,
-    label: formatPlcBindingOptionLabel(b),
+  const rawBindings = matched?.bindings ?? [];
+  if (rawBindings.length === 0) return [];
+
+  const fcHint = String(functionCodeHint ?? '').trim().toLowerCase();
+  const fcFiltered = fcHint
+    ? rawBindings.filter(
+        (b) =>
+          b.allowedFunctionCodes.length === 0 ||
+          b.allowedFunctionCodes.some((fc) => fc.toLowerCase() === fcHint)
+      )
+    : rawBindings;
+  const effectiveBindings = fcFiltered.length > 0 ? fcFiltered : rawBindings;
+
+  // Merge entries sharing the same physical address (e.g. Modbus Coil vs HoldingRegister at address 0)
+  // so select item values and Vue v-for keys remain strictly collision-free.
+  const deduped = new Map<string, { binding: PlcBindingOption; labels: string[] }>();
+  for (const b of effectiveBindings) {
+    const existing = deduped.get(b.address);
+    const label = formatPlcBindingOptionLabel(b);
+    if (!existing) {
+      deduped.set(b.address, { binding: b, labels: [label] });
+    } else if (!existing.labels.includes(label)) {
+      existing.labels.push(label);
+    }
+  }
+
+  const mapped: OperatorParameterOption[] = Array.from(deduped.entries()).map(([address, entry]) => ({
+    value: address,
+    label: entry.labels.length > 1 ? entry.labels.join(' / ') : entry.labels[0]!,
   }));
   const savedAddr = readText(currentValue);
   if (savedAddr && !mapped.some((opt) => opt.value === savedAddr)) {
@@ -413,7 +438,7 @@ export function buildCommunicationProfileSelectOptions(
   });
   const savedId = readText(currentValue);
   if (savedId && !mapped.some((opt) => opt.value === savedId)) {
-    return [{ value: savedId, label: `${savedId}（已保存，未在当前 Profile 列表中）` }, ...mapped];
+    return [{ value: savedId, label: `${savedId}（已保存，未在当前设备连接列表中）` }, ...mapped];
   }
   return mapped;
 }

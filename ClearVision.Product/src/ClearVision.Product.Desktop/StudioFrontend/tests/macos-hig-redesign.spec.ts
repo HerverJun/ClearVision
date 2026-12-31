@@ -144,14 +144,14 @@ describe('Pure macOS Native Desktop Architecture (v2)', () => {
     expect(wrapper.get('[data-testid="macos-sidebar"]').classes()).toContain('w-[216px]');
     expect(wrapper.find('#studio-topbar-actions').exists()).toBe(true);
 
-    // Document Window Mode on workspace: permanent sidebar hidden, centered mode switcher & shrinkable leading project identity
+    // Unified Shell on workspace: single sidebar auto-collapses to 54px icon rail, no mode-switcher teleport
     await router.push('/workspace/proj-1');
     await nextTick();
-    expect(wrapper.get('[data-testid="macos-app-shell"]').attributes('data-shell-mode')).toBe('document');
-    expect(wrapper.find('[data-testid="macos-sidebar"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="document-mode-switcher"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="macos-app-shell"]').attributes('data-shell-mode')).toBe('unified');
+    expect(wrapper.get('[data-testid="macos-sidebar"]').classes()).toContain('w-[54px]');
+    expect(wrapper.find('[data-testid="document-mode-switcher"]').exists()).toBe(false);
     expect(wrapper.get('[data-testid="topbar-leading-zone"]').classes()).not.toContain('shrink-0');
-    expect(wrapper.get('[data-testid="titlebar-drag-spacer"]').classes()).toContain('shrink-0');
+    expect(wrapper.get('[data-testid="titlebar-drag-spacer"]').classes()).toContain('flex-1');
     expect(wrapper.get('nav[aria-label="主导航"]').text()).toContain('工程');
 
     // Settings route keeps 54px compact icon rail and allows manual expansion
@@ -167,14 +167,14 @@ describe('Pure macOS Native Desktop Architecture (v2)', () => {
     const inspection = useInspectionStore();
     await router.push('/inspection?projectId=proj-1');
     await nextTick();
-    expect(wrapper.get('[data-testid="macos-app-shell"]').attributes('data-shell-mode')).toBe('document');
+    expect(wrapper.get('[data-testid="macos-app-shell"]').attributes('data-shell-mode')).toBe('unified');
     expect(wrapper.get('[data-testid="studio-titlebar"]').attributes('data-darkroom')).toBeUndefined();
     expect(wrapper.find('[data-testid="btn-toggle-theme"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="topbar-project-context"]').exists()).toBe(false);
 
     inspection.projectId = 'proj-2';
     await nextTick();
-    await wrapper.get('[data-testid="mode-switch-workspace"]').trigger('click');
+    await wrapper.get('[data-testid="nav-workspace"]').trigger('click');
     await vi.waitFor(() => {
       expect(router.currentRoute.value.fullPath).toBe('/workspace/proj-2');
     });

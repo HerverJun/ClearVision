@@ -4,9 +4,9 @@ import { normalizeCanonicalOutcome, normalizeCanonicalStatistics } from '@/engin
 import { apiClient, ApiError, captureApiSessionSnapshot, describeApiError, isStaleSessionError, type RequestOptions } from '@/lib/apiClient';
 import { createSseClient, type SseClientHandle } from '@/lib/sseClient';
 import type {
-  StationAuditRecord, StationCommandRecord, StationCommandType, StationDetail,
+  StationAlarmRecord, StationAuditRecord, StationCommandRecord, StationCommandType, StationDetail,
   StationHealthRecord, StationLogRecord, StationPackageManifest,
-  StationResultRecord, StationStatus, StationStreamStatus, StationSummary,
+  StationResultGapRecord, StationResultRecord, StationStatus, StationStreamStatus, StationSummary,
 } from '@/types/stations';
 import {
   buildTestPackageCommandPayload, computeStationOnline, normalizePackageKind, shouldReplaceCommand,
@@ -111,6 +111,39 @@ const normalizePackage = (raw: unknown): StationPackageManifest => {
   };
 };
 
+const normalizeAlarm = (raw: unknown): StationAlarmRecord => {
+  const c = toCamel(raw);
+  return {
+    stationId: asStr(c.stationId),
+    alarmId: asStr(c.alarmId),
+    severity: asStr(c.severity, 'Warning'),
+    code: asStr(c.code),
+    message: asStr(c.message),
+    isActive: c.isActive !== false,
+    createdAtUtc: asOptStr(c.createdAtUtc),
+    updatedAtUtc: asOptStr(c.updatedAtUtc),
+    source: asOptStr(c.source),
+    recoveryAction: asOptStr(c.recoveryAction),
+    acknowledgedAtUtc: asOptStr(c.acknowledgedAtUtc),
+    acknowledgedBy: asOptStr(c.acknowledgedBy),
+  };
+};
+
+const normalizeResultGap = (raw: unknown): StationResultGapRecord => {
+  const c = toCamel(raw);
+  return {
+    stationId: asStr(c.stationId),
+    gapId: asStr(c.gapId),
+    droppedFromSequenceId: asNum(c.droppedFromSequenceId),
+    droppedThroughSequenceId: asNum(c.droppedThroughSequenceId),
+    reason: asStr(c.reason, 'spool-trim'),
+    createdAtUtc: asOptStr(c.createdAtUtc),
+    isAcknowledged: Boolean(c.isAcknowledged),
+    acknowledgedAtUtc: asOptStr(c.acknowledgedAtUtc),
+    acknowledgedBy: asOptStr(c.acknowledgedBy),
+  };
+};
+
 const normalizeStation = (raw: unknown): StationStatus => {
   const c = toCamel(raw);
   return {
@@ -163,8 +196,11 @@ export const useStationsStore = defineStore('stations', () => {
   const selectedLogs = ref<StationLogRecord[]>([]);
   const selectedCommands = ref<StationCommandRecord[]>([]);
   const selectedAudits = ref<StationAuditRecord[]>([]);
+  const selectedAlarms = ref<StationAlarmRecord[]>([]);
+  const selectedResultGaps = ref<StationResultGapRecord[]>([]);
+  const fleetAlarms = ref<StationAlarmRecord[]>([]);
   const packages = ref<StationPackageManifest[]>([]);
-  const loadingFleet = ref(false), loadingDetail = ref(false), loadingPackages = ref(false), commandBusy = ref(false);
+  const loadingFleet = ref(false), loadingDetail = ref(false), loadingPackages = ref(false), commandBusy = ref(false), alarmBusy = ref(false);
   const detailError = ref<string | null>(null);
   const streamStatus = ref<StationStreamStatus>('idle');
   const lastStreamError = ref<string | null>(null), lastEventId = ref<string | null>(null);
@@ -252,14 +288,16 @@ export const useStationsStore = defineStore('stations', () => {
   async function loadFleet(): Promise<void> {
     loadingFleet.value = true;
     try {
-      const [stationRows, summaryRaw] = await Promise.all([
+      const [stationRows, summaryRaw, alarmsRes] = await Promise.all([
         apiClient.get<RawObj[]>('/stations'),
         apiClient.get<RawObj>('/stations/summary'),
+        apiClient.get<RawObj[]>('/stations/alarms?activeOnly=true&take=100').catch(() => []),
       ]);
       stations.value = Array.isArray(stationRows) ? stationRows.map(normalizeStation).filter((s) => Boolean(s.stationId)) : [];
       const nextSummary = normalizeSummary(summaryRaw);
       summary.value = nextSummary;
       if (nextSummary) offlineThresholdSeconds.value = nextSummary.offlineThresholdSeconds;
+      fleetAlarms.value = Array.isArray(alarmsRes) ? alarmsRes.map(normalizeAlarm).filter((a) => Boolean(a.alarmId)) : [];
       nowMs.value = Date.now();
     } finally {
       loadingFleet.value = false;
@@ -268,8 +306,8 @@ export const useStationsStore = defineStore('stations', () => {
 
   function clearSelectedBuffers(includeCore: boolean): void {
     detailError.value = null;
-    if (includeCore) { selectedDetail.value = null; selectedHealth.value = []; selectedResults.value = []; }
-    selectedLogs.value = []; selectedCommands.value = []; selectedAudits.value = [];
+    if (includeCore) { selectedDetail.value = null; selectedHealth.value = []; selectedResults.value = []; selectedAlarms.value = []; }
+    selectedLogs.value = []; selectedCommands.value = []; selectedAudits.value = []; selectedResultGaps.value = [];
   }
 
   async function selectStation(stationId: string | null, options: { canReadSensitive?: boolean } = {}): Promise<void> {
@@ -290,16 +328,18 @@ export const useStationsStore = defineStore('stations', () => {
     loadingDetail.value = true;
     detailError.value = null;
     try {
-      const [detailRes, healthRes, resultsRes, logsRes, commandsRes, auditsRes] = await Promise.allSettled([
+      const [detailRes, healthRes, resultsRes, logsRes, commandsRes, auditsRes, alarmsRes, gapsRes] = await Promise.allSettled([
         apiClient.get<RawObj>(`/stations/${encoded}`),
         apiClient.get<RawObj[]>(`/stations/${encoded}/health?take=50`),
         apiClient.get<RawObj[]>(`/stations/${encoded}/results?take=50`),
         canReadSensitive ? apiClient.get<RawObj[]>(`/stations/${encoded}/logs?take=50`) : Promise.resolve(null),
         canReadSensitive ? apiClient.get<RawObj[]>(`/stations/${encoded}/commands?take=50`) : Promise.resolve(null),
         canReadSensitive ? apiClient.get<RawObj[]>(`/stations/audit?stationId=${encoded}&take=50`) : Promise.resolve(null),
+        apiClient.get<RawObj[]>(`/stations/${encoded}/alarms?take=50`),
+        canReadSensitive ? apiClient.get<RawObj[]>(`/stations/${encoded}/result-gaps?take=50`) : Promise.resolve(null),
       ]);
       if (selectedStationId.value !== stationId) return;
-      const settled = [detailRes, healthRes, resultsRes, logsRes, commandsRes, auditsRes];
+      const settled = [detailRes, healthRes, resultsRes, logsRes, commandsRes, auditsRes, alarmsRes, gapsRes];
       if (settled.some((res) => res.status === 'rejected' && isStaleSessionError(res.reason))) return;
 
       const failedLabels: string[] = [];
@@ -330,6 +370,10 @@ export const useStationsStore = defineStore('stations', () => {
         failedLabels.push('检测结果');
       }
 
+      if (alarmsRes.status === 'fulfilled') {
+        selectedAlarms.value = Array.isArray(alarmsRes.value) ? alarmsRes.value.map(normalizeAlarm) : [];
+      }
+
       if (canReadSensitive) {
         if (logsRes.status === 'fulfilled') {
           selectedLogs.value = Array.isArray(logsRes.value) ? logsRes.value.map(normalizeLog) : (detail?.recentLogs ?? []);
@@ -349,6 +393,9 @@ export const useStationsStore = defineStore('stations', () => {
           selectedAudits.value = Array.isArray(auditsRes.value) ? auditsRes.value.map(normalizeAudit) : [];
         } else {
           failedLabels.push('操作审计');
+        }
+        if (gapsRes.status === 'fulfilled') {
+          selectedResultGaps.value = Array.isArray(gapsRes.value) ? gapsRes.value.map(normalizeResultGap) : [];
         }
       }
 
@@ -445,20 +492,57 @@ export const useStationsStore = defineStore('stations', () => {
     } finally { commandBusy.value = false; }
   }
 
+  async function rollbackStation(stationId: string): Promise<StationCommandRecord> {
+    commandBusy.value = true;
+    try {
+      const command = normalizeCommand(
+        await apiClient.post<RawObj>(`/stations/${encodeURIComponent(stationId)}/rollback`, {}),
+        stationId
+      );
+      mergeSelectedCommand(command);
+      return command;
+    } finally { commandBusy.value = false; }
+  }
+
+  async function ackAlarm(stationId: string, alarmId: string, note?: string): Promise<StationAlarmRecord> {
+    alarmBusy.value = true;
+    try {
+      const updated = normalizeAlarm(
+        await apiClient.post<RawObj>(`/stations/${encodeURIComponent(stationId)}/alarms/${encodeURIComponent(alarmId)}/ack`, { note: note ?? null })
+      );
+      selectedAlarms.value = selectedAlarms.value.map((a) => (a.alarmId === alarmId && a.stationId === stationId ? updated : a));
+      fleetAlarms.value = fleetAlarms.value.filter((a) => !(a.alarmId === alarmId && a.stationId === stationId && !updated.isActive));
+      return updated;
+    } finally { alarmBusy.value = false; }
+  }
+
+  async function ackResultGap(stationId: string, gapId: string, note?: string): Promise<StationResultGapRecord> {
+    alarmBusy.value = true;
+    try {
+      const updated = normalizeResultGap(
+        await apiClient.post<RawObj>(`/stations/${encodeURIComponent(stationId)}/result-gaps/${encodeURIComponent(gapId)}/ack`, { note: note ?? null })
+      );
+      selectedResultGaps.value = selectedResultGaps.value.map((g) => (g.gapId === gapId && g.stationId === stationId ? updated : g));
+      return updated;
+    } finally { alarmBusy.value = false; }
+  }
+
   function reset(): void {
     stopStream();
     stations.value = []; summary.value = null; offlineThresholdSeconds.value = DEFAULT_OFFLINE_THRESHOLD_SECONDS;
-    nowMs.value = Date.now(); selectedStationId.value = null; clearSelectedBuffers(true); packages.value = [];
+    nowMs.value = Date.now(); selectedStationId.value = null; clearSelectedBuffers(true); fleetAlarms.value = []; packages.value = [];
     loadingFleet.value = false; loadingDetail.value = false; loadingPackages.value = false;
-    commandBusy.value = false; lastStreamError.value = null; lastEventId.value = null; sensitiveReadEnabled.value = false;
+    commandBusy.value = false; alarmBusy.value = false; lastStreamError.value = null; lastEventId.value = null; sensitiveReadEnabled.value = false;
   }
 
   return {
     stations, summary, offlineThresholdSeconds, nowMs,
     selectedStationId, selectedDetail, selectedHealth, selectedResults, selectedLogs, selectedCommands, selectedAudits,
+    selectedAlarms, selectedResultGaps, fleetAlarms,
     packages, productionPackages, testPackages, selectedStation, onlineCount, offlineCount,
-    loadingFleet, loadingDetail, loadingPackages, commandBusy, detailError, streamStatus, lastStreamError, lastEventId, sensitiveReadEnabled,
+    loadingFleet, loadingDetail, loadingPackages, commandBusy, alarmBusy, detailError, streamStatus, lastStreamError, lastEventId, sensitiveReadEnabled,
     isStationOnline, loadFleet, selectStation, connectEvents, stopStream,
-    loadPackages, createTestPackage, sendCommand, deployProductionPackage, deployTestPackage, createAndDeployTestPackage, reset,
+    loadPackages, createTestPackage, sendCommand, deployProductionPackage, deployTestPackage, createAndDeployTestPackage,
+    rollbackStation, ackAlarm, ackResultGap, reset,
   };
 });

@@ -11,6 +11,7 @@ import { ApiError, describeApiError, isStaleSessionError } from '@/lib/apiClient
 import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
 import SystemResetCard from '@/components/settings/SystemResetCard.vue';
 import {
   FALLBACK_CLEANUP_RETENTION_DAYS,
@@ -42,11 +43,23 @@ const stateBadge = computed(() => {
   const rawState = dbStore.status?.state;
   if (!rawState) return { text: '未加载', classes: 'bg-toolbar text-fg-muted', dot: 'bg-fg-subtle' };
   const meta = getDatabaseStateMeta(rawState);
-  const text = `${meta.label} (${rawState})`;
+  const text = meta.label;
   if (meta.tone === 'ok') return { text, classes: 'bg-ok-soft text-ok-soft-fg', dot: 'bg-ok' };
   if (meta.tone === 'warn') return { text, classes: 'bg-warn-soft text-warn-soft-fg', dot: 'bg-warn' };
   return { text, classes: 'bg-ng-soft text-ng-soft-fg', dot: 'bg-ng' };
 });
+
+const backupSelectOptions = computed<UiSelectOption[]>(() => [
+  { value: '', label: '手动输入路径或从下方列表选择...' },
+  ...dbStore.backups.map((b) => ({
+    value: b.fullPath,
+    label: `${b.fileName} (${formatDatabaseBytes(b.sizeBytes)})`,
+  })),
+]);
+
+const selectedBackupOption = computed(() =>
+  dbStore.backups.some((b) => b.fullPath === restorePath.value) ? restorePath.value : ''
+);
 
 const issuesToneClasses = computed(() =>
   getDatabaseStateMeta(dbStore.status?.state).tone === 'ng'
@@ -82,6 +95,9 @@ async function handleLoadStatus(): Promise<void> {
   errorBanner.value = '';
   try {
     await dbStore.loadStatus();
+    if (canRestore.value) {
+      void dbStore.loadBackups().catch(() => {});
+    }
   } catch (err) {
     reportError(err, '加载数据库状态失败');
   }
@@ -347,7 +363,19 @@ onMounted(() => {
       <section class="flex flex-col justify-between gap-4 rounded-lg border border-border bg-surface p-5 cv-shadow-card" data-testid="db-restore-card">
         <div class="space-y-3">
           <div class="flex items-center gap-2"><RotateCcw class="size-4 shrink-0 text-action" /><h3 class="text-[14px] font-semibold text-fg">恢复备份</h3></div>
-          <p class="text-xs leading-relaxed text-fg-muted">输入服务端备份归档的完整文件路径。恢复前服务端会自动生成一份 pre-restore 安全备份。</p>
+          <p class="text-xs leading-relaxed text-fg-muted">可从历史备份目录直接选择归档，或手动输入完整路径。恢复前系统将自动保留当前库的安全快照。</p>
+          <div v-if="dbStore.backups.length > 0" class="grid gap-1.5">
+            <label class="text-xs font-medium text-fg-muted">从已有备份中选择</label>
+            <UiSelect
+              :model-value="selectedBackupOption"
+              :options="backupSelectOptions"
+              :disabled="!canRestore || dbStore.busy"
+              size="sm"
+              aria-label="选择历史备份归档"
+              test-id="db-restore-backup-select"
+              @update:model-value="(val) => { if (val) restorePath = val; }"
+            />
+          </div>
           <div class="grid gap-1.5">
             <label for="db-restore-path-input" class="text-xs font-medium text-fg-muted">备份文件路径</label>
             <input

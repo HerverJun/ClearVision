@@ -39,14 +39,14 @@ describe('Stage 2 audit regression fixes', () => {
     const saveMetaGate = deferred<Response>();
 
     vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (url.endsWith('/projects/p1/bundle') && init?.method === 'PUT') {
+        return saveMetaGate.promise;
+      }
       if (url.endsWith('/projects/p1/flow') && init?.method === 'PUT') {
         return Promise.resolve(jsonRes({
           persistenceRevision: 2,
           flow: { operators: [{ id: 'op-ai', type: 'Threshold' }], connections: [] },
         }));
-      }
-      if (url.endsWith('/projects/p1') && init?.method === 'PUT') {
-        return saveMetaGate.promise;
       }
       if (url.endsWith('/projects/p1') && (!init?.method || init.method === 'GET')) {
         return Promise.resolve(jsonRes({
@@ -73,7 +73,7 @@ describe('Stage 2 audit regression fixes', () => {
 
     const saving = workspace.saveProject();
     workspace.syncRenamedProject('p1', '并发新名称', '2026-01-02T00:00:00Z', 3);
-    saveMetaGate.resolve(jsonRes({ name: '旧名称', description: '', persistenceRevision: 3 }));
+    saveMetaGate.resolve(jsonRes({ id: 'p1', name: '旧名称', description: '', persistenceRevision: 3, flow: { operators: [], connections: [] } }));
     await saving;
     expect(workspace.currentProject?.name).toBe('并发新名称');
   });

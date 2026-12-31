@@ -65,7 +65,15 @@ function selectSection(next: CommSection): void {
   emit('update:section', next);
 }
 
-const canEdit = computed(() => auth.hasCapability(Capabilities.SETTINGS_UPDATE));
+const canEdit = computed(
+  () =>
+    auth.hasCapability(Capabilities.SETTINGS_UPDATE) ||
+    auth.hasCapability(Capabilities.PLC_SETTINGS_UPDATE) ||
+    auth.hasCapability(Capabilities.TCP_PROFILES_UPDATE) ||
+    auth.hasCapability(Capabilities.CAMERA_BINDINGS_UPDATE) ||
+    auth.hasCapability(Capabilities.PLC_CONNECTION_TEST) ||
+    auth.hasCapability(Capabilities.TCP_CONNECTIONS_OPERATE)
+);
 const canTestPlc = computed(
   () => auth.hasCapability(Capabilities.PLC_CONNECTION_TEST) || canEdit.value
 );
@@ -138,7 +146,7 @@ async function handleLoad(): Promise<void> {
     await hydrateTcpStatuses();
   } catch (err) {
     if (isStaleSessionError(err)) return;
-    loadError.value = describeApiError(err, '加载设备通讯 Profile 失败');
+    loadError.value = describeApiError(err, '加载设备通讯配置失败');
     pushToast(loadError.value, 'error');
   }
 }
@@ -155,7 +163,7 @@ async function handleSave(): Promise<void> {
     if (isStaleSessionError(err)) return;
     if (isPersistenceConflictError(err)) {
       conflictMessage.value =
-        '配置版本冲突（409）：服务端配置已被其他会话更新，当前表单修改已保留，请先重新加载最新配置后再合并保存。';
+        '配置版本冲突：服务端配置已被其他会话更新，当前表单修改已保留，请先重新加载最新配置后再合并保存。';
       pushToast('配置版本冲突，请先重新加载最新配置', 'warning');
       return;
     }
@@ -223,13 +231,6 @@ onBeforeUnmount(() => {
           <Network class="size-4 shrink-0 text-action" />
           <h2 class="text-[16px] font-semibold tracking-[-0.015em] text-fg">设备通讯</h2>
           <span
-            v-if="store.revision !== null"
-            class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted"
-            data-testid="comm-config-revision"
-          >
-            rev #{{ store.revision }}
-          </span>
-          <span
             v-if="store.dirty"
             class="rounded-full border border-transparent bg-warn-soft px-2.5 py-0.5 text-[11.5px] font-medium text-warn-soft-fg"
             data-testid="comm-dirty-badge"
@@ -238,7 +239,7 @@ onBeforeUnmount(() => {
           </span>
         </div>
         <p class="text-xs text-fg-muted">
-          统一管理 PLC / Modbus、TCP 与串口通讯 Profile，支持乐观锁保存、PLC 连通性测试与 TCP 在线调试。
+          统一管理 PLC / Modbus、TCP 与串口设备连接，支持快速连通性测试与 TCP 在线调试。
         </p>
       </div>
 
@@ -268,7 +269,7 @@ onBeforeUnmount(() => {
           size="sm"
           data-testid="btn-comm-save"
           :disabled="!canEdit || !store.dirty || store.saving || store.loading"
-          :title="canEdit ? '统一保存全部通讯 Profile 到服务端' : '需要管理员权限'"
+          :title="canEdit ? '统一保存全部设备通讯配置到服务端' : '需要工程师或管理员权限'"
           @click="handleSave"
         >
           <Save class="size-3.5" />
@@ -379,7 +380,7 @@ onBeforeUnmount(() => {
     >
       <aside class="flex flex-col overflow-hidden rounded-lg border border-border bg-surface cv-shadow-card">
         <div class="flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--cv-hairline)] px-4 py-3">
-          <span class="text-[13px] font-semibold text-fg">TCP Profile ({{ store.draft.tcpProfiles.length }})</span>
+          <span class="text-[13px] font-semibold text-fg">TCP 设备连接 ({{ store.draft.tcpProfiles.length }})</span>
           <div class="flex items-center gap-1">
             <UiButton
               variant="ghost"
@@ -413,7 +414,7 @@ onBeforeUnmount(() => {
           <span class="mb-2.5 grid size-10 place-items-center rounded-full bg-toolbar text-fg-subtle">
             <Server class="size-5" />
           </span>
-          <p class="text-[13px] font-medium text-fg">暂无 TCP Profile</p>
+          <p class="text-[13px] font-medium text-fg">暂无 TCP 设备连接</p>
           <p class="mt-1 text-xs text-fg-subtle">点击右上角「新增」创建客户端或服务端通讯配置。</p>
         </div>
 
@@ -433,7 +434,7 @@ onBeforeUnmount(() => {
           >
             <div class="flex items-center justify-between gap-2">
               <span class="truncate text-xs font-semibold text-fg" :title="item.name">
-                {{ item.name || '未命名 Profile' }}
+                {{ item.name || '未命名设备连接' }}
               </span>
               <span class="inline-flex shrink-0 items-center gap-1 text-xs font-medium" :class="getTcpStatusMeta(item).textClass">
                 <span class="size-1.5 rounded-full" :class="getTcpStatusMeta(item).dotClass" />
@@ -482,12 +483,12 @@ onBeforeUnmount(() => {
         <div class="mb-3 grid size-10 place-items-center rounded-full bg-toolbar text-fg-subtle">
           <Network class="size-5" />
         </div>
-        <p class="text-[14px] font-semibold text-fg">尚未选择 TCP Profile</p>
-        <p class="mt-1 text-xs text-fg-subtle">请从左侧选择一个 Profile，或新增配置后开始调试。</p>
+        <p class="text-[14px] font-semibold text-fg">尚未选择 TCP 设备连接</p>
+        <p class="mt-1 text-xs text-fg-subtle">请从左侧选择一个设备连接，或新增配置后开始调试。</p>
       </section>
     </div>
 
     <!-- Section 3: Serial Communication -->
-    <SerialProfilesSection v-else :can-edit="canEdit" />
+    <SerialProfilesSection v-else :can-edit="canEdit" :can-test="canTestPlc" />
   </div>
 </template>

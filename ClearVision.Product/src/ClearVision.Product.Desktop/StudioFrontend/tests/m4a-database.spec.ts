@@ -52,7 +52,7 @@ describe('M4A-1 DatabaseMaintenanceTab & store contracts', () => {
       String(input).endsWith('/settings/database/status') ? jsonRes(makeStatus()) : jsonRes({}, 404)));
     wrapper = mount(DatabaseMaintenanceTab, { attachTo: document.body });
     await flushPromises();
-    expect(byTestId('db-state-badge')?.textContent).toContain('NeedsRepair');
+    expect(byTestId('db-state-badge')?.textContent).toContain('需修复');
     expect(byTestId('db-schema-version')?.textContent).toContain('5 / 6');
     expect(byTestId('db-size-summary')?.textContent).toContain('2.0 MB / WAL 512.0 KB');
     expect(byTestId('db-fk-violations')?.textContent?.trim()).toBe('2');
@@ -118,7 +118,7 @@ describe('M4A-1 DatabaseMaintenanceTab & store contracts', () => {
     await nextTick();
     expect(byTestId<HTMLInputElement>('db-restore-path-input')!.value).toBe(backupPath);
     await clickAndFlush('btn-db-repair');
-    expect([byTestId('db-state-badge')?.textContent?.includes('Healthy'), byTestId('db-status-refresh-warning')]).toEqual([true, null]);
+    expect([byTestId('db-state-badge')?.textContent?.includes('健康'), byTestId('db-status-refresh-warning')]).toEqual([true, null]);
   });
 
   it('requires Reka Dialog confirmation before posting restore or cleanup and sends exact payloads', async () => {

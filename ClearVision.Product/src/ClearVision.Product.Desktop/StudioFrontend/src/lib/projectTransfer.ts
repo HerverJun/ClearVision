@@ -1,3 +1,4 @@
+import { normalizeStationUiProfile, type StationUiProfileDto } from '@/lib/stationUiProfile';
 import type {
   ProjectAssetsSummary,
   ProjectDetail,
@@ -14,6 +15,8 @@ export interface ParsedProjectImport {
   description: string;
   flow: ProjectFlowData;
   globalVariables?: Record<string, unknown>;
+  assets?: ProjectAssetsSummary;
+  stationUiProfile?: StationUiProfileDto;
   operatorCount: number;
   connectionCount: number;
   hasDecisionConfiguration: boolean;
@@ -21,6 +24,7 @@ export interface ParsedProjectImport {
   hasAssets: boolean;
   calibrationAssetCount: number;
   spatialAssetCount: number;
+  hasStationUiProfile: boolean;
   hasGlobalSettings: boolean;
 }
 
@@ -29,6 +33,8 @@ export interface CreateProjectImportPayload {
   description: string;
   flow: ProjectFlowData;
   globalVariables?: Record<string, unknown>;
+  assets?: ProjectAssetsSummary;
+  stationUiProfile?: StationUiProfileDto;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -125,6 +131,7 @@ export function buildProjectExportEnvelope(
   const assetCounts = countAssets(project.assets);
   const hasAssets = assetCounts.calibration > 0 || assetCounts.spatial > 0;
   const hasGlobalVariables = isPlainObject(project.globalVariables);
+  const normalizedStationUi = normalizeStationUiProfile(project.stationUiProfile);
 
   return {
     version: '1.0',
@@ -142,6 +149,7 @@ export function buildProjectExportEnvelope(
       ...(hasAssets
         ? { assets: cloneJsonValue(project.assets as ProjectAssetsSummary) }
         : {}),
+      ...(normalizedStationUi ? { stationUiProfile: cloneJsonValue(normalizedStationUi) } : {}),
     },
   };
 }
@@ -262,6 +270,12 @@ export function parseAndValidateProjectImportJson(
 
   const rawAssets = sourceProject.assets ?? sourceProject.Assets;
   const assetCounts = countAssets(rawAssets);
+  const hasAssets = assetCounts.calibration > 0 || assetCounts.spatial > 0;
+  const assets = hasAssets && isPlainObject(rawAssets) ? cloneJsonValue(rawAssets as ProjectAssetsSummary) : undefined;
+  const rawStationUi = sourceProject.stationUiProfile ?? sourceProject.StationUiProfile;
+  const stationUiProfile = isPlainObject(rawStationUi)
+    ? normalizeStationUiProfile(rawStationUi as unknown as StationUiProfileDto)
+    : undefined;
   const rawSettings = sourceProject.globalSettings ?? sourceProject.GlobalSettings;
   const hasGlobalSettings = isPlainObject(rawSettings) && Object.keys(rawSettings).length > 0;
 
@@ -272,13 +286,16 @@ export function parseAndValidateProjectImportJson(
     description,
     flow: normalizedFlow,
     globalVariables,
+    ...(assets ? { assets } : {}),
+    ...(stationUiProfile ? { stationUiProfile } : {}),
     operatorCount: normalizedFlow.operators.length,
     connectionCount: normalizedFlow.connections.length,
     hasDecisionConfiguration: Boolean(normalizedFlow.decisionConfiguration),
     globalVariableCount: countGlobalVariables(globalVariables),
-    hasAssets: assetCounts.calibration > 0 || assetCounts.spatial > 0,
+    hasAssets,
     calibrationAssetCount: assetCounts.calibration,
     spatialAssetCount: assetCounts.spatial,
+    hasStationUiProfile: Boolean(stationUiProfile),
     hasGlobalSettings,
   };
 }
@@ -293,5 +310,7 @@ export function buildCreateProjectImportPayload(
     description: (overrides.description ?? parsed.description ?? '').trim(),
     flow: flowWithoutId,
     ...(parsed.globalVariables ? { globalVariables: cloneJsonValue(parsed.globalVariables) } : {}),
+    ...(parsed.assets ? { assets: cloneJsonValue(parsed.assets) } : {}),
+    ...(parsed.stationUiProfile ? { stationUiProfile: cloneJsonValue(parsed.stationUiProfile) } : {}),
   };
 }

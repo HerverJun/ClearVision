@@ -9,19 +9,17 @@ import type { ProjectSummary } from '@/types/studio';
 defineProps<{
   project: ProjectSummary;
   isCurrent: boolean;
-  revisionLabel: string;
   compactDate: string;
   fullDate: string;
   enableLayout: boolean;
   canEdit: boolean;
-  canExportRuntime: boolean;
   exportingJson: boolean;
 }>();
 
 const emit = defineEmits<{
   open: [projectId: string];
   'export-json': [project: ProjectSummary];
-  'export-runtime': [project: ProjectSummary];
+  clone: [project: ProjectSummary];
   rename: [project: ProjectSummary];
   delete: [project: ProjectSummary];
 }>();
@@ -68,11 +66,6 @@ const emit = defineEmits<{
               当前
             </span>
           </div>
-          <div class="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-fg-subtle tabular-nums">
-            <span class="rounded-full bg-toolbar px-2 py-0.25 text-fg-muted" :data-testid="`project-rev-${project.id}`">
-              {{ revisionLabel }}
-            </span>
-          </div>
         </div>
       </div>
 
@@ -92,11 +85,10 @@ const emit = defineEmits<{
       <ProjectRowActions
         :project="project"
         :can-edit="canEdit"
-        :can-export-runtime="canExportRuntime"
         :exporting-json="exportingJson"
         variant="card"
         @export-json="emit('export-json', $event)"
-        @export-runtime="emit('export-runtime', $event)"
+        @clone="emit('clone', $event)"
         @rename="emit('rename', $event)"
         @delete="emit('delete', $event)"
         @open="emit('open', $event)"

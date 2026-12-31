@@ -115,12 +115,6 @@ onBeforeUnmount(() => {
           <SlidersHorizontal class="size-4 shrink-0 text-action" />
           <h2 class="text-[17px] font-semibold tracking-[-0.02em] text-fg">常规设置</h2>
           <span
-            class="rounded-full bg-toolbar px-2 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted"
-            data-testid="general-revision-badge"
-          >
-            rev #{{ generalStore.revision ?? '--' }}
-          </span>
-          <span
             v-if="generalStore.dirty"
             class="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn-soft-fg"
             data-testid="general-dirty-badge"
@@ -175,7 +169,7 @@ onBeforeUnmount(() => {
           {{
             generalStore.safeSubset
               ? '软件标题需要管理员权限修改；下方本机外观主题偏好可随时自由切换。'
-              : '当前账号缺少系统设置修改权限（settings.update），软件标题已禁用编辑。'
+              : '当前账号缺少系统设置修改权限（需要管理员），软件标题已禁用编辑。'
           }}
         </p>
       </div>
@@ -190,7 +184,7 @@ onBeforeUnmount(() => {
       <div class="flex min-w-0 items-start gap-2">
         <AlertTriangle class="mt-0.5 size-4 shrink-0 text-ng" />
         <div>
-          <p class="font-semibold">常规设置存在版本冲突（服务端已更新至 rev #{{ generalStore.conflictRevision }}）</p>
+          <p class="font-semibold">常规设置已被其他会话更新，保存前请先刷新最新配置</p>
           <p class="mt-0.5 opacity-90">您的当前输入已保留，尚未覆盖服务端内容。点击「刷新最新配置」同步基线后再保存。</p>
         </div>
       </div>

@@ -152,6 +152,7 @@ export const useStorageSettingsStore = defineStore('storageSettings', () => {
           imageSavePath: config.value.imageSavePath.trim(),
           savePolicy: config.value.savePolicy,
           retentionDays: config.value.retentionDays,
+          minFreeSpaceGb: config.value.minFreeSpaceGb,
         },
       };
 

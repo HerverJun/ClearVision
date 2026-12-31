@@ -18,8 +18,10 @@ import {
   Bot,
   Settings,
 } from 'lucide-vue-next';
+import { useAuthStore } from '@/stores/auth';
 import { useInspectionStore } from '@/stores/inspection';
 import { useWorkspaceStore } from '@/stores/workspace';
+import { Capabilities } from '@/lib/permissions';
 import { useDesktopWindow } from '@/lib/desktopWindow';
 import AccountMenu from '@/components/shell/AccountMenu.vue';
 import DesktopAppMenu from '@/components/shell/DesktopAppMenu.vue';
@@ -42,6 +44,7 @@ const emit = defineEmits<{
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 const inspectionStore = useInspectionStore();
 const workspace = useWorkspaceStore();
 const {
@@ -54,12 +57,43 @@ const {
 const isWorkspaceActive = computed(() => route.name === 'workspace');
 const isProjectsActive = computed(() => route.name === 'projects');
 
-const productionNavItems = [
-  { name: 'inspection', label: '实时检测', icon: Play, testId: 'nav-inspection' },
-  { name: 'results', label: '历史追溯', icon: History, testId: 'nav-results' },
-  { name: 'stations', label: '工位监控', icon: Server, testId: 'nav-stations' },
-  { name: 'unsupervised', label: '无监督模型', icon: Layers, testId: 'nav-unsupervised' },
-] as const;
+const activeProjectId = computed(() => {
+  const fromRoute = typeof route.params.id === 'string' && route.params.id ? route.params.id : null;
+  const fromQuery = typeof route.query.projectId === 'string' && route.query.projectId ? route.query.projectId : null;
+  if (route.name === 'inspection') {
+    return inspectionStore.projectId ?? fromQuery ?? workspace.currentProject?.id ?? null;
+  }
+  return fromRoute ?? fromQuery ?? workspace.currentProject?.id ?? inspectionStore.projectId ?? null;
+});
+
+const canUseAuthoringTools = computed(() => !auth.isAuthenticated || auth.canEditProject);
+const canViewStations = computed(
+  () =>
+    !auth.isAuthenticated ||
+    auth.hasCapability(Capabilities.STATION_SENSITIVE_READ) ||
+    auth.hasCapability(Capabilities.STATION_PACKAGES_READ)
+);
+const canViewResults = computed(
+  () => !auth.isAuthenticated || auth.hasCapability(Capabilities.INSPECTION_RESULTS_READ)
+);
+const canOpenSettings = computed(() => !auth.isAuthenticated || !auth.isReadOnlyRole);
+
+const productionNavItems = computed(() =>
+  [
+    { name: 'inspection', label: '实时检测', icon: Play, testId: 'nav-inspection', visible: true },
+    { name: 'results', label: '历史追溯', icon: History, testId: 'nav-results', visible: canViewResults.value },
+    { name: 'stations', label: '工位监控', icon: Server, testId: 'nav-stations', visible: canViewStations.value },
+    { name: 'unsupervised', label: '无监督模型', icon: Layers, testId: 'nav-unsupervised', visible: canUseAuthoringTools.value },
+  ].filter((item) => item.visible)
+);
+
+function navigateProductionRoute(name: string): void {
+  if ((name === 'inspection' || name === 'results') && activeProjectId.value) {
+    void router.push({ name, query: { projectId: activeProjectId.value } });
+    return;
+  }
+  void router.push({ name });
+}
 
 function sidebarItemClass(active: boolean): string {
   return active
@@ -153,8 +187,8 @@ function sidebarItemClass(active: boolean): string {
 
         <UiTooltip
           :content="
-            workspace.currentProject
-              ? `流程工作台：${workspace.currentProject.name}`
+            activeProjectId
+              ? `流程工作台：${workspace.currentProject?.name || '已选工程'}`
               : '请先在工程管理中打开工程'
           "
           side="right"
@@ -162,14 +196,14 @@ function sidebarItemClass(active: boolean): string {
           <button
             type="button"
             class="relative flex h-8 w-full items-center rounded-[7px] text-[13px] font-medium transition-colors duration-120 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            :disabled="!workspace.currentProject"
+            :disabled="!activeProjectId"
             :class="[
               sidebarItemClass(isWorkspaceActive),
               isSidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2',
             ]"
             :aria-current="isWorkspaceActive ? 'page' : undefined"
             data-testid="nav-workspace"
-            @click="workspace.currentProject && router.push({ name: 'workspace', params: { id: workspace.currentProject.id } })"
+            @click="activeProjectId && router.push({ name: 'workspace', params: { id: activeProjectId } })"
           >
             <span
               v-if="isWorkspaceActive"
@@ -191,7 +225,7 @@ function sidebarItemClass(active: boolean): string {
           </button>
         </UiTooltip>
 
-        <UiTooltip :content="isSidebarCollapsed ? 'AI 视觉助手' : ''" side="right">
+        <UiTooltip v-if="canUseAuthoringTools" :content="isSidebarCollapsed ? 'AI 视觉助手' : ''" side="right">
           <button
             type="button"
             class="relative flex h-8 w-full items-center rounded-[7px] text-[13px] font-medium transition-colors duration-120 cursor-pointer"
@@ -244,7 +278,7 @@ function sidebarItemClass(active: boolean): string {
             ]"
             :aria-current="route.name === item.name ? 'page' : undefined"
             :data-testid="item.testId"
-            @click="router.push({ name: item.name })"
+            @click="navigateProductionRoute(item.name)"
           >
             <span
               v-if="route.name === item.name"
@@ -274,7 +308,7 @@ function sidebarItemClass(active: boolean): string {
       </div>
 
       <!-- Group 3: System -->
-      <div class="mt-auto space-y-0.5 pt-2">
+      <div v-if="canOpenSettings" class="mt-auto space-y-0.5 pt-2">
         <div
           v-if="!isSidebarCollapsed"
           class="px-2 pb-1 text-[11px] font-semibold tracking-[0.02em] text-fg-subtle"

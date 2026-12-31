@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { m } from 'motion-v';
 import { SPRING_MAC_FLUID } from '@/lib/motion';
 import {
@@ -14,14 +14,17 @@ import {
   Workflow,
   RefreshCw,
   PanelRight,
+  RotateCcw,
+  ShieldAlert,
 } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
 import UiTooltip from '@/components/ui/UiTooltip.vue';
-import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY, useViewportWidth } from '@/lib/topbarSlot';
 import { pushToast } from '@/lib/toast';
 import {
   MAX_SELECTED_INSPECTION_IMAGE_BYTES,
+  resolveRecoveryActionMeta,
+  translateInspectionStatus,
   type FinalDecisionActionPrompt,
   type InspectionEventLogItem,
   type InspectionRunMode,
@@ -54,6 +57,7 @@ const props = withDefaults(
     latestStatusEvent?: InspectionEventLogItem | null;
     runtimeVariableCount?: number;
     analysisCollapsed?: boolean;
+    usingUnsavedDraft?: boolean;
   }>(),
   {
     loadingProjects: false,
@@ -64,6 +68,7 @@ const props = withDefaults(
     latestStatusEvent: null,
     runtimeVariableCount: 0,
     analysisCollapsed: true,
+    usingUnsavedDraft: false,
   }
 );
 
@@ -78,15 +83,12 @@ const emit = defineEmits<{
   'refresh-state': [];
   'open-runtime-variables': [];
   'go-configure-decision': [];
+  'recover-restart': [];
+  'go-protection-settings': [];
   'toggle-analysis': [];
 }>();
 
-const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 const fileInputRef = ref<HTMLInputElement | null>(null);
-const viewportWidth = useViewportWidth();
-
-const teleportLeadingToTopbar = computed(() => topbarActionsReady.value && viewportWidth.value >= 1340);
-const teleportTrailingToTopbar = computed(() => topbarActionsReady.value && viewportWidth.value >= 1120);
 
 const projectOptions = computed<UiSelectOption[]>(() =>
   props.projects.map((p) => ({ value: p.id, label: p.name }))
@@ -106,8 +108,8 @@ const isBusy = computed(
 
 const runtimeBadge = computed(() => {
   const s = props.runtimeState.status.toLowerCase();
-  if (s === 'running' || s === 'starting') return { label: s === 'starting' ? '启动中' : '运行中', cls: 'bg-ok-soft text-ok-soft-fg' };
-  if (s === 'stopping') return { label: '停止中', cls: 'bg-warn-soft text-warn-soft-fg' };
+  if (s === 'running' || s === 'starting') return { label: translateInspectionStatus(s), cls: 'bg-ok-soft text-ok-soft-fg' };
+  if (s === 'stopping') return { label: translateInspectionStatus(s), cls: 'bg-warn-soft text-warn-soft-fg' };
   if (s === 'faulted' || s === 'error') return { label: '故障', cls: 'bg-ng-soft text-ng-soft-fg' };
   if (s === 'stopped') return { label: '已停止', cls: 'bg-toolbar text-fg-muted' };
   return { label: '待机', cls: 'bg-toolbar text-fg-muted' };
@@ -128,19 +130,47 @@ const streamBadge = computed(() => {
   }
 });
 
-const rawEventBanner = computed(() => {
+const stopReasonBanner = computed(() => {
+  const st = props.runtimeState;
   const evt = props.latestStatusEvent;
-  if (!evt) return null;
-  const stateLower = (evt.newState ?? '').toLowerCase();
-  const isFaultOrStop = evt.eventType === 'faulted' || stateLower === 'faulted' || stateLower === 'stopped';
-  if (!isFaultOrStop && !evt.errorMessage) return null;
-  const isFault = evt.eventType === 'faulted' || stateLower === 'faulted';
-  return {
-    isFault,
-    timestamp: formatEventTime(evt.timestamp),
-    stateText: evt.newState || (evt.eventType === 'faulted' ? 'Faulted' : '--'),
-    errorMessage: evt.errorMessage || '',
-  };
+  const statusLower = st.status.toLowerCase();
+  const isStopOrFault = statusLower === 'faulted' || statusLower === 'stopped' || statusLower === 'error';
+  const stopMsg = st.stopReasonMessage || evt?.stopReasonMessage || st.errorMessage || evt?.errorMessage || '';
+  const stopCode = st.stopReasonCode || evt?.stopReasonCode || null;
+  const recovery = resolveRecoveryActionMeta(st.recoveryAction || evt?.recoveryAction, stopCode);
+
+  if (st.stopReasonMessage || evt?.stopReasonMessage) {
+    return {
+      isFault: statusLower === 'faulted' || statusLower === 'error',
+      stateText: translateInspectionStatus(st.status),
+      message: stopMsg,
+      recovery,
+      timestamp: evt ? formatEventTime(evt.timestamp) : null,
+    };
+  }
+  if (evt) {
+    const evtLower = (evt.newState ?? '').toLowerCase();
+    const isEvtStop = evt.eventType === 'faulted' || evtLower === 'faulted' || evtLower === 'stopped';
+    if (isEvtStop || evt.errorMessage) {
+      return {
+        isFault: evt.eventType === 'faulted' || evtLower === 'faulted',
+        stateText: translateInspectionStatus(evt.newState || (evt.eventType === 'faulted' ? 'Faulted' : '')),
+        message: evt.errorMessage || '',
+        recovery: isEvtStop ? recovery : null,
+        timestamp: formatEventTime(evt.timestamp),
+      };
+    }
+  }
+  if (isStopOrFault && stopMsg) {
+    return {
+      isFault: statusLower === 'faulted' || statusLower === 'error',
+      stateText: translateInspectionStatus(st.status),
+      message: stopMsg,
+      recovery,
+      timestamp: null,
+    };
+  }
+  return null;
 });
 
 function formatEventTime(iso: string): string {
@@ -175,13 +205,12 @@ function handleFileChange(event: Event): void {
 </script>
 
 <template>
-  <!-- Leading Document Controls (Project + Source Mode; gracefully drops to wrapping sub-bar below 1340px) -->
-  <Teleport to="#studio-topbar-leading" :disabled="!teleportLeadingToTopbar">
-    <div
-      class="flex items-center gap-1.5 min-w-0"
-      :class="!teleportLeadingToTopbar && 'flex-wrap border-b border-[var(--cv-hairline)] bg-bg px-3 py-1.5 text-fg'"
-      data-testid="inspection-run-control-bar"
-    >
+  <!-- Stable Single-Row Inspection Control Strip (No Teleport Breakpoint Jumps) -->
+  <div
+    class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--cv-hairline)] bg-bg px-3 py-1.5 text-fg"
+    data-testid="inspection-run-control-bar"
+  >
+    <div class="flex flex-wrap items-center gap-1.5 min-w-0">
       <div class="w-40 xl:w-48">
         <UiSelect
           :model-value="selectedProjectId ?? ''"
@@ -235,7 +264,7 @@ function handleFileChange(event: Event): void {
         </button>
       </div>
 
-      <div v-if="runMode === 'camera' && cameras.length > 0" class="w-28 xl:w-36 shrink-0">
+      <div v-if="runMode === 'camera' && cameras.length > 0" class="w-32 xl:w-40 shrink-0">
         <UiSelect
           :model-value="selectedCameraId"
           :options="cameraSelectOptions"
@@ -247,15 +276,17 @@ function handleFileChange(event: Event): void {
           @update:model-value="(v) => emit('update:selectedCameraId', v)"
         />
       </div>
-    </div>
-  </Teleport>
 
-  <!-- Trailing Execution Controls (drops to wrapping sub-bar below 1120px to prevent overlap) -->
-  <Teleport :to="STUDIO_TOPBAR_ACTIONS_SELECTOR" :disabled="!teleportTrailingToTopbar">
-    <div
-      class="flex items-center gap-1.5 shrink-0"
-      :class="!teleportTrailingToTopbar && 'flex-wrap justify-end border-b border-[var(--cv-hairline)] bg-bg px-3 py-1.5 text-fg'"
-    >
+      <span
+        v-if="usingUnsavedDraft"
+        class="inline-flex h-6 items-center gap-1 rounded-full bg-warn-soft px-2 text-[11px] font-medium text-warn-soft-fg"
+        data-testid="inspection-unsaved-draft-badge"
+      >
+        当前使用未保存草稿试跑
+      </span>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
       <span
         class="inline-flex h-6 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium"
         :class="runtimeBadge.cls"
@@ -379,9 +410,9 @@ function handleFileChange(event: Event): void {
         <span>单次运行</span>
       </UiButton>
     </div>
-  </Teleport>
+  </div>
 
-  <!-- Inline Alert Strips (only visible on alert/error) -->
+  <!-- Inline Alert Strips -->
   <div
     v-if="finalDecisionPrompt?.required"
     class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-warn/25 bg-warn-soft px-4 py-1.5 text-xs text-warn-soft-fg"
@@ -398,16 +429,41 @@ function handleFileChange(event: Event): void {
   </div>
 
   <div
-    v-else-if="rawEventBanner"
-    class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 text-xs"
-    :class="rawEventBanner.isFault ? 'border-ng/25 bg-ng-soft text-ng-soft-fg' : 'border-[var(--cv-hairline)] bg-toolbar text-fg-muted'"
+    v-else-if="stopReasonBanner"
+    class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 text-xs"
+    :class="stopReasonBanner.isFault ? 'border-ng/25 bg-ng-soft text-ng-soft-fg' : 'border-warn/25 bg-warn-soft text-warn-soft-fg'"
     data-testid="banner-runtime-raw-event"
   >
     <div class="flex items-center gap-2 min-w-0">
-      <AlertTriangle v-if="rawEventBanner.isFault" class="size-3.5 shrink-0 text-ng" />
-      <span class="font-mono text-xs tabular-nums shrink-0">[{{ rawEventBanner.timestamp }}]</span>
-      <span class="font-semibold shrink-0">{{ rawEventBanner.stateText }}</span>
-      <span v-if="rawEventBanner.errorMessage" class="truncate">{{ rawEventBanner.errorMessage }}</span>
+      <AlertTriangle class="size-3.5 shrink-0" :class="stopReasonBanner.isFault ? 'text-ng' : 'text-warn'" />
+      <span v-if="stopReasonBanner.timestamp" class="font-mono text-xs tabular-nums shrink-0">[{{ stopReasonBanner.timestamp }}]</span>
+      <span class="font-semibold shrink-0">{{ stopReasonBanner.stateText }}</span>
+      <span v-if="stopReasonBanner.message" class="truncate">{{ stopReasonBanner.message }}</span>
+      <span v-if="(runtimeState.consecutiveNgCount ?? 0) > 0" class="shrink-0 font-mono text-[11px] opacity-85">
+        连续 NG {{ runtimeState.consecutiveNgCount }} 次
+      </span>
+    </div>
+    <div v-if="stopReasonBanner.recovery" class="flex shrink-0 items-center gap-1.5">
+      <UiButton
+        v-if="stopReasonBanner.recovery.kind === 'settings'"
+        variant="secondary"
+        size="xs"
+        data-testid="btn-recovery-protection-settings"
+        @click="emit('go-protection-settings')"
+      >
+        <ShieldAlert class="size-3" />
+        <span>{{ stopReasonBanner.recovery.label }}</span>
+      </UiButton>
+      <UiButton
+        variant="primary"
+        size="xs"
+        :disabled="!canRunAction || isBusy"
+        data-testid="btn-recovery-restart"
+        @click="emit('recover-restart')"
+      >
+        <RotateCcw class="size-3" />
+        <span>复位并重启</span>
+      </UiButton>
     </div>
   </div>
 

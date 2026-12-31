@@ -111,7 +111,8 @@ describe('projects store contracts, transfer parsing & rapid project switch', ()
     } catch (err) {
       runErr = err;
     }
-    expect(describeApiError(runErr)).toBe('工程正在运行检测中，请先停止检测后再操作（GV031）。');
+    expect(describeApiError(runErr)).toBe('工程正在运行检测中，请先停止检测后再操作。');
+    expect((runErr as { code?: string })?.code).toBe('GV031');
     expect(describeApiError(new ApiError('Forbidden', { status: 403 }))).toBe('当前账号没有执行该操作的权限。');
     expect(describeApiError(new ApiError('Failed to fetch', { status: 0 }))).toBe('无法连接本地服务，请确认程序正在运行。');
     expect(workspace.currentProject?.id).toBe('p-del');

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { FolderOpen } from 'lucide-vue-next';
 import AnalysisCardsList from '@/components/inspection/AnalysisCardsList.vue';
 import InspectionCanvas from '@/components/inspection/InspectionCanvas.vue';
 import RunControlBar, { type CameraOptionItem } from '@/components/inspection/RunControlBar.vue';
 import RuntimeVariablesDrawer from '@/components/inspection/RuntimeVariablesDrawer.vue';
+import UiButton from '@/components/ui/UiButton.vue';
 import { apiClient, describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
@@ -27,8 +29,6 @@ const inspectionStore = useInspectionStore();
 
 const selectedProjectId = ref<string | null>(null);
 const loadedProjectDetail = ref<ProjectDetail | null>(null);
-const runMode = ref<InspectionRunMode>('camera');
-const selectedCameraId = ref<string>('');
 const variablesDrawerOpen = ref(false);
 const analysisCollapsed = ref(true);
 
@@ -37,6 +37,30 @@ function toggleAnalysisPanel(): void {
 }
 
 const canEditRuntimeVariables = computed(() => auth.hasCapability(Capabilities.PROJECT_EDIT));
+const canOperateHardware = computed(
+  () =>
+    !auth.isAuthenticated ||
+    auth.hasCapability(Capabilities.CAMERA_CAPTURE) ||
+    auth.hasCapability(Capabilities.CAMERA_BINDINGS_UPDATE)
+);
+
+const runMode = computed<InspectionRunMode>({
+  get: () => inspectionStore.getProjectRunPreferences(selectedProjectId.value).runMode,
+  set: (mode) => inspectionStore.setProjectRunPreferences(selectedProjectId.value, { runMode: mode }),
+});
+
+const selectedCameraId = computed<string>({
+  get: () => {
+    const saved = inspectionStore.getProjectRunPreferences(selectedProjectId.value).selectedCameraId;
+    if (saved) return saved;
+    return cameraStore.activeCameraId ?? '';
+  },
+  set: (cameraId) => inspectionStore.setProjectRunPreferences(selectedProjectId.value, { selectedCameraId: cameraId }),
+});
+
+const isUsingUnsavedDraft = computed(
+  () => Boolean(selectedProjectId.value && workspaceStore.currentProject?.id === selectedProjectId.value && workspaceStore.dirty)
+);
 
 const cameraOptions = computed<CameraOptionItem[]>(() =>
   cameraStore.bindings.map((cam) => ({
@@ -144,7 +168,7 @@ async function handleRunSingle(): Promise<void> {
     });
     void inspectionStore.loadRuntimeVariables(pid).catch(() => {});
   } catch (error) {
-    if (!isStaleSessionError(error) && !inspectionStore.configureFinalDecisionPrompt?.required) {
+    if (!isStaleSessionError(error) && !inspectionStore.configureFinalDecisionPrompt?.required && !inspectionStore.lastError) {
       pushToast(describeApiError(error, '单次检测失败'), 'error');
     }
   }
@@ -168,7 +192,7 @@ async function handleRunSingleImage(payload: {
     });
     void inspectionStore.loadRuntimeVariables(pid).catch(() => {});
   } catch (error) {
-    if (!isStaleSessionError(error) && !inspectionStore.configureFinalDecisionPrompt?.required) {
+    if (!isStaleSessionError(error) && !inspectionStore.configureFinalDecisionPrompt?.required && !inspectionStore.lastError) {
       pushToast(describeApiError(error, `选图检测失败（${payload.fileName}）`), 'error');
     }
   }
@@ -188,7 +212,7 @@ async function handleStartRealtime(): Promise<void> {
     });
     pushToast('连续检测已启动', 'success');
   } catch (error) {
-    if (!isStaleSessionError(error) && !inspectionStore.configureFinalDecisionPrompt?.required) {
+    if (!isStaleSessionError(error) && !inspectionStore.configureFinalDecisionPrompt?.required && !inspectionStore.lastError) {
       pushToast(describeApiError(error, '启动连续检测失败'), 'error');
     }
   }
@@ -229,6 +253,15 @@ function handleGoConfigureDecision(): void {
   });
 }
 
+async function handleRecoverRestart(): Promise<void> {
+  inspectionStore.clearErrors();
+  await handleStartRealtime();
+}
+
+function handleGoProtectionSettings(): void {
+  void router.push({ name: 'settings', query: { tab: 'runtime' } });
+}
+
 async function refreshRuntimeVariables(): Promise<void> {
   if (!selectedProjectId.value) return;
   await inspectionStore.loadRuntimeVariables(selectedProjectId.value);
@@ -264,17 +297,8 @@ onMounted(async () => {
   if (projectsStore.projects.length === 0) {
     void projectsStore.fetchProjects().catch(() => {});
   }
-  if (cameraStore.bindings.length === 0) {
-    void cameraStore
-      .loadBindings()
-      .then(() => {
-        if (!selectedCameraId.value && cameraStore.activeCameraId) {
-          selectedCameraId.value = cameraStore.activeCameraId;
-        }
-      })
-      .catch(() => {});
-  } else if (!selectedCameraId.value && cameraStore.activeCameraId) {
-    selectedCameraId.value = cameraStore.activeCameraId;
+  if (canOperateHardware.value && cameraStore.bindings.length === 0) {
+    void cameraStore.loadBindings().catch(() => {});
   }
 
   const initialPid = readRouteProjectId() ?? workspaceStore.currentProject?.id ?? null;
@@ -311,6 +335,7 @@ onBeforeUnmount(() => {
       :latest-status-event="inspectionStore.latestStatusEvent"
       :runtime-variable-count="inspectionStore.runtimeVariables.length"
       :analysis-collapsed="analysisCollapsed"
+      :using-unsaved-draft="isUsingUnsavedDraft"
       @select-project="activateProject"
       @run-single="handleRunSingle"
       @run-single-image="handleRunSingleImage"
@@ -319,32 +344,54 @@ onBeforeUnmount(() => {
       @refresh-state="handleRefreshState"
       @open-runtime-variables="variablesDrawerOpen = true"
       @go-configure-decision="handleGoConfigureDecision"
+      @recover-restart="handleRecoverRestart"
+      @go-protection-settings="handleGoProtectionSettings"
       @toggle-analysis="toggleAnalysisPanel"
     />
 
-    <!-- Theme-adaptive Full-Bleed Inspection Canvas Stage -->
-    <div class="relative flex-1 min-h-0 overflow-hidden bg-[var(--flow-canvas-background)]">
-      <InspectionCanvas
-        :image-url="inspectionStore.resultImageUrl"
-        :loading="inspectionStore.resultImageLoading"
-        :error="inspectionStore.resultImageError"
-        :outcome-label="inspectionStore.latestResult?.outcomeLabel ?? null"
-        :outcome-tone="inspectionStore.latestResult?.outcomeTone ?? null"
-        :processing-time-ms="inspectionStore.latestResult?.processingTimeMs ?? null"
-        :defect-count="inspectionStore.latestResult?.defectCount ?? null"
-        :stats="inspectionStore.sessionStats"
-        :recent-results="inspectionStore.recentResults"
-        :active-result-id="inspectionStore.latestResult?.id ?? null"
-        :analysis-open="!analysisCollapsed"
-        :result-key="inspectionStore.latestResult ? `${inspectionStore.latestResult.id}:${inspectionStore.latestResult.timestamp}` : null"
-        @toggle-analysis="toggleAnalysisPanel"
-        @select-result="inspectionStore.selectRecentResult"
-      />
+    <!-- Theme-adaptive Full-Bleed Inspection Canvas Stage + Flex Sibling Inspector -->
+    <div class="flex flex-1 min-h-0 overflow-hidden bg-[var(--flow-canvas-background)]">
+      <div class="relative flex-1 min-w-0 min-h-0 overflow-hidden">
+        <div
+          v-if="!selectedProjectId"
+          class="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center"
+          data-testid="inspection-no-project-guide"
+        >
+          <div class="grid size-12 place-items-center rounded-2xl bg-action-soft text-action">
+            <FolderOpen class="size-6" />
+          </div>
+          <h2 class="text-[15px] font-semibold text-fg">请先选择检测工程</h2>
+          <p class="max-w-sm text-xs leading-relaxed text-fg-muted">
+            在上方控制栏选择一个已创建的视觉检测工程，或前往工程管理打开工程后再开始检测。
+          </p>
+          <UiButton variant="secondary" size="sm" @click="router.push({ name: 'projects' })">
+            前往工程管理
+          </UiButton>
+        </div>
 
-      <!-- On-Demand Floating Inspection Inspector Slide-Over -->
+        <InspectionCanvas
+          v-else
+          :image-url="inspectionStore.resultImageUrl"
+          :loading="inspectionStore.resultImageLoading"
+          :error="inspectionStore.resultImageError"
+          :outcome-label="inspectionStore.latestResult?.outcomeLabel ?? null"
+          :outcome-tone="inspectionStore.latestResult?.outcomeTone ?? null"
+          :processing-time-ms="inspectionStore.latestResult?.processingTimeMs ?? null"
+          :defect-count="inspectionStore.latestResult?.defectCount ?? null"
+          :stats="inspectionStore.sessionStats"
+          :recent-results="inspectionStore.recentResults"
+          :active-result-id="inspectionStore.latestResult?.id ?? null"
+          :analysis-open="!analysisCollapsed"
+          :result-key="inspectionStore.latestResult ? `${inspectionStore.latestResult.id}:${inspectionStore.latestResult.timestamp}` : null"
+          @toggle-analysis="toggleAnalysisPanel"
+          @select-result="inspectionStore.selectRecentResult"
+        />
+      </div>
+
+      <!-- Sibling Flex Inspection Inspector (never overlaps HUD or bottom dock) -->
       <aside
         v-if="!analysisCollapsed"
-        class="absolute inset-y-0 right-0 z-30 flex w-[340px] max-w-[90vw] flex-col border-l border-[var(--cv-hairline)] bg-bg shadow-[var(--cv-shadow-float)]"
+        class="flex w-[340px] max-w-[40vw] shrink-0 flex-col border-l border-[var(--cv-hairline)] bg-bg"
         data-testid="inspection-analysis-drawer"
       >
         <AnalysisCardsList

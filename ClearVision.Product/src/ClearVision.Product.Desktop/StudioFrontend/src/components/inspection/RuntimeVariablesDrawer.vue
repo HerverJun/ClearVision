@@ -138,8 +138,8 @@ function isVersionConflictError(error: unknown): boolean {
 function formatVariableError(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
     const code = error.code.toUpperCase();
-    if (code === 'GV030') return '该变量不允许手动修改或重置（GV030）。';
-    if (code === 'GV025') return '变量值已在后台更新，已自动刷新为最新快照，请核对后重试（GV025）。';
+    if (code === 'GV030') return '该变量不允许手动修改或重置。';
+    if (code === 'GV025') return '变量值已在后台更新，已自动刷新为最新快照，请核对后重试。';
   }
   return describeApiError(error, fallback);
 }
@@ -309,13 +309,15 @@ async function handleResetAll(): Promise<void> {
             <UiButton
               variant="danger"
               size="xs"
-              :disabled="!canEdit || mutating || variables.length === 0 || hasAnyBlockedForResetAll"
+              :disabled="!canEdit || isProjectRunning || mutating || variables.length === 0 || hasAnyBlockedForResetAll"
               :title="
                 !canEdit
-                  ? '需要工程编辑权限（project.edit）'
-                  : hasAnyBlockedForResetAll
-                    ? '存在禁止手动写入的变量，无法执行全部重置（GV030）'
-                    : '重置全部运行态变量到初始值'
+                  ? '需要工程师或管理员权限'
+                  : isProjectRunning
+                    ? '连续运行中禁止修改或重置变量，请先停止检测'
+                    : hasAnyBlockedForResetAll
+                      ? '存在禁止手动写入的变量，无法执行全部重置'
+                      : '重置全部运行态变量到初始值'
               "
               data-testid="btn-reset-all-runtime-vars"
               @click="handleResetAll"
@@ -348,8 +350,12 @@ async function handleResetAll(): Promise<void> {
       </div>
 
       <!-- Notices -->
-      <div v-if="isProjectRunning" class="mx-4 mt-3 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg">
-        当前工程正在连续运行，手动修改或重置将返回冲突（GV031）；请先停止检测后再操作。
+      <div
+        v-if="isProjectRunning"
+        class="mx-4 mt-3 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg"
+        data-testid="runtime-vars-running-lock-notice"
+      >
+        当前工程正在连续运行，已锁定变量编辑与重置；请先停止检测后再操作。
       </div>
 
       <div
@@ -418,9 +424,9 @@ async function handleResetAll(): Promise<void> {
         <span
           v-if="!item.manualWriteAllowed"
           class="shrink-0 rounded border border-warn/30 bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn-soft-fg"
-          title="后端禁止手动写入或重置此变量（GV030）"
+          title="此变量仅允许只读观察，不允许手动写入或重置"
         >
-          禁手写
+          只读
         </span>
       </div>
 
@@ -445,7 +451,7 @@ async function handleResetAll(): Promise<void> {
         >
           <SwitchRoot
             :model-value="drafts[item.variableId] === 'true'"
-            :disabled="!canEdit || !item.manualWriteAllowed || mutating"
+            :disabled="!canEdit || !item.manualWriteAllowed || mutating || isProjectRunning"
             :data-testid="`runtime-var-input-${item.variableId}`"
             class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border transition-colors duration-100 data-[state=checked]:border-action data-[state=checked]:bg-action data-[state=unchecked]:bg-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
             @update:model-value="(val) => { drafts[item.variableId] = val ? 'true' : 'false'; }"
@@ -463,7 +469,7 @@ async function handleResetAll(): Promise<void> {
           v-else
           v-model="drafts[item.variableId]"
           type="text"
-          :disabled="!canEdit || !item.manualWriteAllowed || mutating"
+          :disabled="!canEdit || !item.manualWriteAllowed || mutating || isProjectRunning"
           :placeholder="item.valueType === 'Int64' ? '输入整数' : item.valueType === 'Double' ? '输入数字' : '输入文本'"
           class="h-8 flex-1 min-w-0 rounded-md border border-border bg-toolbar px-2.5 font-mono text-xs text-fg tabular-nums focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50"
           :data-testid="`runtime-var-input-${item.variableId}`"
@@ -473,8 +479,8 @@ async function handleResetAll(): Promise<void> {
         <UiButton
           variant="primary"
           size="xs"
-          :disabled="!canEdit || !item.manualWriteAllowed || mutating || !isRowDirty(item.variableId)"
-          :title="isRowDirty(item.variableId) ? '保存当前修改' : '修改值后可保存'"
+          :disabled="!canEdit || !item.manualWriteAllowed || mutating || isProjectRunning || !isRowDirty(item.variableId)"
+          :title="isProjectRunning ? '运行中禁止保存' : isRowDirty(item.variableId) ? '保存当前修改' : '修改值后可保存'"
           :data-testid="`runtime-var-save-${item.variableId}`"
           @click="handleSaveVariable(item)"
         >
@@ -483,8 +489,8 @@ async function handleResetAll(): Promise<void> {
         <UiButton
           variant="secondary"
           size="xs"
-          :disabled="!canEdit || !item.manualWriteAllowed || mutating"
-          title="重置为初始值"
+          :disabled="!canEdit || !item.manualWriteAllowed || mutating || isProjectRunning"
+          :title="isProjectRunning ? '运行中禁止重置' : '重置为初始值'"
           :data-testid="`runtime-var-reset-${item.variableId}`"
           @click="handleResetOne(item)"
         >

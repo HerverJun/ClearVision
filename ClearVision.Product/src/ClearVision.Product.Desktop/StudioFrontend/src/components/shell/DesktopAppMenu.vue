@@ -71,35 +71,34 @@ const emit = defineEmits<{
             :class="variant === 'macos' ? 'px-1.5 py-0.5 text-[10.5px]' : 'border border-border px-1 py-0.25 text-[11px]'"
           >Ctrl+K</kbd>
         </DropdownMenuItem>
-        <DropdownMenuSeparator class="my-1 h-px bg-border" />
-        <DropdownMenuItem
-          class="flex h-8.5 cursor-pointer select-none items-center justify-between gap-2 px-2.5 text-[12.5px] text-fg outline-none data-[highlighted]:bg-surface-2"
-          :class="variant === 'macos' ? 'rounded-lg' : 'rounded-md'"
-          data-testid="app-menu-force-reload"
-          @select="emit('desktop-force-reload')"
-        >
-          <span class="inline-flex items-center gap-2">
-            <RefreshCw class="size-3.5 text-fg-muted" />
-            <span>强制刷新（清除缓存）</span>
-          </span>
-          <kbd
-            class="rounded bg-toolbar font-mono text-fg-subtle"
-            :class="variant === 'macos' ? 'px-1.5 py-0.5 text-[10.5px]' : 'border border-border px-1 py-0.25 text-[11px]'"
-          >Ctrl+F5</kbd>
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          class="flex h-8.5 cursor-pointer select-none items-center justify-between gap-2 px-2.5 text-[12.5px] text-fg outline-none data-[highlighted]:bg-surface-2"
-          :class="variant === 'macos' ? 'rounded-lg' : 'rounded-md'"
-          data-testid="app-menu-clear-cache"
-          @select="emit('desktop-clear-cache')"
-        >
-          <span class="inline-flex items-center gap-2">
-            <Trash2 class="size-3.5 text-fg-muted" />
-            <span>清除缓存</span>
-          </span>
-        </DropdownMenuItem>
         <template v-if="isDebug">
           <DropdownMenuSeparator class="my-1 h-px bg-border" />
+          <DropdownMenuItem
+            class="flex h-8.5 cursor-pointer select-none items-center justify-between gap-2 px-2.5 text-[12.5px] text-fg outline-none data-[highlighted]:bg-surface-2"
+            :class="variant === 'macos' ? 'rounded-lg' : 'rounded-md'"
+            data-testid="app-menu-force-reload"
+            @select="emit('desktop-force-reload')"
+          >
+            <span class="inline-flex items-center gap-2">
+              <RefreshCw class="size-3.5 text-fg-muted" />
+              <span>强制刷新（清除缓存）</span>
+            </span>
+            <kbd
+              class="rounded bg-toolbar font-mono text-fg-subtle"
+              :class="variant === 'macos' ? 'px-1.5 py-0.5 text-[10.5px]' : 'border border-border px-1 py-0.25 text-[11px]'"
+            >Ctrl+F5</kbd>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            class="flex h-8.5 cursor-pointer select-none items-center justify-between gap-2 px-2.5 text-[12.5px] text-fg outline-none data-[highlighted]:bg-surface-2"
+            :class="variant === 'macos' ? 'rounded-lg' : 'rounded-md'"
+            data-testid="app-menu-clear-cache"
+            @select="emit('desktop-clear-cache')"
+          >
+            <span class="inline-flex items-center gap-2">
+              <Trash2 class="size-3.5 text-fg-muted" />
+              <span>清除缓存</span>
+            </span>
+          </DropdownMenuItem>
           <DropdownMenuItem
             class="flex h-8.5 cursor-pointer select-none items-center justify-between gap-2 px-2.5 text-[12.5px] text-fg outline-none data-[highlighted]:bg-surface-2"
             :class="variant === 'macos' ? 'rounded-lg' : 'rounded-md'"

@@ -1,24 +1,29 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import {
-  AlertTriangle, Info, Loader2, Lock, RefreshCw, RotateCcw, Save, ShieldAlert, ShieldCheck,
+  AlertTriangle, Loader2, Lock, RefreshCw, RotateCcw, Save, ShieldAlert, ShieldCheck,
 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
+import { useCameraStore } from '@/stores/camera';
+import { useCommunicationProfilesStore } from '@/stores/communicationProfiles';
+import { useProjectsStore } from '@/stores/projects';
 import { useRuntimeSettingsStore } from '@/stores/runtimeSettings';
 import { describeApiError, isPersistenceConflictError, isStaleSessionError } from '@/lib/apiClient';
 import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
 import MacSettingsGroup from '@/components/ui/MacSettingsGroup.vue';
 import MacSettingsRow from '@/components/ui/MacSettingsRow.vue';
 import {
-  DEFAULT_MISSING_MATERIAL_TIMEOUT_SECONDS,
-  LEGACY_MISSING_MATERIAL_TIMEOUT_SECONDS,
   MAX_MISSING_MATERIAL_TIMEOUT_SECONDS,
   MAX_STOP_ON_CONSECUTIVE_NG,
 } from '@/types/runtimeSettings';
 
 const auth = useAuthStore();
+const projectsStore = useProjectsStore();
+const cameraStore = useCameraStore();
+const commStore = useCommunicationProfilesStore();
 const runtimeStore = useRuntimeSettingsStore();
 const errorBanner = ref('');
 
@@ -32,6 +37,34 @@ const canSave = computed(
     runtimeStore.revision !== null &&
     !runtimeStore.saving &&
     !runtimeStore.loading
+);
+
+const projectOptions = computed<UiSelectOption[]>(() => [
+  { value: '', label: '未指定（不自动选择工程）' },
+  ...projectsStore.projects.map((p) => ({ value: p.id, label: p.name })),
+]);
+
+const cameraOptions = computed<UiSelectOption[]>(() => [
+  { value: '', label: '默认相机' },
+  ...cameraStore.bindings.map((c) => ({
+    value: c.id,
+    label: c.displayName ? `${c.displayName} (${c.serialNumber || c.id})` : c.id,
+  })),
+]);
+
+const plcProfileOptions = computed<UiSelectOption[]>(() => [
+  { value: '', label: '未配置（仅软件停机）' },
+  ...commStore.saved.plcProfiles.map((p) => ({
+    value: p.id,
+    label: `${p.name || p.id} (${p.protocol})`,
+  })),
+]);
+
+const hasPlcOutputConfigured = computed(() =>
+  Boolean(
+    runtimeStore.config.protectionStopPlcProfileId?.trim() &&
+      runtimeStore.config.protectionStopPlcAddress?.trim()
+  )
 );
 
 const protectionStatusBadge = computed(() => {
@@ -81,16 +114,9 @@ async function handleLoadSettings(): Promise<void> {
 
 async function handleSaveSettings(): Promise<void> {
   errorBanner.value = '';
-  const requestedTimeout = runtimeStore.config.missingMaterialTimeoutSeconds;
   try {
     const result = await runtimeStore.saveSettings();
-    const normalizedFromLegacy =
-      requestedTimeout === LEGACY_MISSING_MATERIAL_TIMEOUT_SECONDS &&
-      result.settings.missingMaterialTimeoutSeconds === DEFAULT_MISSING_MATERIAL_TIMEOUT_SECONDS;
-    pushToast(
-      normalizedFromLegacy ? `${result.message}（缺料超时 30 秒已由后端规范为 120 秒）` : result.message,
-      'success'
-    );
+    pushToast(result.message, 'success');
   } catch (err) {
     if (isStaleSessionError(err)) return;
     if (isPersistenceConflictError(err)) {
@@ -104,6 +130,9 @@ async function handleSaveSettings(): Promise<void> {
 
 onMounted(() => {
   void handleLoadSettings();
+  if (projectsStore.projects.length === 0) void projectsStore.fetchProjects().catch(() => {});
+  if (cameraStore.bindings.length === 0) void cameraStore.loadBindings().catch(() => {});
+  if (!commStore.loaded) void commStore.load().catch(() => {});
 });
 </script>
 
@@ -115,9 +144,6 @@ onMounted(() => {
         <div class="flex flex-wrap items-center gap-2">
           <ShieldCheck class="size-4 shrink-0 text-action" />
           <h2 class="text-[18px] font-semibold tracking-[-0.02em] text-fg">生产运行保护</h2>
-          <span class="rounded-full bg-toolbar px-2 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted" data-testid="runtime-revision-badge">
-            rev #{{ runtimeStore.revision ?? '--' }}
-          </span>
           <span v-if="runtimeStore.dirty" class="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn-soft-fg" data-testid="runtime-dirty-badge">
             未保存修改
           </span>
@@ -165,7 +191,7 @@ onMounted(() => {
           {{
             runtimeStore.safeSubset
               ? '当前接口仅返回安全子集，未包含生产运行保护详情；请使用管理员账号登录后查看并保存运行保护配置。'
-              : '当前账号缺少系统设置修改权限（settings.update），仅管理员可修改并保存生产运行保护配置。'
+              : '当前账号缺少系统配置修改权限，仅管理员可修改并保存生产运行保护配置。'
           }}
         </p>
       </div>
@@ -177,7 +203,7 @@ onMounted(() => {
         <ShieldAlert class="mt-0.5 size-4 shrink-0 text-ng" />
         <div>
           <p class="font-semibold">
-            配置文件处于降级状态（HTTP 503{{ runtimeStore.degradedDetail?.configStatus ? ` · ${runtimeStore.degradedDetail.configStatus}` : '' }}）
+            配置文件处于降级状态{{ runtimeStore.degradedDetail?.configStatus ? `（${runtimeStore.degradedDetail.configStatus}）` : '' }}
           </p>
           <p class="mt-0.5 opacity-90">
             {{ runtimeStore.degradedDetail?.message || '服务端配置文件损坏或暂时不可读，当前已进入降级态。' }}
@@ -196,7 +222,7 @@ onMounted(() => {
       <div class="flex items-start gap-2 min-w-0">
         <AlertTriangle class="mt-0.5 size-4 shrink-0 text-ng" />
         <div>
-          <p class="font-semibold">运行保护配置版本冲突（服务端已更新至 rev #{{ runtimeStore.conflictRevision }}）</p>
+          <p class="font-semibold">运行保护配置版本冲突</p>
           <p class="mt-0.5 opacity-90">您的当前未保存输入已保留，尚未覆盖服务端配置。请刷新最新配置后再重新确认保存。</p>
         </div>
       </div>
@@ -238,7 +264,7 @@ onMounted(() => {
 
       <MacSettingsRow
         label="缺料等待超时（秒）"
-        description="允许范围 0 - 86400 秒（0 为关闭，默认 120 秒）；30 秒将被后端自动规范为 120 秒。"
+        description="允许范围 0 - 86400 秒（设为 0 关闭，默认 120 秒）。"
         html-for="runtime-missing-timeout-input"
       >
         <div class="flex flex-col items-end gap-1">
@@ -254,16 +280,34 @@ onMounted(() => {
             :class="getFieldErrors('runtime.missingMaterialTimeoutSeconds').length ? 'border-ng' : 'border-[var(--cv-hairline-strong)]'"
             @input="runtimeStore.updateConfig({ missingMaterialTimeoutSeconds: parseIntField($event, runtimeStore.config.missingMaterialTimeoutSeconds) })"
           />
-          <p v-if="runtimeStore.config.missingMaterialTimeoutSeconds === LEGACY_MISSING_MATERIAL_TIMEOUT_SECONDS" class="flex items-center gap-1 text-xs text-warn-soft-fg" data-testid="runtime-timeout-30-notice">
-            <Info class="size-3 shrink-0 text-warn" />
-            <span>保存后将被后端自动规范为 120 秒</span>
-          </p>
           <p v-for="(msg, idx) in getFieldErrors('runtime.missingMaterialTimeoutSeconds')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
+        </div>
+      </MacSettingsRow>
+
+      <MacSettingsRow
+        label="连续执行失败停机阈值（次）"
+        description="允许范围 0 - 1000（设为 0 关闭，默认 5 次）。当连续执行出错或异常达到阈值时触发停机保护。"
+        html-for="runtime-failure-threshold-input"
+      >
+        <div class="flex flex-col items-end gap-1">
+          <input
+            id="runtime-failure-threshold-input"
+            type="number"
+            min="0"
+            max="1000"
+            :value="runtimeStore.config.consecutiveFailureStopThreshold"
+            :disabled="formDisabled"
+            data-testid="runtime-failure-threshold-input"
+            class="h-8 w-36 rounded-[7px] border bg-surface px-2.5 text-right font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/18 disabled:bg-toolbar disabled:opacity-60"
+            :class="getFieldErrors('runtime.consecutiveFailureStopThreshold').length ? 'border-ng' : 'border-[var(--cv-hairline-strong)]'"
+            @input="runtimeStore.updateConfig({ consecutiveFailureStopThreshold: parseIntField($event, runtimeStore.config.consecutiveFailureStopThreshold) })"
+          />
+          <p v-for="(msg, idx) in getFieldErrors('runtime.consecutiveFailureStopThreshold')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
         </div>
       </MacSettingsRow>
     </MacSettingsGroup>
 
-    <MacSettingsGroup title="运行保护开关">
+    <MacSettingsGroup title="开机自启动与保护联动">
       <MacSettingsRow
         label="软件就绪后自动进入「连续运行」状态"
         description="启用后程序启动即自动开始连续检测，请确保外部硬件与产线触发环境安全。"
@@ -278,6 +322,42 @@ onMounted(() => {
           data-testid="runtime-auto-run-checkbox"
           @change="runtimeStore.updateConfig({ autoRun: ($event.target as HTMLInputElement).checked })"
         />
+      </MacSettingsRow>
+
+      <MacSettingsRow
+        v-if="runtimeStore.config.autoRun"
+        label="自动运行目标工程"
+        description="开机自动连续检测时所加载的检测工程。"
+      >
+        <div class="w-60">
+          <UiSelect
+            :model-value="runtimeStore.config.autoRunProjectId ?? ''"
+            :options="projectOptions"
+            :disabled="formDisabled"
+            size="sm"
+            aria-label="自动运行目标工程"
+            test-id="runtime-autorun-project-select"
+            @update:model-value="(v) => runtimeStore.updateConfig({ autoRunProjectId: v || null })"
+          />
+        </div>
+      </MacSettingsRow>
+
+      <MacSettingsRow
+        v-if="runtimeStore.config.autoRun"
+        label="自动运行绑定相机"
+        description="可选，指定连续检测默认使用的相机设备。"
+      >
+        <div class="w-60">
+          <UiSelect
+            :model-value="runtimeStore.config.autoRunCameraId ?? ''"
+            :options="cameraOptions"
+            :disabled="formDisabled"
+            size="sm"
+            aria-label="自动运行绑定相机"
+            test-id="runtime-autorun-camera-select"
+            @update:model-value="(v) => runtimeStore.updateConfig({ autoRunCameraId: v || null })"
+          />
+        </div>
       </MacSettingsRow>
 
       <MacSettingsRow
@@ -296,6 +376,57 @@ onMounted(() => {
         />
       </MacSettingsRow>
     </MacSettingsGroup>
+
+    <details class="rounded-xl border border-[var(--cv-hairline)] bg-surface px-4 py-3" data-testid="runtime-plc-stop-details">
+      <summary class="flex cursor-pointer select-none items-center justify-between gap-2 text-[13px] font-medium text-fg">
+        <span>保护停机 PLC/IO 报警输出（可选）</span>
+        <span
+          class="rounded-full px-2 py-0.5 text-[11px] font-medium"
+          :class="hasPlcOutputConfigured ? 'bg-ok-soft text-ok-soft-fg' : 'bg-toolbar text-fg-muted'"
+        >
+          {{ hasPlcOutputConfigured ? '已配置联动输出' : '仅软件停机' }}
+        </span>
+      </summary>
+      <div class="mt-3 divide-y divide-[var(--cv-hairline)] border-t border-[var(--cv-hairline)] pt-2">
+        <MacSettingsRow label="PLC 设备连接" description="未配置时触发保护后仅执行软件停机，不下发硬件报警信号。">
+          <div class="w-60">
+            <UiSelect
+              :model-value="runtimeStore.config.protectionStopPlcProfileId ?? ''"
+              :options="plcProfileOptions"
+              :disabled="formDisabled"
+              size="sm"
+              aria-label="保护停机 PLC 设备连接"
+              test-id="runtime-stop-plc-profile-select"
+              @update:model-value="(v) => runtimeStore.updateConfig({ protectionStopPlcProfileId: v || null })"
+            />
+          </div>
+        </MacSettingsRow>
+        <MacSettingsRow label="报警输出寄存器/线圈地址" description="例如 D100、M10 或 40001。" html-for="runtime-stop-plc-addr">
+          <input
+            id="runtime-stop-plc-addr"
+            type="text"
+            :value="runtimeStore.config.protectionStopPlcAddress ?? ''"
+            :disabled="formDisabled"
+            placeholder="例如 D100"
+            data-testid="runtime-stop-plc-address-input"
+            class="h-8 w-44 rounded-[7px] border border-[var(--cv-hairline-strong)] bg-surface px-2.5 font-mono text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/18 disabled:bg-toolbar disabled:opacity-60"
+            @input="runtimeStore.updateConfig({ protectionStopPlcAddress: ($event.target as HTMLInputElement).value.trim() || null })"
+          />
+        </MacSettingsRow>
+        <MacSettingsRow label="报警写入值" description="触发保护停机时向该地址写入的值（默认 1 / true）。" html-for="runtime-stop-plc-val">
+          <input
+            id="runtime-stop-plc-val"
+            type="text"
+            :value="runtimeStore.config.protectionStopPlcValue ?? ''"
+            :disabled="formDisabled"
+            placeholder="例如 1"
+            data-testid="runtime-stop-plc-value-input"
+            class="h-8 w-44 rounded-[7px] border border-[var(--cv-hairline-strong)] bg-surface px-2.5 font-mono text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/18 disabled:bg-toolbar disabled:opacity-60"
+            @input="runtimeStore.updateConfig({ protectionStopPlcValue: ($event.target as HTMLInputElement).value.trim() || null })"
+          />
+        </MacSettingsRow>
+      </div>
+    </details>
 
     <!-- 底部单一主保存操作栏（扁平发丝线收口） -->
     <footer class="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-[var(--cv-hairline)] pt-4" data-testid="runtime-settings-footer">

@@ -164,17 +164,23 @@ const sourceBadge = computed(() => {
   return { label: '仅结果摘要', tone: 'neutral' as const };
 });
 
-const outputMetrics = computed(() => {
+const showAllOutputs = ref(false);
+
+const allOutputEntries = computed(() => {
   const data = props.result?.outputData;
   if (!data || typeof data !== 'object') return [];
   return Object.entries(data)
     .filter(([, val]) => val !== undefined && val !== null)
-    .slice(0, 6)
     .map(([key, val]) => ({
       key,
       value: typeof val === 'object' ? JSON.stringify(val) : String(val),
     }));
 });
+
+const outputMetrics = computed(() =>
+  showAllOutputs.value ? allOutputEntries.value : allOutputEntries.value.slice(0, 6)
+);
+const hasMoreOutputs = computed(() => allOutputEntries.value.length > 6);
 
 const statusPill = computed(() => {
   if (!props.node) return { text: '未选择' };
@@ -413,7 +419,8 @@ function handleImagePointerLeave(): void {
 
     <div
       v-if="result && (outputMetrics.length > 0 || node)"
-      class="flex shrink-0 items-center gap-2 overflow-x-auto border-t border-[var(--cv-hairline)] bg-[var(--cv-surface-subtle)] px-2.5 py-1 text-[10.5px] whitespace-nowrap"
+      class="flex shrink-0 items-center gap-2 border-t border-[var(--cv-hairline)] bg-[var(--cv-surface-subtle)] px-2.5 py-1 text-[10.5px]"
+      :class="showAllOutputs ? 'flex-wrap' : 'overflow-x-auto whitespace-nowrap'"
       data-testid="preview-module-result"
     >
       <span v-if="node" class="shrink-0 font-medium text-fg-muted">
@@ -427,6 +434,15 @@ function handleImagePointerLeave(): void {
         <span class="text-fg-subtle">{{ item.key }}</span>
         <span class="text-fg">{{ item.value }}</span>
       </span>
+      <button
+        v-if="hasMoreOutputs"
+        type="button"
+        class="ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-action hover:bg-action-soft cursor-pointer"
+        data-testid="btn-preview-toggle-all-outputs"
+        @click="showAllOutputs = !showAllOutputs"
+      >
+        {{ showAllOutputs ? '收起' : `展开全部 (${allOutputEntries.length})` }}
+      </button>
     </div>
 
     <div

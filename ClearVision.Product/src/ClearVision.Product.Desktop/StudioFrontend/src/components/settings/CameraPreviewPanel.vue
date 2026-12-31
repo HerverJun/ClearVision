@@ -159,8 +159,14 @@ const frameMetaText = computed(() => {
           <UiButton
             variant="secondary"
             size="xs"
-            :disabled="!binding || !canCapture || capturing"
-            :title="canCapture ? '执行单帧软触发取图（Software 模式）' : '当前账号没有相机采集权限'"
+            :disabled="!binding || !canCapture || capturing || binding.triggerMode !== 'Software'"
+            :title="
+              !canCapture
+                ? '当前账号没有相机采集权限'
+                : binding && binding.triggerMode !== 'Software'
+                  ? '当前非软件触发模式，请切换为软件触发或使用「连续预览」'
+                  : '执行单帧软触发取图'
+            "
             data-testid="btn-soft-trigger-capture"
             @click="emit('softCapture')"
           >
@@ -184,7 +190,7 @@ const frameMetaText = computed(() => {
 
       <div class="flex items-center justify-between gap-2 border-t border-[var(--cv-hairline)] pt-2.5 text-xs font-mono tabular-nums text-fg-muted">
         <span class="truncate">{{ frameMetaText || '暂无帧信息' }}</span>
-        <span v-if="previewSession" class="shrink-0 text-fg-subtle">会话 {{ previewSession.sessionId.slice(0, 8) }}</span>
+        <span v-if="previewSession" class="shrink-0 text-fg-subtle">预览会话运行中</span>
       </div>
     </div>
   </section>

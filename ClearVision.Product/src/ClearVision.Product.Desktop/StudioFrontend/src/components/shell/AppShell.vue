@@ -34,10 +34,10 @@ function readSidebarPref(): boolean {
 const userCollapsed = ref<boolean>(readSidebarPref());
 const routeAutoSlimOverride = ref<boolean | null>(null);
 
-// Document Window immersion: Workspace & Inspection run full-bleed without a permanent admin sidebar
-const isDocumentRoute = computed(() => route.name === 'workspace' || route.name === 'inspection');
-const isAutoSlimRoute = computed(() => route.name === 'settings');
-const docDrawerOpen = ref(false);
+// Workspace, Inspection & Settings auto-slim sidebar to 54px compact icon rail
+const isAutoSlimRoute = computed(
+  () => route.name === 'workspace' || route.name === 'inspection' || route.name === 'settings'
+);
 
 const isSidebarCollapsed = computed(() => {
   if (isAutoSlimRoute.value) {
@@ -50,15 +50,10 @@ watch(
   () => route.name,
   () => {
     routeAutoSlimOverride.value = null;
-    docDrawerOpen.value = false;
   }
 );
 
 function toggleSidebar(): void {
-  if (isDocumentRoute.value) {
-    docDrawerOpen.value = !docDrawerOpen.value;
-    return;
-  }
   if (isAutoSlimRoute.value) {
     routeAutoSlimOverride.value = !isSidebarCollapsed.value;
     return;
@@ -83,8 +78,6 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     commandPaletteOpen.value = !commandPaletteOpen.value;
-  } else if (event.key === 'Escape' && docDrawerOpen.value) {
-    docDrawerOpen.value = false;
   }
 }
 
@@ -135,11 +128,9 @@ function handleDesktopOpenDevTools(): void {
   <div
     class="relative flex h-full w-full flex-row bg-bg text-fg overflow-clip"
     data-testid="macos-app-shell"
-    :data-shell-mode="isDocumentRoute ? 'document' : 'browser'"
+    data-shell-mode="unified"
   >
-    <!-- Standard Browser-Mode Permanent Source-List Sidebar -->
     <MacOsSidebar
-      v-if="!isDocumentRoute"
       :theme="theme"
       :brand-title="brandTitle"
       :is-sidebar-collapsed="isSidebarCollapsed"
@@ -150,32 +141,10 @@ function handleDesktopOpenDevTools(): void {
       @desktop-open-devtools="handleDesktopOpenDevTools"
     />
 
-    <!-- Document-Mode On-Demand Navigation Overlay Drawer -->
-    <template v-if="isDocumentRoute && docDrawerOpen">
-      <div
-        class="fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px]"
-        aria-hidden="true"
-        @click="docDrawerOpen = false"
-      />
-      <div class="fixed inset-y-0 left-0 z-50 shadow-2xl">
-        <MacOsSidebar
-          :theme="theme"
-          :brand-title="brandTitle"
-          :is-sidebar-collapsed="false"
-          @open-command-palette="docDrawerOpen = false; commandPaletteOpen = true"
-          @toggle-theme="handleToggleTheme"
-          @desktop-force-reload="handleDesktopForceReload"
-          @desktop-clear-cache="handleDesktopClearCache"
-          @desktop-open-devtools="handleDesktopOpenDevTools"
-        />
-      </div>
-    </template>
-
     <div class="flex min-w-0 flex-1 flex-col overflow-hidden bg-bg">
       <MacOsTopbar
         :theme="theme"
         :is-sidebar-collapsed="isSidebarCollapsed"
-        :is-document-mode="isDocumentRoute"
         @toggle-sidebar="toggleSidebar"
         @toggle-theme="handleToggleTheme"
         @open-command-palette="commandPaletteOpen = true"

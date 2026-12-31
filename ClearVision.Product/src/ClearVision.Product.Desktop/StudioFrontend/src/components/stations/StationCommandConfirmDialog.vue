@@ -59,6 +59,16 @@ const meta = computed(() => {
         variant: 'secondary' as const,
         tone: 'warn' as const,
       };
+    case 'RollbackPackage':
+      return {
+        title: '确认回滚工站运行包',
+        subtitle: '高风险版本回退操作',
+        impact: '将通知目标工站回退至上一可用运行包版本并重新加载执行环境，可能短暂中断当前节拍。',
+        channelNote: '指令将立即下发并记录服务端审计日志。',
+        confirmLabel: '确认回滚版本',
+        variant: 'danger' as const,
+        tone: 'warn' as const,
+      };
     case 'CreateAndDeployTest':
     default:
       return {
@@ -89,6 +99,9 @@ const stationStateLabel = computed(() => {
 const packageSummary = computed(() => {
   const req = props.request;
   if (!req) return { label: '--', kindLabel: '--', isTest: false };
+  if (req.kind === 'RollbackPackage') {
+    return { label: '上一可用历史版本', kindLabel: '版本回滚', isTest: false };
+  }
   if (req.kind === 'CreateAndDeployTest') {
     return { label: '将即时生成新测试包', kindLabel: '测试包', isTest: true };
   }

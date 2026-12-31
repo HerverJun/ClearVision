@@ -370,9 +370,6 @@ onMounted(() => {
         <div class="flex flex-wrap items-center gap-2">
           <Shield class="size-4 shrink-0 text-action" />
           <h3 class="text-[14px] font-semibold text-fg">全局安全策略</h3>
-          <span class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted" data-testid="security-revision-badge">
-            rev #{{ usersStore.revision ?? '--' }}
-          </span>
           <span v-if="hasSecurityChanges" class="rounded-full border border-transparent bg-warn-soft px-2.5 py-0.5 text-[11.5px] font-medium text-warn-soft-fg" data-testid="security-dirty-badge">
             未保存修改
           </span>
@@ -384,14 +381,14 @@ onMounted(() => {
 
       <div v-if="isSecurityReadOnly" class="mt-3.5 flex items-start gap-2 rounded-xl border border-transparent bg-info-soft px-3.5 py-2.5 text-xs text-info-soft-fg" role="status" data-testid="security-readonly-banner">
         <Lock class="mt-0.5 size-3.5 shrink-0 text-info" />
-        <span>当前账号缺少系统设置修改权限（settings.update），安全策略为只读状态。</span>
+        <span>当前账号缺少系统设置修改权限（需要管理员），安全策略为只读状态。</span>
       </div>
 
       <div v-if="usersStore.conflictRevision !== null" class="mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-transparent bg-ng-soft px-4 py-3 text-xs text-ng-soft-fg" role="alert" data-testid="security-conflict-banner">
         <div class="flex items-start gap-2 min-w-0">
           <AlertTriangle class="mt-0.5 size-4 shrink-0 text-ng" />
           <div>
-            <p class="font-semibold">安全策略版本冲突（服务端已更新至 rev #{{ usersStore.conflictRevision }}）</p>
+            <p class="font-semibold">安全策略已被其他会话更新，保存前请先刷新最新配置</p>
             <p class="mt-0.5 opacity-90">您当前的未保存输入已保留，尚未覆盖服务端配置。点击「刷新最新配置」将同步服务端最新基线并仅保留您编辑过的字段，请复核后再保存。</p>
           </div>
         </div>
@@ -445,7 +442,7 @@ onMounted(() => {
           </UiButton>
           <UiButton
             variant="primary" size="sm" :disabled="!canSaveSecurity"
-            :title="isSecurityReadOnly ? '当前账号缺少系统设置修改权限（settings.update）' : '保存安全策略'"
+            :title="isSecurityReadOnly ? '当前账号缺少系统设置修改权限（需要管理员）' : '保存安全策略'"
             data-testid="btn-save-security-policy" @click="handleSaveSecurityPolicy"
           >
             <Loader2 v-if="usersStore.savingSecurity" class="size-3.5 animate-spin" />

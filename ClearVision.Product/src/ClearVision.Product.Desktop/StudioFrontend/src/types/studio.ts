@@ -1,3 +1,5 @@
+import type { StationUiProfileDto } from '@/lib/stationUiProfile';
+
 export interface PasswordPolicy {
   minimumLength: number | null;
 }
@@ -101,6 +103,7 @@ export interface ProjectDetail extends ProjectSummary {
   globalVariables?: Record<string, unknown>;
   globalSettings?: Record<string, string>;
   assets?: ProjectAssetsSummary;
+  stationUiProfile?: StationUiProfileDto | null;
 }
 
 export interface ProjectExportEnvelope {
@@ -115,6 +118,7 @@ export interface ProjectExportEnvelope {
     flow: ProjectFlowData;
     globalVariables?: Record<string, unknown>;
     assets?: ProjectAssetsSummary;
+    stationUiProfile?: StationUiProfileDto | null;
   };
 }
 

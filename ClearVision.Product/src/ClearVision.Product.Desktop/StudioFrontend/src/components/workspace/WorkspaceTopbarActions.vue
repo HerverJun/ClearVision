@@ -47,6 +47,7 @@ withDefaults(
     canPreview: boolean;
     isReadOnly: boolean;
     isAdmin: boolean;
+    canExportRuntime?: boolean;
     inspectorCollapsed?: boolean;
     previewCollapsed?: boolean;
     focusMode?: boolean;
@@ -54,6 +55,7 @@ withDefaults(
     globalVariableCount?: number;
   }>(),
   {
+    canExportRuntime: undefined,
     inspectorCollapsed: false,
     previewCollapsed: false,
     focusMode: false,
@@ -69,7 +71,6 @@ const emit = defineEmits<{
   'fit-canvas': [];
   'export-json': [];
   'open-runtime-package-export': [];
-  'go-inspection': [];
   'toggle-inspector': [];
   'toggle-preview': [];
   'toggle-focus-mode': [];
@@ -168,16 +169,6 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
               <span>适应画布视口</span>
             </DropdownMenuItem>
 
-            <DropdownMenuItem
-              :disabled="!hasProject"
-              class="flex h-8.5 cursor-pointer select-none items-center gap-2 rounded-[8px] px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-surface-2 data-[disabled]:opacity-45 data-[disabled]:pointer-events-none"
-              data-testid="btn-workspace-go-inspection"
-              @select="emit('go-inspection')"
-            >
-              <Play class="size-3.5 text-action" />
-              <span>前往实时检测运行</span>
-            </DropdownMenuItem>
-
             <DropdownMenuSeparator class="my-1 h-px bg-[var(--cv-hairline)]" />
 
             <DropdownMenuItem
@@ -191,7 +182,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
             </DropdownMenuItem>
 
             <DropdownMenuItem
-              v-if="isAdmin"
+              v-if="canExportRuntime ?? (isAdmin || !isReadOnly)"
               :disabled="!hasProject"
               class="flex h-8.5 cursor-pointer select-none items-center gap-2 rounded-[8px] px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-surface-2 data-[disabled]:opacity-45 data-[disabled]:pointer-events-none"
               data-testid="btn-open-runtime-package-export"

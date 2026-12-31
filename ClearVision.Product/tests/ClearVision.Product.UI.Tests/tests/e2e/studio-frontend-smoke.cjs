@@ -252,7 +252,7 @@ async function main() {
     await page.waitForURL(new RegExp(`#/projects/${sourceProj.id}/workspace`), { timeout: 15000 });
     assert((await openGetWait).status() === 200, 'Open workspace GET expected 200');
     await page.locator('[data-testid="btn-reload-project"]:not([disabled])').waitFor({ state: 'visible', timeout: 15000 });
-    const saveWait = page.waitForResponse((r) => r.url().endsWith(`/api/projects/${sourceProj.id}/flow`) && r.request().method() === 'PUT');
+    const saveWait = page.waitForResponse((r) => r.url().endsWith(`/api/projects/${sourceProj.id}/bundle`) && r.request().method() === 'PUT');
     await page.keyboard.press('Control+s');
     assert((await saveWait).status() === 200, 'Workspace Ctrl+S expected 200');
 
@@ -315,12 +315,13 @@ async function main() {
     await page.goto('https://app.local/app/index.html#/results', { waitUntil: 'domcontentloaded' });
     await page.locator('[data-testid="results-view"]').waitFor({ state: 'visible', timeout: 15000 });
     const resultsProjSelect = page.locator('[data-testid="filter-project-select"]');
-    await page.waitForFunction(
-      (pid) => Boolean(Array.from(document.querySelector('[data-testid="filter-project-select"]')?.options || []).some((o) => o.value === pid)),
-      inspProj.id,
-      { timeout: 10000 }
-    );
-    if ((await resultsProjSelect.inputValue()) !== inspProj.id) await resultsProjSelect.selectOption(inspProj.id);
+    await resultsProjSelect.waitFor({ state: 'visible', timeout: 10000 });
+    if (!(await resultsProjSelect.innerText()).includes(inspProj.name)) {
+      await resultsProjSelect.click();
+      const targetOption = page.getByRole('option', { name: inspProj.name }).first();
+      await targetOption.waitFor({ state: 'visible', timeout: 10000 });
+      await targetOption.click();
+    }
     await page.locator(`[data-testid="result-row-${resultId}"]`).waitFor({ state: 'visible', timeout: 15000 });
     await page.locator(`[data-testid="btn-row-detail-${resultId}"]`).click();
     await page.locator('[data-testid="result-detail-drawer"]').waitFor({ state: 'visible', timeout: 10000 });

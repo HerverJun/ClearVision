@@ -78,6 +78,9 @@ export interface CameraBindingConfig {
   ignoreSerialPhotoelectricTriggerWhileBusy: boolean;
   targetFrameRateFps: number;
   connectionStatus?: string | null;
+  isOnline?: boolean | null;
+  hasDuplicateDeviceId?: boolean;
+  conflictReason?: string | null;
 }
 
 export interface UpdateCameraBindingsRequest {
@@ -222,6 +225,8 @@ export function normalizeCameraBinding(raw: Record<string, unknown>): CameraBind
   const ignoreSerialRaw =
     raw.ignoreSerialPhotoelectricTriggerWhileBusy ?? raw.IgnoreSerialPhotoelectricTriggerWhileBusy;
   const isEnabledRaw = raw.isEnabled ?? raw.IsEnabled;
+  const isOnlineRaw = raw.isOnline ?? raw.IsOnline;
+  const conflictRaw = raw.conflictReason ?? raw.ConflictReason;
 
   return {
     id: String(raw.id ?? raw.Id ?? '').trim(),
@@ -289,6 +294,46 @@ export function normalizeCameraBinding(raw: Record<string, unknown>): CameraBind
       120
     ),
     connectionStatus: typeof statusRaw === 'string' && statusRaw.trim() ? statusRaw.trim() : null,
+    isOnline: typeof isOnlineRaw === 'boolean' ? isOnlineRaw : null,
+    hasDuplicateDeviceId: Boolean(raw.hasDuplicateDeviceId ?? raw.HasDuplicateDeviceId ?? false),
+    conflictReason: typeof conflictRaw === 'string' && conflictRaw.trim() ? conflictRaw.trim() : null,
+  };
+}
+
+export function createFileCameraBinding(options: {
+  displayName?: string;
+  imagePathOrDeviceId?: string;
+  existingCount?: number;
+} = {}): CameraBindingConfig {
+  const idx = (options.existingCount ?? 0) + 1;
+  const serial = (options.imagePathOrDeviceId ?? '').trim() || `file-cam-${idx}`;
+  return {
+    id: `cam_file_${Date.now().toString(36)}`,
+    displayName: (options.displayName ?? '').trim() || `虚拟文件相机 ${idx}`,
+    description: '本地图像文件模拟相机',
+    deviceId: serial,
+    serialNumber: serial,
+    ipAddress: 'local',
+    manufacturer: 'FileCamera',
+    modelName: 'FileCamera',
+    interfaceType: 'File',
+    isEnabled: true,
+    exposureTimeUs: 5000,
+    gainDb: 1.0,
+    pixelFormat: 'Mono8',
+    triggerMode: 'Software',
+    hardwareTriggerSource: 'Line0',
+    softwareTriggerSource: 'Manual',
+    enterPhotoelectricDebounceMs: 200,
+    enterPhotoelectricTimeoutMs: 30000,
+    ignoreEnterTriggerWhileBusy: true,
+    enterPhotoelectricDeviceId: '',
+    serialPhotoelectricPortName: '',
+    serialPhotoelectricBaudRate: 9600,
+    serialPhotoelectricDebounceMs: 200,
+    serialPhotoelectricTimeoutMs: 30000,
+    ignoreSerialPhotoelectricTriggerWhileBusy: true,
+    targetFrameRateFps: 30,
   };
 }
 

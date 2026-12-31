@@ -48,27 +48,20 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
         });
       }
 
-      if (method === 'PUT' && url.endsWith('/projects/proj-1')) {
+      if (method === 'PUT' && url.endsWith('/projects/proj-1/bundle')) {
         expect(body?.expectedPersistenceRevision).toBe(3);
+        const flow = body?.flow as Record<string, unknown> | undefined;
+        expect(flow?.name).toBe('MainFlow');
+        expect(flow?.decisionConfiguration).toEqual({
+          finalDecisionBinding: null,
+          missingDecisionPolicy: 'Invalid',
+        });
         return jsonResponse({
           id: 'proj-1',
           name: 'DemoVision',
           description: 'existing project',
           persistenceRevision: 4,
-        });
-      }
-
-      if (method === 'PUT' && url.endsWith('/projects/proj-1/flow')) {
-        expect(body?.expectedPersistenceRevision).toBe(4);
-        expect(body?.name).toBe('MainFlow');
-        expect(body?.decisionConfiguration).toEqual({
-          finalDecisionBinding: null,
-          missingDecisionPolicy: 'Invalid',
-        });
-        return jsonResponse({
-          projectId: 'proj-1',
-          persistenceRevision: 5,
-          flow: body,
+          flow,
         });
       }
 
@@ -86,13 +79,12 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
 
     const { revision } = await store.saveProject();
 
-    expect(revision).toBe(5);
-    expect(store.persistenceRevision).toBe(5);
+    expect(revision).toBe(4);
+    expect(store.persistenceRevision).toBe(4);
     expect(store.dirty).toBe(false);
     expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
       'GET http://localhost:5000/api/projects/proj-1',
-      'PUT http://localhost:5000/api/projects/proj-1',
-      'PUT http://localhost:5000/api/projects/proj-1/flow',
+      'PUT http://localhost:5000/api/projects/proj-1/bundle',
     ]);
   });
 
@@ -108,7 +100,7 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
           flow: { operators: [], connections: [] },
         });
       }
-      if (method === 'PUT' && url.endsWith('/projects/proj-2')) {
+      if (method === 'PUT' && url.endsWith('/projects/proj-2/bundle')) {
         return jsonResponse({ code: 'PSV011', error: '工程版本已过期，请刷新后重试。' }, 409);
       }
       return jsonResponse({}, 404);
@@ -125,7 +117,7 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
     });
 
     expect(store.persistenceRevision).toBe(7);
-    expect(store.conflictMessage).toContain('PSV011');
+    expect(store.conflictMessage).toContain('版本冲突');
     expect(store.dirty).toBe(true);
   });
 
@@ -375,9 +367,9 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
     expect(mergeFlowWithBaseMetadata({ operators: [], connections: [] }, base)?.decisionConfiguration).toEqual(base.decisionConfiguration);
   });
 
-  it('M2-A: persists globalVariables + decisionConfiguration atomically via PUT /flow and preserves concurrent decision edits', async () => {
+  it('M2-A: persists globalVariables + decisionConfiguration atomically via PUT /bundle and preserves concurrent decision edits', async () => {
     const calls: string[] = [];
-    let releaseFlowPut!: (r: Response) => void;
+    let releaseBundlePut!: (r: Response) => void;
     const gv = { schemaVersion: '1.0', variables: [{ id: 'v1', name: 'Limit', valueType: 'Int64', initialValue: 10 }], sourceBindings: [], targetBindings: [] };
     const cfg1 = { finalDecisionBinding: null, missingDecisionPolicy: 'NotApplicable' };
     const cfg2 = { finalDecisionBinding: { sourceOperatorId: 'op-1', sourceOutputName: 'IsOk', rule: 'Boolean', trueMeansOk: true }, missingDecisionPolicy: 'Invalid' };
@@ -385,12 +377,11 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
       const url = String(input), method = init?.method ?? 'GET', body = init?.body ? JSON.parse(String(init.body)) : null;
       calls.push(`${method} ${url.replace('http://localhost:5000/api', '')}`);
       if (method === 'GET' && url.endsWith('/projects/proj-m2a')) return jsonResponse({ id: 'proj-m2a', name: 'M2A', persistenceRevision: 2, flow: { operators: [], connections: [] } });
-      if (method === 'PUT' && url.endsWith('/projects/proj-m2a')) return jsonResponse({ id: 'proj-m2a', name: 'M2A', persistenceRevision: 3 });
-      if (method === 'PUT' && url.endsWith('/projects/proj-m2a/flow')) {
-        expect(body?.decisionConfiguration).toEqual(cfg1);
+      if (method === 'PUT' && url.endsWith('/projects/proj-m2a/bundle')) {
+        expect((body?.flow as Record<string, unknown>)?.decisionConfiguration).toEqual(cfg1);
         expect(body?.globalVariables).toEqual(gv);
-        expect(body?.expectedPersistenceRevision).toBe(3);
-        return await new Promise<Response>((r) => { releaseFlowPut = r; });
+        expect(body?.expectedPersistenceRevision).toBe(2);
+        return await new Promise<Response>((r) => { releaseBundlePut = r; });
       }
       return jsonResponse({}, 404);
     }));
@@ -399,30 +390,27 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
     store.setGlobalVariables(gv); store.setDecisionConfiguration(cfg1);
     expect(store.dirty).toBe(true);
     const pendingSave = store.saveProject();
-    await vi.waitFor(() => expect(releaseFlowPut).toBeTypeOf('function'));
+    await vi.waitFor(() => expect(releaseBundlePut).toBeTypeOf('function'));
     store.setDecisionConfiguration(cfg2);
-    releaseFlowPut(jsonResponse({ projectId: 'proj-m2a', persistenceRevision: 4, flow: { operators: [], connections: [], decisionConfiguration: cfg1 }, globalVariables: gv }));
-    expect((await pendingSave).revision).toBe(4);
-    expect(calls).toEqual(['GET /projects/proj-m2a', 'PUT /projects/proj-m2a', 'PUT /projects/proj-m2a/flow']);
-    expect(store.dirty).toBe(true); expect(store.persistenceRevision).toBe(4);
+    releaseBundlePut(jsonResponse({ id: 'proj-m2a', name: 'M2A', persistenceRevision: 3, flow: { operators: [], connections: [], decisionConfiguration: cfg1 }, globalVariables: gv }));
+    expect((await pendingSave).revision).toBe(3);
+    expect(calls).toEqual(['GET /projects/proj-m2a', 'PUT /projects/proj-m2a/bundle']);
+    expect(store.dirty).toBe(true); expect(store.persistenceRevision).toBe(3);
     expect(store.currentProject?.flow?.decisionConfiguration).toEqual(cfg2); expect(store.currentProject?.globalVariables).toEqual(gv);
   });
 
   it('does not coalesce concurrent saveProject calls so newer edits rely on expectedPersistenceRevision instead of resolving as saved', async () => {
-    let releaseFirstMetaPut!: (r: Response) => void;
-    let metaPutCalls = 0;
+    let releaseFirstBundlePut!: (r: Response) => void;
+    let bundlePutCalls = 0;
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input), method = init?.method ?? 'GET';
       if (method === 'GET' && url.endsWith('/projects/proj-race')) {
         return jsonResponse({ id: 'proj-race', name: 'Race', persistenceRevision: 2, flow: { operators: [], connections: [] } });
       }
-      if (method === 'PUT' && url.endsWith('/projects/proj-race')) {
-        metaPutCalls += 1;
-        if (metaPutCalls === 1) return await new Promise<Response>((r) => { releaseFirstMetaPut = r; });
+      if (method === 'PUT' && url.endsWith('/projects/proj-race/bundle')) {
+        bundlePutCalls += 1;
+        if (bundlePutCalls === 1) return await new Promise<Response>((r) => { releaseFirstBundlePut = r; });
         return jsonResponse({ code: 'PSV011', message: '版本冲突' }, 409);
-      }
-      if (method === 'PUT' && url.endsWith('/projects/proj-race/flow')) {
-        return jsonResponse({ projectId: 'proj-race', persistenceRevision: 4, flow: { operators: [], connections: [] } });
       }
       return jsonResponse({}, 404);
     }));
@@ -432,7 +420,7 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
     store.markDirty(1);
 
     const firstSave = store.saveProject();
-    await vi.waitFor(() => expect(releaseFirstMetaPut).toBeTypeOf('function'));
+    await vi.waitFor(() => expect(releaseFirstBundlePut).toBeTypeOf('function'));
 
     store.markDirty(2);
     const secondSave = store.saveProject();
@@ -440,9 +428,9 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
     await expect(secondSave).rejects.toMatchObject({ status: 409, code: 'PSV011' });
     expect(store.saving).toBe(true);
 
-    releaseFirstMetaPut(jsonResponse({ id: 'proj-race', name: 'Race', persistenceRevision: 3 }));
-    expect((await firstSave).revision).toBe(4);
-    expect(metaPutCalls).toBe(2);
+    releaseFirstBundlePut(jsonResponse({ id: 'proj-race', name: 'Race', persistenceRevision: 3, flow: { operators: [], connections: [] } }));
+    expect((await firstSave).revision).toBe(3);
+    expect(bundlePutCalls).toBe(2);
     expect(store.saving).toBe(false);
     expect(store.dirty).toBe(true);
   });

@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { RefreshCw, Search, Settings } from 'lucide-vue-next';
-import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY, useViewportWidth } from '@/lib/topbarSlot';
+import { AlertTriangle, RefreshCw, Search, Settings } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useStationsStore } from '@/stores/stations';
 import { Capabilities } from '@/lib/permissions';
@@ -31,9 +30,6 @@ const drawerOpen = ref(false);
 const confirmOpen = ref(false);
 const confirmRequest = ref<StationConfirmActionRequest | null>(null);
 const confirmError = ref('');
-const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
-const viewportWidth = useViewportWidth();
-const teleportToTopbar = computed(() => topbarActionsReady.value && viewportWidth.value >= 1200);
 
 // 严格对齐 5 项 Capabilities.STATION_*，写权限靠 UI 禁用 + 后端 403 兜底
 const canReadSensitive = computed(() => auth.hasCapability(Capabilities.STATION_SENSITIVE_READ));
@@ -231,6 +227,9 @@ async function handleExecuteConfirmedAction(): Promise<void> {
     } else if (req.kind === 'CreateAndDeployTest') {
       const { pkg, command } = await stationsStore.createAndDeployTestPackage(stationId);
       pushToast(`已生成测试包 ${pkg.packageId} 并下发（ID: ${command.commandId}）`, 'success');
+    } else if (req.kind === 'RollbackPackage') {
+      const command = await stationsStore.rollbackStation(stationId);
+      pushToast(`版本回滚指令已下发（ID: ${command.commandId}）`, 'success');
     }
     confirmOpen.value = false;
     confirmRequest.value = null;
@@ -241,6 +240,26 @@ async function handleExecuteConfirmedAction(): Promise<void> {
       return;
     }
     confirmError.value = describeApiError(err, '执行工站指令失败');
+  }
+}
+
+async function handleAckAlarm(stationId: string, alarmId: string): Promise<void> {
+  try {
+    await stationsStore.ackAlarm(stationId, alarmId);
+    pushToast('工站告警已确认', 'success');
+  } catch (err) {
+    if (isStaleSessionError(err)) return;
+    pushToast(describeApiError(err, '确认告警失败'), 'error');
+  }
+}
+
+async function handleAckGap(stationId: string, gapId: string): Promise<void> {
+  try {
+    await stationsStore.ackResultGap(stationId, gapId);
+    pushToast('结果序列缺口已确认', 'success');
+  } catch (err) {
+    if (isStaleSessionError(err)) return;
+    pushToast(describeApiError(err, '确认结果序列缺口失败'), 'error');
   }
 }
 
@@ -256,23 +275,19 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-full flex-col overflow-hidden bg-bg" data-testid="stations-view">
-    <!-- Unified 46px Topbar Integration (gracefully falls back to wrapping sub-bar below 1200px) -->
-    <Teleport :to="STUDIO_TOPBAR_ACTIONS_SELECTOR" :disabled="!teleportToTopbar">
-      <div
-        class="flex items-center gap-1.5 min-w-0"
-        :class="!teleportToTopbar && 'flex-wrap justify-between border-b border-[var(--cv-hairline)] bg-bg px-4 py-2'"
-      >
-        <div class="relative w-44 xl:w-56">
-          <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
-          <input
-            v-model="keyword"
-            type="text"
-            placeholder="搜索工位、ID 或产线..."
-            data-testid="stations-search-input"
-            class="h-7 w-full rounded-[7px] border border-[var(--cv-hairline)] bg-toolbar pl-8 pr-2.5 text-[12px] text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-all"
-          />
-        </div>
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cv-hairline)] bg-bg px-4 py-2">
+      <div class="relative w-48 sm:w-56">
+        <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
+        <input
+          v-model="keyword"
+          type="text"
+          placeholder="搜索工位、ID 或产线..."
+          data-testid="stations-search-input"
+          class="h-7 w-full rounded-[7px] border border-[var(--cv-hairline)] bg-toolbar pl-8 pr-2.5 text-[12px] text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/18 transition-all"
+        />
+      </div>
 
+      <div class="flex flex-wrap items-center gap-2">
         <span
           class="inline-flex h-6.5 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium shrink-0"
           :class="streamBadge.cls"
@@ -283,9 +298,6 @@ onBeforeUnmount(() => {
           <span>{{ streamBadge.label }}</span>
         </span>
 
-        <span v-if="teleportToTopbar" class="h-4 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
-
-        <!-- Native Segmented Status Filter -->
         <div
           class="cv-mac-segment-track inline-flex h-7 items-center p-0.5"
           role="group"
@@ -318,7 +330,7 @@ onBeforeUnmount(() => {
           <RefreshCw class="size-3.5" :class="stationsStore.loadingFleet && 'animate-spin'" />
         </UiButton>
       </div>
-    </Teleport>
+    </div>
 
     <div class="flex-1 overflow-y-auto bg-bg">
       <div class="flex w-full flex-col">
@@ -428,6 +440,26 @@ onBeforeUnmount(() => {
           {{ loadError }}
         </div>
 
+        <div
+          v-if="stationsStore.fleetAlarms.length > 0"
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-warn/30 bg-warn-soft/75 px-5 py-2 text-xs text-warn-soft-fg"
+          data-testid="stations-fleet-alarms-banner"
+        >
+          <div class="flex items-center gap-2 min-w-0">
+            <AlertTriangle class="size-3.5 shrink-0 text-warn" />
+            <span class="truncate">
+              当前有 {{ stationsStore.fleetAlarms.length }} 条未确认工站告警（{{ stationsStore.fleetAlarms[0]?.stationId }}：{{ stationsStore.fleetAlarms[0]?.message || stationsStore.fleetAlarms[0]?.code }}）
+            </span>
+          </div>
+          <UiButton
+            size="xs"
+            variant="secondary"
+            @click="handleSelectStation(stationsStore.fleetAlarms[0]!.stationId)"
+          >
+            查看并处置
+          </UiButton>
+        </div>
+
         <!-- Fleet Grid / Optical Empty Stage -->
         <StationFleetGrid
           :stations="filteredStations"
@@ -463,11 +495,14 @@ onBeforeUnmount(() => {
       :logs="stationsStore.selectedLogs"
       :commands="stationsStore.selectedCommands"
       :audits="stationsStore.selectedAudits"
+      :alarms="stationsStore.selectedAlarms"
+      :result-gaps="stationsStore.selectedResultGaps"
       :production-packages="stationsStore.productionPackages"
       :test-packages="stationsStore.testPackages"
       :loading-detail="stationsStore.loadingDetail"
       :loading-packages="stationsStore.loadingPackages"
       :command-busy="stationsStore.commandBusy"
+      :alarm-busy="stationsStore.alarmBusy"
       :detail-error="stationsStore.detailError"
       :now-ms="stationsStore.nowMs"
       :can-read-sensitive="canReadSensitive"
@@ -481,6 +516,8 @@ onBeforeUnmount(() => {
       @refresh-packages="handleRefreshPackages"
       @send-command="handleSendDirectCommand"
       @request-confirm="handleRequestConfirm"
+      @ack-alarm="(alarmId) => stationsStore.selectedStationId && handleAckAlarm(stationsStore.selectedStationId, alarmId)"
+      @ack-gap="(gapId) => stationsStore.selectedStationId && handleAckGap(stationsStore.selectedStationId, gapId)"
     />
 
     <StationCommandConfirmDialog

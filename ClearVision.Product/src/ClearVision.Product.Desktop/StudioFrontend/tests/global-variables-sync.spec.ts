@@ -182,7 +182,7 @@ describe('Global variable data consistency, draft sync & runtime guards', () => 
     // Trigger GV025 conflict on v2 -> shows Chinese guidance and triggers onRefresh
     document.body.querySelector<HTMLButtonElement>('[data-testid="runtime-var-save-v2"]')!.click();
     await vi.waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
-    expect(document.body.querySelector('[data-testid="runtime-vars-error-banner"]')?.textContent).toContain('GV025');
+    expect(document.body.querySelector('[data-testid="runtime-vars-error-banner"]')?.textContent).toContain('变量值已在后台更新');
     wrapper.unmount();
   });
 });

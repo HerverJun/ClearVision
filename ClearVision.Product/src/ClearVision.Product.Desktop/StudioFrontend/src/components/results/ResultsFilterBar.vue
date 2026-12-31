@@ -77,6 +77,11 @@ const SOURCE_TABS: readonly UiTabItem[] = [
   { value: 'station', label: '工站', icon: Radio, testId: 'source-tab-station' },
 ];
 
+const projectOptions = computed<UiSelectOption[]>(() => [
+  { value: '', label: '请选择工程' },
+  ...props.projects.map((p) => ({ value: p.id, label: p.name })),
+]);
+
 const stationOptions = computed<UiSelectOption[]>(() => [
   { value: '', label: '全部工站' },
   ...props.stations.map((s) => ({
@@ -180,18 +185,18 @@ const inputCls =
             @update:model-value="(v) => emit('update:source', v as ResultsDataSource)"
           />
 
-          <!-- Project (native select for E2E parity) / Station selector -->
-          <select
-            v-if="filters.source === 'project'"
-            :value="filters.projectId"
-            aria-label="目标工程"
-            data-testid="filter-project-select"
-            class="cv-native-select appearance-none h-7 min-w-[140px] max-w-[200px] rounded-[7px] border border-[var(--cv-hairline)] bg-toolbar pl-2.5 pr-7 text-[12px] text-fg transition-colors hover:bg-surface-2 focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/20 cursor-pointer"
-            @change="emit('update:projectId', ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="" disabled>请选择工程</option>
-            <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-          </select>
+          <div v-if="filters.source === 'project'" class="w-44">
+            <UiSelect
+              :model-value="filters.projectId"
+              :options="projectOptions"
+              placeholder="请选择工程"
+              size="sm"
+              aria-label="目标工程"
+              test-id="filter-project-select"
+              trigger-class="h-7 rounded-[7px] border-[var(--cv-hairline)] bg-toolbar pl-2.5 pr-2 text-[12px] hover:bg-surface-2 focus:border-action focus:bg-surface"
+              @update:model-value="(v) => v && emit('update:projectId', v)"
+            />
+          </div>
 
           <div v-else class="w-40">
             <UiSelect

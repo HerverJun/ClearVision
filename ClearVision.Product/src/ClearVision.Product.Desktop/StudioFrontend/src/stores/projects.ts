@@ -83,9 +83,23 @@ export const useProjectsStore = defineStore('projects', () => {
       description: payload.description ?? '',
       flow: payload.flow,
       ...(payload.globalVariables ? { globalVariables: payload.globalVariables } : {}),
+      ...(payload.assets ? { assets: payload.assets } : {}),
+      ...(payload.stationUiProfile ? { stationUiProfile: payload.stationUiProfile } : {}),
     });
     upsertProjectSummary(created);
     return created;
+  }
+
+  async function cloneProject(
+    projectId: string,
+    input: { name: string; description?: string }
+  ): Promise<ProjectDetail> {
+    const cloned = await apiClient.post<ProjectDetail>(`/projects/${projectId}/clone`, {
+      name: input.name.trim(),
+      ...(input.description !== undefined ? { description: input.description.trim() } : {}),
+    });
+    upsertProjectSummary(cloned);
+    return cloned;
   }
 
   async function createDemoProject(kind: 'full' | 'simple'): Promise<ProjectDetail> {
@@ -211,6 +225,7 @@ export const useProjectsStore = defineStore('projects', () => {
     fetchProjects,
     createProject,
     importProject,
+    cloneProject,
     createDemoProject,
     fetchDemoGuide,
     refreshProjectDetail,

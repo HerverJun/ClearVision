@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Camera, RefreshCw, Search, Trash2 } from 'lucide-vue-next';
+import { Camera, FileImage, RefreshCw, Search, Trash2 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useCameraStore } from '@/stores/camera';
 import { useProjectsStore } from '@/stores/projects';
@@ -10,6 +10,7 @@ import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiConfirmDialog from '@/components/ui/UiConfirmDialog.vue';
+import UiDialog from '@/components/ui/UiDialog.vue';
 import CameraDiscoveryPanel from '@/components/settings/CameraDiscoveryPanel.vue';
 import CameraParametersPanel from '@/components/settings/CameraParametersPanel.vue';
 import CameraPreviewPanel from '@/components/settings/CameraPreviewPanel.vue';
@@ -17,6 +18,7 @@ import PlanarCalibrationWizardDialog from '@/components/settings/PlanarCalibrati
 import type { PlanarSavedEventPayload } from '@/types/planarCalibration';
 import {
   createCameraBindingFromDevice,
+  createFileCameraBinding,
   getCameraTriggerSummary,
   type CameraBindingConfig,
   type CameraVendor,
@@ -31,6 +33,9 @@ const workspaceStore = useWorkspaceStore();
 const loadError = ref('');
 const showDiscoveryPanel = ref(false);
 const showPlanarWizard = ref(false);
+const showFileCamDialog = ref(false);
+const fileCamName = ref('');
+const fileCamSource = ref('');
 const pendingDeleteBinding = ref<CameraBindingConfig | null>(null);
 const paramsPanelRef = ref<InstanceType<typeof CameraParametersPanel> | null>(null);
 
@@ -50,8 +55,17 @@ const canAccessCamera = computed(
 const boundSerials = computed(() => cameraStore.bindings.map((b) => b.serialNumber));
 
 function getStatusBadge(binding: CameraBindingConfig): { label: string; cls: string } {
+  if (binding.hasDuplicateDeviceId) {
+    return { label: '设备号冲突', cls: 'bg-ng-soft text-ng-soft-fg' };
+  }
   if (cameraStore.previewRunning && cameraStore.previewSession?.cameraBindingId === binding.id) {
     return { label: '预览中', cls: 'bg-ok-soft text-ok-soft-fg' };
+  }
+  if (binding.isOnline === true) {
+    return { label: '在线', cls: 'bg-ok-soft text-ok-soft-fg' };
+  }
+  if (binding.isOnline === false) {
+    return { label: '离线', cls: 'bg-ng-soft text-ng-soft-fg' };
   }
   const raw = String(binding.connectionStatus ?? '').trim();
   const low = raw.toLowerCase();
@@ -68,7 +82,31 @@ function getStatusBadge(binding: CameraBindingConfig): { label: string; cls: str
     };
     return { label: labelMap[low] ?? raw, cls: 'bg-ng-soft text-ng-soft-fg' };
   }
-  return { label: raw || '未知', cls: 'bg-toolbar text-fg-muted' };
+  return { label: raw || '待连接', cls: 'bg-toolbar text-fg-muted' };
+}
+
+function openFileCameraWizard(): void {
+  fileCamName.value = `文件相机 ${cameraStore.bindings.length + 1}`;
+  fileCamSource.value = '';
+  showFileCamDialog.value = true;
+}
+
+async function handleCreateFileCamera(): Promise<void> {
+  const newBinding = createFileCameraBinding({
+    displayName: fileCamName.value,
+    imagePathOrDeviceId: fileCamSource.value,
+    existingCount: cameraStore.bindings.length,
+  });
+  const nextBindings = [...cameraStore.bindings, newBinding];
+  try {
+    await cameraStore.saveBindings({ bindings: nextBindings, activeCameraId: newBinding.id });
+    cameraStore.selectBinding(newBinding.id);
+    showFileCamDialog.value = false;
+    pushToast(`已添加虚拟文件相机：${newBinding.displayName}`, 'success');
+  } catch (err) {
+    if (isStaleSessionError(err)) return;
+    pushToast(describeApiError(err, '添加文件相机失败'), 'error');
+  }
 }
 
 async function refreshBindings(): Promise<void> {
@@ -223,7 +261,7 @@ async function handlePlanarCalibrationSaved(payload: PlanarSavedEventPayload): P
       return;
     }
   }
-  pushToast(`已保存工程标定资产：${assetId}（修订号 #${payload.persistenceRevision}）`, 'success');
+  pushToast(`已保存工程标定资产：${assetId}`, 'success');
 }
 
 onMounted(() => {
@@ -247,15 +285,9 @@ onBeforeUnmount(() => {
         <div class="flex flex-wrap items-center gap-2">
           <Camera class="size-4 shrink-0 text-action" />
           <h2 class="text-[16px] font-semibold tracking-[-0.015em] text-fg">相机管理</h2>
-          <span
-            v-if="cameraStore.configRevision !== null"
-            class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted"
-          >
-            rev #{{ cameraStore.configRevision }}
-          </span>
         </div>
         <p class="text-xs text-fg-muted">
-          管理已绑定工业相机、发现新设备，配置曝光增益与光电触发，并进行画面预览校验。
+          管理已绑定工业相机、自动发现设备、配置曝光增益与光电触发，并进行画面预览校验。
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -263,30 +295,22 @@ onBeforeUnmount(() => {
           variant="secondary"
           size="sm"
           :disabled="!canEditBindings || cameraStore.discovering"
-          :title="canEditBindings ? '搜索所有可用在线相机' : '当前账号没有相机发现与绑定权限'"
+          :title="canEditBindings ? '自动扫描所有厂商在线工业相机' : '当前账号没有相机发现与绑定权限'"
           data-testid="btn-discover-all"
           @click="handleDiscover('all')"
         >
           <Search class="size-3.5" />
-          <span>搜索全部</span>
+          <span>{{ cameraStore.discovering ? '扫描中...' : '扫描在线相机' }}</span>
         </UiButton>
         <UiButton
-          variant="secondary"
+          variant="ghost"
           size="sm"
-          :disabled="!canEditBindings || cameraStore.discovering"
-          data-testid="btn-discover-huaray"
-          @click="handleDiscover('huaray')"
+          :disabled="!canEditBindings || cameraStore.savingBindings"
+          data-testid="btn-add-file-camera"
+          @click="openFileCameraWizard"
         >
-          <span>华睿搜索</span>
-        </UiButton>
-        <UiButton
-          variant="secondary"
-          size="sm"
-          :disabled="!canEditBindings || cameraStore.discovering"
-          data-testid="btn-discover-hikvision"
-          @click="handleDiscover('hikvision')"
-        >
-          <span>海康搜索</span>
+          <FileImage class="size-3.5" />
+          <span>添加文件相机</span>
         </UiButton>
         <UiButton
           variant="secondary"
@@ -328,7 +352,7 @@ onBeforeUnmount(() => {
           <Camera class="size-5" />
         </span>
         <p class="text-[13px] font-medium text-fg">暂无已绑定相机</p>
-        <p class="mt-1 text-xs text-fg-subtle">请点击上方「搜索全部 / 华睿搜索 / 海康搜索」发现并绑定在线工业相机。</p>
+        <p class="mt-1 text-xs text-fg-subtle">请点击上方「扫描在线相机」发现设备，或点击「添加文件相机」快速配置离线模拟相机。</p>
       </div>
       <div v-else class="overflow-x-auto">
         <table class="w-full min-w-[680px] border-collapse text-left text-[13px]">
@@ -368,9 +392,11 @@ onBeforeUnmount(() => {
                 <span
                   class="inline-flex items-center rounded-full border border-transparent px-2.5 py-0.5 text-[11.5px] font-medium"
                   :class="getStatusBadge(binding).cls"
+                  :title="binding.conflictReason || undefined"
                 >
                   {{ getStatusBadge(binding).label }}
                 </span>
+                <p v-if="binding.conflictReason" class="mt-1 text-[11px] text-ng-soft-fg">{{ binding.conflictReason }}</p>
               </td>
               <td class="py-3 pl-3.5 pr-5 text-right" @click.stop>
                 <button
@@ -469,5 +495,36 @@ onBeforeUnmount(() => {
       @update:open="(v) => { if (!v) pendingDeleteBinding = null; }"
       @confirm="confirmRemoveBinding"
     />
+
+    <UiDialog v-model:open="showFileCamDialog" title="添加虚拟文件相机" description="使用本地图像文件模拟工业相机取图，便于无物理硬件时联调工程流程。" size="sm" test-id="file-camera-dialog">
+      <div class="grid gap-3 py-1">
+        <label class="grid gap-1 text-xs">
+          <span class="font-medium text-fg-muted">相机显示名称</span>
+          <input
+            v-model="fileCamName"
+            type="text"
+            placeholder="例如：虚拟文件相机 1"
+            data-testid="file-camera-name-input"
+            class="h-9 w-full rounded-md border border-border bg-surface px-3 text-[13px] text-fg focus:border-action focus:outline-none"
+          />
+        </label>
+        <label class="grid gap-1 text-xs">
+          <span class="font-medium text-fg-muted">模拟样本图目录或标识（选填）</span>
+          <input
+            v-model="fileCamSource"
+            type="text"
+            placeholder="留空自动分配标识，或填入本地图片路径"
+            data-testid="file-camera-source-input"
+            class="h-9 w-full rounded-md border border-border bg-surface px-3 font-mono text-[13px] text-fg focus:border-action focus:outline-none"
+          />
+        </label>
+      </div>
+      <template #footer>
+        <UiButton variant="secondary" size="sm" @click="showFileCamDialog = false">取消</UiButton>
+        <UiButton variant="primary" size="sm" :disabled="cameraStore.savingBindings" data-testid="btn-file-camera-submit" @click="handleCreateFileCamera">
+          确认添加
+        </UiButton>
+      </template>
+    </UiDialog>
   </div>
 </template>

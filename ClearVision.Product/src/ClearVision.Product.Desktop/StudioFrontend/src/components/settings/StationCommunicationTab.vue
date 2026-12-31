@@ -118,7 +118,7 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <p class="text-xs text-fg-muted">
-            管理 Studio 服务端监听入口、本机 Station 同步与共享 Token 分发；修改后按下方重启提示生效。
+            管理 Studio 工站接入模式、本机工站同步与连接口令；保存后按下方提示生效。
           </p>
         </div>
 
@@ -143,7 +143,7 @@ onBeforeUnmount(() => {
           data-testid="station-restart-studio-banner"
         >
           <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
-          <span><strong class="font-semibold">需要重启本机 Studio：</strong>已保存的监听模式、端口或共享 Token 尚未被当前 Studio 进程读取，重启 Studio 后生效。</span>
+          <span><strong class="font-semibold">需要重启本机 Studio：</strong>已保存的连接模式、端口或工站连接口令尚未被当前 Studio 进程读取，重启 Studio 后生效。</span>
         </div>
 
         <div
@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
           <dl class="grid gap-1.5 text-xs">
             <div class="flex items-center justify-between gap-2">
               <dt class="text-fg-subtle">通讯模式</dt>
-              <dd class="font-medium text-fg">{{ savedModeMeta.label }} ({{ store.settings.mode }})</dd>
+              <dd class="font-medium text-fg">{{ savedModeMeta.label }}</dd>
             </div>
             <div class="flex items-center justify-between gap-2">
               <dt class="text-fg-subtle">监听端口 / LAN 主机</dt>
@@ -331,7 +331,7 @@ onBeforeUnmount(() => {
             type="text"
             :value="store.draft.sharedToken ?? ''"
             :disabled="!canUpdateSettings"
-            placeholder="例如 line1 或 8888；留空则沿用现有口令 / Token"
+            placeholder="例如 line1 或 8888；留空则沿用现有工站连接口令"
             data-testid="station-custom-token-input"
             class="h-9 rounded-md border bg-surface px-3 font-mono text-[13px] text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
             :class="store.getFieldErrors('sharedToken').length ? 'border-ng' : 'border-border'"
@@ -416,7 +416,7 @@ onBeforeUnmount(() => {
 
       <div class="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--cv-hairline)] pt-3.5">
         <span class="text-xs text-fg-subtle">
-          {{ isDraftTrustedLan ? '局域网免密直连模式下保存后实时生效，Station 扫描发现即可直连。' : '未修改监听端口时保存后实时生效，留空自定义口令则不发送明文 Token。' }}
+          {{ isDraftTrustedLan ? '局域网免密直连模式下保存后实时生效，工站扫描发现即可直连。' : '未修改监听端口时保存后实时生效，留空自定义口令则保持原有口令不变。' }}
         </span>
         <div class="flex items-center gap-2">
           <UiButton
@@ -445,40 +445,39 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- 受控 Token 分发区（局域网免密直连模式下隐藏） -->
+    <!-- 受控工站连接口令分发区（局域网免密直连模式下隐藏） -->
     <StationTokenPanel
       v-if="store.settings.authMode === 'SharedToken' && !isDraftTrustedLan"
       :can-manage-token="canManageToken"
       @error="errorBanner = $event"
     />
 
-    <!-- 连接地址摘要与诊断信息 -->
-    <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card">
-      <div class="mb-3.5 flex items-center gap-2">
+    <!-- 高级诊断信息（底层 URL、文件路径与诊断列表默认折叠） -->
+    <details class="rounded-lg border border-border bg-surface p-4 cv-shadow-card" data-testid="station-advanced-diagnostics">
+      <summary class="flex cursor-pointer select-none items-center gap-2 text-[13px] font-semibold text-fg">
         <Server class="size-4 text-info" />
-        <h3 class="text-[14px] font-semibold text-fg">连接地址摘要与诊断信息</h3>
-      </div>
-
-      <div class="grid grid-cols-1 gap-3.5 text-xs md:grid-cols-2">
+        <span>高级诊断信息（监听地址与配置路径）</span>
+      </summary>
+      <div class="mt-3.5 grid grid-cols-1 gap-3.5 text-xs md:grid-cols-2">
         <div class="rounded-xl bg-toolbar/55 p-3.5">
-          <div class="mb-1.5 font-semibold text-fg">本机 Station 连接地址</div>
+          <div class="mb-1.5 font-semibold text-fg">本机工站访问地址</div>
           <div class="space-y-1 font-mono text-xs text-fg-muted break-all">
-            <div>BaseUrl: {{ store.settings.localStationBaseUrl || '（已关闭）' }}</div>
-            <div>HubUrl: {{ store.settings.localStationHubUrl || '--' }}</div>
+            <div>服务地址：{{ store.settings.localStationBaseUrl || '（已关闭）' }}</div>
+            <div>推送地址：{{ store.settings.localStationHubUrl || '--' }}</div>
           </div>
         </div>
         <div class="rounded-xl bg-toolbar/55 p-3.5">
-          <div class="mb-1.5 font-semibold text-fg">远端 Station 连接地址</div>
+          <div class="mb-1.5 font-semibold text-fg">远端工站访问地址</div>
           <div class="space-y-1 font-mono text-xs text-fg-muted break-all">
-            <div>BaseUrl: {{ store.settings.remoteStationBaseUrl || '（需切换至局域网总控模式）' }}</div>
-            <div>HubUrl: {{ store.settings.remoteStationHubUrl || '--' }}</div>
+            <div>服务地址：{{ store.settings.remoteStationBaseUrl || '（需切换至局域网总控模式）' }}</div>
+            <div>推送地址：{{ store.settings.remoteStationHubUrl || '--' }}</div>
           </div>
         </div>
         <div class="rounded-xl bg-toolbar/55 p-3.5">
           <div class="mb-1.5 font-semibold text-fg">配置文件路径</div>
           <div class="space-y-1 font-mono text-xs text-fg-muted break-all">
-            <div>Studio: {{ store.settings.paths.studio || '--' }}</div>
-            <div>Station: {{ store.settings.paths.localStation || '--' }}</div>
+            <div>主控端：{{ store.settings.paths.studio || '--' }}</div>
+            <div>本机工站：{{ store.settings.paths.localStation || '--' }}</div>
           </div>
         </div>
         <div class="rounded-xl bg-toolbar/55 p-3.5" data-testid="station-diagnostics-list">
@@ -489,6 +488,6 @@ onBeforeUnmount(() => {
           <p v-else class="text-xs text-fg-subtle">暂无诊断提示。</p>
         </div>
       </div>
-    </section>
+    </details>
   </div>
 </template>

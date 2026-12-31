@@ -93,6 +93,44 @@ export const useInspectionStore = defineStore('inspection', () => {
   const loadingRuntimeVariables = ref(false);
   const mutatingRuntimeVariables = ref(false);
 
+  const projectRunPrefs = ref<Record<string, { runMode: 'camera' | 'flow'; selectedCameraId: string }>>({});
+
+  function getProjectRunPreferences(targetProjectId: string | null): { runMode: 'camera' | 'flow'; selectedCameraId: string } {
+    if (!targetProjectId) return { runMode: 'camera', selectedCameraId: '' };
+    const stored = projectRunPrefs.value[targetProjectId];
+    if (stored) return stored;
+    try {
+      const raw = window.localStorage.getItem(`cv_insp_pref_${targetProjectId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { runMode?: string; selectedCameraId?: string };
+        const pref = {
+          runMode: parsed.runMode === 'flow' ? ('flow' as const) : ('camera' as const),
+          selectedCameraId: typeof parsed.selectedCameraId === 'string' ? parsed.selectedCameraId : '',
+        };
+        projectRunPrefs.value = { ...projectRunPrefs.value, [targetProjectId]: pref };
+        return pref;
+      }
+    } catch {
+      // ignore storage failure
+    }
+    return { runMode: 'camera', selectedCameraId: '' };
+  }
+
+  function setProjectRunPreferences(
+    targetProjectId: string | null,
+    patch: Partial<{ runMode: 'camera' | 'flow'; selectedCameraId: string }>
+  ): void {
+    if (!targetProjectId) return;
+    const current = getProjectRunPreferences(targetProjectId);
+    const next = { ...current, ...patch };
+    projectRunPrefs.value = { ...projectRunPrefs.value, [targetProjectId]: next };
+    try {
+      window.localStorage.setItem(`cv_insp_pref_${targetProjectId}`, JSON.stringify(next));
+    } catch {
+      // ignore storage failure
+    }
+  }
+
   let sseHandle: SseClientHandle | null = null;
   let sseProjectId: string | null = null;
   let ownedObjectUrl: string | null = null;
@@ -202,17 +240,24 @@ export const useInspectionStore = defineStore('inspection', () => {
           oldState: readOptStr(payload, 'oldState', 'OldState'), newState: nextState.status,
           errorMessage: nextState.errorMessage, timestamp,
           isSnapshot: Boolean(payload.isSnapshot ?? payload.IsSnapshot ?? false),
+          stopReasonCode: nextState.stopReasonCode ?? null,
+          stopReasonMessage: nextState.stopReasonMessage ?? null,
+          recoveryAction: nextState.recoveryAction ?? null,
         });
       }
       return;
     }
     if (frame.eventName === 'faulted') {
-      const errMsg = readOptStr(payload, 'errorMessage', 'ErrorMessage');
-      const sessionId = readOptStr(payload, 'sessionId', 'SessionId') ?? runtimeState.value.sessionId;
-      runtimeState.value = { ...runtimeState.value, projectId: targetProjectId, status: 'Faulted', isBusy: false, sessionId, errorMessage: errMsg };
+      const nextFault = normalizeRuntimeState({ ...payload, status: 'Faulted', isBusy: false }, targetProjectId);
+      const errMsg = nextFault.errorMessage;
+      const sessionId = nextFault.sessionId ?? runtimeState.value.sessionId;
+      runtimeState.value = { ...runtimeState.value, ...nextFault, projectId: targetProjectId, status: 'Faulted', isBusy: false, sessionId };
       appendEventLog({
         eventType: 'faulted', projectId: targetProjectId, sessionId, oldState: null, newState: 'Faulted',
         errorMessage: errMsg, timestamp, isSnapshot: false,
+        stopReasonCode: nextFault.stopReasonCode ?? null,
+        stopReasonMessage: nextFault.stopReasonMessage ?? null,
+        recoveryAction: nextFault.recoveryAction ?? null,
       });
       return;
     }
@@ -443,6 +488,7 @@ export const useInspectionStore = defineStore('inspection', () => {
     mutatingRuntimeVariables, isRealtimeRunning, isBusy, sessionStats, latestStatusEvent,
     loadState, executeSingle, startRealtime, stopRealtime, connectEvents, stopStream, loadResultImage,
     clearResultImage, clearErrors, selectRecentResult, loadRuntimeVariables, updateRuntimeVariable, resetRuntimeVariables,
+    getProjectRunPreferences, setProjectRunPreferences,
     switchProject, reset,
   };
 });

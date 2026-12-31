@@ -13,6 +13,8 @@ import {
   type CommunicationProfilesResponse,
   type PlcConnectionTestResult,
   type PlcExecutionResourceProfile,
+  type SerialExecutionResourceProfile,
+  type SerialPortTestResult,
   type TcpClearFramesResponse,
   type TcpCommunicationProfile,
   type TcpFrameLogEntry,
@@ -68,6 +70,10 @@ export const useCommunicationProfilesStore = defineStore('communicationProfiles'
 
   const testingPlcId = ref<string | null>(null);
   const plcTestResultById = ref<Record<string, PlcConnectionTestResult>>({});
+  const availableSerialPorts = ref<string[]>([]);
+  const loadingSerialPorts = ref(false);
+  const testingSerialId = ref<string | null>(null);
+  const serialTestResultById = ref<Record<string, SerialPortTestResult>>({});
 
   const selectedTcpId = ref<string | null>(null);
   const tcpOperating = ref(false);
@@ -187,7 +193,7 @@ export const useCommunicationProfilesStore = defineStore('communicationProfiles'
       const nextRev = typeof response?.revision === 'number' ? response.revision : revision.value;
       applySaved(normalized, nextRev);
       return {
-        message: response?.message || '设备通讯 Profile 已保存。',
+        message: response?.message || '设备通讯配置已保存。',
         noOp: Boolean(response?.noOp),
         revision: nextRev,
       };
@@ -202,18 +208,57 @@ export const useCommunicationProfilesStore = defineStore('communicationProfiles'
     }
   }
 
-  async function testPlcConnection(profileId: string): Promise<PlcConnectionTestResult> {
-    testingPlcId.value = profileId;
+  async function testPlcConnection(
+    profileId: string,
+    draftProfile?: PlcExecutionResourceProfile
+  ): Promise<PlcConnectionTestResult> {
+    const key = profileId || draftProfile?.id || '__draft__';
+    testingPlcId.value = key;
     try {
-      const result = await apiClient.post<PlcConnectionTestResult>(
-        `/communication/plc/${enc(profileId)}/test`,
-        {}
-      );
-      plcTestResultById.value = { ...plcTestResultById.value, [profileId]: result };
+      const targetProfile =
+        draftProfile ?? draft.value.plcProfiles.find((item) => item.id === profileId);
+      const useStatelessDraft =
+        !profileId || !saved.value.plcProfiles.some((item) => item.id === profileId) || (targetProfile && !isPlcProfileSavedUnchanged(targetProfile));
+
+      const result = useStatelessDraft && targetProfile
+        ? await apiClient.post<PlcConnectionTestResult>('/communication/plc/test-draft', targetProfile)
+        : await apiClient.post<PlcConnectionTestResult>(
+            `/communication/plc/${enc(profileId)}/test`,
+            targetProfile ?? {}
+          );
+      plcTestResultById.value = { ...plcTestResultById.value, [key]: result };
       return result;
     } finally {
-      if (testingPlcId.value === profileId) {
+      if (testingPlcId.value === key) {
         testingPlcId.value = null;
+      }
+    }
+  }
+
+  async function fetchSerialPorts(): Promise<string[]> {
+    loadingSerialPorts.value = true;
+    try {
+      const res = await apiClient.get<{ ports?: string[] }>('/communication/serial/ports');
+      availableSerialPorts.value = Array.isArray(res?.ports) ? res.ports : [];
+      return availableSerialPorts.value;
+    } catch (err) {
+      if (isStaleSessionError(err)) throw err;
+      return availableSerialPorts.value;
+    } finally {
+      loadingSerialPorts.value = false;
+    }
+  }
+
+  async function testSerialDraft(profile: SerialExecutionResourceProfile): Promise<SerialPortTestResult> {
+    const key = profile.id || profile.portName || '__serial_draft__';
+    testingSerialId.value = key;
+    try {
+      const result = await apiClient.post<SerialPortTestResult>('/communication/serial/test-draft', profile);
+      serialTestResultById.value = { ...serialTestResultById.value, [key]: result };
+      return result;
+    } finally {
+      if (testingSerialId.value === key) {
+        testingSerialId.value = null;
       }
     }
   }
@@ -467,6 +512,10 @@ export const useCommunicationProfilesStore = defineStore('communicationProfiles'
     conflictRevision.value = null;
     testingPlcId.value = null;
     plcTestResultById.value = {};
+    availableSerialPorts.value = [];
+    loadingSerialPorts.value = false;
+    testingSerialId.value = null;
+    serialTestResultById.value = {};
     selectedTcpId.value = null;
     tcpOperating.value = false;
     tcpSending.value = false;
@@ -486,6 +535,10 @@ export const useCommunicationProfilesStore = defineStore('communicationProfiles'
     conflictRevision,
     testingPlcId,
     plcTestResultById,
+    availableSerialPorts,
+    loadingSerialPorts,
+    testingSerialId,
+    serialTestResultById,
     selectedTcpId,
     selectedTcpProfile,
     tcpOperating,
@@ -498,6 +551,8 @@ export const useCommunicationProfilesStore = defineStore('communicationProfiles'
     load,
     save,
     testPlcConnection,
+    fetchSerialPorts,
+    testSerialDraft,
     isPlcProfileSavedUnchanged,
     isTcpProfileSavedUnchanged,
     addPlcProfile,

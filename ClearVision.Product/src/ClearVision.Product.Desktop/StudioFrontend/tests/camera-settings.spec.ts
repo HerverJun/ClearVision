@@ -185,7 +185,7 @@ describe('M2-B camera store contracts', () => {
     try {
       await store.softTriggerCapture('cam-1');
     } catch (err) {
-      expect(describeApiError(err)).toBe('当前账号没有执行该操作的权限。');
+      expect(describeApiError(err)).toBe('当前账号没有硬件设备操作权限（需要工程师或管理员权限）');
     }
   });
 });

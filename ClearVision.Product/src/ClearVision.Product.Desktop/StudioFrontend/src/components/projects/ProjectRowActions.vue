@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ArrowUpRight, Download, Package, PencilLine, Trash2 } from 'lucide-vue-next';
+import { ArrowUpRight, Copy, Download, PencilLine, Trash2 } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
 import type { ProjectSummary } from '@/types/studio';
 
@@ -8,7 +8,6 @@ const props = withDefaults(
   defineProps<{
     project: ProjectSummary;
     canEdit: boolean;
-    canExportRuntime: boolean;
     exportingJson?: boolean;
     variant?: 'card' | 'table';
   }>(),
@@ -20,7 +19,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'export-json': [project: ProjectSummary];
-  'export-runtime': [project: ProjectSummary];
+  clone: [project: ProjectSummary];
   rename: [project: ProjectSummary];
   delete: [project: ProjectSummary];
   open: [projectId: string];
@@ -61,14 +60,14 @@ const deleteBtnClass = 'hover:bg-ng-soft hover:text-ng';
 
       <button
         type="button"
-        :disabled="!canExportRuntime"
-        :title="canExportRuntime ? '导出工站运行包' : '仅管理员可导出工站运行包'"
-        :data-testid="`export-runtime-package-${project.id}`"
+        :disabled="!canEdit"
+        :title="canEdit ? '复制工程' : '只读模式：复制需要工程师或管理员权限'"
+        :data-testid="`clone-project-${project.id}`"
         class="inline-flex size-7 items-center justify-center rounded-full text-fg-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30 disabled:opacity-35 disabled:cursor-not-allowed"
         :class="neutralBtnClass"
-        @click.stop="emit('export-runtime', project)"
+        @click.stop="emit('clone', project)"
       >
-        <Package class="size-3.5" />
+        <Copy class="size-3.5" />
       </button>
 
       <button
