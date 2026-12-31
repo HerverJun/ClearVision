@@ -43,7 +43,7 @@
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
 | `ProfileId` | PLC Profile | `string` | "" | - | Yes | 服务端预授权的西门子 S7 PLC Profile 标识（必填，统一管控 IP、CPU 型号、机架槽号与地址权限）。 |
-| `Address` | PLC地址 | `string` | DB1.DBW100 | - | Yes | 西门子 S7 软元件或 DB 块地址（如 DB1.DBW100、DB1.DBD104、DB1.DBX0.0、M10.0），须在白名单内。 |
+| `Address` | PLC地址 | `string` | DB1.DBW100 | - | Yes | 西门子 S7 软元件或 DB/V 区地址（如 DB1.DBW100、DB1.DBD104、DB1.DBX0.0、VW100、V0.0、M10.0），须在白名单内。 |
 | `Length` | 读取长度 | `int` | 1 | [1, 999] | Yes | Read 模式下连续读取的元素个数或 S7 STRING 最大字符数（范围 1~999，String 上限 254，不得超过服务端 Profile 授权上限）。 |
 | `Operation` | 操作 | `enum` | Read | Read/读取；Write/写入 | Yes | S7 通信操作模式：Read 读取指定地址，Write 向指定地址写入数据。 |
 | `WriteValue` | 写入值 | `string` | "" | - | Yes | Write 模式下当上游未提供非空动态数据时写入 PLC 的静态值文本。 |
@@ -87,7 +87,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3269E0E30308CCFECC6812C9702327445C54EE69C315CF6F3D91B8ABC0605CEC`
+- 组合指纹 (Generation Fingerprint)：`E7E79C3E04BD1C821E2E3A4D44754D997FEA4CC61F033E3CEBDC00962A3B3480`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Siemens/S7AddressParser.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Siemens/SiemensS7Client.cs`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs`
@@ -111,7 +111,7 @@
 - 参数失败契约：当前未发现独立 `ValidateParameters`，主要依赖执行期输入检查和参数读取默认值。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：与西门子 S7-1200/1500/300/400/200Smart PLC 读写非优化 DB 块（如 DB1.DBW100、DB1.DBD0、DB1.DBX0.0、S7 STRING）及 M/I/Q 区。
+- 适合 (Suitable)：与西门子 S7-1200/1500/300/400/200Smart PLC 读写非优化 DB 块（如 DB1.DBW100、DB1.DBD0、DB1.DBX0.0、S7 STRING）、S7-200/Smart V 区（V0.0、VB10、VW100、VD200）及 M/I/Q 区。
 - 适合 (Suitable)：配合 WaitForValue 轮询等待 PLC 握手标志位就绪后触发检测并回写 OK/NG 与坐标补偿。
 - 不适合 (Not Suitable)：未在 TIA Portal 中关闭“优化的块访问”或未勾选“允许来自远程对象的 PUT/GET 通信访问”的 S7-1200/1500 DB 块。
 - 不适合 (Not Suitable)：未在服务端注册 PLC Profile 授权的大块任意原始字节数组批量转储。
@@ -125,4 +125,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.0 | 2026-12-30 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

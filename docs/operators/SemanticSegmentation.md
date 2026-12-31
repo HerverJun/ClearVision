@@ -46,10 +46,11 @@
 - `Cv2.Compare`
 - `File.Exists`
 - `JsonSerializer.Serialize`
+- `OnnxSessionProviderHelper.ParseMode`
+- `OnnxSessionProviderHelper.CreateSession`
 - `InferenceSession`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
-- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -116,9 +117,10 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F8381EF7459F9B17CF695D8F893958F5A80F36A5AC3D301A90211538DD2D107E`
+- 组合指纹 (Generation Fingerprint)：`BD5466275238D9E5D7FCC1A2DA62628551AB512C73577180A851BB6F67EC1584`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs`
 - `type:ClearVision.Product.Infrastructure.AI.Runtime.ModelCatalog`
+- `type:ClearVision.Product.Infrastructure.AI.Runtime.OnnxSessionProviderHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationCore`
@@ -159,4 +161,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -10,6 +10,19 @@ using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Infrastructure.Operators;
 
+/// <summary>
+/// 点位刚性补偿算子（2D 平面纠偏）。
+/// <para>
+/// 适用场景：基于当前检测点/角与示教参考点/角，计算机械手 TCP 或 UVW 对位平台的二维平移与旋转补偿量
+/// （<c>CorrectionX/Y/Angle</c>，可选按 <c>PixelSize</c> 换算为 mm），以及批量特征点像素纠偏。
+/// </para>
+/// <para>
+/// 与相近算子的区别：
+/// - 若需在视觉流程内部让下游矩形 ROI 跟随像素基准偏移，请使用 <see cref="PositionCorrectionOperator"/>（ROI位姿补偿）；
+/// - 若需三维手眼标定坐标链变换、6D 姿态单位转换或机器人引导报文拼装，请分别使用
+/// <see cref="HandEyeTransformOperator"/>、<see cref="PoseConvertOperator"/> 与 <see cref="RobotPoseFormatOperator"/>。
+/// </para>
+/// </summary>
 [OperatorMeta(
     DisplayName = "点位刚性补偿",
     Description = "根据检测点/角度与参考点/角度计算像素空间二维刚性补偿量、变换矩阵及可选批量点集纠偏；按 PixelSize 输出 mm 前需确认标定尺度。",

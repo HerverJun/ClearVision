@@ -11,6 +11,17 @@ using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Infrastructure.Operators;
 
+/// <summary>
+/// 触发模块算子（流程内节点级节流与电平门控）。
+/// <para>
+/// 适用场景：在流程执行到本节点时，按 <c>Software</c>（每次触发）、<c>Timer</c>（最小时间间隔节流）或
+/// <c>ExternalSignal</c>（上游 PLC/IO 布尔信号评估）输出布尔端口 <c>Triggered</c>，通常配合条件分支控制下游存图、统计或输出频率。
+/// </para>
+/// <para>
+/// 适用边界：本算子仅执行节点级被动状态评估，不会在后台主动唤醒工作流，也不控制工业相机硬件采图或物理等待触发；
+/// 相机硬件触发/软触发/串口光电触发请在相机绑定设置与 <see cref="ImageAcquisitionOperator"/> 中配置。
+/// </para>
+/// </summary>
 [OperatorMeta(
     DisplayName = "触发模块",
     Description = "生成软件、定时或外部触发信号。",

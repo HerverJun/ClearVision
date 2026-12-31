@@ -12,6 +12,8 @@ public static class StringFormatCore
 {
     public const string Arg1PortName = "Arg1";
     public const string Arg2PortName = "Arg2";
+    public const string Arg3PortName = "Arg3";
+    public const string Arg4PortName = "Arg4";
 
     public const string ModeParamName = "Mode";
     public const string TemplateParamName = "Template";
@@ -23,15 +25,15 @@ public static class StringFormatCore
     public const string DefaultSeparator = "";
     public const string DefaultDateFormat = "yyyy-MM-dd HH:mm:ss";
 
-    public static readonly string[] DeclaredInputNames = [Arg1PortName, Arg2PortName];
+    public static readonly string[] DeclaredInputNames = [Arg1PortName, Arg2PortName, Arg3PortName, Arg4PortName];
     private static readonly string[] ValidModes = ["Template", "Join", "Date"];
 
     private static readonly Regex TemplatePlaceholderPattern = new(
-        @"\{(?:0|1|Arg1|Arg2)\}",
+        @"\{(?<key>0|1|2|3|Arg1|Arg2|Arg3|Arg4)(?::(?<format>[^}]+))?\}",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>
-    /// 仅对声明的输入端口（Arg1、Arg2）执行大小写不敏感原位归一化与重复键冲突拦截；
+    /// 仅对声明的输入端口（Arg1~Arg4）执行大小写不敏感原位归一化与重复键冲突拦截；
     /// 保留全部未声明扩展键（如 FlowExecutionService 注入的 Template/Mode/Separator 等参数），绝不误拒或混入输出。
     /// </summary>
     public static bool TryNormalizeInputPorts(Dictionary<string, object>? inputs, out string error)
@@ -98,8 +100,7 @@ public static class StringFormatCore
         switch (parameters.NormalizedMode)
         {
             case "template":
-                result = FormatTemplate(parameters.Template, inputs);
-                return true;
+                return TryFormatTemplate(parameters.Template, inputs, out result, out error);
 
             case "join":
                 result = string.Join(parameters.Separator, GetDeclaredInputValues(inputs));
@@ -125,25 +126,70 @@ public static class StringFormatCore
 
     public static string FormatTemplate(string template, IReadOnlyDictionary<string, object> inputs)
     {
-        if (string.IsNullOrEmpty(template))
+        if (!TryFormatTemplate(template, inputs, out var result, out var error))
         {
-            return string.Concat(GetDeclaredInputValues(inputs));
+            throw new FormatException(error);
         }
 
-        // 单次扫描替换，防止输入值自身包含 "{1}"/"{Arg2}" 时发生二次替换注入
-        return TemplatePlaceholderPattern.Replace(template, match =>
+        return result;
+    }
+
+    public static bool TryFormatTemplate(
+        string template,
+        IReadOnlyDictionary<string, object> inputs,
+        out string result,
+        out string error)
+    {
+        error = string.Empty;
+        if (string.IsNullOrEmpty(template))
         {
-            var portName = match.Value switch
+            result = string.Concat(GetDeclaredInputValues(inputs));
+            return true;
+        }
+
+        string? formatError = null;
+
+        // 单次扫描替换，防止输入值自身包含 "{1}"/"{Arg2}" 时发生二次替换注入
+        result = TemplatePlaceholderPattern.Replace(template, match =>
+        {
+            if (formatError is not null)
             {
-                "{0}" or "{Arg1}" => Arg1PortName,
-                "{1}" or "{Arg2}" => Arg2PortName,
+                return match.Value;
+            }
+
+            var portName = match.Groups["key"].Value switch
+            {
+                "0" or "Arg1" => Arg1PortName,
+                "1" or "Arg2" => Arg2PortName,
+                "2" or "Arg3" => Arg3PortName,
+                "3" or "Arg4" => Arg4PortName,
                 _ => string.Empty
             };
 
-            return portName.Length > 0 && inputs.TryGetValue(portName, out var value)
-                ? FormatValueInvariant(value)
-                : match.Value;
+            if (portName.Length == 0 || !inputs.TryGetValue(portName, out var value))
+            {
+                return match.Value;
+            }
+
+            var formatGroup = match.Groups["format"];
+            var format = formatGroup.Success ? formatGroup.Value : null;
+            if (!TryFormatValueInvariant(value, format, out var formatted, out var err))
+            {
+                formatError = err;
+                return match.Value;
+            }
+
+            return formatted;
         });
+
+        if (formatError is not null)
+        {
+            result = string.Empty;
+            error = formatError;
+            return false;
+        }
+
+        return true;
     }
 
     public static IEnumerable<string> GetDeclaredInputValues(IReadOnlyDictionary<string, object> inputs)
@@ -158,12 +204,34 @@ public static class StringFormatCore
     }
 
     public static string FormatValueInvariant(object? value) =>
-        OperatorScalarInputHelper.UnwrapJsonScalar(value) switch
+        TryFormatValueInvariant(value, null, out var formatted, out _) ? formatted : string.Empty;
+
+    private static bool TryFormatValueInvariant(object? value, string? format, out string formatted, out string error)
+    {
+        error = string.Empty;
+        var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(value);
+        switch (unwrapped)
         {
-            null => string.Empty,
-            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture) ?? string.Empty,
-            var unwrapped => unwrapped.ToString() ?? string.Empty
-        };
+            case null:
+                formatted = string.Empty;
+                return true;
+            case IFormattable formattable:
+                try
+                {
+                    formatted = formattable.ToString(string.IsNullOrEmpty(format) ? null : format, CultureInfo.InvariantCulture) ?? string.Empty;
+                    return true;
+                }
+                catch (FormatException ex)
+                {
+                    formatted = string.Empty;
+                    error = $"无效的格式说明符 '{format}': {ex.Message}";
+                    return false;
+                }
+            default:
+                formatted = unwrapped.ToString() ?? string.Empty;
+                return true;
+        }
+    }
 
     private static string GetStringParameter(Operator @operator, string name, string defaultValue)
     {

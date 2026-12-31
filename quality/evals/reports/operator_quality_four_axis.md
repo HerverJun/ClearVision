@@ -1,6 +1,6 @@
 # Operator Quality Four-Axis State
 
-GeneratedAtUtc: `2026-12-30T10:47:35.4728246+08:00`
+GeneratedAtUtc: `2026-12-31T15:52:05.4730649+08:00`
 
 > Execution, AlgorithmQuality, ProductionReadiness and FieldValidation are independent. Synthetic/public-dataset evidence is not Release Ready or Field Verified evidence.
 
@@ -66,6 +66,7 @@ GeneratedAtUtc: `2026-12-30T10:47:35.4728246+08:00`
 | `GradientShapeMatch` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `HandEyeCalibration` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `HandEyeCalibrationValidator` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
+| `HandEyeTransform` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `HistogramAnalysis` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `HistogramEqualization` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `HttpRequest` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
@@ -116,6 +117,7 @@ GeneratedAtUtc: `2026-12-30T10:47:35.4728246+08:00`
 | `PointLineDistance` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `PointSetTool` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `PolarUnwrap` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
+| `PoseConvert` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `PositionCorrection` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `PyramidShapeMatch` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `QuadrilateralFind` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
@@ -133,6 +135,7 @@ GeneratedAtUtc: `2026-12-30T10:47:35.4728246+08:00`
 | `RegionUnion` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `ResultJudgment` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `ResultOutput` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
+| `RobotPoseFormat` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `RoiManager` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `RoiTransform` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `ScriptOperator` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |

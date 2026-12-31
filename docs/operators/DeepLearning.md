@@ -49,8 +49,8 @@
 - `Path.GetFullPath`
 - `Path.GetDirectoryName`
 - `Path.Combine`
+- `OnnxSessionProviderHelper.CreateSession`
 - `InferenceSession`
-- `ImageWrapper`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -190,8 +190,9 @@
 | `TopClassLabel` | ALL(TaskType == ImageClassification) | `DEEP_LEARNING_CLASSIFICATION_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`30C54EA1E679D5AEBD386C720E66740B287BFCA6853CD26DBC11C45CEF6747B0`
+- 组合指纹 (Generation Fingerprint)：`B2C94833EE9D7FF8E5BA13B9FDEBE6E49E50D6C5D4582C4A85F1838CAAB62540`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs`
+- `type:ClearVision.Product.Infrastructure.AI.Runtime.OnnxSessionProviderHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.DeepLearningCore`
 - `type:ClearVision.Product.Infrastructure.Operators.DeepLearningImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.DeepLearningTaskResolver`
@@ -246,4 +247,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

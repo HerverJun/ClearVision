@@ -223,11 +223,11 @@ public sealed class CameraConfigurationCoordinator
             }
 
             if (binding.UsesSerialPhotoelectricTrigger() &&
-                !System.Text.RegularExpressions.Regex.IsMatch(binding.SerialPhotoelectricPortName, "^COM[0-9]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                !IsValidSerialPortName(binding.SerialPhotoelectricPortName))
             {
                 errors.Add(new AppConfigValidationError(
                     $"cameras[{index}].serialPhotoelectricPortName",
-                    "Serial photoelectric trigger requires a COM port such as COM3."));
+                    "Serial photoelectric trigger requires a valid serial port (e.g. COM3 or /dev/ttyUSB0)."));
             }
         }
 
@@ -238,6 +238,23 @@ public sealed class CameraConfigurationCoordinator
         }
 
         return errors;
+    }
+
+    private static bool IsValidSerialPortName(string? portName)
+    {
+        if (string.IsNullOrWhiteSpace(portName))
+        {
+            return false;
+        }
+
+        var trimmed = portName.Trim();
+        if (System.Text.RegularExpressions.Regex.IsMatch(trimmed, "^COM[0-9]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        {
+            return true;
+        }
+
+        return !OperatingSystem.IsWindows() &&
+               System.Text.RegularExpressions.Regex.IsMatch(trimmed, "^/dev/tty[A-Za-z0-9_.-]+$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     }
 
     private static string NormalizeActiveCameraId(IReadOnlyList<CameraBindingConfig> bindings, string? activeCameraId)

@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `DataProcessing` |
 | 分类 (Category) | 数据处理 |
 | 分类顺序 (CategoryOrder) | 11 |
-| 版本 (Version) | `1.1.0` |
+| 版本 (Version) | `1.2.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -24,20 +24,20 @@
 | 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:自研` |
 
 ## 算法原理 / Algorithm Principle
-该算子用于按模板生成字符串。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `占位符模板替换、多参数分隔拼接与本地日期时间格式化` 为主；元数据未声明更多细分时，以当前源码实现为准。
+该算子用于按模板生成字符串（支持 4 路输入与数值格式符）。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `占位符模板替换（含标准格式符）、多参数分隔拼接与本地日期时间格式化` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：仅对声明端口 Arg1/Arg2 执行大小写不敏感原位归一化与重键冲突拦截（保留未声明的框架注入参数且绝不混入输出）；按不变文化 Mode 分派 Template 占位符字面量替换、Join 分隔拼接与 Date 当前本地时间格式化，捕获非法 DateFormat 并返回 Failure。
+- 核心实现策略：仅对声明端口 Arg1~Arg4 执行大小写不敏感原位归一化与重键冲突拦截（保留未声明的框架注入参数且绝不混入输出）；按不变文化 Mode 分派 Template 占位符单次扫描替换（支持 {0:F3}、{Arg2:0.00} 等 IFormattable 标准数字格式说明符）、Join 分隔拼接与 Date 当前本地时间格式化，捕获非法格式说明符或 DateFormat 并返回 Failure。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
-- 可选输入用于覆盖或补充参数配置：`Arg1`、`Arg2`。
+- 可选输入用于覆盖或补充参数配置：`Arg1`、`Arg2`、`Arg3`、`Arg4`。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `StringFormatCore（声明端口原位归一化 + InvariantCulture 值/日期格式化 + 共享参数校验）`
+- `StringFormatCore（4路声明端口原位归一化 + InvariantCulture 标准格式说明符 + 共享参数校验）`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -45,7 +45,7 @@
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
 | `Mode` | 格式模式 | `enum` | Template | Template/模板；Join/拼接；Date/日期时间 | Yes | 文本生成方式：按占位符模板替换、按分隔符拼接有效输入参数或输出当前本地日期时间。 |
-| `Template` | 模板 | `string` | Result is {0} and {1} | - | Yes | 模板模式下的目标文本模板，支持 {0}、{1} 或 {Arg1}、{Arg2} 占位符；留空时直接无缝拼接有效输入。 |
+| `Template` | 模板 | `string` | Result is {0} and {1} | - | Yes | 模板模式下的目标文本模板，支持 {0}~{3}、{Arg1}~{Arg4} 占位符及标准格式说明符（如 {0:F3}、{1:0.00}）；留空时直接无缝拼接有效输入。 |
 | `Separator` | 分隔符 | `string` | "" | - | Yes | 拼接（Join）模式下插入在已提供输入参数之间的连接字符串。 |
 | `DateFormat` | 日期格式 | `string` | yyyy-MM-dd HH:mm:ss | - | Yes | 日期时间（Date）模式下的 .NET 标准或自定义日期时间格式串（基于本机当前时间 DateTime.Now，按不变文化格式化）。 |
 
@@ -53,8 +53,10 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Arg1` | 参数 1 | `Any` | No | 第一路可选输入参数，在模板模式中映射至 {0} 与 {Arg1}，在拼接模式中作为首项。 |
-| `Arg2` | 参数 2 | `Any` | No | 第二路可选输入参数，在模板模式中映射至 {1} 与 {Arg2}，在拼接模式中作为次项。 |
+| `Arg1` | 参数 1 | `Any` | No | 第一路可选输入参数，在模板模式中映射至 {0} 与 {Arg1}（支持 {0:F3} 格式符），在拼接模式中作为第 1 项。 |
+| `Arg2` | 参数 2 | `Any` | No | 第二路可选输入参数，在模板模式中映射至 {1} 与 {Arg2}（支持 {1:0.00} 格式符），在拼接模式中作为第 2 项。 |
+| `Arg3` | 参数 3 | `Any` | No | 第三路可选输入参数，在模板模式中映射至 {2} 与 {Arg3}（支持 {2:F3} 格式符），在拼接模式中作为第 3 项。 |
+| `Arg4` | 参数 4 | `Any` | No | 第四路可选输入参数，在模板模式中映射至 {3} 与 {Arg4}（支持 {3:F3} 格式符），在拼接模式中作为第 4 项。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
@@ -77,7 +79,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`5658DC1908153F19AB17F29A02BCEC6C27BB693B55EA2DF4199561CA5C8FA030`
+- 组合指纹 (Generation Fingerprint)：`005FB82B81460D2CDC2CC7844B841DFF8251C2ED255115D0A87CAA9F8F41044B`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.StringFormatCore`
 
@@ -99,16 +101,16 @@
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：拼装通信发送报文、条码比对文本、日志摘要或带时间戳的归档文件名。
-- 适合 (Suitable)：将两路检测结果按指定分隔符或可读模板合成为单条结果文本。
-- 不适合 (Not Suitable)：超过两路动态参数或需要对数值指定小数位数格式符（如 {0:F3}）的复杂格式化。
+- 适合 (Suitable)：将最多四路检测结果按指定分隔符或高精度数值模板（如 {0:F3}）合成为单条结果文本。
+- 不适合 (Not Suitable)：需要 6D 机器人坐标安全失败报文与 Seq 透传防复用（请改用 RobotPoseFormat 算子）。
 - 不适合 (Not Suitable)：需要 UTC 标准时间而非本机时区时间（DateTime.Now）的跨时区审计时间戳。
 
 ## 已知限制 / Known Limitations
-1. Template 模式采用字面量替换而非 string.Format，不支持 {0:0.00} 等标准 .NET 格式说明符；未连线端口对应的占位符会保留原样。
+1. Template 模式仅支持最多四路声明端口（Arg1~Arg4 / {0}~{3}）；未连线端口对应的占位符会保留原样。
 2. 当 inputs 字典本身为 null 时（无任何上游输入上下文）算子将返回执行失败。
 3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-26 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

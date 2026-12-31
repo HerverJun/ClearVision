@@ -1,9 +1,12 @@
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
+using ClearVision.Product.Infrastructure.AI.Runtime;
 using ClearVision.Product.Infrastructure.Operators;
+using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using OpenCvSharp;
 
@@ -353,6 +356,81 @@ public sealed class SemanticSegmentationOperatorTests
                 mask.Dispose();
             }
         }
+    }
+
+    [Fact]
+    public void OnnxSessionProviderHelper_CudaFailureWithFallbackAndForceCuda_ShouldBehaveDeterministically()
+    {
+        var modelBytes = File.ReadAllBytes(ResolveTestDataPath(@"model_test_suite\identity_2x2\identity_2x2.onnx"));
+
+        var fallback = OnnxSessionProviderHelper.CreateSession(
+            modelBytes,
+            OnnxExecutionProviderMode.CudaWithFallback,
+            gpuDeviceId: 0,
+            logger: NullLogger.Instance,
+            isCudaAvailable: () => true,
+            appendCuda: (_, _) => throw new InvalidOperationException("cuda dll missing"));
+        using (fallback.Session)
+        {
+            fallback.EffectiveProvider.Should().Be("CPU");
+            fallback.FellBackToCpu.Should().BeTrue();
+            fallback.FallbackReason.Should().Contain("cuda dll missing");
+        }
+
+        var unavailableFallback = OnnxSessionProviderHelper.CreateSession(
+            modelBytes,
+            OnnxExecutionProviderMode.Auto,
+            isCudaAvailable: () => false);
+        using (unavailableFallback.Session)
+        {
+            unavailableFallback.EffectiveProvider.Should().Be("CPU");
+        }
+
+        var forceAct = () => OnnxSessionProviderHelper.CreateSession(
+            modelBytes,
+            OnnxExecutionProviderMode.ForceCuda,
+            isCudaAvailable: () => false);
+        forceAct.Should().Throw<InvalidOperationException>().WithMessage("*ForceCuda*");
+    }
+
+    [Fact]
+    public void GpuAvailabilityChecker_DynamicCudaToolkitScanAndVersionJson_ShouldSupportHigherCudaVersions()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"cv_cuda_probe_{Guid.NewGuid():N}");
+        try
+        {
+            var v122Bin = Path.Combine(tempRoot, "v12.2", "bin");
+            var v126Bin = Path.Combine(tempRoot, "v12.6", "bin");
+            Directory.CreateDirectory(v122Bin);
+            Directory.CreateDirectory(v126Bin);
+            File.WriteAllBytes(Path.Combine(v122Bin, "cudart64_12.dll"), []);
+            File.WriteAllBytes(Path.Combine(v126Bin, "cudart64_12.dll"), []);
+
+            var latest = GpuAvailabilityChecker.SelectLatestCudaToolkitDirectory(tempRoot, isWindows: true);
+            latest.Should().NotBeNull();
+            latest!.Value.VersionText.Should().Be("12.6");
+
+            GpuAvailabilityChecker.TryParseVersionFromVersionJson("""{"cuda":{"version":"12.6.85"}}""").Should().Be("12.6.85");
+            GpuAvailabilityChecker.TryParseNvccReleaseVersion("Cuda compilation tools, release 12.6, V12.6.77").Should().Be("12.6");
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCudaExecutionProviderOnHostWithoutCuda_ShouldFallbackToCpu()
+    {
+        var sut = new SemanticSegmentationOperator(NullLogger<SemanticSegmentationOperator>.Instance);
+        var op = CreateOperator();
+        op.Parameters.First(p => p.Name == "ExecutionProvider").SetValue("cuda");
+
+        using var image = new ImageWrapper(Cv2.ImRead(ResolveTestDataPath(@"model_test_suite\identity_2x2\input.png"), ImreadModes.Color));
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        DisposeSegmentationOutputs(result.OutputData);
     }
 
     private static Operator CreateOperator(string inputSize = "2,2", int? maxClassMasks = null)

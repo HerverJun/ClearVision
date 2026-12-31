@@ -42,6 +42,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs")]
 [OperatorGenerationDependency(typeof(ModelCatalog))]
 [OperatorGenerationDependency(typeof(GpuAvailabilityChecker))]
+[OperatorGenerationDependency(typeof(OnnxSessionProviderHelper))]
 [OperatorParameterRule("ModelPath", RequiredPolicy = OperatorParameterRequiredPolicy.Required,
     AtLeastOneGroup = "semantic-segmentation-model-source", MutuallyExclusiveGroup = "semantic-segmentation-model-source",
     ResourceKind = OperatorResourceKind.ModelResource, ReasonCode = "SEMANTIC_SEGMENTATION_MODEL_SOURCE_REQUIRED")]
@@ -472,7 +473,10 @@ public sealed class SemanticSegmentationOperator : OperatorBase
 
     private async Task<SessionLease> GetOrCreateSessionLeaseAsync(string modelPath, string executionProvider, CancellationToken cancellationToken)
     {
-        var effectiveProvider = executionProvider == "cuda" && !GpuAvailabilityChecker.IsCudaAvailable ? "cpu" : executionProvider;
+        var providerMode = OnnxSessionProviderHelper.ParseMode(executionProvider);
+        var effectiveProvider = providerMode == OnnxExecutionProviderMode.CudaWithFallback && GpuAvailabilityChecker.IsCudaAvailable
+            ? "cuda"
+            : "cpu";
         var observedIdentity = OnnxModelFileIdentity.Capture(modelPath);
         var observationHook = InitialModelIdentityObservedForTests;
         if (observationHook == null)
@@ -513,18 +517,25 @@ public sealed class SemanticSegmentationOperator : OperatorBase
                 return lease;
             }
 
-            using var options = new SessionOptions
-            {
-                GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
-            };
+            var createdSession = OnnxSessionProviderHelper.CreateSession(
+                snapshot.Content,
+                providerMode,
+                gpuDeviceId: 0,
+                logger: Logger);
 
-            if (effectiveProvider == "cuda")
+            var actualProvider = createdSession.EffectiveProvider.ToLowerInvariant();
+            if (!string.Equals(actualProvider, effectiveProvider, StringComparison.OrdinalIgnoreCase))
             {
-                options.AppendExecutionProvider_CUDA(0);
+                variantPrefix = BuildSessionVariantPrefix(snapshot.Identity.CanonicalPath, actualProvider);
+                cacheKey = BuildSessionCacheKey(variantPrefix, snapshot.Identity.ContentSha256);
+                if (TryAcquireCachedSession(cacheKey, out lease))
+                {
+                    createdSession.Session.Dispose();
+                    return lease;
+                }
             }
 
-            var session = new InferenceSession(snapshot.Content, options);
-            var cached = new CachedSession(session);
+            var cached = new CachedSession(createdSession.Session);
             RetireSupersededSessionVersions(variantPrefix, cacheKey);
             SessionCache[cacheKey] = cached;
             EnforceSessionCacheLimit(cacheKey);

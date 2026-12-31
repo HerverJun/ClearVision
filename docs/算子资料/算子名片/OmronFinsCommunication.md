@@ -87,7 +87,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3F7CA7835C8B215A20EFF22D52163B5BF1BB831F7A27159C6C049D7CE8E460BE`
+- 组合指纹 (Generation Fingerprint)：`6D2F4363BE65EFC93F422EAC975E9E82121E1701BA5AF9A65C072F718AEB6717`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Omron/FinsAddressParser.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Omron/FinsFrameBuilder.cs`
 - `source:ClearVision.Product/src/ClearVision.PlcComm/Omron/OmronFinsClient.cs`
@@ -126,4 +126,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.0 | 2026-12-30 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -1,21 +1,24 @@
 {
-  "generatedAt": "2026-12-30T10:47:35.4728246+08:00",
-  "generationFingerprint": "5B945162FD33FB116929D01ED722E47C252185E7EBC8B718CFAF52E66FF2A76E",
-  "totalCount": 159,
+  "generatedAt": "2026-12-31T15:52:05.4730649+08:00",
+  "generationFingerprint": "4BFA7999DEED97B0C2847DD520DE9470045F7D09B0EE2B5FCDAE9B78E7BA7AF1",
+  "totalCount": 162,
   "population": {
-    "enumTotal": 164,
-    "formalTotal": 159,
-    "packagePublic": 158,
+    "enumTotal": 167,
+    "formalTotal": 162,
+    "packagePublic": 161,
     "packageInternal": 1,
     "legacyAlias": 3,
     "disabled": 2,
-    "fingerprint": "sha256:e1f72cc7a4ee9ef2e85e5da69c3b15d62e65816f6acdedb5eb5376cec2808a51"
+    "fingerprint": "sha256:637f91029b765073758450e00eac188ab63fb1b2b71550c04fe2826384f6b6f3"
   },
   "populationDelta": {
     "baselinePath": "quality/evals/baselines/operator-exposure-approved-baseline.json",
     "baselineFingerprint": "sha256:6ac15fb0b95e5821521ad82e76510da447f66327051b6044447cb91f9a1ef484",
     "added": [
       "ColorAnomaly",
+      "HandEyeTransform",
+      "PoseConvert",
+      "RobotPoseFormat",
       "VariationModel"
     ],
     "removed": [],
@@ -340,7 +343,7 @@
       "categoryId": "CalibrationAndCoordinates",
       "displayName": "标定与坐标",
       "order": 8,
-      "count": 12,
+      "count": 14,
       "operators": [
         "CalibrationLoader",
         "CameraCalibration",
@@ -349,8 +352,10 @@
         "FisheyeUndistort",
         "HandEyeCalibration",
         "HandEyeCalibrationValidator",
+        "HandEyeTransform",
         "NPointCalibration",
         "PixelToWorldTransform",
+        "PoseConvert",
         "StereoCalibration",
         "TranslationRotationCalibration",
         "Undistort"
@@ -428,12 +433,13 @@
       "categoryId": "Communication",
       "displayName": "通信",
       "order": 13,
-      "count": 7,
+      "count": 8,
       "operators": [
         "HttpRequest",
         "MitsubishiMcCommunication",
         "ModbusCommunication",
         "OmronFinsCommunication",
+        "RobotPoseFormat",
         "SerialCommunication",
         "SiemensS7Communication",
         "TcpCommunication"
@@ -36656,7 +36662,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.PointCorrectionCore"
       ],
-      "generationFingerprint": "FBC07884761E937C9B86E4DB2CC7FA3A8E5CFF63297D8A0031D2C417E4FE4C78",
+      "generationFingerprint": "0E8F89261E41D6EBF7FCD4BF08DF154994F8726D1A5646C25748CBE6D40F6BD4",
       "docPath": "docs/算子资料/算子名片/PointCorrection.md"
     },
     {
@@ -36962,7 +36968,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.PositionCorrectionCore"
       ],
-      "generationFingerprint": "CDB111A923FE43CC4508D04B02C2E9C1B16B92F6ACBA84189CDD5B902AAC3262",
+      "generationFingerprint": "B135A072A5586A82BC0BC87016C611604D0C93E1509963C60090FF5C44A4978A",
       "docPath": "docs/算子资料/算子名片/PositionCorrection.md"
     },
     {
@@ -56702,6 +56708,301 @@
       "docPath": "docs/算子资料/算子名片/HandEyeCalibrationValidator.md"
     },
     {
+      "id": "HandEyeTransform",
+      "type": 258,
+      "exposureClassification": "package-public",
+      "exposureReason": "Supported package-public operator.",
+      "displayName": "手眼坐标变换",
+      "description": "消费 HandEye 4x4 标定包，将相机坐标系下的目标位姿转换至机器人基座坐标系并分解输出 X/Y/Z/Rx/Ry/Rz。",
+      "categoryId": "CalibrationAndCoordinates",
+      "categoryOrder": 8,
+      "category": "标定与坐标",
+      "lifecycle": "Stable",
+      "lifecycleNote": null,
+      "defaultHidden": false,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
+      "qualityState": {
+        "execution": "Implemented",
+        "algorithmQuality": "Unknown",
+        "productionReadiness": "Unknown",
+        "fieldValidation": "NotValidated",
+        "evidenceRefs": [],
+        "evidenceScope": "Operator",
+        "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
+        "modeEvidence": []
+      },
+      "version": "1.0.0",
+      "keywords": [
+        "base",
+        "camera",
+        "flange",
+        "handeye",
+        "robot",
+        "transform",
+        "手眼变换"
+      ],
+      "tags": [
+        "AlgorithmQuality:Unknown",
+        "Execution:Implemented",
+        "FieldValidation:NotValidated",
+        "ProductionReadiness:Unknown",
+        "分类:CalibrationAndCoordinates",
+        "分类显示:标定与坐标",
+        "生命周期:Stable",
+        "算法类型:自研"
+      ],
+      "algorithm": "基于 CalibrationBundleV2(HandEye) 的 SE(3) 手眼运行时坐标链变换",
+      "inputPorts": [
+        {
+          "name": "CalibrationData",
+          "displayName": "标定数据",
+          "dataType": "String",
+          "isRequired": false,
+          "description": "HandEye 类型 CalibrationBundleV2 JSON 字符串；未连接时可由同名参数提供。"
+        },
+        {
+          "name": "ObjectPoseInCamera",
+          "displayName": "相机系目标位姿",
+          "dataType": "Any",
+          "isRequired": true,
+          "description": "目标在相机坐标系下的 4x4 齐次位姿矩阵（Matrix4x4 / JSON）或 6D 位姿（[X,Y,Z,Rx,Ry,Rz]）。"
+        },
+        {
+          "name": "RobotFlangePose",
+          "displayName": "机器人法兰位姿",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "当前机器人在基座坐标系下的末端法兰位姿；Eye-in-Hand 构型下为必填输入。"
+        }
+      ],
+      "outputPorts": [
+        {
+          "name": "TargetPoseInBase",
+          "displayName": "基座系目标矩阵",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "目标在机器人基座坐标系下的 4x4 齐次刚体变换矩阵（System.Numerics.Matrix4x4）。"
+        },
+        {
+          "name": "TargetPoseInBaseJson",
+          "displayName": "基座系位姿JSON",
+          "dataType": "String",
+          "isRequired": false,
+          "description": "TargetPoseInBase 对应的平台标准 4x4 矩阵 JSON 文本。"
+        },
+        {
+          "name": "X",
+          "displayName": "X",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "目标在机器人基座坐标系下的 X 坐标（单位见 OutputUnit）。"
+        },
+        {
+          "name": "Y",
+          "displayName": "Y",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "目标在机器人基座坐标系下的 Y 坐标（单位见 OutputUnit）。"
+        },
+        {
+          "name": "Z",
+          "displayName": "Z",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "目标在机器人基座坐标系下的 Z 坐标（单位见 OutputUnit）。"
+        },
+        {
+          "name": "Rx",
+          "displayName": "Rx",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "按 OutputAngleFormat 分解的 Rx 姿态分量。"
+        },
+        {
+          "name": "Ry",
+          "displayName": "Ry",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "按 OutputAngleFormat 分解的 Ry 姿态分量。"
+        },
+        {
+          "name": "Rz",
+          "displayName": "Rz",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "按 OutputAngleFormat 分解的 Rz 姿态分量。"
+        },
+        {
+          "name": "CalibrationUnit",
+          "displayName": "标定单位",
+          "dataType": "String",
+          "isRequired": false,
+          "description": "手眼标定包声明的长度单位（通常为 m 或 mm）。"
+        },
+        {
+          "name": "OutputUnit",
+          "displayName": "输出单位",
+          "dataType": "String",
+          "isRequired": false,
+          "description": "TargetPoseInBase 与 X/Y/Z 实际采用的长度单位（m 或 mm）。"
+        },
+        {
+          "name": "UnitNotice",
+          "displayName": "单位与构型说明",
+          "dataType": "String",
+          "isRequired": false,
+          "description": "显式标明标定单位、输出单位、姿态表示及所采用的手眼变换公式。"
+        },
+        {
+          "name": "CalibrationType",
+          "displayName": "手眼构型",
+          "dataType": "String",
+          "isRequired": false,
+          "description": "由标定包 TargetFrame 解析得到的手眼构型（eye_in_hand 或 eye_to_hand）。"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "CalibrationData",
+          "displayName": "标定数据 JSON",
+          "dataType": "string",
+          "description": "未连接 CalibrationData 端口时使用的内联 HandEye CalibrationBundleV2 JSON 字符串。",
+          "defaultValue": "",
+          "min": null,
+          "max": null,
+          "isRequired": false,
+          "options": null
+        },
+        {
+          "name": "RequireAcceptedQuality",
+          "displayName": "要求验收质量门禁",
+          "dataType": "bool",
+          "description": "是否强制要求标定包 Quality.Accepted 为 true（生产环境建议开启）。",
+          "defaultValue": "true",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "InputPoseFormat",
+          "displayName": "6D输入姿态格式",
+          "dataType": "enum",
+          "description": "当 ObjectPoseInCamera 或 RobotFlangePose 传入 6D 位姿而非 4x4 矩阵时使用的旋转表示格式。",
+          "defaultValue": "ZYX_Deg",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "ZYX_Deg",
+              "label": "欧拉角 ZYX (度)"
+            },
+            {
+              "value": "XYZ_Deg",
+              "label": "欧拉角 XYZ (度)"
+            },
+            {
+              "value": "ZXZ_Deg",
+              "label": "欧拉角 ZXZ (度)"
+            },
+            {
+              "value": "RotVec_Rad",
+              "label": "旋转矢量 (弧度)"
+            }
+          ]
+        },
+        {
+          "name": "OutputAngleFormat",
+          "displayName": "输出姿态格式",
+          "dataType": "enum",
+          "description": "分解输出 Rx/Ry/Rz 时采用的旋转表示格式。",
+          "defaultValue": "ZYX_Deg",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "ZYX_Deg",
+              "label": "欧拉角 ZYX (度)"
+            },
+            {
+              "value": "XYZ_Deg",
+              "label": "欧拉角 XYZ (度)"
+            },
+            {
+              "value": "ZXZ_Deg",
+              "label": "欧拉角 ZXZ (度)"
+            },
+            {
+              "value": "RotVec_Rad",
+              "label": "旋转矢量 (弧度)"
+            }
+          ]
+        },
+        {
+          "name": "OutputLengthUnit",
+          "displayName": "输出长度单位",
+          "dataType": "enum",
+          "description": "选择保持标定包原始单位，或显式换算为米(m) / 毫米(mm)。",
+          "defaultValue": "Preserve",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "Preserve",
+              "label": "保持标定单位"
+            },
+            {
+              "value": "m",
+              "label": "米(m)"
+            },
+            {
+              "value": "mm",
+              "label": "毫米(mm)"
+            }
+          ]
+        }
+      ],
+      "parameterConditions": [
+        {
+          "parameter": "CalibrationData",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "HANDEYE_TRANSFORM_CALIBRATION_DATA",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "CalibrationData"
+          ]
+        }
+      ],
+      "outputConditions": [],
+      "imageInputContracts": [],
+      "resourceRequirements": [],
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2",
+        "type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json",
+        "type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2PoseHelpers",
+        "type:ClearVision.Product.Infrastructure.Calibration.Pose3DInputParser",
+        "type:ClearVision.Product.Infrastructure.Calibration.Pose3DRotationMath",
+        "type:ClearVision.Product.Infrastructure.Calibration.Pose3DSerialization",
+        "type:ClearVision.Product.Infrastructure.Operators.HandEyeTransformCore"
+      ],
+      "generationFingerprint": "0222B58802BF1514E88D43B9A0D699BBCA313365B37A8581E01FA70C17A7E1B0",
+      "docPath": "docs/算子资料/算子名片/HandEyeTransform.md"
+    },
+    {
       "id": "NPointCalibration",
       "type": 150,
       "exposureClassification": "package-public",
@@ -57805,6 +58106,304 @@
       ],
       "generationFingerprint": "31A9F87FA5861070B28905B1F3072CF798BA350B5D8E9386F61E21F3D9DB62A5",
       "docPath": "docs/算子资料/算子名片/PixelToWorldTransform.md"
+    },
+    {
+      "id": "PoseConvert",
+      "type": 259,
+      "exposureClassification": "package-public",
+      "exposureReason": "Supported package-public operator.",
+      "displayName": "位姿单位姿态转换",
+      "description": "显式转换 6D 位姿的长度单位（m <-> mm）与旋转姿态表示（Matrix4x4 / ZYX_Deg / XYZ_Deg / ZXZ_Deg / RotVec_Rad）。",
+      "categoryId": "CalibrationAndCoordinates",
+      "categoryOrder": 8,
+      "category": "标定与坐标",
+      "lifecycle": "Stable",
+      "lifecycleNote": null,
+      "defaultHidden": false,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
+      "qualityState": {
+        "execution": "Implemented",
+        "algorithmQuality": "Unknown",
+        "productionReadiness": "Unknown",
+        "fieldValidation": "NotValidated",
+        "evidenceRefs": [],
+        "evidenceScope": "Operator",
+        "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
+        "modeEvidence": []
+      },
+      "version": "1.0.0",
+      "keywords": [
+        "convert",
+        "euler",
+        "m",
+        "matrix4x4",
+        "mm",
+        "pose",
+        "rodrigues",
+        "rotvec",
+        "姿态转换"
+      ],
+      "tags": [
+        "AlgorithmQuality:Unknown",
+        "Execution:Implemented",
+        "FieldValidation:NotValidated",
+        "ProductionReadiness:Unknown",
+        "分类:CalibrationAndCoordinates",
+        "分类显示:标定与坐标",
+        "生命周期:Stable",
+        "算法类型:自研"
+      ],
+      "algorithm": "基于双精度 SO(3)/SE(3) 的三维位姿长度单位与姿态角显式互转",
+      "inputPorts": [
+        {
+          "name": "Pose",
+          "displayName": "输入位姿",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "待转换的 4x4 矩阵（Matrix4x4 / JSON）或 6D 位姿（[X,Y,Z,Rx,Ry,Rz] / 字典）。"
+        },
+        {
+          "name": "X",
+          "displayName": "X",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "当 SourceAngleFormat 非 Matrix4x4 且未连线 Pose 时的输入 X 分量。"
+        },
+        {
+          "name": "Y",
+          "displayName": "Y",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "当 SourceAngleFormat 非 Matrix4x4 且未连线 Pose 时的输入 Y 分量。"
+        },
+        {
+          "name": "Z",
+          "displayName": "Z",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "当 SourceAngleFormat 非 Matrix4x4 且未连线 Pose 时的输入 Z 分量。"
+        },
+        {
+          "name": "Rx",
+          "displayName": "Rx",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "当 SourceAngleFormat 非 Matrix4x4 且未连线 Pose 时的输入 Rx 分量。"
+        },
+        {
+          "name": "Ry",
+          "displayName": "Ry",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "当 SourceAngleFormat 非 Matrix4x4 且未连线 Pose 时的输入 Ry 分量。"
+        },
+        {
+          "name": "Rz",
+          "displayName": "Rz",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "当 SourceAngleFormat 非 Matrix4x4 且未连线 Pose 时的输入 Rz 分量。"
+        }
+      ],
+      "outputPorts": [
+        {
+          "name": "PoseMatrix",
+          "displayName": "目标矩阵",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "已转换为 TargetLengthUnit 的 4x4 齐次刚体变换矩阵（System.Numerics.Matrix4x4）。"
+        },
+        {
+          "name": "PoseMatrixJson",
+          "displayName": "目标矩阵JSON",
+          "dataType": "String",
+          "isRequired": false,
+          "description": "PoseMatrix 对应的平台标准 4x4 矩阵 JSON 文本。"
+        },
+        {
+          "name": "PoseArray",
+          "displayName": "6D位姿数组",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "转换后的 [X, Y, Z, Rx, Ry, Rz] 双精度数组。"
+        },
+        {
+          "name": "X",
+          "displayName": "X",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "转换到 TargetLengthUnit 后的 X 平移坐标。"
+        },
+        {
+          "name": "Y",
+          "displayName": "Y",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "转换到 TargetLengthUnit 后的 Y 平移坐标。"
+        },
+        {
+          "name": "Z",
+          "displayName": "Z",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "转换到 TargetLengthUnit 后的 Z 平移坐标。"
+        },
+        {
+          "name": "Rx",
+          "displayName": "Rx",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "转换到 TargetAngleFormat 后的 Rx 姿态分量。"
+        },
+        {
+          "name": "Ry",
+          "displayName": "Ry",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "转换到 TargetAngleFormat 后的 Ry 姿态分量。"
+        },
+        {
+          "name": "Rz",
+          "displayName": "Rz",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "转换到 TargetAngleFormat 后的 Rz 姿态分量。"
+        },
+        {
+          "name": "TargetLengthUnit",
+          "displayName": "目标长度单位",
+          "dataType": "String",
+          "isRequired": false,
+          "description": "输出长度单位（m 或 mm）。"
+        },
+        {
+          "name": "TargetAngleFormat",
+          "displayName": "目标姿态格式",
+          "dataType": "String",
+          "isRequired": false,
+          "description": "输出姿态表示格式名称。"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "SourceLengthUnit",
+          "displayName": "源长度单位",
+          "dataType": "enum",
+          "description": "输入位姿平移坐标当前所处的长度单位。",
+          "defaultValue": "m",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "m",
+              "label": "米(m)"
+            },
+            {
+              "value": "mm",
+              "label": "毫米(mm)"
+            }
+          ]
+        },
+        {
+          "name": "TargetLengthUnit",
+          "displayName": "目标长度单位",
+          "dataType": "enum",
+          "description": "输出位姿平移坐标期望转换至的长度单位。",
+          "defaultValue": "mm",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "m",
+              "label": "米(m)"
+            },
+            {
+              "value": "mm",
+              "label": "毫米(mm)"
+            }
+          ]
+        },
+        {
+          "name": "SourceAngleFormat",
+          "displayName": "源姿态格式",
+          "dataType": "enum",
+          "description": "输入位姿旋转分量的表示格式。",
+          "defaultValue": "Matrix4x4",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "Matrix4x4",
+              "label": "4x4齐次矩阵"
+            },
+            {
+              "value": "ZYX_Deg",
+              "label": "欧拉角 ZYX (度)"
+            },
+            {
+              "value": "XYZ_Deg",
+              "label": "欧拉角 XYZ (度)"
+            },
+            {
+              "value": "ZXZ_Deg",
+              "label": "欧拉角 ZXZ (度)"
+            },
+            {
+              "value": "RotVec_Rad",
+              "label": "旋转矢量 (弧度)"
+            }
+          ]
+        },
+        {
+          "name": "TargetAngleFormat",
+          "displayName": "目标姿态格式",
+          "dataType": "enum",
+          "description": "输出姿态分量 Rx/Ry/Rz 采用的表示格式。",
+          "defaultValue": "ZYX_Deg",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "Matrix4x4",
+              "label": "4x4齐次矩阵"
+            },
+            {
+              "value": "ZYX_Deg",
+              "label": "欧拉角 ZYX (度)"
+            },
+            {
+              "value": "XYZ_Deg",
+              "label": "欧拉角 XYZ (度)"
+            },
+            {
+              "value": "ZXZ_Deg",
+              "label": "欧拉角 ZXZ (度)"
+            },
+            {
+              "value": "RotVec_Rad",
+              "label": "旋转矢量 (弧度)"
+            }
+          ]
+        }
+      ],
+      "parameterConditions": [],
+      "outputConditions": [],
+      "imageInputContracts": [],
+      "resourceRequirements": [],
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Calibration.Pose3DInputParser",
+        "type:ClearVision.Product.Infrastructure.Calibration.Pose3DRotationMath",
+        "type:ClearVision.Product.Infrastructure.Calibration.Pose3DSerialization",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.PoseConvertCore"
+      ],
+      "generationFingerprint": "292C6F6549D9082C9F98F46FAB461FAC8E6D653C0E544CB80170A80521BCEF47",
+      "docPath": "docs/算子资料/算子名片/PoseConvert.md"
     },
     {
       "id": "StereoCalibration",
@@ -62659,6 +63258,7 @@
       ],
       "generationDependencies": [
         "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs",
+        "type:ClearVision.Product.Infrastructure.AI.Runtime.OnnxSessionProviderHelper",
         "type:ClearVision.Product.Infrastructure.Operators.DeepLearningCore",
         "type:ClearVision.Product.Infrastructure.Operators.DeepLearningImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.DeepLearningTaskResolver",
@@ -62667,7 +63267,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationOperator",
         "type:ClearVision.Product.Infrastructure.Services.DeepLearningLabelResolver"
       ],
-      "generationFingerprint": "30C54EA1E679D5AEBD386C720E66740B287BFCA6853CD26DBC11C45CEF6747B0",
+      "generationFingerprint": "B2C94833EE9D7FF8E5BA13B9FDEBE6E49E50D6C5D4582C4A85F1838CAAB62540",
       "docPath": "docs/算子资料/算子名片/DeepLearning.md"
     },
     {
@@ -63337,13 +63937,14 @@
       "generationDependencies": [
         "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs",
         "type:ClearVision.Product.Infrastructure.AI.Runtime.ModelCatalog",
+        "type:ClearVision.Product.Infrastructure.AI.Runtime.OnnxSessionProviderHelper",
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationCore",
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Services.GpuAvailabilityChecker"
       ],
-      "generationFingerprint": "F8381EF7459F9B17CF695D8F893958F5A80F36A5AC3D301A90211538DD2D107E",
+      "generationFingerprint": "BD5466275238D9E5D7FCC1A2DA62628551AB512C73577180A851BB6F67EC1584",
       "docPath": "docs/算子资料/算子名片/SemanticSegmentation.md"
     },
     {
@@ -66967,7 +67568,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "字符串格式化",
-      "description": "按模板生成字符串",
+      "description": "按模板生成字符串（支持 4 路输入与数值格式符）",
       "categoryId": "DataProcessing",
       "categoryOrder": 11,
       "category": "数据处理",
@@ -66986,7 +67587,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.2.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -66998,21 +67599,35 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "占位符模板替换、多参数分隔拼接与本地日期时间格式化",
+      "algorithm": "占位符模板替换（含标准格式符）、多参数分隔拼接与本地日期时间格式化",
       "inputPorts": [
         {
           "name": "Arg1",
           "displayName": "参数 1",
           "dataType": "Any",
           "isRequired": false,
-          "description": "第一路可选输入参数，在模板模式中映射至 {0} 与 {Arg1}，在拼接模式中作为首项。"
+          "description": "第一路可选输入参数，在模板模式中映射至 {0} 与 {Arg1}（支持 {0:F3} 格式符），在拼接模式中作为第 1 项。"
         },
         {
           "name": "Arg2",
           "displayName": "参数 2",
           "dataType": "Any",
           "isRequired": false,
-          "description": "第二路可选输入参数，在模板模式中映射至 {1} 与 {Arg2}，在拼接模式中作为次项。"
+          "description": "第二路可选输入参数，在模板模式中映射至 {1} 与 {Arg2}（支持 {1:0.00} 格式符），在拼接模式中作为第 2 项。"
+        },
+        {
+          "name": "Arg3",
+          "displayName": "参数 3",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "第三路可选输入参数，在模板模式中映射至 {2} 与 {Arg3}（支持 {2:F3} 格式符），在拼接模式中作为第 3 项。"
+        },
+        {
+          "name": "Arg4",
+          "displayName": "参数 4",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "第四路可选输入参数，在模板模式中映射至 {3} 与 {Arg4}（支持 {3:F3} 格式符），在拼接模式中作为第 4 项。"
         }
       ],
       "outputPorts": [
@@ -67067,7 +67682,7 @@
           "name": "Template",
           "displayName": "模板",
           "dataType": "string",
-          "description": "模板模式下的目标文本模板，支持 {0}、{1} 或 {Arg1}、{Arg2} 占位符；留空时直接无缝拼接有效输入。",
+          "description": "模板模式下的目标文本模板，支持 {0}~{3}、{Arg1}~{Arg4} 占位符及标准格式说明符（如 {0:F3}、{1:0.00}）；留空时直接无缝拼接有效输入。",
           "defaultValue": "Result is {0} and {1}",
           "min": null,
           "max": null,
@@ -67238,7 +67853,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
         "type:ClearVision.Product.Infrastructure.Operators.StringFormatCore"
       ],
-      "generationFingerprint": "5658DC1908153F19AB17F29A02BCEC6C27BB693B55EA2DF4199561CA5C8FA030",
+      "generationFingerprint": "005FB82B81460D2CDC2CC7844B841DFF8251C2ED255115D0A87CAA9F8F41044B",
       "docPath": "docs/算子资料/算子名片/StringFormat.md"
     },
     {
@@ -70832,7 +71447,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.FlowTimingCore"
       ],
-      "generationFingerprint": "B0AE6A55F9FEA33316825D3635022A22CBCA61525C73522C8BDA8E4E56B3167A",
+      "generationFingerprint": "FD70A5D9FFBF7EFE4CD58BE00646972F15132660316E235BD054C350FE4A3213",
       "docPath": "docs/算子资料/算子名片/TriggerModule.md"
     },
     {
@@ -71852,7 +72467,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlcCommunicationOperatorBase",
         "type:ClearVision.Product.Infrastructure.Operators.PlcOperatorParameterContract"
       ],
-      "generationFingerprint": "E5C6914FC33E36973FC51E0C69E75B6CED713EAB109A502D39A65C18CCE63DE7",
+      "generationFingerprint": "77D74D02B0948AA0E5D4D0CE458D220CBB88F54CE3FA97172DADD30175591EA7",
       "docPath": "docs/算子资料/算子名片/MitsubishiMcCommunication.md"
     },
     {
@@ -71961,10 +72576,10 @@
           "name": "RegisterCount",
           "displayName": "Register Count",
           "dataType": "int",
-          "description": "读功能码连续读取的元素数量（线圈/离散输入 1~2000；寄存器总字数 1~125）。",
+          "description": "读功能码连续读取的元素数量（1~65535，超过单帧 2000 线圈 / 125 寄存器时自动分帧读取，且受 Profile MaxElementCount 与 65535 地址边界限制）。",
           "defaultValue": "1",
           "min": "1",
-          "max": "2000",
+          "max": "65535",
           "isRequired": true,
           "options": null
         },
@@ -71972,7 +72587,7 @@
           "name": "FunctionCode",
           "displayName": "Function Code",
           "dataType": "enum",
-          "description": "Modbus TCP 功能码操作类型：支持 01/02/03/04 读取及 06/16 写入。",
+          "description": "Modbus TCP 功能码操作类型：支持 01/02/03/04 读取及 05/06/15/16 写入。",
           "defaultValue": "ReadHolding",
           "min": null,
           "max": null,
@@ -71996,11 +72611,11 @@
             },
             {
               "value": "WriteSingle",
-              "label": "写单个寄存器(06)"
+              "label": "写单个值(线圈05/寄存器06)"
             },
             {
               "value": "WriteMultiple",
-              "label": "写多个寄存器(16)"
+              "label": "写多个值(线圈15/寄存器16)"
             }
           ]
         },
@@ -72266,7 +72881,7 @@
         "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
       ],
-      "generationFingerprint": "E2FDC9984B63254F46EAF569B681D5E2539F8AC83D929E7302BF200E39E8391D",
+      "generationFingerprint": "CE1B61AABEC3018D37CF04139F9E57B6B777FAACC909E2AAF656D21DA486935C",
       "docPath": "docs/算子资料/算子名片/ModbusCommunication.md"
     },
     {
@@ -72944,8 +73559,314 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlcCommunicationOperatorBase",
         "type:ClearVision.Product.Infrastructure.Operators.PlcOperatorParameterContract"
       ],
-      "generationFingerprint": "3F7CA7835C8B215A20EFF22D52163B5BF1BB831F7A27159C6C049D7CE8E460BE",
+      "generationFingerprint": "6D2F4363BE65EFC93F422EAC975E9E82121E1701BA5AF9A65C072F718AEB6717",
       "docPath": "docs/算子资料/算子名片/OmronFinsCommunication.md"
+    },
+    {
+      "id": "RobotPoseFormat",
+      "type": 257,
+      "exposureClassification": "package-public",
+      "exposureReason": "Supported package-public operator.",
+      "displayName": "机器人位姿格式化",
+      "description": "将 6D 位姿与请求序号 Seq 格式化为 CSV/JSON/自定义机器人引导报文，定位失败时自动输出安全 NG 应答。",
+      "categoryId": "Communication",
+      "categoryOrder": 13,
+      "category": "通信",
+      "lifecycle": "Stable",
+      "lifecycleNote": null,
+      "defaultHidden": false,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
+      "qualityState": {
+        "execution": "Implemented",
+        "algorithmQuality": "Unknown",
+        "productionReadiness": "Unknown",
+        "fieldValidation": "NotValidated",
+        "evidenceRefs": [],
+        "evidenceScope": "Operator",
+        "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
+        "modeEvidence": []
+      },
+      "version": "1.0.0",
+      "keywords": [
+        "csv",
+        "format",
+        "guidance",
+        "json",
+        "pose",
+        "robot",
+        "seq",
+        "tcp",
+        "机器人位姿"
+      ],
+      "tags": [
+        "AlgorithmQuality:Unknown",
+        "Execution:Implemented",
+        "FieldValidation:NotValidated",
+        "ProductionReadiness:Unknown",
+        "分类:Communication",
+        "分类显示:通信",
+        "生命周期:Stable",
+        "算法类型:自研"
+      ],
+      "algorithm": "工业机器人 6D 位姿报文拼装与失败安全应答",
+      "inputPorts": [
+        {
+          "name": "IsSuccess",
+          "displayName": "定位成功",
+          "dataType": "Boolean",
+          "isRequired": true,
+          "description": "本次视觉定位是否成功；为 false 时强制输出 FailureReplyTemplate 安全应答报文。"
+        },
+        {
+          "name": "Seq",
+          "displayName": "请求序号",
+          "dataType": "Any",
+          "isRequired": false,
+          "description": "上游提取的帧序号/握手 ID；未连线时将尝试按 SeqDelimiter/SeqTokenIndex 从 RequestRawText 提取。"
+        },
+        {
+          "name": "RequestRawText",
+          "displayName": "原始请求报文",
+          "dataType": "String",
+          "isRequired": false,
+          "description": "上游接收的原始触发报文（如 TRIG,1024），未连接 Seq 端口时用于零代码提取 Seq。"
+        },
+        {
+          "name": "X",
+          "displayName": "X",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "目标 X 坐标数值（定位成功时按 Precision 格式化）。"
+        },
+        {
+          "name": "Y",
+          "displayName": "Y",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "目标 Y 坐标数值（定位成功时按 Precision 格式化）。"
+        },
+        {
+          "name": "Z",
+          "displayName": "Z",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "目标 Z 坐标数值（定位成功时按 Precision 格式化）。"
+        },
+        {
+          "name": "Rx",
+          "displayName": "Rx",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "目标 Rx 姿态分量数值（定位成功时按 Precision 格式化）。"
+        },
+        {
+          "name": "Ry",
+          "displayName": "Ry",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "目标 Ry 姿态分量数值（定位成功时按 Precision 格式化）。"
+        },
+        {
+          "name": "Rz",
+          "displayName": "Rz",
+          "dataType": "Float",
+          "isRequired": false,
+          "description": "目标 Rz 姿态分量数值（定位成功时按 Precision 格式化）。"
+        }
+      ],
+      "outputPorts": [
+        {
+          "name": "FormattedText",
+          "displayName": "格式化报文",
+          "dataType": "String",
+          "isRequired": false,
+          "description": "最终待发送的机器人引导报文文本（成功为位姿报文，失败为安全 NG 报文）。"
+        },
+        {
+          "name": "Seq",
+          "displayName": "序号",
+          "dataType": "String",
+          "isRequired": false,
+          "description": "透传或提取得到的请求序号字符串（用于防旧帧复用校验）。"
+        },
+        {
+          "name": "IsSuccess",
+          "displayName": "是否成功",
+          "dataType": "Boolean",
+          "isRequired": false,
+          "description": "本次格式化输出是否为有效定位结果（false 表示已输出安全 NG 报文）。"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "TemplateMode",
+          "displayName": "模板模式",
+          "dataType": "enum",
+          "description": "成功定位时的报文格式：CSV 输出 {Seq},OK,{X},{Y},{Z},{Rx},{Ry},{Rz}；JSON 输出结构化 JSON；Custom 使用 CustomTemplate。",
+          "defaultValue": "CSV",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "CSV",
+              "label": "CSV逗号报文"
+            },
+            {
+              "value": "JSON",
+              "label": "JSON对象报文"
+            },
+            {
+              "value": "Custom",
+              "label": "自定义模板"
+            }
+          ]
+        },
+        {
+          "name": "CustomTemplate",
+          "displayName": "自定义模板",
+          "dataType": "string",
+          "description": "Custom 模式下的报文模板，支持 {Seq}、{Status}、{IsSuccess}、{X}~{Rz} 及格式符（如 {X:F2}）。",
+          "defaultValue": "{Seq},OK,{X},{Y},{Z},{Rx},{Ry},{Rz}",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "Precision",
+          "displayName": "小数精度",
+          "dataType": "int",
+          "description": "位姿数值小数位数（0..6，默认 3）。",
+          "defaultValue": "3",
+          "min": "0",
+          "max": "6",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "FailureReplyTemplate",
+          "displayName": "失败安全报文模板",
+          "dataType": "string",
+          "description": "IsSuccess=false 时强制输出的安全应答报文模板（默认 {Seq},NG,0,0,0,0,0,0）。",
+          "defaultValue": "{Seq},NG,0,0,0,0,0,0",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "RequestRawText",
+          "displayName": "默认原始报文",
+          "dataType": "string",
+          "description": "未连接 RequestRawText 输入端口时的备用原始触发文本（用于测试或静态配置提取 Seq）。",
+          "defaultValue": "",
+          "min": null,
+          "max": null,
+          "isRequired": false,
+          "options": null
+        },
+        {
+          "name": "SeqDelimiter",
+          "displayName": "Seq 分隔符",
+          "dataType": "string",
+          "description": "从 RequestRawText 提取 Seq 时使用的分隔符（默认逗号 ','）。",
+          "defaultValue": ",",
+          "min": null,
+          "max": null,
+          "isRequired": false,
+          "options": null
+        },
+        {
+          "name": "SeqTokenIndex",
+          "displayName": "Seq 字段索引",
+          "dataType": "int",
+          "description": "按 SeqDelimiter 分割 RequestRawText 后读取的 0 基字段下标（默认 1，对应 TRIG,1024 中的 1024）。",
+          "defaultValue": "1",
+          "min": "0",
+          "max": "64",
+          "isRequired": false,
+          "options": null
+        }
+      ],
+      "parameterConditions": [
+        {
+          "parameter": "CustomTemplate",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "TemplateMode",
+                "comparison": "not-equals",
+                "value": "Custom"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "ROBOT_POSE_FORMAT_CUSTOM_TEMPLATE_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "TemplateMode",
+                "comparison": "not-equals",
+                "value": "Custom"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "TemplateMode",
+                "comparison": "not-equals",
+                "value": "Custom"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "RequestRawText",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "ROBOT_POSE_FORMAT_REQUEST_RAW_TEXT",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "RequestRawText"
+          ]
+        }
+      ],
+      "outputConditions": [],
+      "imageInputContracts": [],
+      "resourceRequirements": [],
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Calibration.Pose3DInputParser",
+        "type:ClearVision.Product.Infrastructure.Calibration.Pose3DRotationMath",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorValueConverter",
+        "type:ClearVision.Product.Infrastructure.Operators.RobotPoseFormatCore"
+      ],
+      "generationFingerprint": "056FAD3BB4370AA6FD748090A96135D77B79F8755EDA86085EF2A187B6362178",
+      "docPath": "docs/算子资料/算子名片/RobotPoseFormat.md"
     },
     {
       "id": "SerialCommunication",
@@ -73497,7 +74418,7 @@
         "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
       ],
-      "generationFingerprint": "83CA346EF231691692339744C0AD64596AE1C33F97615510BD7D821573B074B3",
+      "generationFingerprint": "4BAEDD45F83B00253CB672D7059E391635E8E5F4AA09F0D2B4362ED11E111A7F",
       "docPath": "docs/算子资料/算子名片/SerialCommunication.md"
     },
     {
@@ -73588,7 +74509,7 @@
           "name": "Address",
           "displayName": "PLC地址",
           "dataType": "string",
-          "description": "西门子 S7 软元件或 DB 块地址（如 DB1.DBW100、DB1.DBD104、DB1.DBX0.0、M10.0），须在白名单内。",
+          "description": "西门子 S7 软元件或 DB/V 区地址（如 DB1.DBW100、DB1.DBD104、DB1.DBX0.0、VW100、V0.0、M10.0），须在白名单内。",
           "defaultValue": "DB1.DBW100",
           "min": null,
           "max": null,
@@ -74176,7 +75097,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlcCommunicationOperatorBase",
         "type:ClearVision.Product.Infrastructure.Operators.PlcOperatorParameterContract"
       ],
-      "generationFingerprint": "3269E0E30308CCFECC6812C9702327445C54EE69C315CF6F3D91B8ABC0605CEC",
+      "generationFingerprint": "E7E79C3E04BD1C821E2E3A4D44754D997FEA4CC61F033E3CEBDC00962A3B3480",
       "docPath": "docs/算子资料/算子名片/SiemensS7Communication.md"
     },
     {
@@ -74429,6 +75350,28 @@
           "max": "600000",
           "isRequired": false,
           "options": null
+        },
+        {
+          "name": "DrainBeforeReceive",
+          "displayName": "接收前清残留",
+          "dataType": "bool",
+          "description": "启用后在 ReceiveOnly 接收前清空旧缓冲，防止上一周期残留帧污染本次接收结果。",
+          "defaultValue": "false",
+          "min": null,
+          "max": null,
+          "isRequired": false,
+          "options": null
+        },
+        {
+          "name": "TargetClientEndpoint",
+          "displayName": "目标客户端(Server)",
+          "dataType": "string",
+          "description": "仅 TCP Server 模式有效；可指定目标客户端 IP:Port 或 IP，留空时默认投递至最新连接的客户端。",
+          "defaultValue": "",
+          "min": null,
+          "max": null,
+          "isRequired": false,
+          "options": null
         }
       ],
       "parameterConditions": [
@@ -74472,6 +75415,32 @@
           "deprecated": false,
           "resourceKind": null,
           "reasonCode": "TCP_DELIMITER_REQUIRED_FOR_DELIMITER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "DrainBeforeReceive",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "equals",
+                "value": "SendOnly"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "TCP_DRAIN_DISABLED_FOR_SEND_ONLY",
           "visibleWhen": null,
           "hiddenWhen": null,
           "ignoredWhen": null,
@@ -74665,7 +75634,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
         "type:ClearVision.Product.Infrastructure.Services.TcpDeviceManager"
       ],
-      "generationFingerprint": "6F2365AB9A9CB1BB494A457DC219C9205ECBD25F0FAFDFAD1350E5EC94FAF5F3",
+      "generationFingerprint": "99523CB79BE40D6FE8167AD043220A21104FE1409B3BDB8F309AA61DB1A81FD3",
       "docPath": "docs/算子资料/算子名片/TcpCommunication.md"
     },
     {
