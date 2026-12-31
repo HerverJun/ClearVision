@@ -62,19 +62,17 @@ public sealed class StationSiteProfileStore
     {
         ArgumentNullException.ThrowIfNull(package);
 
-        var profilePath = GetProfilePath(package);
-        if (TryLoadValidatedProfile(profilePath, package, out var loaded))
+        var legacyPath = GetLegacyProfilePath(package);
+        if (TryLoadValidatedProfile(legacyPath, package, out var exactProfile))
         {
-            return loaded!;
+            return exactProfile!;
         }
 
-        var legacyPath = GetLegacyProfilePath(package);
+        var profilePath = GetProfilePath(package);
         if (!string.Equals(legacyPath, profilePath, StringComparison.OrdinalIgnoreCase) &&
-            TryLoadValidatedProfile(legacyPath, package, out var migrated))
+            TryLoadValidatedProfile(profilePath, package, out var inheritedProfile))
         {
-            var normalizedMigrated = PrepareProfileMetadata(package, migrated!, migrated!.Revision);
-            WriteProfile(package, normalizedMigrated);
-            return RuntimeParameterOverrideApplier.CloneProfile(normalizedMigrated);
+            return inheritedProfile!;
         }
 
         return CreateLocalProfileFromPackageDefault(package);
@@ -145,9 +143,10 @@ public sealed class StationSiteProfileStore
             throw new InvalidOperationException("导入的 Profile 与当前运行包不匹配。");
         }
 
-        RuntimeParameterValidator.ThrowIfInvalid(package.ParameterSchema, importedProfile);
+        var rebound = RebindProfileToPackage(importedProfile, package);
+        RuntimeParameterValidator.ThrowIfInvalid(package.ParameterSchema, rebound);
         var currentRevision = LoadOrCreate(package).Revision;
-        var nextProfile = PrepareProfileForWrite(package, importedProfile, currentRevision + 1);
+        var nextProfile = PrepareProfileForWrite(package, rebound, currentRevision + 1);
         WriteProfile(package, nextProfile);
         return RuntimeParameterOverrideApplier.CloneProfile(nextProfile);
     }
@@ -248,10 +247,11 @@ public sealed class StationSiteProfileStore
                 return false;
             }
 
-            var validation = RuntimeParameterValidator.Validate(package.ParameterSchema, profile);
+            var rebound = RebindProfileToPackage(profile, package);
+            var validation = RuntimeParameterValidator.Validate(package.ParameterSchema, rebound);
             if (validation.IsValid)
             {
-                loadedProfile = RuntimeParameterOverrideApplier.CloneProfile(profile);
+                loadedProfile = rebound;
                 return true;
             }
 
@@ -259,7 +259,7 @@ public sealed class StationSiteProfileStore
             var schemaIds = package.ParameterSchema.Parameters
                 .Select(p => p.Id)
                 .ToHashSet(StringComparer.Ordinal);
-            var filtered = RuntimeParameterOverrideApplier.CloneProfile(profile);
+            var filtered = RuntimeParameterOverrideApplier.CloneProfile(rebound);
             filtered.Overrides = filtered.Overrides
                 .Where(item => schemaIds.Contains(item.ParameterId))
                 .ToList();
@@ -277,6 +277,16 @@ public sealed class StationSiteProfileStore
         return false;
     }
 
+    private static RuntimeSiteProfile RebindProfileToPackage(RuntimeSiteProfile profile, RuntimePackage package)
+    {
+        var rebound = RuntimeParameterOverrideApplier.CloneProfile(profile);
+        rebound.ProjectId = ResolveProjectId(package);
+        rebound.PackageId = package.Manifest.PackageId;
+        rebound.PackageVersion = package.Manifest.PackageVersion;
+        rebound.FlowHash = package.Manifest.FlowHash;
+        return rebound;
+    }
+
     private static Guid ResolveProjectId(RuntimePackage package)
     {
         if (package.Manifest.ProjectId != Guid.Empty)
@@ -289,14 +299,25 @@ public sealed class StationSiteProfileStore
 
     private void WriteProfile(RuntimePackage package, RuntimeSiteProfile profile)
     {
+        var json = JsonSerializer.Serialize(profile, _jsonOptions);
         var profilePath = GetProfilePath(package);
+        WriteProfileFile(profilePath, json);
+
+        var legacyPath = GetLegacyProfilePath(package);
+        if (!string.Equals(legacyPath, profilePath, StringComparison.OrdinalIgnoreCase))
+        {
+            WriteProfileFile(legacyPath, json);
+        }
+    }
+
+    private static void WriteProfileFile(string profilePath, string json)
+    {
         var directory = Path.GetDirectoryName(profilePath);
         if (!string.IsNullOrWhiteSpace(directory))
         {
             Directory.CreateDirectory(directory);
         }
 
-        var json = JsonSerializer.Serialize(profile, _jsonOptions);
         File.WriteAllText(profilePath, json);
     }
 

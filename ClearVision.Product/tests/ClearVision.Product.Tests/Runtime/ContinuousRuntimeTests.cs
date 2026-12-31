@@ -14,6 +14,7 @@ using ClearVision.Product.Infrastructure.Continuous;
 using ClearVision.Product.Infrastructure.Diagnostics;
 using ClearVision.Product.Infrastructure.Replay;
 using ClearVision.Product.Infrastructure.Services;
+using ClearVision.Product.Runtime.Abstractions;
 using ClearVision.Product.Tests.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -861,6 +862,111 @@ public class ContinuousRuntimeTests
         eventBus.Results.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task ContinuousInspectionWorker_Primary_WhenFramesArriveBetweenFailures_ShouldNotResetConsecutiveFailureCountAndShouldStop()
+    {
+        var t0 = DateTimeOffset.UtcNow;
+        var frames = new[]
+        {
+            CreateFrame(1, new Scalar(0, 0, 0), 32, t0),
+            CreateFrame(2, new Scalar(255, 255, 255), 32, t0.AddSeconds(2)),
+            CreateFrame(3, new Scalar(255, 255, 255), 32, t0.AddSeconds(3)),
+            CreateFrame(6, new Scalar(0, 0, 0), 32, t0.AddSeconds(6))
+        };
+
+        var firstFailureObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stream = new FakeStreamCoordinator(
+            frames,
+            beforeDeliverFrame: async (index, ct) =>
+            {
+                if (index == 2)
+                {
+                    await firstFailureObserved.Task.WaitAsync(ct);
+                }
+            });
+
+        var writer = new CapturingResultWriter();
+        writer.Written += () =>
+        {
+            if (writer.Results.Count >= 1)
+            {
+                firstFailureObserved.TrySetResult();
+            }
+        };
+
+        var flow = new FakeFlowExecutionService(_ => new FlowExecutionResult
+        {
+            IsSuccess = false,
+            ExecutionTimeMs = 1,
+            ErrorMessage = "simulated inference failure"
+        });
+        var eventBus = new CapturingEventBus();
+
+        var configService = Substitute.For<IConfigurationService>();
+        configService.GetCurrent().Returns(new AppConfig
+        {
+            Runtime = new RuntimeConfig
+            {
+                ApplyProtectionRules = true,
+                ConsecutiveFailureStopThreshold = 2,
+                MissingMaterialTimeoutSeconds = 0,
+                ProtectionStopPlcProfileId = "plc-1",
+                ProtectionStopPlcAddress = "D200",
+                ProtectionStopPlcValue = "1"
+            }
+        });
+
+        var stopWriter = Substitute.For<IProtectionStopOutputWriter>();
+        stopWriter.TryWriteProtectionStopAsync(Arg.Any<ProtectionStopOutputRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ProtectionStopOutputResult(true, true, "OK")));
+
+        RuntimeProtectionDecision? capturedDecision = null;
+        var worker = new ContinuousInspectionWorker(NullLogger.Instance);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        await worker.RunAsync(
+            CreateExecutionSnapshot("continuous-consecutive-failure"),
+            Guid.NewGuid(),
+            "cam-1",
+            new ContinuousInspectionConfig
+            {
+                Mode = ContinuousInspectionMode.Primary,
+                DetectEveryNFrames = 1,
+                MinConsensusFrames = 1,
+                ConsensusThreshold = 1,
+                PreEventFrames = 0,
+                PostEventFrames = 0,
+                SaveReplayOnNgOnly = true
+            },
+            ContinuousInspectionMode.Primary,
+            stream,
+            flow,
+            writer,
+            NullInspectionImagePersistenceService.Instance,
+            eventBus,
+            cts.Token,
+            configurationService: configService,
+            protectionStopOutputWriter: stopWriter,
+            onProtectionStop: decision =>
+            {
+                capturedDecision = decision;
+                return Task.CompletedTask;
+            });
+
+        writer.Results.Should().HaveCount(2);
+        capturedDecision.Should().NotBeNull();
+        capturedDecision!.ShouldStop.Should().BeTrue();
+        capturedDecision.TargetStatus.Should().Be(RuntimeStatus.Faulted);
+        capturedDecision.StopReasonCode.Should().Be(RuntimeStopReasonCodes.ProtectionConsecutiveFailure);
+        capturedDecision.ConsecutiveFailureCount.Should().Be(2);
+        await stopWriter.Received(1).TryWriteProtectionStopAsync(
+            Arg.Is<ProtectionStopOutputRequest>(req =>
+                req.PlcProfileId == "plc-1" &&
+                req.PlcAddress == "D200" &&
+                req.StopReasonCode == RuntimeStopReasonCodes.ProtectionConsecutiveFailure),
+            Arg.Any<CancellationToken>());
+    }
+
     private static FrameEnvelope CreateFrame(
         long sequence,
         Scalar color,
@@ -984,13 +1090,18 @@ public class ContinuousRuntimeTests
     {
         private readonly List<FrameEnvelope> _frames;
         private readonly bool _failFirstWait;
+        private readonly Func<int, CancellationToken, Task>? _beforeDeliverFrame;
         private int _index;
         private bool _hasFailedFirstWait;
 
-        public FakeStreamCoordinator(IEnumerable<FrameEnvelope> frames, bool failFirstWait = false)
+        public FakeStreamCoordinator(
+            IEnumerable<FrameEnvelope> frames,
+            bool failFirstWait = false,
+            Func<int, CancellationToken, Task>? beforeDeliverFrame = null)
         {
             _frames = frames.ToList();
             _failFirstWait = failFirstWait;
+            _beforeDeliverFrame = beforeDeliverFrame;
         }
 
         public int LeaseCount { get; private set; }
@@ -1012,7 +1123,7 @@ public class ContinuousRuntimeTests
         public Task<CameraStreamFrame> WaitForNextFrameAsync(CameraStreamLease lease, long? afterSequence = null, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<FrameEnvelope> WaitForNextFrameEnvelopeAsync(CameraStreamLease lease, long? afterSequence = null, CancellationToken cancellationToken = default)
+        public async Task<FrameEnvelope> WaitForNextFrameEnvelopeAsync(CameraStreamLease lease, long? afterSequence = null, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (_failFirstWait && !_hasFailedFirstWait)
@@ -1028,11 +1139,16 @@ public class ContinuousRuntimeTests
 
             if (_index >= _frames.Count)
             {
-                return Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)
+                return await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)
                     .ContinueWith(_ => _frames[^1], cancellationToken);
             }
 
-            return Task.FromResult(_frames[_index++]);
+            if (_beforeDeliverFrame != null)
+            {
+                await _beforeDeliverFrame(_index, cancellationToken);
+            }
+
+            return _frames[_index++];
         }
 
         public Task ReleaseStreamLeaseAsync(CameraStreamLease lease)

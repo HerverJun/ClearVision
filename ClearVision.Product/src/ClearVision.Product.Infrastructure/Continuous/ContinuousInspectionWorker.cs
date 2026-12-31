@@ -626,10 +626,6 @@ public sealed class ContinuousInspectionWorker
                     }
 
                     lastSequence = frame.Sequence;
-                    lock (protectionGate)
-                    {
-                        protectionTracker.ConsecutiveFailureCount = 0;
-                    }
                     metrics.RecordFrameReceived();
 
                     if (frame.Sequence % config.DetectEveryNFrames != 0)
