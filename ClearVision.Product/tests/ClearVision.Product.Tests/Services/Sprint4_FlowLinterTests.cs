@@ -139,7 +139,8 @@ public class Sprint4_FlowLinterTests
     public void FlowLinter_SAFETY_001_CommOpWithoutGuardian_ReturnsError()
     {
         var flow = CreateTestFlow();
-        var commOp = new Operator(Guid.NewGuid(), "ModbusRead", OperatorType.ModbusCommunication, 200, 200);
+        var commOp = new Operator(Guid.NewGuid(), "ModbusWrite", OperatorType.ModbusCommunication, 200, 200);
+        commOp.AddParameter(new Parameter(Guid.NewGuid(), "FunctionCode", "FunctionCode", "", "enum", "WriteSingle"));
         // 使用 Image 类型以匹配 CreateTestFlow 中的输出端口，避开 AddConnection 的提前类型检查
         commOp.LoadInputPort(Guid.NewGuid(), "Trigger", PortDataType.Image, true);
         commOp.LoadOutputPort(Guid.NewGuid(), "Value", PortDataType.Integer);
@@ -154,6 +155,35 @@ public class Sprint4_FlowLinterTests
 
         Assert.True(result.HasErrors);
         Assert.Contains(result.Issues, i => i.Code == "SAFETY_001");
+    }
+
+    [Fact]
+    public void FlowLinter_SAFETY_001_ReadOnlyCommunicationOperators_ShouldPassWithoutGuardian()
+    {
+        var flow = new OperatorFlow("ReadOnlyCommFlow");
+
+        var s7Read = new Operator("S7Read", OperatorType.SiemensS7Communication, 0, 0);
+        s7Read.AddParameter(new Parameter(Guid.NewGuid(), "Operation", "Operation", "", "enum", "Read|读取"));
+
+        var mbRead = new Operator("ModbusRead", OperatorType.ModbusCommunication, 120, 0);
+        mbRead.AddParameter(new Parameter(Guid.NewGuid(), "FunctionCode", "FunctionCode", "", "enum", "ReadHolding|读取保持寄存器(03)"));
+
+        var tcpRecv = new Operator("TcpRecv", OperatorType.TcpCommunication, 240, 0);
+        tcpRecv.AddParameter(new Parameter(Guid.NewGuid(), "Operation", "Operation", "", "enum", "ReceiveOnly"));
+
+        var serialRecv = new Operator("SerialRecv", OperatorType.SerialCommunication, 360, 0);
+        serialRecv.AddParameter(new Parameter(Guid.NewGuid(), "Operation", "Operation", "", "enum", "ReceiveOnly"));
+
+        var httpGet = new Operator("HttpGet", OperatorType.HttpRequest, 480, 0);
+        httpGet.AddParameter(new Parameter(Guid.NewGuid(), "Method", "Method", "", "enum", "GET|GET请求"));
+
+        flow.AddOperator(s7Read);
+        flow.AddOperator(mbRead);
+        flow.AddOperator(tcpRecv);
+        flow.AddOperator(serialRecv);
+        flow.AddOperator(httpGet);
+
+        _linter.Lint(flow).Issues.Should().NotContain(i => i.Code == "SAFETY_001");
     }
 
     [Fact]

@@ -74,6 +74,11 @@ public class SiemensS7Client : PlcBaseClient
         }
 
         var ascii = Encoding.ASCII.GetBytes(value);
+        if (value.Any(static ch => ch > 0x7F))
+        {
+            throw new ArgumentException("S7 STRING 仅支持 ASCII 字符（检测到非 ASCII 字符，已拒绝写入以防静默替换为 '?'）。", nameof(value));
+        }
+
         if (ascii.Length > maxLength)
         {
             throw new ArgumentOutOfRangeException(
@@ -263,6 +268,9 @@ public class SiemensS7Client : PlcBaseClient
             if (parsed.Content.DataType == PlcDataType.Bit)
                 return OperateResult.Failure($"S7 位地址 '{address}' 不支持字符串写入。");
 
+            if (value.Any(static ch => ch > 0x7F))
+                return OperateResult.Failure("S7 STRING 仅支持 ASCII 字符（检测到非 ASCII 字符，已拒绝写入以防静默替换为 '?'）。");
+
             var ascii = Encoding.ASCII.GetBytes(value);
             if (ascii.Length > MaxS7StringLength)
                 return OperateResult.Failure($"S7 STRING 写入长度不能超过 {MaxS7StringLength} 字节，当前为 {ascii.Length} 字节。");
@@ -327,6 +335,9 @@ public class SiemensS7Client : PlcBaseClient
 
             if (parsed.Content.DataType == PlcDataType.Bit)
                 return OperateResult.Failure($"S7 位地址 '{address}' 不支持字符串写入。");
+
+            if (value.Any(static ch => ch > 0x7F))
+                return OperateResult.Failure("S7 STRING 仅支持 ASCII 字符（检测到非 ASCII 字符，已拒绝写入以防静默替换为 '?'）。");
 
             var asciiLen = Encoding.ASCII.GetByteCount(value);
             if (asciiLen > maxLength)

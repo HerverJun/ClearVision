@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
@@ -455,7 +456,8 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         };
         var isModbus = @operator.Type == OperatorType.ModbusCommunication;
         var address = isModbus ? Read(@operator, "RegisterAddress") : Read(@operator, "Address");
-        var operation = isModbus ? Read(@operator, "FunctionCode") : Read(@operator, "Operation");
+        var operation = ServerExecutionResourceProfileResolver.StripEnumLabel(
+            isModbus ? Read(@operator, "FunctionCode") : Read(@operator, "Operation")).Trim();
         var countName = isModbus ? "RegisterCount" : "Length";
         _ = int.TryParse(Read(@operator, countName), NumberStyles.Integer, CultureInfo.InvariantCulture, out var count);
 
@@ -465,20 +467,59 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
 
         if (isModbus && operation.Equals("WriteMultiple", StringComparison.OrdinalIgnoreCase))
         {
+            // 先按 1 元素解析绑定以获知真实 DataType 与 MaxElementCount（避免将含逗号的 String 载荷误拆）
+            var resolution = resourceProfileResolver.ResolvePlc(
+                profileId,
+                new PlcExecutionResourceRequest(protocol, address, operation, 1));
+            if (!resolution.Resolved || resolution.Resource == null)
+            {
+                return ExecutionResourceAuthorityResult.Reject(resolution.Code, resolution.Message);
+            }
+
             var writeValue = Read(@operator, "WriteValue");
-            var valueCount = string.IsNullOrWhiteSpace(writeValue)
-                ? 1
-                : writeValue.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
-            count = Math.Max(1, valueCount);
-        }
-        else
-        {
-            count = isSingleElementWrite ? 1 : Math.Max(1, count);
+            var requiredWireUnits = ComputeModbusWriteMultipleWireUnits(resolution.Resource.DataType, writeValue);
+            if (requiredWireUnits > resolution.Resource.MaxElementCount)
+            {
+                return ExecutionResourceAuthorityResult.Reject(
+                    "RESOURCE_PLC_COUNT_NOT_AUTHORIZED",
+                    "The requested PLC element count is not authorized.");
+            }
+
+            return ExecutionResourceAuthorityResult.Allow();
         }
 
+        count = isSingleElementWrite ? 1 : Math.Max(1, count);
         return ToAuthority(resourceProfileResolver.ResolvePlc(
             profileId,
             new PlcExecutionResourceRequest(protocol, address, operation, count)));
+    }
+
+    private static int ComputeModbusWriteMultipleWireUnits(string dataType, string writeValue)
+    {
+        if (string.IsNullOrWhiteSpace(writeValue))
+        {
+            return 1;
+        }
+
+        var normalizedType = PlcExecutionResourceBinding.NormalizeDataType(dataType);
+        if (normalizedType == "String")
+        {
+            return Math.Max(1, (Encoding.ASCII.GetByteCount(writeValue) + 1) / 2);
+        }
+
+        var elementCount = Math.Max(1, writeValue.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length);
+        if (normalizedType is "Bool" or "Bit")
+        {
+            return elementCount;
+        }
+
+        var registersPerElement = normalizedType switch
+        {
+            "DWord" or "Int32" or "Float" => 2,
+            "LWord" or "Int64" or "Double" => 4,
+            _ => 1
+        };
+        return checked(elementCount * registersPerElement);
     }
 
     private static ExecutionResourceAuthorityResult ToAuthority<TResource>(

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-27T14:59:27.2187695+08:00",
-  "generationFingerprint": "C899FAB94B920B5EA9732104B92EDBAEAAF61A5F1783691C5706256129847EA1",
+  "generatedAt": "2026-12-30T10:47:35.4728246+08:00",
+  "generationFingerprint": "5B945162FD33FB116929D01ED722E47C252185E7EBC8B718CFAF52E66FF2A76E",
   "totalCount": 159,
   "population": {
     "enumTotal": 164,
@@ -71852,7 +71852,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlcCommunicationOperatorBase",
         "type:ClearVision.Product.Infrastructure.Operators.PlcOperatorParameterContract"
       ],
-      "generationFingerprint": "7055B0A4E6068D69B1940CD9710A90EF7573B449C48CA4AFC7DCA7BB66FA252A",
+      "generationFingerprint": "E5C6914FC33E36973FC51E0C69E75B6CED713EAB109A502D39A65C18CCE63DE7",
       "docPath": "docs/算子资料/算子名片/MitsubishiMcCommunication.md"
     },
     {
@@ -72266,7 +72266,7 @@
         "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
       ],
-      "generationFingerprint": "50EDB4EAB1F08209E27FA38FBDCECC4E3C30A9B50C1AE9B10DF34D279B3273D6",
+      "generationFingerprint": "E2FDC9984B63254F46EAF569B681D5E2539F8AC83D929E7302BF200E39E8391D",
       "docPath": "docs/算子资料/算子名片/ModbusCommunication.md"
     },
     {
@@ -72944,7 +72944,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlcCommunicationOperatorBase",
         "type:ClearVision.Product.Infrastructure.Operators.PlcOperatorParameterContract"
       ],
-      "generationFingerprint": "B317AFDED770F098E81E8F0225B14723F1121993F6FAD71BEC2CB7FC079C6080",
+      "generationFingerprint": "3F7CA7835C8B215A20EFF22D52163B5BF1BB831F7A27159C6C049D7CE8E460BE",
       "docPath": "docs/算子资料/算子名片/OmronFinsCommunication.md"
     },
     {
@@ -74176,7 +74176,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlcCommunicationOperatorBase",
         "type:ClearVision.Product.Infrastructure.Operators.PlcOperatorParameterContract"
       ],
-      "generationFingerprint": "8DA6757B903BB9500634CFAAA0EB11D0D1900189DFF5E8C23FA68D1AF871B841",
+      "generationFingerprint": "3269E0E30308CCFECC6812C9702327445C54EE69C315CF6F3D91B8ABC0605CEC",
       "docPath": "docs/算子资料/算子名片/SiemensS7Communication.md"
     },
     {
@@ -74623,21 +74623,26 @@
           "requiredWhen": null,
           "enabledWhen": null,
           "disabledWhen": {
-            "all": [
+            "all": null,
+            "any": [
               {
                 "parameter": "Operation",
                 "comparison": "equals",
                 "value": "SendOnly"
+              },
+              {
+                "parameter": "ReceiveEndMode",
+                "comparison": "equals",
+                "value": "Profile"
               }
-            ],
-            "any": null
+            ]
           },
           "atLeastOneGroup": null,
           "mutuallyExclusiveGroup": null,
           "aliasFor": null,
           "deprecated": false,
           "resourceKind": null,
-          "reasonCode": "TCP_STRIP_DELIMITER_DISABLED_FOR_SEND_ONLY",
+          "reasonCode": "TCP_STRIP_DELIMITER_DISABLED_FOR_SEND_ONLY_OR_PROFILE",
           "visibleWhen": null,
           "hiddenWhen": null,
           "ignoredWhen": null,
@@ -74660,7 +74665,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
         "type:ClearVision.Product.Infrastructure.Services.TcpDeviceManager"
       ],
-      "generationFingerprint": "979F881452C11CDC6F5FE0667A21D7E2315CBCC2CEF462138700C9FA1B043685",
+      "generationFingerprint": "6F2365AB9A9CB1BB494A457DC219C9205ECBD25F0FAFDFAD1350E5EC94FAF5F3",
       "docPath": "docs/算子资料/算子名片/TcpCommunication.md"
     },
     {

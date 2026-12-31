@@ -164,8 +164,8 @@ public class ModbusCommunicationOperatorTests
         sutWord.ValidateParameters(op124).IsValid.Should().BeFalse();
         (await sutWord.ExecuteAsync(op124)).ErrorMessage.Should().StartWith("MODBUS_WRITE_LIMIT_EXCEEDED:");
 
-        // 62 Float elements = 124 registers > FC16 123 limit
-        var sutFloat = CreateSut(dataType: "Float", maxElementCount: 100);
+        // 62 Float elements = 124 registers > FC16 123 limit (profile allows 200 registers so protocol limit fires first)
+        var sutFloat = CreateSut(dataType: "Float", maxElementCount: 200);
         var op62Floats = CreateOperator(functionCode: "WriteMultiple", writeValue: string.Join(",", Enumerable.Range(1, 62).Select(i => $"{i}.5")));
         (await sutFloat.ExecuteAsync(op62Floats)).ErrorMessage.Should().StartWith("MODBUS_WRITE_LIMIT_EXCEEDED:");
 

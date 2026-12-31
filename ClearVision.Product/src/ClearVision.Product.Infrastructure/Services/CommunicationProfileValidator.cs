@@ -138,16 +138,38 @@ public static class CommunicationProfileValidator
                 errors.Add(new AppConfigValidationError($"{path}.byteOrder", "字节序必须为 Default、ABCD、BADC、CDAB 或 DCBA。"));
             }
 
-            if (profile.HeartbeatIntervalMs is < 0 or > 600000)
+            if (profile.HeartbeatIntervalMs != 0 && profile.HeartbeatIntervalMs is < 1000 or > 600000)
             {
-                errors.Add(new AppConfigValidationError($"{path}.heartbeatIntervalMs", "心跳间隔必须在 0-600000 ms 之间（0 表示关闭）。"));
+                errors.Add(new AppConfigValidationError($"{path}.heartbeatIntervalMs", "心跳间隔必须为 0（关闭）或 1000-600000 ms。"));
             }
 
-            if (!string.IsNullOrWhiteSpace(profile.HeartbeatAddress) &&
-                protocol != ExecutionPlcProtocols.ModbusTcp &&
-                !IsValidPlcAddress(protocol, profile.HeartbeatAddress, out var hbError))
+            if (!string.IsNullOrWhiteSpace(profile.HeartbeatAddress))
             {
-                errors.Add(new AppConfigValidationError($"{path}.heartbeatAddress", $"心跳地址无效：{hbError}"));
+                if (protocol == ExecutionPlcProtocols.ModbusTcp)
+                {
+                    if (!int.TryParse(profile.HeartbeatAddress.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var hbReg) ||
+                        hbReg is < 0 or > ushort.MaxValue)
+                    {
+                        errors.Add(new AppConfigValidationError($"{path}.heartbeatAddress", "Modbus 心跳地址必须为 0-65535 的整数。"));
+                    }
+                    else if (profile.Bindings.Count > 0 &&
+                             !profile.Bindings.Any(b =>
+                                 b.CanRead &&
+                                 int.TryParse((b.Address ?? string.Empty).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var bReg) &&
+                                 bReg == hbReg &&
+                                 b.AllowedFunctionCodes.Any(fc =>
+                                     ServerExecutionResourceProfileResolver.TryNormalizeModbusFunction(fc, out var normFc) &&
+                                     !ServerExecutionResourceProfileResolver.IsModbusWrite(normFc))))
+                    {
+                        errors.Add(new AppConfigValidationError(
+                            $"{path}.heartbeatAddress",
+                            $"Modbus 心跳地址 '{hbReg}' 必须匹配一条已授权的只读/可读地址绑定。"));
+                    }
+                }
+                else if (!IsValidPlcAddress(protocol, profile.HeartbeatAddress, out var hbError))
+                {
+                    errors.Add(new AppConfigValidationError($"{path}.heartbeatAddress", $"心跳地址无效：{hbError}"));
+                }
             }
 
             if (protocol == ExecutionPlcProtocols.SiemensS7)
@@ -179,6 +201,7 @@ public static class CommunicationProfileValidator
             }
 
             var bindingKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var modbusWriteKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var j = 0; j < profile.Bindings.Count; j++)
             {
                 var binding = profile.Bindings[j];
@@ -203,18 +226,16 @@ public static class CommunicationProfileValidator
 
                 if (protocol == ExecutionPlcProtocols.ModbusTcp)
                 {
-                    if (!int.TryParse(addr, NumberStyles.None, CultureInfo.InvariantCulture, out var reg) ||
-                        reg is < 0 or > ushort.MaxValue)
+                    var isValidReg = int.TryParse(addr, NumberStyles.None, CultureInfo.InvariantCulture, out var reg) &&
+                                     reg is >= 0 and <= ushort.MaxValue;
+                    if (!isValidReg)
                     {
                         errors.Add(new AppConfigValidationError($"{bPath}.address", "Modbus 寄存器地址必须为 0-65535 的整数。"));
                     }
-                    else if (!bindingKeys.Add(reg.ToString(CultureInfo.InvariantCulture)))
-                    {
-                        errors.Add(new AppConfigValidationError($"{bPath}.address", $"Modbus 寄存器地址 '{reg}' 重复。"));
-                    }
 
-                    if (binding.AllowedFunctionCodes.Count == 0 ||
-                        binding.AllowedFunctionCodes.Any(fc => !SupportedModbusFunctions.Contains(fc)))
+                    var hasValidFunctions = binding.AllowedFunctionCodes.Count > 0 &&
+                                            binding.AllowedFunctionCodes.All(fc => SupportedModbusFunctions.Contains(fc));
+                    if (!hasValidFunctions)
                     {
                         errors.Add(new AppConfigValidationError(
                             $"{bPath}.allowedFunctionCodes",
@@ -222,6 +243,32 @@ public static class CommunicationProfileValidator
                     }
                     else
                     {
+                        if (isValidReg)
+                        {
+                            foreach (var space in ServerExecutionResourceProfileResolver.GetModbusBindingAddressSpaces(binding))
+                            {
+                                if (!bindingKeys.Add($"{space}:{reg}"))
+                                {
+                                    errors.Add(new AppConfigValidationError(
+                                        $"{bPath}.address",
+                                        $"Modbus {space} 地址 '{reg}' 重复。"));
+                                    break;
+                                }
+                            }
+
+                            foreach (var rawFc in binding.AllowedFunctionCodes)
+                            {
+                                if (ServerExecutionResourceProfileResolver.TryNormalizeModbusFunction(rawFc, out var normFc) &&
+                                    ServerExecutionResourceProfileResolver.IsModbusWrite(normFc) &&
+                                    !modbusWriteKeys.Add($"{normFc}:{reg}"))
+                                {
+                                    errors.Add(new AppConfigValidationError(
+                                        $"{bPath}.allowedFunctionCodes",
+                                        $"Modbus 地址 '{reg}' 上的写功能码 '{normFc}' 在多个绑定间存在歧义，请拆分地址或仅在一处授权该写功能码。"));
+                                }
+                            }
+                        }
+
                         var hasReadFc = binding.AllowedFunctionCodes.Any(fc => !ServerExecutionResourceProfileResolver.IsModbusWrite(fc));
                         var hasWriteFc = binding.AllowedFunctionCodes.Any(ServerExecutionResourceProfileResolver.IsModbusWrite);
                         if (hasWriteFc && !binding.CanWrite)

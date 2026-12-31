@@ -441,15 +441,37 @@ public static class TcpCommunicationConfigValidator
             ValidatePort(id, "connection", "localPort", index, profile.LocalPort, "本地监听端口", issues);
         }
 
-        if (frameMode == TcpCommunicationProfile.FrameModeDelimiter &&
-            string.IsNullOrEmpty(profile.Delimiter))
+        if (frameMode == TcpCommunicationProfile.FrameModeDelimiter)
         {
-            issues.Add(new TcpCommunicationValidationIssue(
-                id,
-                "frame",
-                "delimiter",
-                index,
-                "Delimiter 分帧模式下必须指定非空分隔符。"));
+            if (string.IsNullOrEmpty(profile.Delimiter))
+            {
+                issues.Add(new TcpCommunicationValidationIssue(
+                    id,
+                    "frame",
+                    "delimiter",
+                    index,
+                    "Delimiter 分帧模式下必须指定非空分隔符。"));
+            }
+            else if (TcpCommunicationProfile.NormalizeEncoding(profile.Encoding) == TcpCommunicationProfile.EncodingHex)
+            {
+                var compact = new string(profile.Delimiter.Where(c => !char.IsWhiteSpace(c) && c != '-').ToArray());
+                var validHex = compact.Length > 0 && compact.Length % 2 == 0;
+                if (validHex)
+                {
+                    try { _ = Convert.FromHexString(compact); }
+                    catch (FormatException) { validHex = false; }
+                }
+
+                if (!validHex)
+                {
+                    issues.Add(new TcpCommunicationValidationIssue(
+                        id,
+                        "frame",
+                        "delimiter",
+                        index,
+                        "HEX 编码的 Delimiter 分帧模式下分隔符必须为非空偶数位十六进制字节串。"));
+                }
+            }
         }
 
         if (frameMode == TcpCommunicationProfile.FrameModeFixedLength &&
