@@ -496,6 +496,127 @@ public sealed class InspectionImagePersistenceServiceTests
         }
     }
 
+    [Fact]
+    public async Task PersistAsync_ShouldAssignDeterministicRelativeSavedImagePath()
+    {
+        var root = CreateTempDirectory();
+        var outputImage = CreatePngImageBytes();
+        var configService = CreateConfigService(root);
+        var service = CreatePersistenceService(configService);
+        var result = new InspectionResult(Guid.NewGuid());
+        result.SetResult(InspectionStatus.NG, 12);
+        result.SetOutputImage(outputImage);
+
+        try
+        {
+            await service.PersistAsync(result);
+
+            var expectedRelativePath = InspectionImagePersistencePolicy.BuildDeterministicRelativePath(result);
+            result.SavedImagePath.Should().Be(expectedRelativePath);
+            var diskPath = Path.Combine(root, InspectionImagePersistencePolicy.ToPlatformRelativePath(expectedRelativePath));
+            File.Exists(diskPath).Should().BeTrue();
+        }
+        finally
+        {
+            DeleteTempDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task PersistAsync_WhenFreeSpaceDropsBelowFloor_ShouldTrimOldestManagedFilesAndContinueSaving()
+    {
+        var root = CreateTempDirectory();
+        var configService = CreateConfigService(root, savePolicy: "NgOnly", retentionDays: 30, minFreeSpaceGb: 1);
+        long availableBytes = 2L * 1024L * 1024L * 1024L;
+        string? trimmedFileTarget = null;
+        var freeSpaceProvider = new CallbackFreeSpaceProvider(_ =>
+            trimmedFileTarget != null && !File.Exists(trimmedFileTarget)
+                ? 2L * 1024L * 1024L * 1024L
+                : availableBytes);
+        var currentTime = new DateTimeOffset(2026, 12, 31, 10, 0, 0, TimeSpan.Zero);
+        var service = CreatePersistenceService(configService, freeSpaceProvider, () => currentTime);
+
+        var oldest = new InspectionResult(Guid.NewGuid());
+        oldest.SetResult(InspectionStatus.NG, 10);
+        oldest.SetOutputImage(CreatePngImageBytes());
+
+        var newest = new InspectionResult(Guid.NewGuid());
+        newest.SetResult(InspectionStatus.NG, 15);
+        newest.SetOutputImage(CreatePngImageBytes());
+
+        try
+        {
+            await service.PersistAsync(oldest);
+            var oldestPath = FindSavedImagePath(root, oldest, ".jpg");
+
+            trimmedFileTarget = oldestPath;
+            availableBytes = 100L;
+            currentTime = currentTime.AddMinutes(1);
+
+            await service.PersistAsync(newest);
+
+            File.Exists(oldestPath).Should().BeFalse();
+            FindSavedImagePath(root, newest, ".jpg").Should().NotBeNullOrWhiteSpace();
+            service.GetStorageHealth().Degraded.Should().BeFalse();
+        }
+        finally
+        {
+            DeleteTempDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task QueuedPersistence_WhenByteBudgetExceeded_ShouldExposeStorageHealthSnapshotAndAssignDeterministicPath()
+    {
+        var root = CreateTempDirectory();
+        var outputImage = CreatePngImageBytes();
+        var configService = CreateConfigService(root, savePolicy: "NgOnly", retentionDays: 30, minFreeSpaceGb: 1);
+        var blockingInner = new BlockingImagePersistenceService();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Performance:Persistence:MaxQueuedImageBytes"] = outputImage.Length.ToString()
+            })
+            .Build();
+        var queued = new QueuedInspectionImagePersistenceService(
+            configService,
+            blockingInner,
+            NullLogger<QueuedInspectionImagePersistenceService>.Instance,
+            configuration);
+
+        var first = new InspectionResult(Guid.NewGuid());
+        first.SetResult(InspectionStatus.NG, 11);
+        first.SetOutputImage(outputImage);
+
+        var second = new InspectionResult(Guid.NewGuid());
+        second.SetResult(InspectionStatus.NG, 12);
+        second.SetOutputImage(outputImage);
+
+        try
+        {
+            await queued.StartAsync(CancellationToken.None);
+            await queued.PersistAsync(first);
+            await blockingInner.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await queued.PersistAsync(second);
+
+            first.SavedImagePath.Should().Be(InspectionImagePersistencePolicy.BuildDeterministicRelativePath(first));
+            second.SavedImagePath.Should().BeNull();
+
+            var snapshot = queued.GetStorageHealthSnapshot();
+            snapshot.DroppedImageCount.Should().Be(1);
+            snapshot.IsQueueFull.Should().BeTrue();
+            snapshot.IsDegraded.Should().BeTrue();
+            queued.GetStorageHealth().Degraded.Should().BeTrue();
+
+            await queued.StopAsync(CancellationToken.None);
+        }
+        finally
+        {
+            queued.Dispose();
+            DeleteTempDirectory(root);
+        }
+    }
+
     private static IConfigurationService CreateConfigService(
         string imageSavePath,
         string savePolicy = "NgOnly",
@@ -607,6 +728,18 @@ public sealed class InspectionImagePersistenceServiceTests
         }
 
         public long? GetAvailableFreeBytes(string path) => _availableBytes;
+    }
+
+    private sealed class CallbackFreeSpaceProvider : IInspectionStorageFreeSpaceProvider
+    {
+        private readonly Func<string, long?> _callback;
+
+        public CallbackFreeSpaceProvider(Func<string, long?> callback)
+        {
+            _callback = callback;
+        }
+
+        public long? GetAvailableFreeBytes(string path) => _callback(path);
     }
 
     private static void DeleteTempDirectory(string path)

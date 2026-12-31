@@ -30,4 +30,16 @@ public static class ContinuousInspectionOutcomePolicy
             ShouldUseNormalInterval: !isExecutionFailure,
             IsNgStopCandidate: outcome.Execution == ExecutionOutcome.Succeeded && outcome.Decision == DecisionOutcome.Ng);
     }
+
+    public static bool ShouldEmitWindowFailure(
+        bool decisionFinalized,
+        int completedCount,
+        int expectedCount,
+        int succeededCount,
+        int failedCount) =>
+        !decisionFinalized &&
+        expectedCount > 0 &&
+        completedCount >= expectedCount &&
+        succeededCount == 0 &&
+        failedCount > 0;
 }

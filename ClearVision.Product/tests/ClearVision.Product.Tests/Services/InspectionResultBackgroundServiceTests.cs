@@ -399,6 +399,79 @@ public sealed class InspectionResultBackgroundServiceTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ShouldApplyEvidenceRetentionOnStartupAndPeriodically()
+    {
+        var root = CreateTempPath();
+        try
+        {
+            var repository = new CapturingInspectionResultRepository();
+            var retentionCalls = 0;
+            var evidenceService = Substitute.For<IInspectionEvidenceManifestService>();
+            evidenceService.ApplyRetentionAsync(Arg.Any<CancellationToken>())
+                .Returns(_ =>
+                {
+                    Interlocked.Increment(ref retentionCalls);
+                    return Task.FromResult(new InspectionEvidenceRetentionCleanupResult());
+                });
+
+            await using var provider = CreateProvider(repository, evidenceService);
+            var service = CreateService(
+                provider,
+                root,
+                overrides: new Dictionary<string, string?>
+                {
+                    ["Performance:Persistence:EvidenceRetentionIntervalSeconds"] = "1"
+                });
+
+            await service.StartAsync(CancellationToken.None);
+            await WaitUntilAsync(() => Volatile.Read(ref retentionCalls) >= 2, TimeSpan.FromSeconds(5));
+            await service.StopAsync(CancellationToken.None);
+
+            Volatile.Read(ref retentionCalls).Should().BeGreaterThanOrEqualTo(2);
+        }
+        finally
+        {
+            DeleteDirectoryIfExists(root);
+        }
+    }
+
+    [Fact]
+    public async Task WriteAsync_AndSpoolReplay_ShouldPreserveSavedImagePath()
+    {
+        var root = CreateTempPath();
+        try
+        {
+            var failingRepo = new CapturingInspectionResultRepository { FailAdds = true };
+            var result = CreateResult();
+            result.SetSavedImagePath("2026-12-31/NG/sample.jpg");
+
+            await using (var provider = CreateProvider(failingRepo))
+            {
+                var service = CreateService(provider, root);
+                await service.WriteAsync(result, CancellationToken.None);
+                await service.StartAsync(CancellationToken.None);
+                await WaitUntilAsync(() => TryGetSpoolLineCount(root, out var lines) && lines == 1);
+                await service.StopAsync(CancellationToken.None);
+            }
+
+            var replayRepo = new CapturingInspectionResultRepository();
+            await using (var provider = CreateProvider(replayRepo))
+            {
+                var replayService = CreateService(provider, root);
+                await replayService.StartAsync(CancellationToken.None);
+                await WaitUntilAsync(() => replayRepo.Added.Count == 1);
+                await replayService.StopAsync(CancellationToken.None);
+            }
+
+            replayRepo.Added.Single().SavedImagePath.Should().Be("2026-12-31/NG/sample.jpg");
+        }
+        finally
+        {
+            DeleteDirectoryIfExists(root);
+        }
+    }
+
     private static InspectionResultBackgroundService CreateService(
         IServiceProvider provider,
         string spoolRoot,

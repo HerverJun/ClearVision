@@ -11,6 +11,7 @@ namespace ClearVision.Product.Infrastructure.Cameras;
 
 public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
 {
+    public const int DefaultMaxStreamReconnectAttempts = 5;
     private static readonly TimeSpan DirectAcquireIdleTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan DefaultFrameHealthProbeInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan DefaultPreviewSessionTtl = TimeSpan.FromSeconds(30);
@@ -24,8 +25,10 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
     private readonly TimeSpan _previewSessionTtl;
     private readonly TimeSpan _previewHeartbeatInterval;
     private readonly TimeProvider _timeProvider;
+    private readonly int _maxStreamReconnectAttempts;
     private readonly ConcurrentDictionary<string, ProducerEntry> _producers = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, PreviewSessionState> _previewSessions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, int> _consecutiveFaultCounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentQueue<ProducerEntry> _retiredProducers = new();
 
     private sealed class ProducerEntry
@@ -151,6 +154,31 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
         TimeSpan previewSessionTtl,
         TimeSpan previewHeartbeatInterval,
         TimeProvider timeProvider)
+        : this(
+            cameraManager,
+            logger,
+            triggerInputService,
+            serialPhotoelectricTriggerInputService,
+            frameHealthProbeInterval,
+            directAcquireIdleTimeout,
+            previewSessionTtl,
+            previewHeartbeatInterval,
+            timeProvider,
+            DefaultMaxStreamReconnectAttempts)
+    {
+    }
+
+    internal CameraFrameStreamCoordinator(
+        ICameraManager cameraManager,
+        ILogger<CameraFrameStreamCoordinator> logger,
+        ITriggerInputService triggerInputService,
+        ISerialPhotoelectricTriggerInputService serialPhotoelectricTriggerInputService,
+        TimeSpan frameHealthProbeInterval,
+        TimeSpan directAcquireIdleTimeout,
+        TimeSpan previewSessionTtl,
+        TimeSpan previewHeartbeatInterval,
+        TimeProvider timeProvider,
+        int maxStreamReconnectAttempts)
     {
         _cameraManager = cameraManager;
         _logger = logger;
@@ -170,6 +198,9 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
             ? previewHeartbeatInterval
             : throw new ArgumentOutOfRangeException(nameof(previewHeartbeatInterval));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        _maxStreamReconnectAttempts = maxStreamReconnectAttempts > 0
+            ? maxStreamReconnectAttempts
+            : throw new ArgumentOutOfRangeException(nameof(maxStreamReconnectAttempts));
     }
 
     public async Task<CameraStreamFrame> AcquireFrameAsync(string cameraId, CancellationToken cancellationToken = default)
@@ -841,6 +872,17 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
         string configurationSignature,
         CancellationToken cancellationToken)
     {
+        if (_consecutiveFaultCounts.TryGetValue(binding.CameraBindingId, out var faultCount) &&
+            faultCount >= _maxStreamReconnectAttempts)
+        {
+            _logger.LogError(
+                "Shared camera stream exceeded maximum reconnect attempts ({MaxAttempts}). CameraBindingId={CameraBindingId}",
+                _maxStreamReconnectAttempts,
+                binding.CameraBindingId);
+            throw new InvalidOperationException(
+                $"Camera stream '{binding.CameraBindingId}' exceeded maximum reconnect limit ({_maxStreamReconnectAttempts}); reporting camera stream lost.");
+        }
+
         var cameraLease = await _cameraManager.AcquireByBindingLeaseAsync(
             binding.CameraBindingId,
             cancellationToken);
@@ -992,6 +1034,7 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
         entry.LeaseCount = 0;
         CompleteFrameWaiters(entry, new InvalidOperationException($"Camera stream '{entry.CameraBindingId}' failed to start.", exception));
         await ReleaseProducerCameraLeaseAsync(entry);
+        _consecutiveFaultCounts.AddOrUpdate(entry.CameraBindingId, 1, static (_, count) => count + 1);
 
         _logger.LogWarning(exception, "Failed to start shared camera stream. CameraBindingId={CameraBindingId}", entry.CameraBindingId);
     }
@@ -1001,6 +1044,10 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
         if (!entry.IsRunning)
         {
             await ReleaseProducerCameraLeaseAsync(entry);
+            if (completionException == null)
+            {
+                _consecutiveFaultCounts.TryRemove(entry.CameraBindingId, out _);
+            }
             CompleteFrameWaiters(
                 entry,
                 completionException ?? new OperationCanceledException($"Camera stream '{entry.CameraBindingId}' is not running."));
@@ -1041,6 +1088,10 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
             entry.ActiveStreamLeaseIds.Clear();
             entry.LeaseCount = 0;
             await ReleaseProducerCameraLeaseAsync(entry);
+            if (completionException == null)
+            {
+                _consecutiveFaultCounts.TryRemove(entry.CameraBindingId, out _);
+            }
             CompleteFrameWaiters(
                 entry,
                 completionException ?? new OperationCanceledException($"Camera stream '{entry.CameraBindingId}' has stopped."));
@@ -1269,12 +1320,15 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
                         throw new OperationCanceledException($"Camera stream '{entry.CameraBindingId}' is not running.", cancellationToken);
                     }
 
-                    if (IsProducerCameraAcquiring(entry))
+                    var connected = IsProducerCameraConnected(entry);
+                    if (connected && IsProducerCameraAcquiring(entry))
                     {
                         continue;
                     }
 
-                    var message = $"Camera stream '{entry.CameraBindingId}' stopped producing frames because the camera acquisition loop is no longer running.";
+                    var message = connected
+                        ? $"Camera stream '{entry.CameraBindingId}' stopped producing frames because the camera acquisition loop is no longer running."
+                        : $"Camera stream '{entry.CameraBindingId}' lost connection to the camera.";
                     if (await TryMarkProducerFaultedIfStoppedAcquiringAsync(entry, message))
                     {
                         throw new InvalidOperationException(message);
@@ -1313,16 +1367,27 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
         return entry.CameraLease?.Camera.IsAcquiring == true;
     }
 
+    private static bool IsProducerCameraConnected(ProducerEntry entry)
+    {
+        if (entry.EventCamera != null)
+        {
+            return entry.EventCamera.IsConnected;
+        }
+
+        return entry.CameraLease?.Camera.IsConnected ?? true;
+    }
+
     private async Task<bool> TryMarkProducerFaultedIfStoppedAcquiringAsync(ProducerEntry entry, string reason)
     {
         await entry.Gate.WaitAsync();
         try
         {
-            if (!entry.IsRunning || IsProducerCameraAcquiring(entry))
+            if (!entry.IsRunning || (IsProducerCameraAcquiring(entry) && IsProducerCameraConnected(entry)))
             {
                 return false;
             }
 
+            _consecutiveFaultCounts.AddOrUpdate(entry.CameraBindingId, 1, static (_, count) => count + 1);
             _logger.LogWarning(
                 "Shared camera stream faulted. CameraBindingId={CameraBindingId}, Reason={Reason}",
                 entry.CameraBindingId,
@@ -1338,8 +1403,9 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
         }
     }
 
-    private static void PublishFrame(ProducerEntry entry, CameraStreamFrame frame)
+    private void PublishFrame(ProducerEntry entry, CameraStreamFrame frame)
     {
+        _consecutiveFaultCounts.TryRemove(entry.CameraBindingId, out _);
         var nextSequence = Interlocked.Increment(ref entry.Sequence);
         var publishedFrame = frame with
         {

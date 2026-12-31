@@ -8,6 +8,17 @@ using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Infrastructure.Services;
 
+public sealed record StorageHealthSnapshot(
+    InspectionImageStorageHealth DiskHealth,
+    long QueuedImageBytes,
+    long MaxQueuedImageBytes,
+    int QueuedItemCount,
+    int QueueCapacity,
+    long DroppedImageCount,
+    bool IsQueueFull,
+    bool IsLowFreeSpace,
+    bool IsDegraded);
+
 public sealed class QueuedInspectionImagePersistenceService : BackgroundService, IInspectionImagePersistenceService
 {
     private const int QueueCapacity = 256;
@@ -21,7 +32,9 @@ public sealed class QueuedInspectionImagePersistenceService : BackgroundService,
     private readonly TimeSpan _shutdownDrainTimeout;
     private readonly object _queuedImageBytesLock = new();
     private long _queuedImageBytes;
+    private int _queuedItemCount;
     private long _droppedImageCount;
+    private volatile bool _lastEnqueueRejectedByFullQueue;
 
     public QueuedInspectionImagePersistenceService(
         IConfigurationService configurationService,
@@ -78,9 +91,43 @@ public sealed class QueuedInspectionImagePersistenceService : BackgroundService,
 
     public long DroppedImageCount => Volatile.Read(ref _droppedImageCount);
 
+    public int QueuedItemCount => Volatile.Read(ref _queuedItemCount);
+
     public void EnsureProductionStartAllowed() => _inner.EnsureProductionStartAllowed();
 
-    public InspectionImageStorageHealth GetStorageHealth() => _inner.GetStorageHealth();
+    public InspectionImageStorageHealth GetStorageHealth()
+    {
+        var innerHealth = _inner.GetStorageHealth();
+        return DroppedImageCount > 0 && !innerHealth.Degraded
+            ? innerHealth with { Degraded = true }
+            : innerHealth;
+    }
+
+    public StorageHealthSnapshot GetStorageHealthSnapshot()
+    {
+        var diskHealth = _inner.GetStorageHealth();
+        var storage = _configurationService.GetCurrent()?.Storage;
+        var minimumFreeBytes = Math.Max(0L, storage?.MinFreeSpaceGb ?? 0) * 1024L * 1024L * 1024L;
+        var isLowFreeSpace = minimumFreeBytes > 0 &&
+            diskHealth.AvailableFreeBytes.HasValue &&
+            diskHealth.AvailableFreeBytes.Value < minimumFreeBytes;
+        var queuedBytes = QueuedImageBytes;
+        var queuedItems = QueuedItemCount;
+        var dropped = DroppedImageCount;
+        var isQueueFull = _lastEnqueueRejectedByFullQueue ||
+            queuedItems >= QueueCapacity ||
+            queuedBytes >= _maxQueuedImageBytes;
+        return new StorageHealthSnapshot(
+            diskHealth,
+            queuedBytes,
+            _maxQueuedImageBytes,
+            queuedItems,
+            QueueCapacity,
+            dropped,
+            isQueueFull,
+            isLowFreeSpace || diskHealth.Degraded,
+            diskHealth.Degraded || dropped > 0 || isLowFreeSpace);
+    }
 
     public Task PersistAsync(InspectionResult result, CancellationToken cancellationToken = default)
     {
@@ -98,6 +145,7 @@ public sealed class QueuedInspectionImagePersistenceService : BackgroundService,
 
         if (!TryReserveQueuedImageBytes(result.OutputImage.Length))
         {
+            _lastEnqueueRejectedByFullQueue = true;
             var droppedCount = Interlocked.Increment(ref _droppedImageCount);
             _logger.LogWarning(
                 "[InspectionImagePersistenceQueue] Image queue byte budget is full; skipping image persistence to protect inspection cadence. ResultId={ResultId}, OutputImageBytes={OutputImageBytes}, QueuedImageBytes={QueuedImageBytes}, MaxQueuedImageBytes={MaxQueuedImageBytes}, DroppedCount={DroppedCount}",
@@ -109,15 +157,23 @@ public sealed class QueuedInspectionImagePersistenceService : BackgroundService,
             return Task.CompletedTask;
         }
 
+        var deterministicRelativePath = InspectionImagePersistencePolicy.BuildDeterministicRelativePath(result);
+        result.SetSavedImagePath(deterministicRelativePath);
         var snapshot = SnapshotResult(result);
         if (!_queue.Writer.TryWrite(snapshot))
         {
             ReleaseQueuedImageBytes(snapshot);
+            _lastEnqueueRejectedByFullQueue = true;
             var droppedCount = Interlocked.Increment(ref _droppedImageCount);
             _logger.LogWarning(
                 "[InspectionImagePersistenceQueue] NG 图像保存队列已满或已停止，跳过本次图像落盘以保护检测节拍。 ResultId={ResultId}, DroppedCount={DroppedCount}",
                 result.Id,
                 droppedCount);
+        }
+        else
+        {
+            Interlocked.Increment(ref _queuedItemCount);
+            _lastEnqueueRejectedByFullQueue = false;
         }
 
         return Task.CompletedTask;
@@ -148,6 +204,7 @@ public sealed class QueuedInspectionImagePersistenceService : BackgroundService,
                 }
                 finally
                 {
+                    Interlocked.Decrement(ref _queuedItemCount);
                     ReleaseQueuedImageBytes(result);
                 }
             }
@@ -198,6 +255,7 @@ public sealed class QueuedInspectionImagePersistenceService : BackgroundService,
         var droppedSnapshots = 0;
         while (_queue.Reader.TryRead(out var result))
         {
+            Interlocked.Decrement(ref _queuedItemCount);
             ReleaseQueuedImageBytes(result);
             droppedSnapshots++;
         }
@@ -210,6 +268,7 @@ public sealed class QueuedInspectionImagePersistenceService : BackgroundService,
         var snapshot = new InspectionResult(source.ProjectId, source.ImageId);
         snapshot.SetOutcome(source.GetOutcome(), source.ProcessingTimeMs, source.ConfidenceScore);
         snapshot.SetOutputImage(source.OutputImage!.ToArray());
+        snapshot.SetSavedImagePath(source.SavedImagePath);
         if (!string.IsNullOrWhiteSpace(source.OutputDataJson))
         {
             snapshot.SetOutputDataJson(source.OutputDataJson);

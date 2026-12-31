@@ -154,6 +154,7 @@ public static class VisionRuntimeServiceCollectionExtensions
         services.AddSingleton<QueuedInspectionImagePersistenceService>();
         services.AddHostedService(sp => sp.GetRequiredService<QueuedInspectionImagePersistenceService>());
         services.AddSingleton<IInspectionImagePersistenceService>(sp => sp.GetRequiredService<QueuedInspectionImagePersistenceService>());
+        services.AddSingleton<IInspectionResultImageResolver, InspectionResultImageResolver>();
 
         services.AddSingleton<ProjectVariableSessionRegistry>();
         services.AddScoped<ProjectSaveCoordinator>();

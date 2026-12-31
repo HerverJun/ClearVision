@@ -29,6 +29,9 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
     private readonly ConcurrentDictionary<(Guid ProjectId, Guid SessionId), Task> _cleanupTasks = new();
     private readonly HashSet<Guid> _mutationLeases = [];
 
+    private readonly object _autoRunLock = new();
+    private RuntimeState? _autoRunStatus;
+
     // 关机标志
     private volatile bool _isShuttingDown = false;
 
@@ -211,6 +214,12 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
             StartedAt = session.StartedAt,
             StoppedAt = session.StoppedAt,
             ErrorMessage = session.ErrorMessage,
+            StopReasonCode = session.StopReasonCode,
+            StopReasonMessage = session.StopReasonMessage,
+            RecoveryAction = session.RecoveryAction,
+            ConsecutiveNgCount = session.ConsecutiveNgCount,
+            MissingMaterialElapsedSeconds = session.MissingMaterialElapsedSeconds,
+            AutoRunLastMessage = session.AutoRunLastMessage,
             ExecutionSnapshotId = session.ExecutionSnapshot?.SnapshotId,
             FlowHash = session.ExecutionSnapshot?.FlowHash,
             ProjectRevision = session.ExecutionSnapshot?.PersistenceRevision,
@@ -226,7 +235,24 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
             : CancellationToken.None;
     }
 
-    public void MarkAsFaulted(Guid projectId, Guid sessionId, string errorMessage)
+    public void MarkAsFaulted(Guid projectId, Guid sessionId, string errorMessage) =>
+        MarkAsFaulted(
+            projectId,
+            sessionId,
+            errorMessage,
+            stopReasonCode: null,
+            stopReasonMessage: errorMessage,
+            recoveryAction: null);
+
+    public void MarkAsFaulted(
+        Guid projectId,
+        Guid sessionId,
+        string errorMessage,
+        string? stopReasonCode,
+        string? stopReasonMessage,
+        string? recoveryAction,
+        int consecutiveNgCount = 0,
+        double? missingMaterialElapsedSeconds = null)
     {
         RuntimeSession? session;
         RuntimeStatus oldStatus;
@@ -246,6 +272,11 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
 
             session.Status = RuntimeStatus.Faulted;
             session.ErrorMessage = errorMessage;
+            session.StopReasonCode = stopReasonCode ?? session.StopReasonCode;
+            session.StopReasonMessage = stopReasonMessage ?? session.StopReasonMessage ?? errorMessage;
+            session.RecoveryAction = recoveryAction ?? session.RecoveryAction;
+            session.ConsecutiveNgCount = consecutiveNgCount;
+            session.MissingMaterialElapsedSeconds = missingMaterialElapsedSeconds;
             session.StoppedAt = DateTime.UtcNow;
         }
         finally
@@ -253,14 +284,34 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
             _stateLock.Release();
         }
 
-        _logger.LogError("[Coordinator] 会话故障: {ProjectId}, Error: {Error}",
-            projectId, errorMessage);
+        _logger.LogError("[Coordinator] 会话故障: {ProjectId}, Code: {Code}, Error: {Error}",
+            projectId, session!.StopReasonCode, errorMessage);
 
-        RaiseStateChanged(CreateStateChangedEventArgs(projectId, session!.SessionId, RuntimeStatus.Faulted, oldStatus, errorMessage));
+        RaiseStateChanged(CreateStateChangedEventArgs(
+            projectId,
+            session.SessionId,
+            RuntimeStatus.Faulted,
+            oldStatus,
+            errorMessage,
+            session.StopReasonCode,
+            session.StopReasonMessage,
+            session.RecoveryAction,
+            session.ConsecutiveNgCount,
+            session.MissingMaterialElapsedSeconds));
         ScheduleCleanup(projectId, sessionId);
     }
 
-    public void MarkAsStopped(Guid projectId, Guid sessionId)
+    public void MarkAsStopped(Guid projectId, Guid sessionId) =>
+        MarkAsStopped(projectId, sessionId, stopReasonCode: null);
+
+    public void MarkAsStopped(
+        Guid projectId,
+        Guid sessionId,
+        string? stopReasonCode,
+        string? stopReasonMessage = null,
+        string? recoveryAction = null,
+        int consecutiveNgCount = 0,
+        double? missingMaterialElapsedSeconds = null)
     {
         RuntimeSession? session;
         RuntimeStatus oldStatus;
@@ -279,6 +330,15 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
             }
 
             session.Status = RuntimeStatus.Stopped;
+            session.StopReasonCode = stopReasonCode
+                ?? session.StopReasonCode
+                ?? (oldStatus == RuntimeStatus.Stopping
+                    ? RuntimeStopReasonCodes.UserRequested
+                    : RuntimeStopReasonCodes.FlowCompleted);
+            session.StopReasonMessage = stopReasonMessage ?? session.StopReasonMessage;
+            session.RecoveryAction = recoveryAction ?? session.RecoveryAction;
+            session.ConsecutiveNgCount = consecutiveNgCount;
+            session.MissingMaterialElapsedSeconds = missingMaterialElapsedSeconds;
             session.StoppedAt = DateTime.UtcNow;
         }
         finally
@@ -286,10 +346,62 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
             _stateLock.Release();
         }
 
-        _logger.LogInformation("[Coordinator] 会话已停止: {ProjectId}", projectId);
+        _logger.LogInformation("[Coordinator] 会话已停止: {ProjectId}, Code: {Code}",
+            projectId, session!.StopReasonCode);
 
-        RaiseStateChanged(CreateStateChangedEventArgs(projectId, session!.SessionId, RuntimeStatus.Stopped, oldStatus));
+        RaiseStateChanged(CreateStateChangedEventArgs(
+            projectId,
+            session.SessionId,
+            RuntimeStatus.Stopped,
+            oldStatus,
+            errorMessage: null,
+            session.StopReasonCode,
+            session.StopReasonMessage,
+            session.RecoveryAction,
+            session.ConsecutiveNgCount,
+            session.MissingMaterialElapsedSeconds));
         ScheduleCleanup(projectId, sessionId);
+    }
+
+    public void RecordAutoRunStatus(
+        Guid? projectId,
+        string? stopReasonCode,
+        string? message,
+        string? recoveryAction = null)
+    {
+        var now = DateTime.UtcNow;
+        var resolvedProjectId = projectId ?? Guid.Empty;
+        var isBlocked = !string.IsNullOrWhiteSpace(stopReasonCode);
+        lock (_autoRunLock)
+        {
+            _autoRunStatus = new RuntimeState
+            {
+                ProjectId = resolvedProjectId,
+                SessionId = Guid.Empty,
+                Status = isBlocked ? RuntimeStatus.Stopped : RuntimeStatus.Running,
+                StartedAt = now,
+                StoppedAt = isBlocked ? now : null,
+                ErrorMessage = isBlocked ? message : null,
+                StopReasonCode = stopReasonCode,
+                StopReasonMessage = isBlocked ? message : null,
+                RecoveryAction = recoveryAction,
+                AutoRunLastMessage = message
+            };
+        }
+
+        if (resolvedProjectId != Guid.Empty &&
+            _sessions.TryGetValue(resolvedProjectId, out var session))
+        {
+            session.AutoRunLastMessage = message;
+        }
+    }
+
+    public RuntimeState? GetAutoRunStatus()
+    {
+        lock (_autoRunLock)
+        {
+            return _autoRunStatus;
+        }
     }
 
     public void UpdateSessionStatus(Guid projectId, Guid sessionId, RuntimeStatus status)
@@ -387,7 +499,12 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
         Guid sessionId,
         RuntimeStatus newStatus,
         RuntimeStatus oldStatus,
-        string? errorMessage = null)
+        string? errorMessage = null,
+        string? stopReasonCode = null,
+        string? stopReasonMessage = null,
+        string? recoveryAction = null,
+        int consecutiveNgCount = 0,
+        double? missingMaterialElapsedSeconds = null)
     {
         return new StateChangedEventArgs
         {
@@ -395,7 +512,12 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
             SessionId = sessionId,
             NewStatus = newStatus,
             OldStatus = oldStatus,
-            ErrorMessage = errorMessage
+            ErrorMessage = errorMessage,
+            StopReasonCode = stopReasonCode,
+            StopReasonMessage = stopReasonMessage,
+            RecoveryAction = recoveryAction,
+            ConsecutiveNgCount = consecutiveNgCount,
+            MissingMaterialElapsedSeconds = missingMaterialElapsedSeconds
         };
     }
 
@@ -583,6 +705,12 @@ public class RuntimeSession
     public required DateTime StartedAt { get; init; }
     public DateTime? StoppedAt { get; set; }
     public string? ErrorMessage { get; set; }
+    public string? StopReasonCode { get; set; }
+    public string? StopReasonMessage { get; set; }
+    public string? RecoveryAction { get; set; }
+    public int ConsecutiveNgCount { get; set; }
+    public double? MissingMaterialElapsedSeconds { get; set; }
+    public string? AutoRunLastMessage { get; set; }
     public CancellationTokenSource? CancellationTokenSource { get; set; }
     public ExecutionSnapshot? ExecutionSnapshot { get; init; }
 }

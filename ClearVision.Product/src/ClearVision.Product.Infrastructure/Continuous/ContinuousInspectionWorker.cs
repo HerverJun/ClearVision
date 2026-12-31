@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
 using ClearVision.Product.Application.Analysis;
@@ -14,6 +15,7 @@ using ClearVision.Product.Core.Services;
 using ClearVision.Product.Infrastructure.Diagnostics;
 using ClearVision.Product.Infrastructure.Replay;
 using ClearVision.Product.Infrastructure.Services;
+using ClearVision.Product.Runtime.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Infrastructure.Continuous;
@@ -68,7 +70,10 @@ public sealed class ContinuousInspectionWorker
         ProjectVariableBindingIndex? projectVariableBindingIndex = null,
         ProjectVariableCommitHandler? projectVariableCommitHandler = null,
         ProjectSaveCoordinator? projectSaveCoordinator = null,
-        Func<IProjectVariableSession?>? resolveProjectVariableSession = null)
+        Func<IProjectVariableSession?>? resolveProjectVariableSession = null,
+        IConfigurationService? configurationService = null,
+        IProtectionStopOutputWriter? protectionStopOutputWriter = null,
+        Func<RuntimeProtectionDecision, Task>? onProtectionStop = null)
     {
         ArgumentNullException.ThrowIfNull(executionSnapshot);
         if (mode != ContinuousInspectionMode.Primary ||
@@ -100,6 +105,75 @@ public sealed class ContinuousInspectionWorker
 
         cameraId = authoritativeCameraBindingId;
 
+        using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var workerCt = stopCts.Token;
+        var protectionTracker = new RuntimeProtectionTracker();
+        var protectionGate = new object();
+        var protectionStopTriggered = 0;
+
+        RuntimeProtectionOptions GetProtectionOptions() =>
+            RuntimeProtectionOptions.FromRuntimeConfig(configurationService?.GetCurrent()?.Runtime);
+
+        async Task TriggerProtectionStopAsync(RuntimeProtectionDecision decision)
+        {
+            if (Interlocked.Exchange(ref protectionStopTriggered, 1) != 0)
+            {
+                return;
+            }
+
+            if (protectionStopOutputWriter != null)
+            {
+                var runtime = configurationService?.GetCurrent()?.Runtime;
+                if (runtime != null &&
+                    !string.IsNullOrWhiteSpace(runtime.ProtectionStopPlcProfileId) &&
+                    !string.IsNullOrWhiteSpace(runtime.ProtectionStopPlcAddress))
+                {
+                    try
+                    {
+                        await protectionStopOutputWriter.TryWriteProtectionStopAsync(
+                            new ProtectionStopOutputRequest(
+                                runtime.ProtectionStopPlcProfileId,
+                                runtime.ProtectionStopPlcAddress,
+                                runtime.ProtectionStopPlcValue,
+                                decision.StopReasonCode ?? RuntimeStopReasonCodes.ProtectionConsecutiveFailure,
+                                decision.StopReasonMessage,
+                                projectId),
+                            CancellationToken.None);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(
+                            ex,
+                            "[ContinuousInspection] Protection stop PLC output write failed without blocking stop. ProjectId={ProjectId}",
+                            projectId);
+                    }
+                }
+            }
+
+            if (onProtectionStop != null)
+            {
+                try
+                {
+                    await onProtectionStop(decision);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "[ContinuousInspection] Protection stop callback failed. ProjectId={ProjectId}",
+                        projectId);
+                }
+            }
+
+            try
+            {
+                await stopCts.CancelAsync();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
         await using var scheduler = new InferenceScheduler(config.SchedulerQueueLength, _logger);
         using var detector = new FrameDifferenceArrivalDetector();
         var tracker = new LightweightTracker(new LightweightTrackerOptions(
@@ -107,8 +181,79 @@ public sealed class ContinuousInspectionWorker
             TrackTimeoutMs: Math.Max(100, config.MaxLatencyMs * 4),
             FreezeAfterSignals: 1));
         var consensus = new TrackConsensusJudge(config.MinConsensusFrames, config.ConsensusThreshold);
+        var trackWindows = new ConcurrentDictionary<string, TrackWindowState>(StringComparer.Ordinal);
         var metrics = new ContinuousMetricsCollector();
         var replay = CreateReplayRecorder();
+
+        async Task HandleTrackFailureAsync(
+            ScheduledInferenceResult scheduled,
+            InspectionResult failure,
+            InspectionOutcome failureOutcome)
+        {
+            if (string.IsNullOrWhiteSpace(scheduled.TrackId) ||
+                !trackWindows.TryGetValue(scheduled.TrackId, out var window))
+            {
+                failure.SetExecutionTraceability(executionSnapshot, null, sessionId);
+                await PublishOrSuppressAsync(
+                    failure,
+                    mode,
+                    imagePersistenceService,
+                    imageCacheRepository,
+                    resultChannelWriter,
+                    eventBus,
+                    projectId,
+                    sessionId,
+                    workerCt);
+                RuntimeProtectionDecision decision;
+                lock (protectionGate)
+                {
+                    decision = RuntimeProtectionEvaluator.EvaluateOutcome(GetProtectionOptions(), protectionTracker, failureOutcome);
+                }
+
+                if (decision.ShouldStop)
+                {
+                    await TriggerProtectionStopAsync(decision);
+                }
+                return;
+            }
+
+            if (!window.RecordFailure(failure, failureOutcome, out var shouldEmit, out var emittedFailure, out var emittedOutcome))
+            {
+                return;
+            }
+
+            trackWindows.TryRemove(scheduled.TrackId, out _);
+            if (!shouldEmit || emittedFailure == null)
+            {
+                return;
+            }
+
+            emittedFailure.SetExecutionTraceability(executionSnapshot, null, sessionId);
+            await PublishOrSuppressAsync(
+                emittedFailure,
+                mode,
+                imagePersistenceService,
+                imageCacheRepository,
+                resultChannelWriter,
+                eventBus,
+                projectId,
+                sessionId,
+                workerCt);
+
+            RuntimeProtectionDecision protectionDecision;
+            lock (protectionGate)
+            {
+                protectionDecision = RuntimeProtectionEvaluator.EvaluateOutcome(
+                    GetProtectionOptions(),
+                    protectionTracker,
+                    emittedOutcome);
+            }
+
+            if (protectionDecision.ShouldStop)
+            {
+                await TriggerProtectionStopAsync(protectionDecision);
+            }
+        }
 
         scheduler.ResultReady += async scheduled =>
         {
@@ -128,17 +273,7 @@ public sealed class ContinuousInspectionWorker
                     "CONTINUOUS_INFERENCE_EXCEPTION",
                     scheduled.Error.Message,
                     mode);
-                failure.SetExecutionTraceability(executionSnapshot, null, sessionId);
-                await PublishOrSuppressAsync(
-                    failure,
-                    mode,
-                    imagePersistenceService,
-                    imageCacheRepository,
-                    resultChannelWriter,
-                    eventBus,
-                    projectId,
-                    sessionId,
-                    cancellationToken);
+                await HandleTrackFailureAsync(scheduled, failure, failure.GetOutcome());
                 return;
             }
 
@@ -151,17 +286,7 @@ public sealed class ContinuousInspectionWorker
                     "CONTINUOUS_EMPTY_INFERENCE_RESULT",
                     "Continuous inference returned no flow result.",
                     mode);
-                failure.SetExecutionTraceability(executionSnapshot, null, sessionId);
-                await PublishOrSuppressAsync(
-                    failure,
-                    mode,
-                    imagePersistenceService,
-                    imageCacheRepository,
-                    resultChannelWriter,
-                    eventBus,
-                    projectId,
-                    sessionId,
-                    cancellationToken);
+                await HandleTrackFailureAsync(scheduled, failure, failure.GetOutcome());
                 return;
             }
 
@@ -172,17 +297,7 @@ public sealed class ContinuousInspectionWorker
             if (frameOutcome.Execution != ExecutionOutcome.Succeeded)
             {
                 var failure = BuildFrameResult(projectId, sessionId, scheduled, frameOutcome, mode);
-                failure.SetExecutionTraceability(executionSnapshot, null, sessionId);
-                await PublishOrSuppressAsync(
-                    failure,
-                    mode,
-                    imagePersistenceService,
-                    imageCacheRepository,
-                    resultChannelWriter,
-                    eventBus,
-                    projectId,
-                    sessionId,
-                    cancellationToken);
+                await HandleTrackFailureAsync(scheduled, failure, frameOutcome);
                 return;
             }
 
@@ -195,19 +310,12 @@ public sealed class ContinuousInspectionWorker
                     "CONTINUOUS_TRACK_ID_MISSING",
                     "Continuous inference completed without a track id.",
                     mode);
-                failure.SetExecutionTraceability(executionSnapshot, null, sessionId);
-                await PublishOrSuppressAsync(
-                    failure,
-                    mode,
-                    imagePersistenceService,
-                    imageCacheRepository,
-                    resultChannelWriter,
-                    eventBus,
-                    projectId,
-                    sessionId,
-                    cancellationToken);
+                await HandleTrackFailureAsync(scheduled, failure, failure.GetOutcome());
                 return;
             }
+
+            trackWindows.TryGetValue(scheduled.TrackId, out var windowState);
+            var windowCompleted = windowState?.RecordSuccess() ?? false;
 
             var decision = consensus.AddFrame(new TrackFrameJudgment(
                 scheduled.TrackId,
@@ -220,8 +328,15 @@ public sealed class ContinuousInspectionWorker
                 scheduled.Latency));
             if (decision == null)
             {
+                if (windowCompleted)
+                {
+                    trackWindows.TryRemove(scheduled.TrackId, out _);
+                }
                 return;
             }
+
+            windowState?.MarkDecisionFinalized();
+            trackWindows.TryRemove(scheduled.TrackId, out _);
 
             metrics.RecordDecisionFinalized();
             var replayStatus = await PersistReplayIfNeededAsync(
@@ -230,7 +345,7 @@ public sealed class ContinuousInspectionWorker
                 config,
                 replay,
                 decision,
-                cancellationToken);
+                workerCt);
 
             var result = BuildInspectionResult(projectId, sessionId, decision, mode, replayStatus);
             result.SetExecutionTraceability(executionSnapshot, null, sessionId);
@@ -249,29 +364,72 @@ public sealed class ContinuousInspectionWorker
                 eventBus,
                 projectId,
                 sessionId,
-                cancellationToken);
+                workerCt);
+
+            RuntimeProtectionDecision protectionDecision;
+            lock (protectionGate)
+            {
+                protectionDecision = RuntimeProtectionEvaluator.EvaluateOutcome(
+                    GetProtectionOptions(),
+                    protectionTracker,
+                    result.GetOutcome());
+            }
+
+            if (protectionDecision.ShouldStop)
+            {
+                await TriggerProtectionStopAsync(protectionDecision);
+            }
         };
 
-        while (!cancellationToken.IsCancellationRequested)
+        while (!workerCt.IsCancellationRequested)
         {
             var restartRequested = false;
-            CameraStreamLease lease;
-            var access = projectSaveCoordinator == null
-                ? null
-                : await projectSaveCoordinator.AcquireProjectAccessAsync(projectId, cancellationToken);
-            await using (access)
+            CameraStreamLease? lease = null;
+            try
             {
-                using (access?.EnterHeldScope())
+                var access = projectSaveCoordinator == null
+                    ? null
+                    : await projectSaveCoordinator.AcquireProjectAccessAsync(projectId, workerCt);
+                await using (access)
                 {
-                    validation = await flowExecution.ValidateSnapshotAsync(executionSnapshot, cancellationToken);
+                    using (access?.EnterHeldScope())
+                    {
+                        validation = await flowExecution.ValidateSnapshotAsync(executionSnapshot, workerCt);
+                    }
+                    if (!validation.IsValid)
+                    {
+                        throw new InvalidOperationException(
+                            $"ADMISSION_EXECUTION_SNAPSHOT_INVALID: {string.Join("; ", validation.Errors)}");
+                    }
+
+                    lease = await streamCoordinator.AcquireStreamLeaseAsync(cameraId, workerCt);
                 }
-                if (!validation.IsValid)
+            }
+            catch (OperationCanceledException) when (workerCt.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (InvalidOperationException ex) when (IsRecoverableOrReconnectLimitStreamFault(ex) && !workerCt.IsCancellationRequested)
+            {
+                var isReconnectLimit = IsReconnectLimitExceededFault(ex);
+                RuntimeProtectionDecision leaseFaultDecision;
+                lock (protectionGate)
                 {
-                    throw new InvalidOperationException(
-                        $"ADMISSION_EXECUTION_SNAPSHOT_INVALID: {string.Join("; ", validation.Errors)}");
+                    leaseFaultDecision = RuntimeProtectionEvaluator.EvaluateFailure(
+                        GetProtectionOptions(),
+                        protectionTracker,
+                        ex.Message,
+                        isCameraStreamLost: true);
                 }
 
-                lease = await streamCoordinator.AcquireStreamLeaseAsync(cameraId, cancellationToken);
+                if (isReconnectLimit || leaseFaultDecision.ShouldStop)
+                {
+                    await TriggerProtectionStopAsync(EnsureCameraStreamLostDecision(leaseFaultDecision, ex.Message, protectionTracker));
+                    return;
+                }
+
+                await Task.Delay(CameraStreamRestartDelay, workerCt);
+                continue;
             }
 
             // 1. 创建基于 Bounded 背压的帧收集 Channel (包含 Frame 和 TrackId 元组)
@@ -287,7 +445,7 @@ public sealed class ContinuousInspectionWorker
             {
                 try
                 {
-                    await foreach (var item in frameChannel.Reader.ReadAllAsync(cancellationToken))
+                    await foreach (var item in frameChannel.Reader.ReadAllAsync(workerCt))
                     {
                         try
                         {
@@ -297,7 +455,11 @@ public sealed class ContinuousInspectionWorker
                                 cameraId,
                                 item.Frame,
                                 config,
-                                cancellationToken);
+                                workerCt);
+
+                            var windowState = new TrackWindowState(frames.Count);
+                            trackWindows[item.TrackId] = windowState;
+                            var scheduledCount = 0;
 
                             foreach (var candidate in frames)
                             {
@@ -324,6 +486,7 @@ public sealed class ContinuousInspectionWorker
                                     }));
                                 if (scheduled)
                                 {
+                                    scheduledCount++;
                                     metrics.RecordInferenceScheduled();
                                 }
                                 else
@@ -331,6 +494,13 @@ public sealed class ContinuousInspectionWorker
                                     metrics.RecordInferenceDropped();
                                 }
                             }
+
+                            if (!windowState.SetScheduledCount(scheduledCount))
+                            {
+                                trackWindows.TryRemove(item.TrackId, out _);
+                            }
+
+                            PruneStaleTrackWindows(trackWindows, DateTimeOffset.UtcNow, TimeSpan.FromMilliseconds(Math.Max(5000, config.MaxLatencyMs * 10)));
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException)
                         {
@@ -341,12 +511,12 @@ public sealed class ContinuousInspectionWorker
                 catch (OperationCanceledException)
                 {
                 }
-            }, cancellationToken);
+            }, workerCt);
 
             try
             {
                 long? lastSequence = null;
-                while (!cancellationToken.IsCancellationRequested)
+                while (!workerCt.IsCancellationRequested)
                 {
                     if (resolveCurrentMode?.Invoke() is { } currentMode &&
                         (currentMode == ContinuousInspectionMode.Disabled || currentMode != mode))
@@ -359,8 +529,12 @@ public sealed class ContinuousInspectionWorker
                         return;
                     }
 
-                    var frame = await streamCoordinator.WaitForNextFrameEnvelopeAsync(lease, lastSequence, cancellationToken);
+                    var frame = await streamCoordinator.WaitForNextFrameEnvelopeAsync(lease, lastSequence, workerCt);
                     lastSequence = frame.Sequence;
+                    lock (protectionGate)
+                    {
+                        protectionTracker.ConsecutiveFailureCount = 0;
+                    }
                     metrics.RecordFrameReceived();
 
                     if (frame.Sequence % config.DetectEveryNFrames != 0)
@@ -385,12 +559,29 @@ public sealed class ContinuousInspectionWorker
                     frameChannel.Writer.TryWrite((frame, track.TrackId));
                 }
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (workerCt.IsCancellationRequested)
             {
                 return;
             }
-            catch (InvalidOperationException ex) when (IsRecoverableCameraStreamFault(ex) && !cancellationToken.IsCancellationRequested)
+            catch (InvalidOperationException ex) when (IsRecoverableOrReconnectLimitStreamFault(ex) && !workerCt.IsCancellationRequested)
             {
+                var isReconnectLimit = IsReconnectLimitExceededFault(ex);
+                RuntimeProtectionDecision streamFaultDecision;
+                lock (protectionGate)
+                {
+                    streamFaultDecision = RuntimeProtectionEvaluator.EvaluateFailure(
+                        GetProtectionOptions(),
+                        protectionTracker,
+                        ex.Message,
+                        isCameraStreamLost: true);
+                }
+
+                if (isReconnectLimit || streamFaultDecision.ShouldStop)
+                {
+                    await TriggerProtectionStopAsync(EnsureCameraStreamLostDecision(streamFaultDecision, ex.Message, protectionTracker));
+                    return;
+                }
+
                 restartRequested = true;
                 _logger.LogWarning(
                     ex,
@@ -410,7 +601,10 @@ public sealed class ContinuousInspectionWorker
                 {
                 }
 
-                await streamCoordinator.ReleaseStreamLeaseAsync(lease);
+                if (lease != null)
+                {
+                    await streamCoordinator.ReleaseStreamLeaseAsync(lease);
+                }
                 var snapshot = metrics.Snapshot();
                 var logMessage = restartRequested
                     ? "[ContinuousInspection] Stream lease released for restart. CameraId={CameraId}, Mode={Mode}, Frames={Frames}, Signals={Signals}, Tracks={Tracks}, Scheduled={Scheduled}, Completed={Completed}, Decisions={Decisions}, AvgLatencyMs={AvgLatencyMs:F1}"
@@ -433,7 +627,7 @@ public sealed class ContinuousInspectionWorker
                 break;
             }
 
-            await Task.Delay(CameraStreamRestartDelay, cancellationToken);
+            await Task.Delay(CameraStreamRestartDelay, workerCt);
         }
     }
 
@@ -452,7 +646,143 @@ public sealed class ContinuousInspectionWorker
 
     private static bool IsRecoverableCameraStreamFault(InvalidOperationException exception)
     {
-        return exception.Message.Contains("stopped producing frames", StringComparison.OrdinalIgnoreCase);
+        return exception.Message.Contains("stopped producing frames", StringComparison.OrdinalIgnoreCase) ||
+               exception.Message.Contains("lost connection", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsReconnectLimitExceededFault(InvalidOperationException exception)
+    {
+        return exception.Message.Contains("exceeded maximum reconnect limit", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsRecoverableOrReconnectLimitStreamFault(InvalidOperationException exception)
+    {
+        return IsRecoverableCameraStreamFault(exception) || IsReconnectLimitExceededFault(exception);
+    }
+
+    private static RuntimeProtectionDecision EnsureCameraStreamLostDecision(
+        RuntimeProtectionDecision candidate,
+        string errorMessage,
+        RuntimeProtectionTracker tracker)
+    {
+        if (candidate.ShouldStop)
+        {
+            return candidate;
+        }
+
+        return new RuntimeProtectionDecision(
+            ShouldStop: true,
+            TargetStatus: RuntimeStatus.Faulted,
+            StopReasonCode: RuntimeStopReasonCodes.CameraStreamLost,
+            StopReasonMessage: $"相机采集流已断开：{errorMessage}",
+            RecoveryAction: "检查相机网线、供电及连接状态后重新启动。",
+            ConsecutiveNgCount: tracker.ConsecutiveNgCount,
+            ConsecutiveFailureCount: tracker.ConsecutiveFailureCount,
+            MissingMaterialElapsedSeconds: tracker.MissingMaterialElapsedSeconds);
+    }
+
+    private static void PruneStaleTrackWindows(
+        ConcurrentDictionary<string, TrackWindowState> windows,
+        DateTimeOffset nowUtc,
+        TimeSpan maxAge)
+    {
+        if (windows.Count <= 64)
+        {
+            return;
+        }
+
+        foreach (var pair in windows)
+        {
+            if (nowUtc - pair.Value.CreatedAtUtc > maxAge)
+            {
+                windows.TryRemove(pair.Key, out _);
+            }
+        }
+    }
+
+    private sealed class TrackWindowState
+    {
+        private readonly object _gate = new();
+        private int _expectedFrames;
+        private int _completedCount;
+        private int _succeededCount;
+        private int _failedCount;
+        private bool _decisionFinalized;
+        private InspectionResult? _lastFailure;
+        private InspectionOutcome _lastFailureOutcome;
+
+        public TrackWindowState(int expectedFrames)
+        {
+            _expectedFrames = Math.Max(1, expectedFrames);
+            CreatedAtUtc = DateTimeOffset.UtcNow;
+        }
+
+        public DateTimeOffset CreatedAtUtc { get; }
+
+        public bool SetScheduledCount(int scheduledCount)
+        {
+            lock (_gate)
+            {
+                if (scheduledCount <= 0)
+                {
+                    return false;
+                }
+
+                _expectedFrames = scheduledCount;
+                return true;
+            }
+        }
+
+        public bool RecordSuccess()
+        {
+            lock (_gate)
+            {
+                _completedCount++;
+                _succeededCount++;
+                return _completedCount >= _expectedFrames;
+            }
+        }
+
+        public void MarkDecisionFinalized()
+        {
+            lock (_gate)
+            {
+                _decisionFinalized = true;
+            }
+        }
+
+        public bool RecordFailure(
+            InspectionResult failure,
+            InspectionOutcome outcome,
+            out bool shouldEmit,
+            out InspectionResult? emittedFailure,
+            out InspectionOutcome emittedOutcome)
+        {
+            lock (_gate)
+            {
+                _completedCount++;
+                _failedCount++;
+                _lastFailure = failure;
+                _lastFailureOutcome = outcome;
+                shouldEmit = ContinuousInspectionOutcomePolicy.ShouldEmitWindowFailure(
+                    _decisionFinalized,
+                    _completedCount,
+                    _expectedFrames,
+                    _succeededCount,
+                    _failedCount);
+                if (!shouldEmit)
+                {
+                    emittedFailure = null;
+                    emittedOutcome = default;
+                    return _completedCount >= _expectedFrames;
+                }
+
+                _decisionFinalized = true;
+                emittedFailure = _lastFailure;
+                emittedOutcome = _lastFailureOutcome;
+                return true;
+            }
+        }
     }
 
     private IFrameReplayRecorder? CreateReplayRecorder()

@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using ClearVision.Product.Application.Services;
 using ClearVision.Product.Core.Events;
 using ClearVision.Product.Core.Services;
@@ -23,7 +25,13 @@ public static class InspectionRealtimeEventMapper
                     timestamp: DateTimeOffset.UtcNow,
                     isSnapshot: true,
                     startedAt: state.StartedAt,
-                    stoppedAt: state.StoppedAt))
+                    stoppedAt: state.StoppedAt,
+                    stopReasonCode: state.StopReasonCode,
+                    stopReasonMessage: state.StopReasonMessage,
+                    recoveryAction: state.RecoveryAction,
+                    consecutiveNgCount: state.ConsecutiveNgCount,
+                    missingMaterialElapsedSeconds: state.MissingMaterialElapsedSeconds,
+                    autoRunLastMessage: state.AutoRunLastMessage))
         };
 
         if (state.Status == RuntimeStatus.Faulted)
@@ -34,7 +42,12 @@ public static class InspectionRealtimeEventMapper
                     state.ProjectId,
                     state.SessionId,
                     state.ErrorMessage,
-                    DateTimeOffset.UtcNow)));
+                    DateTimeOffset.UtcNow,
+                    state.StopReasonCode,
+                    state.StopReasonMessage,
+                    state.RecoveryAction,
+                    state.ConsecutiveNgCount,
+                    state.MissingMaterialElapsedSeconds)));
         }
 
         return messages;
@@ -121,7 +134,13 @@ public static class InspectionRealtimeEventMapper
                     evt.Timestamp,
                     isSnapshot: false,
                     startedAt: null,
-                    stoppedAt: null))
+                    stoppedAt: null,
+                    stopReasonCode: evt.StopReasonCode,
+                    stopReasonMessage: evt.StopReasonMessage,
+                    recoveryAction: evt.RecoveryAction,
+                    consecutiveNgCount: evt.ConsecutiveNgCount,
+                    missingMaterialElapsedSeconds: evt.MissingMaterialElapsedSeconds,
+                    autoRunLastMessage: null))
         };
 
         if (string.Equals(evt.NewState, "Faulted", StringComparison.OrdinalIgnoreCase))
@@ -132,7 +151,12 @@ public static class InspectionRealtimeEventMapper
                     evt.ProjectId,
                     evt.SessionId,
                     evt.ErrorMessage,
-                    evt.Timestamp)));
+                    evt.Timestamp,
+                    evt.StopReasonCode,
+                    evt.StopReasonMessage,
+                    evt.RecoveryAction,
+                    evt.ConsecutiveNgCount,
+                    evt.MissingMaterialElapsedSeconds)));
         }
 
         return messages;
@@ -147,7 +171,13 @@ public static class InspectionRealtimeEventMapper
         DateTimeOffset timestamp,
         bool isSnapshot,
         DateTime? startedAt,
-        DateTime? stoppedAt)
+        DateTime? stoppedAt,
+        string? stopReasonCode,
+        string? stopReasonMessage,
+        string? recoveryAction,
+        int consecutiveNgCount,
+        double? missingMaterialElapsedSeconds,
+        string? autoRunLastMessage)
     {
         return new
         {
@@ -156,6 +186,12 @@ public static class InspectionRealtimeEventMapper
             oldState,
             newState,
             errorMessage,
+            stopReasonCode,
+            stopReasonMessage,
+            recoveryAction,
+            consecutiveNgCount,
+            missingMaterialElapsedSeconds,
+            autoRunLastMessage,
             timestamp,
             isSnapshot,
             startedAt,
@@ -167,13 +203,23 @@ public static class InspectionRealtimeEventMapper
         Guid projectId,
         Guid sessionId,
         string? errorMessage,
-        DateTimeOffset timestamp)
+        DateTimeOffset timestamp,
+        string? stopReasonCode,
+        string? stopReasonMessage,
+        string? recoveryAction,
+        int consecutiveNgCount,
+        double? missingMaterialElapsedSeconds)
     {
         return new
         {
             projectId,
             sessionId,
             errorMessage,
+            stopReasonCode,
+            stopReasonMessage,
+            recoveryAction,
+            consecutiveNgCount,
+            missingMaterialElapsedSeconds,
             timestamp
         };
     }

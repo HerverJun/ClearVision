@@ -16,6 +16,7 @@ using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Events;
 using ClearVision.Product.Infrastructure.Metrics;
 using ClearVision.Product.Infrastructure.Services;
+using ClearVision.Product.Runtime.Abstractions;
 using ClearVision.Product.Tests.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -874,7 +875,7 @@ public class InspectionWorkerTests
                 ExecutionTimeMs = 1,
                 OutputData = new Dictionary<string, object>
                 {
-                    ["Result"] = "NG"
+                    ["JudgmentResult"] = "NG"
                 }
             }));
 
@@ -924,7 +925,7 @@ public class InspectionWorkerTests
 
         await InvokeRunRealtimeLoopAsync(
             worker,
-            CreateDecisionFlow("ConsecutiveNg", "Result"),
+            CreateDecisionFlow("ConsecutiveNg", "JudgmentResult"),
             flowExecution,
             imageAcquisition,
             resultChannelWriter,
@@ -1280,6 +1281,161 @@ public class InspectionWorkerTests
         return (bool)method!.Invoke(null, new object?[] { flow, cameraId, serviceProvider })!;
     }
 
+    [Fact]
+    public async Task RunRealtimeLoopAsync_WhenConsecutiveNgExceedsThreshold_ShouldStopWriteOutputAndPublishStopReason()
+    {
+        var flowExecution = Substitute.For<IFlowExecutionService>();
+        flowExecution.ValidateSnapshotAsync(Arg.Any<ExecutionSnapshot>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new FlowValidationResult { IsValid = true }));
+        flowExecution.ExecuteWithSnapshotAsync(
+                Arg.Any<ExecutionSnapshot>(),
+                Arg.Any<Dictionary<string, object>?>(),
+                Arg.Any<bool>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(new FlowExecutionResult
+            {
+                IsSuccess = true,
+                ExecutionTimeMs = 1,
+                OutputData = new Dictionary<string, object> { ["JudgmentResult"] = "NG" }
+            }));
+
+        var imageAcquisition = Substitute.For<IImageAcquisitionService>();
+        var resultChannelWriter = Substitute.For<IInspectionResultChannelWriter>();
+        var stopWriter = Substitute.For<IProtectionStopOutputWriter>();
+        stopWriter.TryWriteProtectionStopAsync(Arg.Any<ProtectionStopOutputRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ProtectionStopOutputResult(true, true, "OK")));
+        var configurationService = Substitute.For<IConfigurationService>();
+        configurationService.GetCurrent().Returns(new AppConfig
+        {
+            Runtime = new RuntimeConfig
+            {
+                ApplyProtectionRules = true,
+                StopOnConsecutiveNg = 2,
+                ProtectionStopPlcProfileId = "plc-1",
+                ProtectionStopPlcAddress = "D100",
+                ProtectionStopPlcValue = "1"
+            }
+        });
+
+        using var serviceProvider = BuildScopedServices(
+            flowExecution,
+            imageAcquisition,
+            resultChannelWriter,
+            Substitute.For<IInspectionResultRepository>(),
+            Substitute.For<IProjectRepository>(),
+            configurationService);
+        var coordinator = new InspectionRuntimeCoordinator(NullLogger<InspectionRuntimeCoordinator>.Instance);
+        var eventBus = new InMemoryInspectionEventBus(
+            NullLogger<InMemoryInspectionEventBus>.Instance,
+            new InMemoryEventStore(NullLogger<InMemoryEventStore>.Instance));
+        var stateEvents = new ConcurrentQueue<InspectionStateChangedEvent>();
+        var resultEvents = new ConcurrentQueue<InspectionResultEvent>();
+        using var sub = eventBus.Subscribe<InspectionStateChangedEvent>((evt, _) =>
+        {
+            stateEvents.Enqueue(evt);
+            return Task.CompletedTask;
+        });
+        using var resultSub = eventBus.Subscribe<InspectionResultEvent>((evt, _) =>
+        {
+            resultEvents.Enqueue(evt);
+            return Task.CompletedTask;
+        });
+
+        var worker = new InspectionWorker(
+            serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+            coordinator,
+            eventBus,
+            NullLogger<InspectionWorker>.Instance,
+            Substitute.For<IHostApplicationLifetime>(),
+            new InspectionMetrics(),
+            new AnalysisDataBuilder());
+
+        var flow = CreateDecisionFlow("NgStop", "JudgmentResult");
+        var snapshot = CreateExecutionSnapshot(Guid.NewGuid(), flow);
+        await coordinator.TryStartAsync(snapshot, snapshot.SessionId, CancellationToken.None);
+
+        await InvokeRunRealtimeLoopAsync(
+            worker,
+            flow,
+            flowExecution,
+            imageAcquisition,
+            resultChannelWriter,
+            configurationService,
+            CancellationToken.None,
+            stopOutputWriter: stopWriter,
+            snapshotOverride: snapshot).WaitAsync(TimeSpan.FromSeconds(5));
+
+        resultEvents.Count(evt => evt.Status == "NG").Should().Be(2);
+        await stopWriter.Received(1).TryWriteProtectionStopAsync(
+            Arg.Is<ProtectionStopOutputRequest>(req =>
+                req.PlcProfileId == "plc-1" &&
+                req.PlcAddress == "D100" &&
+                req.StopReasonCode == RuntimeStopReasonCodes.ProtectionConsecutiveNg),
+            Arg.Any<CancellationToken>());
+        stateEvents.Should().Contain(evt =>
+            evt.NewState == "Stopped" &&
+            evt.StopReasonCode == RuntimeStopReasonCodes.ProtectionConsecutiveNg &&
+            evt.ConsecutiveNgCount == 2);
+    }
+
+    [Fact]
+    public async Task RunRealtimeLoopAsync_WhenTriggerTimesOut_ShouldNotWriteErrorResultAndStopAfterMissingMaterialTimeout()
+    {
+        var flowExecution = Substitute.For<IFlowExecutionService>();
+        flowExecution.ValidateSnapshotAsync(Arg.Any<ExecutionSnapshot>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new FlowValidationResult { IsValid = true }));
+        var imageAcquisition = Substitute.For<IImageAcquisitionService>();
+        imageAcquisition.AcquireFromCameraAsync("cam-1", Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<ImageDto>(new TimeoutException("trigger timeout")));
+
+        var resultChannelWriter = Substitute.For<IInspectionResultChannelWriter>();
+        var configurationService = Substitute.For<IConfigurationService>();
+        configurationService.GetCurrent().Returns(new AppConfig
+        {
+            Runtime = new RuntimeConfig
+            {
+                ApplyProtectionRules = true,
+                MissingMaterialTimeoutSeconds = 0
+            }
+        });
+
+        using var serviceProvider = BuildScopedServices(
+            flowExecution,
+            imageAcquisition,
+            resultChannelWriter,
+            Substitute.For<IInspectionResultRepository>(),
+            Substitute.For<IProjectRepository>(),
+            configurationService);
+        var worker = new InspectionWorker(
+            serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+            new InspectionRuntimeCoordinator(NullLogger<InspectionRuntimeCoordinator>.Instance),
+            new InMemoryInspectionEventBus(
+                NullLogger<InMemoryInspectionEventBus>.Instance,
+                new InMemoryEventStore(NullLogger<InMemoryEventStore>.Instance)),
+            NullLogger<InspectionWorker>.Instance,
+            Substitute.For<IHostApplicationLifetime>(),
+            new InspectionMetrics(),
+            new AnalysisDataBuilder());
+
+        var flow = new OperatorFlow("TriggerTimeout");
+        var op = new Operator(Guid.NewGuid(), "ResultJudgment", OperatorType.ResultJudgment, 0, 0);
+        flow.AddOperator(op);
+        flow.BindStringDecision(op);
+
+        var result = await InvokeExecuteCycleAsync(
+            worker,
+            flow,
+            "cam-1",
+            flowExecution,
+            imageAcquisition,
+            CancellationToken.None,
+            configurationService: configurationService);
+
+        result.GetOutcome().Execution.Should().Be(ExecutionOutcome.Skipped);
+        result.GetOutcome().ReasonCode.Should().Be("TriggerWaitTimeout");
+        await resultChannelWriter.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
+    }
+
     private static async Task<InspectionResult> InvokeExecuteCycleAsync(
         InspectionWorker worker,
         OperatorFlow flow,
@@ -1290,7 +1446,8 @@ public class InspectionWorkerTests
         ExecutionSnapshot? executionSnapshot = null,
         ExecutionSnapshot? shadowCandidateSnapshot = null,
         ContinuousInspectionMode mode = ContinuousInspectionMode.Disabled,
-        ICameraFrameStreamCoordinator? streamCoordinator = null)
+        ICameraFrameStreamCoordinator? streamCoordinator = null,
+        IConfigurationService? configurationService = null)
     {
         var method = typeof(InspectionWorker).GetMethod(
             "ExecuteCycleAsync",
@@ -1315,6 +1472,7 @@ public class InspectionWorkerTests
                 streamCoordinator,
                 flowExecution,
                 imageAcquisition,
+                configurationService,
                 null,
                 null,
                 null,
@@ -1334,13 +1492,15 @@ public class InspectionWorkerTests
         CancellationToken cancellationToken,
         ICameraFrameStreamCoordinator? streamCoordinator = null,
         string? cameraId = null,
-        bool frameDrivenExecution = true)
+        bool frameDrivenExecution = true,
+        IProtectionStopOutputWriter? stopOutputWriter = null,
+        ExecutionSnapshot? snapshotOverride = null)
     {
         var method = typeof(InspectionWorker).GetMethod(
             "RunRealtimeLoopAsync",
             BindingFlags.NonPublic | BindingFlags.Instance);
         method.Should().NotBeNull();
-        var snapshot = CreateExecutionSnapshot(
+        var snapshot = snapshotOverride ?? CreateExecutionSnapshot(
             Guid.NewGuid(),
             flow,
             externalCameraBindingId: ImageAcquisitionFlowAnalyzer.ShouldBypassExternalCameraInput(flow)
@@ -1353,7 +1513,7 @@ public class InspectionWorkerTests
             {
                 snapshot,
                 null,
-                Guid.NewGuid(),
+                snapshot.SessionId,
                 cameraId,
                 ContinuousInspectionMode.Disabled,
                 streamCoordinator,
@@ -1363,6 +1523,7 @@ public class InspectionWorkerTests
                 imageAcquisition,
                 resultChannelWriter,
                 configurationService,
+                stopOutputWriter,
                 null,
                 null,
                 null,
