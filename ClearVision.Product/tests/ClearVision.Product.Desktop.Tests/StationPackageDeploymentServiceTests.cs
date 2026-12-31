@@ -395,9 +395,8 @@ public sealed class StationPackageDeploymentServiceTests
         return service;
     }
 
-    private static ProjectDto CreateProjectWithCalibrationAsset(string name, string assetId, string bundleId)
+    private static ProjectDto CreateProjectWithCalibrationAsset(string name, string assetId, string bundleId, int revision = 3)
     {
-        var revision = 3;
         var payload = CreateCalibrationPayload(bundleId);
         return new ProjectDto
         {
@@ -494,11 +493,9 @@ public sealed class StationPackageDeploymentServiceTests
                 Substitute.For<IOperatorFactory>(),
                 NullLogger<RuntimePackageExporter>.Instance);
 
-            var oldProject = CreateProjectWithCalibrationAsset("RollbackProject", "asset-1", "bundle-1");
-            oldProject.PersistenceRevision = 1;
-            var newProject = CreateProjectWithCalibrationAsset("RollbackProject", "asset-2", "bundle-2");
+            var oldProject = CreateProjectWithCalibrationAsset("RollbackProject", "asset-1", "bundle-1", revision: 1);
+            var newProject = CreateProjectWithCalibrationAsset("RollbackProject", "asset-2", "bundle-2", revision: 2);
             newProject.Id = oldProject.Id;
-            newProject.PersistenceRevision = 2;
 
             var oldExport = await exporter.ExportAsync(new RuntimePackageExportRequest
             {

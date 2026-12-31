@@ -35,6 +35,7 @@ public static class InspectionResultImageEndpoints
             var imageResolver = httpContext.RequestServices.GetService<IInspectionResultImageResolver>();
 
             Guid? imageId = null;
+            InspectionHistoryDetail? fallbackDetail = null;
             InspectionResult? resolvedEntity = await resultRepository.GetByIdAsync(resultId);
             if (resolvedEntity is not null)
             {
@@ -56,7 +57,7 @@ public static class InspectionResultImageEndpoints
                     }
 
                     imageId = detail.ImageId;
-                    resolvedEntity = BuildFallbackEntity(detail);
+                    fallbackDetail = detail;
                 }
                 else if (pendingResultWriter is not null &&
                          pendingResultWriter.TryGetPendingImageId(projectId, resultId, out var pendingImageId))
@@ -87,12 +88,20 @@ public static class InspectionResultImageEndpoints
                 }
             }
 
-            if (resolvedEntity is not null && imageResolver is not null)
+            if (imageResolver is not null)
             {
-                var diskImage = await imageResolver.ResolveAsync(resolvedEntity, httpContext.RequestAborted);
-                if (diskImage is not null && diskImage.Bytes.Length > 0)
+                if (resolvedEntity is null && fallbackDetail is not null)
                 {
-                    return Results.File(diskImage.Bytes, diskImage.ContentType);
+                    resolvedEntity = BuildFallbackEntity(fallbackDetail);
+                }
+
+                if (resolvedEntity is not null)
+                {
+                    var diskImage = await imageResolver.ResolveAsync(resolvedEntity, httpContext.RequestAborted);
+                    if (diskImage is not null && diskImage.Bytes.Length > 0)
+                    {
+                        return Results.File(diskImage.Bytes, diskImage.ContentType);
+                    }
                 }
             }
 
@@ -103,14 +112,26 @@ public static class InspectionResultImageEndpoints
         return app;
     }
 
-    private static InspectionResult BuildFallbackEntity(InspectionHistoryDetail detail)
+    private static InspectionResult? BuildFallbackEntity(InspectionHistoryDetail detail)
     {
+        if (detail.Id == Guid.Empty)
+        {
+            return null;
+        }
+
+        var resolvedInspectionTime = detail.InspectionTime != default
+            ? detail.InspectionTime
+            : (detail.CreatedAt != default ? detail.CreatedAt : DateTime.UtcNow);
+        var resolvedCreatedAt = detail.CreatedAt != default
+            ? detail.CreatedAt
+            : resolvedInspectionTime;
+
         var entity = new InspectionResult(detail.ProjectId, detail.ImageId);
         entity.SetResult(detail.Status, detail.ProcessingTimeMs, detail.ConfidenceScore, detail.ErrorMessage);
         entity.RestorePersistenceMetadata(
             detail.Id,
-            detail.InspectionTime,
-            detail.CreatedAt == default ? detail.InspectionTime : detail.CreatedAt,
+            resolvedInspectionTime,
+            resolvedCreatedAt,
             detail.ModifiedAt);
         return entity;
     }

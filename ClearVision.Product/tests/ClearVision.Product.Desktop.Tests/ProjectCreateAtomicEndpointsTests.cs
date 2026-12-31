@@ -512,7 +512,7 @@ public sealed class ProjectCreateAtomicEndpointsTests
 
         using var detailResponse = await host.Client.GetAsync($"/api/projects/{projectId}");
         detailResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await detailResponse.Content.ReadAsStringAsync()).Should().BeEmpty();
+        (await detailResponse.Content.ReadAsStringAsync()).Should().Contain("ProjectNotFound");
     }
 
     private static IReadOnlyList<string> EnumerateManifests(string root)

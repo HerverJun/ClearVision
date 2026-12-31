@@ -124,28 +124,28 @@ public static class ApiEndpoints
     private static void MapProjectEndpoints(IEndpointRouteBuilder app)
     {
         // 获取工程列表
-        app.MapGet("/api/projects", async (ProjectService service) =>
+        app.MapGet("/api/projects", async ([FromServices] ProjectService service) =>
         {
             var projects = await service.GetAllAsync();
             return Results.Ok(projects);
         });
 
         // 获取最近打开的工程
-        app.MapGet("/api/projects/recent", async (ProjectService service, int count = 10) =>
+        app.MapGet("/api/projects/recent", async ([FromServices] ProjectService service, int count = 10) =>
         {
             var projects = await service.GetRecentlyOpenedAsync(count);
             return Results.Ok(projects);
         });
 
         // 搜索工程
-        app.MapGet("/api/projects/search", async (ProjectService service, string keyword) =>
+        app.MapGet("/api/projects/search", async ([FromServices] ProjectService service, string keyword) =>
         {
             var projects = await service.SearchAsync(keyword);
             return Results.Ok(projects);
         });
 
         // 获取工程详情
-        app.MapGet("/api/projects/{id:guid}", async (Guid id, ProjectService service) =>
+        app.MapGet("/api/projects/{id:guid}", async (Guid id, [FromServices] ProjectService service) =>
         {
             try
             {
@@ -161,7 +161,7 @@ public static class ApiEndpoints
         });
 
         // 创建工程
-        app.MapPost("/api/projects", async (CreateProjectRequest request, ProjectService service) =>
+        app.MapPost("/api/projects", async (CreateProjectRequest request, [FromServices] ProjectService service) =>
         {
             try
             {
@@ -193,7 +193,7 @@ public static class ApiEndpoints
         app.MapPut("/api/projects/{id:guid}", async (
             Guid id,
             UpdateProjectRequest request,
-            ProjectService service) =>
+            [FromServices] ProjectService service) =>
         {
             try
             {
@@ -211,7 +211,7 @@ public static class ApiEndpoints
         app.MapPut("/api/projects/{id:guid}/bundle", async (
             Guid id,
             SaveProjectBundleRequest request,
-            ProjectService service,
+            [FromServices] ProjectService service,
             CancellationToken cancellationToken) =>
         {
             try
@@ -230,7 +230,7 @@ public static class ApiEndpoints
         app.MapPost("/api/projects/{id:guid}/clone", async (
             Guid id,
             CloneProjectRequest request,
-            ProjectService service,
+            [FromServices] ProjectService service,
             CancellationToken cancellationToken) =>
         {
             try
@@ -248,8 +248,8 @@ public static class ApiEndpoints
         // 删除工程
         app.MapDelete("/api/projects/{id:guid}", async (
             Guid id,
-            ProjectService service,
-            IInspectionRuntimeCoordinator runtimeCoordinator) =>
+            [FromServices] ProjectService service,
+            [FromServices] IInspectionRuntimeCoordinator runtimeCoordinator) =>
         {
             await using var mutationLease = await runtimeCoordinator.TryAcquireMutationLeaseAsync(id, "project-delete", CancellationToken.None);
             if (mutationLease == null)
@@ -275,7 +275,7 @@ public static class ApiEndpoints
         app.MapPut("/api/projects/{id:guid}/flow", async (
             Guid id,
             UpdateFlowRequest request,
-            ProjectService service) =>
+            [FromServices] ProjectService service) =>
         {
             try
             {
@@ -304,7 +304,7 @@ public static class ApiEndpoints
 
         app.MapGet("/api/projects/{id:guid}/global-variables", async (
             Guid id,
-            ProjectService service,
+            [FromServices] ProjectService service,
             IServiceProvider serviceProvider) =>
         {
             try
@@ -322,7 +322,7 @@ public static class ApiEndpoints
         app.MapPut("/api/projects/{id:guid}/global-variables", async (
             Guid id,
             UpdateProjectGlobalVariablesRequest request,
-            ProjectService service) =>
+            [FromServices] ProjectService service) =>
         {
             try
             {
@@ -338,8 +338,8 @@ public static class ApiEndpoints
 
         app.MapGet("/api/projects/{id:guid}/global-variable-values", async (
             Guid id,
-            ProjectService service,
-            ProjectVariableSessionRegistry sessions,
+            [FromServices] ProjectService service,
+            [FromServices] ProjectVariableSessionRegistry sessions,
             IServiceProvider serviceProvider) =>
         {
             try
@@ -364,9 +364,9 @@ public static class ApiEndpoints
             Guid id,
             Guid variableId,
             ProjectVariableValueWriteRequest request,
-            ProjectService service,
-            ProjectVariableSessionRegistry sessions,
-            IInspectionRuntimeCoordinator runtimeCoordinator,
+            [FromServices] ProjectService service,
+            [FromServices] ProjectVariableSessionRegistry sessions,
+            [FromServices] IInspectionRuntimeCoordinator runtimeCoordinator,
             IServiceProvider serviceProvider) =>
         {
             await using var mutationLease = await runtimeCoordinator.TryAcquireMutationLeaseAsync(id, "global-variable-manual-write", CancellationToken.None);
@@ -419,9 +419,9 @@ public static class ApiEndpoints
 
         app.MapPost("/api/projects/{id:guid}/global-variable-values/reset", async (
             Guid id,
-            ProjectService service,
-            ProjectVariableSessionRegistry sessions,
-            IInspectionRuntimeCoordinator runtimeCoordinator,
+            [FromServices] ProjectService service,
+            [FromServices] ProjectVariableSessionRegistry sessions,
+            [FromServices] IInspectionRuntimeCoordinator runtimeCoordinator,
             IServiceProvider serviceProvider,
             HttpContext context) =>
         {
@@ -476,9 +476,9 @@ public static class ApiEndpoints
         app.MapPost("/api/projects/{id:guid}/global-variable-values/{variableId:guid}/reset", async (
             Guid id,
             Guid variableId,
-            ProjectService service,
-            ProjectVariableSessionRegistry sessions,
-            IInspectionRuntimeCoordinator runtimeCoordinator,
+            [FromServices] ProjectService service,
+            [FromServices] ProjectVariableSessionRegistry sessions,
+            [FromServices] IInspectionRuntimeCoordinator runtimeCoordinator,
             IServiceProvider serviceProvider,
             HttpContext context) =>
         {
@@ -534,10 +534,10 @@ public static class ApiEndpoints
         app.MapPost("/api/projects/{id:guid}/runtime-package/export", async (
             Guid id,
             ExportRuntimePackageRequest? request,
-            ProjectService service,
-            RuntimePackageExporter exporter,
-            StationPackageStore packageStore,
-            IInspectionRuntimeCoordinator runtimeCoordinator,
+            [FromServices] ProjectService service,
+            [FromServices] RuntimePackageExporter exporter,
+            [FromServices] StationPackageStore packageStore,
+            [FromServices] IInspectionRuntimeCoordinator runtimeCoordinator,
             IServiceProvider serviceProvider,
             CancellationToken cancellationToken) =>
         {
@@ -1764,7 +1764,7 @@ public static class ApiEndpoints
     private static void MapImageEndpoints(IEndpointRouteBuilder app)
     {
         // 上传图像
-        app.MapPost("/api/images/upload", async (UploadImageRequest request, IImageCacheRepository cache) =>
+        app.MapPost("/api/images/upload", async (UploadImageRequest request, [FromServices] IImageCacheRepository cache) =>
         {
             try
             {

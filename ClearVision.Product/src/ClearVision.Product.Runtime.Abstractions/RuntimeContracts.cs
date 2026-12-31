@@ -260,6 +260,8 @@ public sealed class RuntimeProfile
 
     public bool ApplyProtectionRules { get; set; } = true;
 
+    public bool HasProtectionSettingsSnapshot { get; set; }
+
     public int ConsecutiveFailureStopThreshold { get; set; } = RuntimeConfig.DefaultConsecutiveFailureStopThreshold;
 
     public string? ProtectionStopPlcProfileId { get; set; }

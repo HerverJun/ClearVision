@@ -281,7 +281,7 @@ public sealed class ApiEndpointsImageUploadTests
         using var response = await SendAuthorizedAsync(host.Client, $"/api/images/{Guid.NewGuid():D}");
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await response.Content.ReadAsStringAsync()).Should().BeEmpty();
+        (await response.Content.ReadAsStringAsync()).Should().Contain("ImageNotFound");
         _ = cache.DidNotReceive().GetAsync(Arg.Any<Guid>());
         _ = cache.DidNotReceive().GetEntryAsync(Arg.Any<Guid>());
     }

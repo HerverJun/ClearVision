@@ -5,6 +5,7 @@ using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Decisions;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Outcomes;
 using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.Services;
@@ -391,6 +392,133 @@ public sealed class RuntimeHostTests : IDisposable
         Directory.Exists(expiredImages).Should().BeFalse();
         Directory.Exists(expiredRuns).Should().BeFalse();
         Directory.Exists(recentImages).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ResolveProtectionOptions_WhenExportedWithZeroThresholds_ShouldKeepZeroDisabledUnderNonZeroStationConfig()
+    {
+        Directory.CreateDirectory(_root);
+        var judgmentOperatorId = Guid.NewGuid();
+        var portId = Guid.NewGuid();
+
+        var project = new ProjectDto
+        {
+            Id = Guid.NewGuid(),
+            Name = "ZeroThresholdProtectionProject",
+            PersistenceRevision = 1,
+            Flow = new OperatorFlowDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "zero-threshold-flow",
+                DecisionConfiguration = new DecisionConfiguration
+                {
+                    FinalDecisionBinding = new FinalDecisionBinding
+                    {
+                        SourceOperatorId = judgmentOperatorId,
+                        SourceOutputPortId = portId,
+                        SourceOutputName = "JudgmentResult",
+                        DataType = DecisionValueType.String,
+                        Rule = DecisionInterpretationRule.StringMap,
+                        OkValue = "OK",
+                        NgValue = "NG"
+                    }
+                },
+                Operators =
+                [
+                    new OperatorDto
+                    {
+                        Id = judgmentOperatorId,
+                        Name = "Judgment",
+                        Type = OperatorType.ResultJudgment,
+                        OutputPorts = [new PortDto { Id = portId, Name = "JudgmentResult", Direction = PortDirection.Output, DataType = PortDataType.String }]
+                    }
+                ]
+            }
+        };
+
+        var exporter = new RuntimePackageExporter(
+            Substitute.For<IOperatorFactory>(),
+            NullLogger<RuntimePackageExporter>.Instance);
+        var exportResult = await exporter.ExportAsync(new RuntimePackageExportRequest
+        {
+            Project = project,
+            TargetRootDirectory = _root,
+            RuntimeConfig = new RuntimeConfig
+            {
+                ApplyProtectionRules = true,
+                StopOnConsecutiveNg = 0,
+                MissingMaterialTimeoutSeconds = 0,
+                ConsecutiveFailureStopThreshold = 0
+            }
+        });
+
+        var loader = new RuntimePackageLoader(new RuntimePackageValidator(), NullLogger<RuntimePackageLoader>.Instance);
+        var loadedPackage = await loader.LoadAsync(exportResult.PackageRootPath, RuntimePathTrustMode.UserInteractiveSelection);
+
+        loadedPackage.RuntimeProfile.HasProtectionSettingsSnapshot.Should().BeTrue();
+        loadedPackage.RuntimeProfile.MissingMaterialTimeoutSeconds.Should().Be(0);
+        loadedPackage.RuntimeProfile.ConsecutiveFailureStopThreshold.Should().Be(0);
+
+        var configService = Substitute.For<IConfigurationService>();
+        configService.GetCurrent().Returns(new AppConfig
+        {
+            Runtime = new RuntimeConfig
+            {
+                ApplyProtectionRules = true,
+                StopOnConsecutiveNg = 3,
+                MissingMaterialTimeoutSeconds = 120,
+                ConsecutiveFailureStopThreshold = 5
+            }
+        });
+
+        var runner = new RuntimeCameraLoopRunner(
+            cameraManager: null,
+            streamCoordinator: null,
+            protectionStopOutputWriter: null,
+            configurationService: configService,
+            logger: NullLogger.Instance);
+
+        var resolved = runner.ResolveProtectionOptions(loadedPackage.RuntimeProfile);
+        resolved.ApplyProtectionRules.Should().BeTrue();
+        resolved.StopOnConsecutiveNg.Should().Be(0);
+        resolved.MissingMaterialTimeoutSeconds.Should().Be(0);
+        resolved.ConsecutiveFailureStopThreshold.Should().Be(0);
+
+        var legacyZeroProfile = new RuntimeProfile
+        {
+            HasProtectionSettingsSnapshot = false,
+            ApplyProtectionRules = true,
+            StopOnConsecutiveNg = 0,
+            MissingMaterialTimeoutSeconds = 0,
+            ConsecutiveFailureStopThreshold = 0
+        };
+        var legacyResolved = runner.ResolveProtectionOptions(legacyZeroProfile);
+        legacyResolved.StopOnConsecutiveNg.Should().Be(0);
+        legacyResolved.MissingMaterialTimeoutSeconds.Should().Be(0);
+        legacyResolved.ConsecutiveFailureStopThreshold.Should().Be(0);
+
+        configService.GetCurrent().Returns(new AppConfig
+        {
+            Runtime = new RuntimeConfig
+            {
+                ApplyProtectionRules = true,
+                StopOnConsecutiveNg = 0,
+                MissingMaterialTimeoutSeconds = 0,
+                ConsecutiveFailureStopThreshold = 0
+            }
+        });
+        var negativeFallbackProfile = new RuntimeProfile
+        {
+            HasProtectionSettingsSnapshot = false,
+            ApplyProtectionRules = true,
+            StopOnConsecutiveNg = -1,
+            MissingMaterialTimeoutSeconds = -1,
+            ConsecutiveFailureStopThreshold = -1
+        };
+        var fallbackResolved = runner.ResolveProtectionOptions(negativeFallbackProfile);
+        fallbackResolved.StopOnConsecutiveNg.Should().Be(0);
+        fallbackResolved.MissingMaterialTimeoutSeconds.Should().Be(0);
+        fallbackResolved.ConsecutiveFailureStopThreshold.Should().Be(0);
     }
 
     public void Dispose()

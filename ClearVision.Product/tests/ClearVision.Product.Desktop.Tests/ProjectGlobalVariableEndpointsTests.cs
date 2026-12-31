@@ -164,8 +164,8 @@ public sealed class ProjectGlobalVariableEndpointsTests
 
         projectResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
         schemaResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await projectResponse.Content.ReadAsStringAsync()).Should().BeEmpty();
-        (await schemaResponse.Content.ReadAsStringAsync()).Should().BeEmpty();
+        (await projectResponse.Content.ReadAsStringAsync()).Should().Contain("ProjectNotFound");
+        (await schemaResponse.Content.ReadAsStringAsync()).Should().Contain("ProjectNotFound");
     }
 
     [Fact]
@@ -532,18 +532,29 @@ public sealed class ProjectGlobalVariableEndpointsTests
     }
 
     [Fact]
-    public async Task RuntimePackageExport_ShouldRejectEngineer()
+    public async Task RuntimePackageExport_ShouldRequireRevisionForEngineer_AndRejectOperator()
     {
         var variableId = Guid.NewGuid();
-        await using var host = await ProjectGlobalVariableEndpointHost.CreateAsync(
+        await using (var engineerHost = await ProjectGlobalVariableEndpointHost.CreateAsync(
             CreateSchema(variableId, 1, manualWriteAllowed: true),
-            role: UserRole.Engineer);
+            role: UserRole.Engineer))
+        {
+            using var missingRevisionResponse = await engineerHost.Client.PostAsJsonAsync(
+                $"/api/projects/{engineerHost.Project.Id}/runtime-package/export",
+                new ApiEndpoints.ExportRuntimePackageRequest { RegisterForStationDeployment = false });
 
-        using var response = await host.Client.PostAsJsonAsync(
-            $"/api/projects/{host.Project.Id}/runtime-package/export",
+            missingRevisionResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await missingRevisionResponse.Content.ReadAsStringAsync()).Should().Contain("ExpectedPersistenceRevisionRequired");
+        }
+
+        await using var operatorHost = await ProjectGlobalVariableEndpointHost.CreateAsync(
+            CreateSchema(variableId, 1, manualWriteAllowed: true),
+            role: UserRole.Operator);
+        using var forbiddenResponse = await operatorHost.Client.PostAsJsonAsync(
+            $"/api/projects/{operatorHost.Project.Id}/runtime-package/export",
             new ApiEndpoints.ExportRuntimePackageRequest { RegisterForStationDeployment = false });
 
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        forbiddenResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]

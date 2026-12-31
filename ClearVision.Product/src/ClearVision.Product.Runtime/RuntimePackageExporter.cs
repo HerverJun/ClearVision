@@ -343,6 +343,7 @@ public sealed class RuntimePackageExporter
         var profile = new RuntimeProfile();
         if (runtimeConfig != null)
         {
+            profile.HasProtectionSettingsSnapshot = true;
             profile.ApplyProtectionRules = runtimeConfig.ApplyProtectionRules;
             profile.StopOnConsecutiveNg = Math.Max(0, runtimeConfig.StopOnConsecutiveNg);
             profile.MissingMaterialTimeoutSeconds = Math.Max(0, runtimeConfig.MissingMaterialTimeoutSeconds);

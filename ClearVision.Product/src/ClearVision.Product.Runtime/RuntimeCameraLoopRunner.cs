@@ -497,48 +497,44 @@ internal sealed class RuntimeCameraLoopRunner
         }
     }
 
-    private RuntimeProtectionOptions ResolveProtectionOptions(RuntimeProfile profile)
+    internal RuntimeProtectionOptions ResolveProtectionOptions(RuntimeProfile profile)
     {
+        ArgumentNullException.ThrowIfNull(profile);
         var runtimeConfig = _configurationService?.GetCurrent()?.Runtime;
         var apply = profile.ApplyProtectionRules && (runtimeConfig == null || runtimeConfig.ApplyProtectionRules);
-        var stopOnNg = profile.StopOnConsecutiveNg > 0
-            ? profile.StopOnConsecutiveNg
-            : Math.Max(0, runtimeConfig?.StopOnConsecutiveNg ?? 0);
-        var missingMaterialSec = profile.MissingMaterialTimeoutSeconds > 0
-            ? profile.MissingMaterialTimeoutSeconds
-            : Math.Max(0, runtimeConfig?.MissingMaterialTimeoutSeconds ?? RuntimeConfig.DefaultMissingMaterialTimeoutSeconds);
-        var failureThreshold = profile.ConsecutiveFailureStopThreshold > 0
-            ? profile.ConsecutiveFailureStopThreshold
-            : Math.Max(1, runtimeConfig?.ConsecutiveFailureStopThreshold ?? RuntimeConfig.DefaultConsecutiveFailureStopThreshold);
+        if (profile.HasProtectionSettingsSnapshot)
+        {
+            return new RuntimeProtectionOptions(
+                apply,
+                Math.Max(0, profile.StopOnConsecutiveNg),
+                Math.Max(0, profile.MissingMaterialTimeoutSeconds),
+                Math.Max(0, profile.ConsecutiveFailureStopThreshold));
+        }
 
         return new RuntimeProtectionOptions(
-            ApplyProtectionRules: apply,
-            StopOnConsecutiveNg: stopOnNg,
-            MissingMaterialTimeoutSeconds: missingMaterialSec,
-            ConsecutiveFailureStopThreshold: failureThreshold);
+            apply,
+            ResolveLegacyThreshold(profile.StopOnConsecutiveNg, runtimeConfig?.StopOnConsecutiveNg, 0),
+            ResolveLegacyThreshold(profile.MissingMaterialTimeoutSeconds, runtimeConfig?.MissingMaterialTimeoutSeconds, RuntimeConfig.DefaultMissingMaterialTimeoutSeconds),
+            ResolveLegacyThreshold(profile.ConsecutiveFailureStopThreshold, runtimeConfig?.ConsecutiveFailureStopThreshold, RuntimeConfig.DefaultConsecutiveFailureStopThreshold));
     }
+
+    private static int ResolveLegacyThreshold(int profileValue, int? configValue, int defaultValue) =>
+        profileValue >= 0 ? profileValue : Math.Max(0, configValue ?? defaultValue);
 
     private static bool IsFrameDrivenCamera(ICameraManager cameraManager, string cameraId)
     {
         var binding = cameraManager.FindBinding(cameraId);
-        if (binding == null)
-        {
-            return false;
-        }
-
+        if (binding == null) return false;
         binding.Normalize();
         return CameraTriggerModeExtensions.Normalize(binding.TriggerMode).IsFrameDriven();
     }
 
     private static bool IsCameraDisconnectError(Exception ex, ICameraManager? cameraManager, string? cameraId)
     {
-        if (cameraManager != null && !string.IsNullOrWhiteSpace(cameraId))
+        if (cameraManager != null && !string.IsNullOrWhiteSpace(cameraId) &&
+            cameraManager.GetCamera(cameraId) is { IsConnected: false })
         {
-            var cam = cameraManager.GetCamera(cameraId);
-            if (cam != null && !cam.IsConnected)
-            {
-                return true;
-            }
+            return true;
         }
 
         var msg = ex.Message ?? string.Empty;
@@ -555,19 +551,9 @@ internal sealed class RuntimeCameraLoopRunner
         {
             var param = op.Parameters.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
             var raw = param?.Value ?? param?.DefaultValue;
-            switch (raw)
-            {
-                case string s when !string.IsNullOrWhiteSpace(s):
-                    return s.Trim();
-                case JsonElement el when el.ValueKind == JsonValueKind.String:
-                    var text = el.GetString();
-                    if (!string.IsNullOrWhiteSpace(text))
-                    {
-                        return text.Trim();
-                    }
-
-                    break;
-            }
+            if (raw is string s && !string.IsNullOrWhiteSpace(s)) return s.Trim();
+            if (raw is JsonElement { ValueKind: JsonValueKind.String } el && el.GetString() is { } text && !string.IsNullOrWhiteSpace(text))
+                return text.Trim();
         }
 
         return null;
@@ -575,11 +561,7 @@ internal sealed class RuntimeCameraLoopRunner
 
     private static string NormalizeOptionValue(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return string.Empty;
-        }
-
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
         var trimmed = value.Trim();
         var sep = trimmed.IndexOf('|', StringComparison.Ordinal);
         return sep >= 0 ? trimmed[..sep].Trim() : trimmed;

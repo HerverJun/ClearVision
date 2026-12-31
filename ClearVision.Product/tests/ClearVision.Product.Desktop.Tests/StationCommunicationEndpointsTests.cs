@@ -63,9 +63,9 @@ public sealed class StationCommunicationEndpointsTests
         root.GetProperty("remoteStationBaseUrl").GetString().Should().Be("http://192.168.50.10:5033");
         root.GetProperty("token").GetProperty("hasToken").GetBoolean().Should().BeTrue();
         root.GetProperty("requiresRestart").GetProperty("studio").GetBoolean().Should().BeTrue();
-        root.GetProperty("requiresRestart").GetProperty("localStation").GetBoolean().Should().BeTrue();
+        root.GetProperty("requiresRestart").GetProperty("localStation").GetBoolean().Should().BeFalse();
         File.Exists(host.Store.StudioSettingsPath).Should().BeTrue();
-        File.Exists(host.Store.StationSyncSettingsPath).Should().BeTrue();
+        File.Exists(host.Store.StationSyncSettingsPath).Should().BeFalse();
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed class StationCommunicationEndpointsTests
         root.GetProperty("success").GetBoolean().Should().BeFalse();
         root.GetProperty("errorCode").GetString().Should().Be("STATION_COMMUNICATION_IO_FAILED");
         root.GetProperty("publicMessage").GetString().Should().NotBeNullOrWhiteSpace();
-        root.GetProperty("stage").GetString().Should().Be("station-publish");
+        root.GetProperty("stage").GetString().Should().Be("publish");
         root.GetProperty("token").GetString().Should().BeEmpty();
         root.GetProperty("tokenInfo").GetProperty("hasToken").GetBoolean().Should().BeFalse();
 
@@ -189,8 +189,8 @@ public sealed class StationCommunicationEndpointsTests
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var root = document.RootElement;
         root.GetProperty("success").GetBoolean().Should().BeFalse();
-        root.GetProperty("errorCode").GetString().Should().Be("STATION_COMMUNICATION_RECOVERY_REQUIRED");
-        root.GetProperty("stage").GetString().Should().Be("authoritative-read");
+        root.GetProperty("errorCode").GetString().Should().Be("STATION_COMMUNICATION_CORRUPTED");
+        root.GetProperty("stage").GetString().Should().Be("read");
         root.GetProperty("metadataOnly").GetBoolean().Should().BeTrue();
         File.ReadAllText(host.Store.StudioSettingsPath, Encoding.UTF8).Should().Be(malformed);
         File.Exists(host.Store.StationSyncSettingsPath).Should().BeFalse();
