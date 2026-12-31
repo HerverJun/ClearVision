@@ -259,7 +259,7 @@ async function loadCommunicationProfileOptions(): Promise<void> {
   } catch (err) {
     if (seq !== profileLoadSeq || isStaleSessionError(err)) return;
     localProfileOptions.value = EMPTY_PROFILE_OPTIONS;
-    profileError.value = describeApiError(err, '加载通讯 Profile 列表失败');
+    profileError.value = describeApiError(err, '加载设备连接列表失败');
   } finally {
     if (seq === profileLoadSeq) profileLoading.value = false;
   }

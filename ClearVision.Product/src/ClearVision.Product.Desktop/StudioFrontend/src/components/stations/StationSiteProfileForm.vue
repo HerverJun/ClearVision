@@ -35,6 +35,8 @@ const workspaceCandidates = computed(() => {
   let gvItems: Array<Record<string, unknown>> = [];
   if (Array.isArray(rawGvs)) {
     gvItems = rawGvs as Array<Record<string, unknown>>;
+  } else if (rawGvs && typeof rawGvs === 'object' && Array.isArray((rawGvs as Record<string, unknown>).variables)) {
+    gvItems = (rawGvs as Record<string, unknown>).variables as Array<Record<string, unknown>>;
   } else if (typeof rawGvs === 'string' && rawGvs.trim()) {
     try {
       const parsed = JSON.parse(rawGvs);
@@ -49,11 +51,11 @@ const workspaceCandidates = computed(() => {
   for (const gv of gvItems) {
     const name = String(gv.name ?? gv.Name ?? '').trim();
     if (!name) continue;
-    const typeLower = String(gv.dataType ?? gv.DataType ?? '').toLowerCase();
+    const typeLower = String(gv.valueType ?? gv.ValueType ?? gv.dataType ?? gv.DataType ?? '').toLowerCase();
     const valueType: 'number' | 'boolean' | 'string' =
       typeLower === 'bool' || typeLower === 'boolean'
         ? 'boolean'
-        : typeLower === 'int' || typeLower === 'double' || typeLower === 'float' || typeLower === 'number'
+        : typeLower === 'int' || typeLower === 'int32' || typeLower === 'int64' || typeLower === 'double' || typeLower === 'float' || typeLower === 'decimal' || typeLower === 'number'
           ? 'number'
           : 'string';
     const rawInitial = gv.initialValue ?? gv.InitialValue ?? gv.value ?? gv.Value ?? '';

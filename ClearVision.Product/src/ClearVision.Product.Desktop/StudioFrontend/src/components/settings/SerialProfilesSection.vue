@@ -103,7 +103,7 @@ onMounted(() => {
         class="space-y-3 rounded-xl bg-toolbar/45 p-4 text-xs"
         :data-testid="`serial-profile-card-${sIdx}`"
       >
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label class="flex min-w-0 flex-col gap-1">
           <span class="text-fg-muted">连接标识</span>
           <input
@@ -125,25 +125,28 @@ onMounted(() => {
             @input="store.markChanged()"
           />
         </label>
-        <label class="flex min-w-0 flex-col gap-1">
+        <label class="flex min-w-0 flex-col gap-1 sm:col-span-2 lg:col-span-2">
           <span class="text-fg-muted">串口号</span>
-          <div class="flex gap-1">
+          <div class="flex min-w-0 gap-1.5">
             <select
               v-if="store.availableSerialPorts.length > 0"
-              :value="store.availableSerialPorts.includes(serial.portName) ? serial.portName : ''"
-              class="cv-native-select appearance-none h-9 w-24 shrink-0 rounded-md border border-border bg-surface pl-2 pr-6 font-mono text-fg focus:border-action focus:outline-none"
+              :value="store.availableSerialPorts.some((p) => p.portName === serial.portName) ? serial.portName : ''"
+              class="cv-native-select appearance-none h-9 min-w-0 flex-1 rounded-md border border-border bg-surface pl-2.5 pr-7 font-mono text-fg focus:border-action focus:outline-none"
               :disabled="!canEdit"
               :data-testid="`select-serial-port-${sIdx}`"
               @change="(e) => { const v = (e.target as HTMLSelectElement).value; if (v) { serial.portName = v; store.markChanged(); } }"
             >
-              <option value="">选择...</option>
-              <option v-for="port in store.availableSerialPorts" :key="port" :value="port">{{ port }}</option>
+              <option value="">选择在线串口...</option>
+              <option v-for="port in store.availableSerialPorts" :key="port.portName" :value="port.portName">
+                {{ port.displayName || port.portName }}
+              </option>
             </select>
             <input
               v-model.trim="serial.portName"
               type="text"
               placeholder="COM1"
-              class="h-9 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              class="h-9 w-28 shrink-0 rounded-md border border-border bg-surface px-2.5 font-mono text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              :class="store.availableSerialPorts.length === 0 && 'w-full flex-1'"
               :disabled="!canEdit"
               @input="store.markChanged()"
             />
@@ -194,7 +197,7 @@ onMounted(() => {
             <option v-for="p in SERIAL_PARITY_OPTIONS" :key="p" :value="p">{{ SERIAL_PARITY_LABELS[p] }}</option>
           </select>
         </label>
-        <div class="flex min-w-0 items-end justify-between gap-2 pb-1">
+        <div class="flex min-w-0 items-end justify-between gap-2 pb-1 sm:col-span-2 lg:col-span-2">
           <label class="inline-flex items-center gap-2 text-fg whitespace-nowrap cursor-pointer select-none">
             <input
               v-model="serial.enabled"

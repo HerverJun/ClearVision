@@ -98,7 +98,7 @@ async function handleRefreshLatest(): Promise<void> {
     if (trimmedDraft && trimmedDraft === latest.name.trim()) {
       infoMessage.value = `服务端当前名称已为“${latest.name}”，无需重复提交。`;
     } else {
-      infoMessage.value = `已同步最新版本（rev #${latestRev ?? '--'}），服务端当前名称为“${latest.name}”。您的输入已保留，可直接重试提交。`;
+      infoMessage.value = `已同步最新版本，服务端当前名称为“${latest.name}”。您的输入已保留，可直接重试提交。`;
     }
   } catch (err) {
     if (isStaleSessionError(err)) {

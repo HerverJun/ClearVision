@@ -44,14 +44,11 @@ const canTriggerReset = computed(
 );
 
 function formatPartialResetNotice(err: ApiError): string {
-  const rawRev = err.payload?.appConfigRevision;
-  const revNum = typeof rawRev === 'number' && Number.isFinite(rawRev) ? rawRev : null;
-  const revText = revNum !== null ? `（已落盘至 rev #${revNum}）` : '';
   const detail =
     typeof err.payload?.publicMessage === 'string' && err.payload.publicMessage.trim()
       ? `：${err.payload.publicMessage.trim()}`
       : '';
-  return `应用配置（常规设置、相机、通讯、运行保护、文件存储与安全策略）已重置落盘${revText}，仅 AI 模型配置重置失败${detail}，请先刷新最新配置再复核。`;
+  return `应用配置（常规设置、相机、通讯、运行保护、文件存储与安全策略）已重置落盘，仅 AI 模型配置重置失败${detail}，请先刷新最新配置再复核。`;
 }
 
 async function handleRefreshConfig(): Promise<void> {
@@ -119,9 +116,6 @@ onMounted(() => {
         <div class="flex flex-wrap items-center gap-2">
           <RotateCcw class="size-4 shrink-0 text-ng" />
           <h3 class="text-[14px] font-semibold text-ng-soft-fg">危险操作 · 恢复默认设置</h3>
-          <span class="rounded-full border border-transparent bg-toolbar px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums text-fg-muted">
-            rev #{{ generalStore.revision ?? '--' }}
-          </span>
         </div>
         <p class="text-xs leading-relaxed text-fg-muted">
           将重置软件标题、相机绑定与触发、PLC / TCP / 串口通讯、生产运行保护、文件存储策略、安全策略与 AI 模型配置；不会重置本机外观主题偏好、用户账号与工站通讯。
@@ -133,7 +127,7 @@ onMounted(() => {
         size="sm"
         class="shrink-0"
         :disabled="!canTriggerReset"
-        :title="canResetSettings ? '将系统设置与 AI 模型配置恢复默认值' : '当前账号缺少恢复默认设置权限（settings.reset）'"
+        :title="canResetSettings ? '将系统设置与 AI 模型配置恢复默认值' : '当前账号缺少恢复默认设置权限（需要管理员）'"
         data-testid="btn-general-reset-all"
         @click="resetConfirmOpen = true"
       >
@@ -151,7 +145,7 @@ onMounted(() => {
     >
       <div class="flex min-w-0 items-start gap-2">
         <AlertTriangle class="mt-0.5 size-4 shrink-0 text-ng" />
-        <span>系统配置已更新至 rev #{{ generalStore.conflictRevision }}，请先刷新最新版本号后再执行恢复默认。</span>
+        <span>系统配置已在后台更新，请先刷新最新配置后再执行恢复默认。</span>
       </div>
       <UiButton variant="danger" size="xs" :disabled="busy" data-testid="btn-general-refresh-latest" @click="handleRefreshConfig">
         <RefreshCw class="size-3.5" :class="generalStore.loading && 'animate-spin'" />
@@ -219,7 +213,7 @@ onMounted(() => {
               <li><strong>安全策略（密码最小长度恢复为 6 位、登录失败锁定阈值恢复为 5 次）</strong></li>
             </ul>
             <p class="rounded-xl bg-toolbar/60 px-3.5 py-2.5 text-xs text-fg-subtle">
-              说明：不会重置本机界面主题偏好、用户账号与密码，也不会重置工站通讯及共享 Token。
+              说明：不会重置本机界面主题偏好、用户账号与密码，也不会重置工站通讯及工站连接口令。
             </p>
           </DialogDescription>
 

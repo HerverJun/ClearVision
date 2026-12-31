@@ -214,7 +214,7 @@ function shortHash(value?: string | null): string {
         <span
           v-if="row.hasImage"
           class="inline-flex items-center gap-0.5 rounded-full bg-action-soft px-2 py-0.5 text-xs font-medium text-action-soft-fg"
-          title="含受鉴权检测图像"
+          title="包含检测图像"
         >
           <ImageIcon class="size-3" />
           图

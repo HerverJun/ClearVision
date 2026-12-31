@@ -87,8 +87,15 @@ const canAccessProfiles = computed(
 const selectedTcp = computed(() => store.selectedTcpProfile);
 
 function extractValidationMessages(error: unknown): string[] {
-  if (!(error instanceof ApiError) || !error.payload || !Array.isArray(error.payload.errors)) return [];
-  return error.payload.errors
+  if (!(error instanceof ApiError)) return [];
+  const detailsObj = (error.payload?.details ?? error.details) as Record<string, unknown> | null | undefined;
+  const rawErrors = Array.isArray(detailsObj?.errors)
+    ? detailsObj.errors
+    : Array.isArray(error.payload?.errors)
+      ? error.payload.errors
+      : null;
+  if (!rawErrors) return [];
+  return rawErrors
     .map((item) => {
       if (!item || typeof item !== 'object') return '';
       const issue = item as Partial<CommunicationValidationError>;

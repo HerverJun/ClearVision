@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
 import ExportRuntimePackageDialog from '@/components/projects/ExportRuntimePackageDialog.vue';
+import StationSiteProfileForm from '@/components/stations/StationSiteProfileForm.vue';
 import { syncApiSessionBinding } from '@/lib/apiClient';
 import { buildPlcAddressSelectOptions } from '@/lib/parameterPanelModel';
 import { parseAndValidateProjectImportJson } from '@/lib/projectTransfer';
 import { useCommunicationProfilesStore } from '@/stores/communicationProfiles';
 import { useProjectsStore } from '@/stores/projects';
+import { useStationCommunicationStore } from '@/stores/stationCommunication';
 import { useStationsStore } from '@/stores/stations';
+import { useStorageSettingsStore } from '@/stores/storageSettings';
 import { useWorkspaceStore } from '@/stores/workspace';
 
 const jsonRes = (body: unknown, status = 200) =>
@@ -111,7 +114,9 @@ describe('M5 Industrial Delivery & Hardware/Station Contracts', () => {
       if (url.endsWith('/communication/plc/test-draft')) {
         return jsonRes({ success: true, verifiedProtocol: false, latencyMs: 12, message: 'TCP连通但协议握手未验证' });
       }
-      if (url.endsWith('/communication/serial/ports')) return jsonRes({ ports: ['COM3', 'COM4'] });
+      if (url.endsWith('/communication/serial/ports')) {
+        return jsonRes({ ports: [{ portName: 'COM3', displayName: 'USB-SERIAL CH340 (COM3)', isRecommended: true }] });
+      }
       if (url.endsWith('/communication/serial/test-draft')) return jsonRes({ success: true, message: '串口试开成功' });
       return jsonRes({});
     }));
@@ -122,7 +127,7 @@ describe('M5 Industrial Delivery & Hardware/Station Contracts', () => {
     expect(plcRes.verifiedProtocol).toBe(false);
     expect(calls[0]).toContain('POST http://localhost:5000/api/communication/plc/test-draft');
 
-    expect(await store.fetchSerialPorts()).toEqual(['COM3', 'COM4']);
+    expect(await store.fetchSerialPorts()).toEqual([{ portName: 'COM3', displayName: 'USB-SERIAL CH340 (COM3)', isRecommended: true }]);
     store.addSerialProfile();
     const serialRes = await store.testSerialDraft(store.draft.serialProfiles[0]!);
     expect(serialRes.success).toBe(true);
@@ -154,5 +159,37 @@ describe('M5 Industrial Delivery & Hardware/Station Contracts', () => {
     expect(ackedAlarm.isActive).toBe(false);
     const ackedGap = await stations.ackResultGap('stn-1', 'g-1');
     expect(ackedGap.isAcknowledged).toBe(true);
+  });
+
+  it('imports Int64 globalVariable as numeric in StationSiteProfileForm, tracks minFreeSpaceGb dirty, and maps details.errors', async () => {
+    const workspace = useWorkspaceStore();
+    workspace.currentProject = {
+      id: 'p1', name: 'Demo', persistenceRevision: 1,
+      globalVariables: { variables: [{ name: 'NgLimit', valueType: 'Int64', initialValue: 12 }] },
+      flow: { operators: [], connections: [] },
+    };
+    const formW = mount(StationSiteProfileForm, { props: { station: { stationId: 's1', packageId: 'pkg-1' } as never } });
+    await formW.get('[data-testid="btn-import-workspace-params"]').trigger('click');
+    await formW.get('[data-testid="btn-apply-site-profile"]').trigger('click');
+    const appliedJson = formW.emitted('apply')?.[0]?.[0] as string;
+    expect(JSON.parse(appliedJson)).toMatchObject({ overrides: [{ parameterId: 'NgLimit', value: 12 }] });
+    formW.unmount();
+
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/settings')) return jsonRes({ revision: 2, storage: { imageSavePath: 'D:\\Img', savePolicy: 'NgOnly', retentionDays: 30, minFreeSpaceGb: 5 } });
+      if (init?.method === 'PUT' && url.endsWith('/station-communication/settings')) {
+        return jsonRes({ code: 'INVALID', message: '校验失败', details: { errors: [{ field: 'port', message: '端口超出范围' }] } }, 400);
+      }
+      return jsonRes({});
+    }));
+    const storage = useStorageSettingsStore();
+    await storage.loadSettings();
+    storage.updateDraft({ minFreeSpaceGb: 15 });
+    expect(storage.dirty).toBe(true);
+
+    const sc = useStationCommunicationStore();
+    await expect(sc.saveSettings()).rejects.toThrow();
+    expect(sc.getFieldErrors('port')).toEqual(['端口超出范围']);
   });
 });

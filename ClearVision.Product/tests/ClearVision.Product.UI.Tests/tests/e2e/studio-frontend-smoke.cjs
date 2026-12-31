@@ -450,7 +450,7 @@ async function main() {
         '',
         `- **Status**: \`${summary.status}\` (\`pageErrors: ${summary.pageErrors}\`)`,
         `- **Scope Verified**: Started \`ClearVision.Product.Desktop.exe\` from diagnostic publish output (isolated SQLite) and drove standalone headless \`${summary.browserChannel}\` via Playwright against the live backend.`,
-        `- **Covered Flows**: Admin setup & login, project create/rename/Ctrl+S save/export/import/real \`204\` delete, single-image inspection & results detail drawer, 10 settings tabs mounted, AI assistant navigation, Studio reload & reopen persistence parity (\`${summary.reopenedOperators}\` operators).`,
+        `- **Covered Flows**: Admin setup & login, project create/rename/Ctrl+S save/export/import/real \`204\` delete, single-image inspection & results detail drawer, 9 settings tabs mounted, AI assistant navigation, Studio reload & reopen persistence parity (\`${summary.reopenedOperators}\` operators).`,
         '- **Explicit Boundary**: Does not cover WinForms-hosted Edge WebView2 native bridge/DPI or formal `v*` tag self-contained portable packaging.',
         '',
       ].join('\n');

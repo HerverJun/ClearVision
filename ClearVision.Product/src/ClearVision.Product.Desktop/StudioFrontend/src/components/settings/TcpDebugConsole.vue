@@ -370,7 +370,7 @@ onBeforeUnmount(() => {
           </div>
 
           <p v-if="isHexEncoding" class="text-[11px] text-fg-subtle" data-testid="tcp-hex-encoding-hint">
-            当前 Profile 编码为 HEX，发送与接收均按十六进制字节流编解码。
+            当前设备连接编码为 HEX，发送与接收均按十六进制字节流编解码。
           </p>
 
           <textarea
@@ -383,7 +383,7 @@ onBeforeUnmount(() => {
 
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs text-fg-subtle">
-              {{ sendDisabledReason || '超时时间采用服务端已保存的 Profile 配置' }}
+              {{ sendDisabledReason || '超时时间采用服务端已保存的设备连接配置' }}
             </span>
             <UiButton
               variant="primary"

@@ -118,7 +118,7 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <p class="text-xs text-fg-muted">
-            管理 Studio 工站接入模式、本机工站同步与连接口令；保存后按下方提示生效。
+            管理 Studio 工站接入模式与连接口令；保存后按下方提示生效。
           </p>
         </div>
 
@@ -186,13 +186,6 @@ onBeforeUnmount(() => {
             <div class="flex items-center justify-between gap-2">
               <dt class="text-fg-subtle">监听端口 / LAN 主机</dt>
               <dd class="font-mono text-fg tabular-nums">{{ store.settings.port }} / {{ store.settings.lanHost || '--' }}</dd>
-            </div>
-            <div class="flex items-center justify-between gap-2">
-              <dt class="text-fg-subtle">本机 Station 同步</dt>
-              <dd class="text-fg">
-                {{ store.settings.localStationSyncEnabled ? '已启用' : '已关闭' }}
-                <span v-if="store.settings.requiresRestart.localStation" class="ml-1 text-xs text-warn-soft-fg">(待重启)</span>
-              </dd>
             </div>
             <div class="flex items-center justify-between gap-2">
               <dt class="text-fg-subtle">接入验证 / 口令</dt>
@@ -341,7 +334,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="mt-5 grid grid-cols-1 gap-3.5 md:grid-cols-3">
+      <div class="mt-5 grid grid-cols-1 gap-3.5 md:grid-cols-2">
         <div class="grid gap-1.5 content-start">
           <label for="station-port-input" class="text-xs font-medium text-fg-muted">Studio 监听端口 (1-65535)</label>
           <input
@@ -391,27 +384,6 @@ onBeforeUnmount(() => {
           </div>
           <p v-for="(msg, idx) in store.getFieldErrors('lanHost')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
         </div>
-
-        <div class="grid gap-1.5 content-start">
-          <span class="text-xs font-medium text-fg-muted">本机工站同步</span>
-          <label
-            class="flex h-9 items-center justify-between gap-2 rounded-[10px] border border-transparent bg-toolbar px-3 text-xs text-fg"
-            :class="!canUpdateSettings || isDraftDisabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'"
-          >
-            <span class="truncate">同步写入本机 Station 配置</span>
-            <input
-              type="checkbox"
-              :checked="isDraftDisabled ? false : store.draft.localStationSyncEnabled"
-              :disabled="!canUpdateSettings || isDraftDisabled"
-              data-testid="station-local-sync-checkbox"
-              class="cv-mac-switch cv-mac-switch-sm shrink-0 accent-action cursor-pointer"
-              @change="store.updateDraft({ localStationSyncEnabled: ($event.target as HTMLInputElement).checked })"
-            />
-          </label>
-          <span class="text-xs text-fg-subtle">
-            {{ isDraftDisabled ? '关闭模式下自动禁用本机工站同步。' : '仅同步当前主机上的 Station 配置文件。' }}
-          </span>
-        </div>
       </div>
 
       <div class="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--cv-hairline)] pt-3.5">
@@ -452,11 +424,11 @@ onBeforeUnmount(() => {
       @error="errorBanner = $event"
     />
 
-    <!-- 高级诊断信息（底层 URL、文件路径与诊断列表默认折叠） -->
+    <!-- 高级诊断信息（底层 URL 与诊断列表默认折叠） -->
     <details class="rounded-lg border border-border bg-surface p-4 cv-shadow-card" data-testid="station-advanced-diagnostics">
       <summary class="flex cursor-pointer select-none items-center gap-2 text-[13px] font-semibold text-fg">
         <Server class="size-4 text-info" />
-        <span>高级诊断信息（监听地址与配置路径）</span>
+        <span>高级诊断信息（监听地址与诊断提示）</span>
       </summary>
       <div class="mt-3.5 grid grid-cols-1 gap-3.5 text-xs md:grid-cols-2">
         <div class="rounded-xl bg-toolbar/55 p-3.5">
@@ -473,14 +445,7 @@ onBeforeUnmount(() => {
             <div>推送地址：{{ store.settings.remoteStationHubUrl || '--' }}</div>
           </div>
         </div>
-        <div class="rounded-xl bg-toolbar/55 p-3.5">
-          <div class="mb-1.5 font-semibold text-fg">配置文件路径</div>
-          <div class="space-y-1 font-mono text-xs text-fg-muted break-all">
-            <div>主控端：{{ store.settings.paths.studio || '--' }}</div>
-            <div>本机工站：{{ store.settings.paths.localStation || '--' }}</div>
-          </div>
-        </div>
-        <div class="rounded-xl bg-toolbar/55 p-3.5" data-testid="station-diagnostics-list">
+        <div class="rounded-xl bg-toolbar/55 p-3.5 md:col-span-2" data-testid="station-diagnostics-list">
           <div class="mb-1.5 font-semibold text-fg">诊断提示</div>
           <ul v-if="store.settings.diagnostics.length" class="list-disc space-y-1 pl-4 text-xs text-fg-muted">
             <li v-for="(item, idx) in store.settings.diagnostics" :key="idx">{{ item }}</li>

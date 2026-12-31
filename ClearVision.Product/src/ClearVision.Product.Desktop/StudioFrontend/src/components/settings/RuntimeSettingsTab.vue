@@ -28,6 +28,14 @@ const runtimeStore = useRuntimeSettingsStore();
 const errorBanner = ref('');
 
 const canUpdateSettings = computed(() => auth.hasCapability(Capabilities.SETTINGS_UPDATE));
+const canOperateHardware = computed(
+  () =>
+    !auth.isAuthenticated ||
+    auth.hasCapability(Capabilities.CAMERA_BINDINGS_UPDATE) ||
+    auth.hasCapability(Capabilities.CAMERA_CAPTURE) ||
+    auth.hasCapability(Capabilities.PLC_CONNECTION_TEST) ||
+    auth.hasCapability(Capabilities.SETTINGS_UPDATE)
+);
 const isReadOnly = computed(() => !canUpdateSettings.value || runtimeStore.safeSubset);
 const formDisabled = computed(() => isReadOnly.value || (!runtimeStore.loaded && runtimeStore.degraded));
 const canSave = computed(
@@ -131,8 +139,10 @@ async function handleSaveSettings(): Promise<void> {
 onMounted(() => {
   void handleLoadSettings();
   if (projectsStore.projects.length === 0) void projectsStore.fetchProjects().catch(() => {});
-  if (cameraStore.bindings.length === 0) void cameraStore.loadBindings().catch(() => {});
-  if (!commStore.loaded) void commStore.load().catch(() => {});
+  if (canOperateHardware.value) {
+    if (cameraStore.bindings.length === 0) void cameraStore.loadBindings().catch(() => {});
+    if (!commStore.loaded) void commStore.load().catch(() => {});
+  }
 });
 </script>
 
@@ -286,7 +296,7 @@ onMounted(() => {
 
       <MacSettingsRow
         label="连续执行失败停机阈值（次）"
-        description="允许范围 0 - 1000（设为 0 关闭，默认 5 次）。当连续执行出错或异常达到阈值时触发停机保护。"
+        description="允许范围 0 - 10000（设为 0 关闭，默认 5 次）。当连续执行出错或异常达到阈值时触发停机保护。"
         html-for="runtime-failure-threshold-input"
       >
         <div class="flex flex-col items-end gap-1">
@@ -294,7 +304,7 @@ onMounted(() => {
             id="runtime-failure-threshold-input"
             type="number"
             min="0"
-            max="1000"
+            max="10000"
             :value="runtimeStore.config.consecutiveFailureStopThreshold"
             :disabled="formDisabled"
             data-testid="runtime-failure-threshold-input"

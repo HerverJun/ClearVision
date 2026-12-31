@@ -236,7 +236,7 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
         </div>
         <h1 class="text-sm font-semibold text-fg">当前账号无追溯结果查看权限</h1>
         <p class="mt-1.5 text-xs leading-relaxed text-fg-muted">
-          访问检测历史、统计分析与证据归档需要 <code class="font-mono text-xs">{{ Capabilities.INSPECTION_RESULTS_READ }}</code> 权限，请联系管理员调整角色权限。
+          访问检测历史、统计分析与证据归档需要结果查看权限，请联系管理员调整角色权限。
         </p>
       </section>
 

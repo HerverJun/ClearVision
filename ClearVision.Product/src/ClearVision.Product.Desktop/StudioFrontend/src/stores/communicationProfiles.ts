@@ -9,11 +9,13 @@ import {
   createDefaultTcpProfile,
   isLoopbackHost,
   normalizeCommunicationProfiles,
+  normalizeSerialPortDiscoveryList,
   type CommunicationProfilesPayload,
   type CommunicationProfilesResponse,
   type PlcConnectionTestResult,
   type PlcExecutionResourceProfile,
   type SerialExecutionResourceProfile,
+  type SerialPortDiscoveryItem,
   type SerialPortTestResult,
   type TcpClearFramesResponse,
   type TcpCommunicationProfile,
@@ -70,7 +72,7 @@ export const useCommunicationProfilesStore = defineStore('communicationProfiles'
 
   const testingPlcId = ref<string | null>(null);
   const plcTestResultById = ref<Record<string, PlcConnectionTestResult>>({});
-  const availableSerialPorts = ref<string[]>([]);
+  const availableSerialPorts = ref<SerialPortDiscoveryItem[]>([]);
   const loadingSerialPorts = ref(false);
   const testingSerialId = ref<string | null>(null);
   const serialTestResultById = ref<Record<string, SerialPortTestResult>>({});
@@ -235,11 +237,11 @@ export const useCommunicationProfilesStore = defineStore('communicationProfiles'
     }
   }
 
-  async function fetchSerialPorts(): Promise<string[]> {
+  async function fetchSerialPorts(): Promise<SerialPortDiscoveryItem[]> {
     loadingSerialPorts.value = true;
     try {
-      const res = await apiClient.get<{ ports?: string[] }>('/communication/serial/ports');
-      availableSerialPorts.value = Array.isArray(res?.ports) ? res.ports : [];
+      const res = await apiClient.get<{ ports?: unknown }>('/communication/serial/ports');
+      availableSerialPorts.value = normalizeSerialPortDiscoveryList(res?.ports);
       return availableSerialPorts.value;
     } catch (err) {
       if (isStaleSessionError(err)) throw err;

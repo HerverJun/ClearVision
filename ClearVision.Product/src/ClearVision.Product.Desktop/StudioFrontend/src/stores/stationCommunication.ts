@@ -78,16 +78,10 @@ export const useStationCommunicationStore = defineStore('stationCommunication', 
 
   function setMode(mode: StationCommunicationMode): void {
     const nextMode = normalizeStationCommunicationMode(mode);
-    const prevMode = draft.value.mode;
     draft.value = {
       ...draft.value,
       mode: nextMode,
-      localStationSyncEnabled:
-        nextMode === 'Disabled'
-          ? false
-          : prevMode === 'Disabled'
-            ? true
-            : draft.value.localStationSyncEnabled,
+      localStationSyncEnabled: false,
     };
     validationErrors.value = [];
   }
@@ -183,7 +177,9 @@ export const useStationCommunicationStore = defineStore('stationCommunication', 
       return normalized;
     } catch (error) {
       if (error instanceof ApiError && error.status === 400) {
-        validationErrors.value = normalizeStationCommunicationValidationErrors(error.payload?.errors);
+        const detailsObj = (error.payload?.details ?? error.details) as Record<string, unknown> | null | undefined;
+        const rawErrors = detailsObj?.errors ?? error.payload?.errors;
+        validationErrors.value = normalizeStationCommunicationValidationErrors(rawErrors);
       }
       throw error;
     } finally {

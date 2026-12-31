@@ -63,6 +63,37 @@ const stationRaw = computed<StationResultItem | null>(() =>
   props.row?.source === 'station' ? (props.row.raw as StationResultItem) : null
 );
 
+const EXECUTION_OUTCOME_LABELS: Readonly<Record<string, string>> = {
+  succeeded: '执行成功',
+  ok: '执行成功',
+  failed: '执行失败',
+  error: '执行异常',
+  skipped: '已跳过',
+  cancelled: '已取消',
+  canceled: '已取消',
+};
+
+const DECISION_OUTCOME_LABELS: Readonly<Record<string, string>> = {
+  ok: '合格',
+  pass: '合格',
+  ng: '不合格',
+  fail: '不合格',
+  invalid: '无效',
+  unknown: '未知',
+};
+
+function formatExecutionOutcome(raw?: string | null): string {
+  const key = String(raw ?? '').trim().toLowerCase();
+  if (!key) return '--';
+  return EXECUTION_OUTCOME_LABELS[key] ?? String(raw);
+}
+
+function formatDecisionOutcome(raw?: string | null): string {
+  const key = String(raw ?? '').trim().toLowerCase();
+  if (!key) return '--';
+  return DECISION_OUTCOME_LABELS[key] ?? String(raw);
+}
+
 function formatTime(iso?: string | null): string {
   if (!iso) return '--';
   const d = new Date(iso);
@@ -228,8 +259,8 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
               <div>
                 <dt class="text-xs text-fg-subtle">执行 / 判定状态</dt>
                 <dd class="font-medium text-fg">
-                  {{ detail?.executionOutcome || row.executionOutcome || '--' }} /
-                  {{ detail?.decisionOutcome || row.decisionOutcome || '--' }}
+                  {{ formatExecutionOutcome(detail?.executionOutcome || row.executionOutcome) }} /
+                  {{ formatDecisionOutcome(detail?.decisionOutcome || row.decisionOutcome) }}
                 </dd>
               </div>
               <div>

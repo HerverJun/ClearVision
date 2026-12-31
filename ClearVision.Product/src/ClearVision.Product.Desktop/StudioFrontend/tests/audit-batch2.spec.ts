@@ -55,7 +55,7 @@ describe('Audit Batch 2 pure logic & cross-view routing contracts', () => {
     const input = wrapper.get('[data-testid="command-palette-input"]');
     await input.setValue('串口');
     await nextTick();
-    expect(wrapper.text()).toContain('设置 · 串口通讯 Profile');
+    expect(wrapper.text()).toContain('设置 · 串口通讯配置');
     await wrapper.get('[data-testid="cmd-item-settings-communication-serial"]').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe('/settings?tab=communication&section=serial');

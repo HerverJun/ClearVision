@@ -33,7 +33,8 @@ function isEditableEqual(a: StorageSettingsDto, b: StorageSettingsDto): boolean 
   return (
     a.imageSavePath === b.imageSavePath &&
     a.savePolicy === b.savePolicy &&
-    a.retentionDays === b.retentionDays
+    a.retentionDays === b.retentionDays &&
+    a.minFreeSpaceGb === b.minFreeSpaceGb
   );
 }
 

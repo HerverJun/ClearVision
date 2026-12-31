@@ -269,6 +269,12 @@ export interface TcpOperationResponse {
   errors?: CommunicationValidationError[];
 }
 
+export interface SerialPortDiscoveryItem {
+  portName: string;
+  displayName: string;
+  isRecommended?: boolean;
+}
+
 export interface TcpSendRequest {
   payload: string;
   isHex?: boolean;
@@ -332,5 +338,6 @@ export {
   createDefaultTcpProfile,
   createDefaultSerialProfile,
   normalizeCommunicationProfiles,
+  normalizeSerialPortDiscoveryList,
   cloneCommunicationProfiles,
 } from './communicationProfilesNormalizers';

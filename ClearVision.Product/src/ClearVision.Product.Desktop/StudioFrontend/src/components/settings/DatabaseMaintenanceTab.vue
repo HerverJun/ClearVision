@@ -252,7 +252,7 @@ onMounted(() => {
 
       <div v-if="!canReadStatus" class="mt-3.5 flex items-start gap-2 rounded-xl border border-transparent bg-warn-soft/80 px-3.5 py-2.5 text-xs text-warn-soft-fg" role="status" data-testid="db-permission-banner">
         <ShieldAlert class="mt-0.5 size-4 shrink-0 text-warn" />
-        <span>当前账号缺少数据库状态查看权限（database.status.read），仅管理员可执行数据库运维操作。</span>
+        <span>当前账号缺少数据库状态查看权限（需要管理员权限），仅管理员可执行数据库运维操作。</span>
       </div>
 
       <template v-if="dbStore.status">

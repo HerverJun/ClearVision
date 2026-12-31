@@ -9,6 +9,7 @@ import {
   type PlcExecutionResourceBinding,
   type PlcExecutionResourceProfile,
   type SerialExecutionResourceProfile,
+  type SerialPortDiscoveryItem,
   type TcpCommunicationProfile,
   type TcpEncoding,
   type TcpFrameMode,
@@ -303,4 +304,24 @@ export function normalizeCommunicationProfiles(raw: unknown): CommunicationProfi
 
 export function cloneCommunicationProfiles(payload: CommunicationProfilesPayload): CommunicationProfilesPayload {
   return JSON.parse(JSON.stringify(payload)) as CommunicationProfilesPayload;
+}
+
+export function normalizeSerialPortDiscoveryList(rawPorts: unknown): SerialPortDiscoveryItem[] {
+  if (!Array.isArray(rawPorts)) return [];
+  return rawPorts
+    .map((item): SerialPortDiscoveryItem | null => {
+      if (typeof item === 'string') {
+        const p = item.trim();
+        return p ? { portName: p, displayName: p } : null;
+      }
+      if (item && typeof item === 'object') {
+        const rec = item as Record<string, unknown>;
+        const portName = String(rec.portName ?? rec.PortName ?? '').trim();
+        if (!portName) return null;
+        const displayName = String(rec.displayName ?? rec.DisplayName ?? portName).trim() || portName;
+        return { portName, displayName, isRecommended: Boolean(rec.isRecommended ?? rec.IsRecommended) };
+      }
+      return null;
+    })
+    .filter((item): item is SerialPortDiscoveryItem => item !== null);
 }
