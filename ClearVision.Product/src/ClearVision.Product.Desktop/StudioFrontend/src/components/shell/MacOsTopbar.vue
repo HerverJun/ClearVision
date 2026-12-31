@@ -134,10 +134,8 @@ function handleProjectPillClick(): void {
     class="cv-mac-topbar relative z-20 flex h-[46px] shrink-0 items-center justify-between gap-1.5 xl:gap-2 pl-2.5 select-none transition-colors duration-150"
     :class="[
       desktop.isDesktopHost ? 'cv-window-drag pr-0' : 'pr-3',
-      isInspectionRoute && 'text-slate-100',
       desktop.isDesktopHost && !desktop.isActive && 'text-fg-muted',
     ]"
-    :data-darkroom="isInspectionRoute ? 'true' : undefined"
     data-testid="studio-titlebar"
     @mousedown="onDragMouseDown"
     @dblclick="onDragDblClick"
@@ -154,8 +152,7 @@ function handleProjectPillClick(): void {
           <UiTooltip content="打开全部模块导航" side="bottom">
             <button
               type="button"
-              class="inline-flex size-7 shrink-0 items-center justify-center rounded-[7px] transition-colors cursor-pointer"
-              :class="isInspectionRoute ? 'text-slate-400 hover:bg-white/10 hover:text-white' : 'cv-mac-toolbar-btn'"
+              class="cv-mac-toolbar-btn size-7 shrink-0 cursor-pointer"
               aria-label="展开侧栏"
               data-testid="btn-toggle-sidebar"
               @click="emit('toggle-sidebar')"
@@ -167,8 +164,7 @@ function handleProjectPillClick(): void {
           <UiTooltip content="返回工程管理" side="bottom">
             <button
               type="button"
-              class="inline-flex h-7 shrink-0 items-center gap-1 rounded-[7px] px-1.5 text-[12.5px] font-medium transition-colors cursor-pointer"
-              :class="isInspectionRoute ? 'text-slate-300 hover:bg-white/10 hover:text-white' : 'text-fg-muted hover:bg-toolbar hover:text-fg'"
+              class="inline-flex h-7 shrink-0 items-center gap-1 rounded-[7px] px-1.5 text-[12.5px] font-medium text-fg-muted transition-colors hover:bg-toolbar hover:text-fg cursor-pointer"
               data-testid="nav-projects"
               @click="router.push({ name: 'projects' })"
             >
@@ -179,8 +175,7 @@ function handleProjectPillClick(): void {
         </nav>
 
         <span
-          class="h-3.5 w-px shrink-0"
-          :class="isInspectionRoute ? 'bg-white/12' : 'bg-[var(--cv-hairline)]'"
+          class="h-3.5 w-px shrink-0 bg-[var(--cv-hairline)]"
           aria-hidden="true"
         />
 
@@ -256,8 +251,7 @@ function handleProjectPillClick(): void {
     >
       <div
         v-if="props.isDocumentMode"
-        class="cv-window-no-drag inline-flex h-7.5 shrink-0 items-center rounded-[8px] p-0.5 border"
-        :class="isInspectionRoute ? 'border-white/10 bg-white/[0.06]' : 'cv-mac-segment-track'"
+        class="cv-window-no-drag cv-mac-segment-track inline-flex h-7.5 shrink-0 items-center rounded-[8px] p-0.5 border"
         role="tablist"
         aria-label="专业工作模式切换"
         data-testid="document-mode-switcher"
@@ -271,15 +265,7 @@ function handleProjectPillClick(): void {
           :disabled="mode.disabled"
           :data-testid="`mode-switch-${mode.id}`"
           class="inline-flex h-full items-center whitespace-nowrap rounded-[6px] px-2 xl:px-3 text-[12px] font-medium transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-          :class="
-            mode.active
-              ? isInspectionRoute
-                ? 'bg-white/16 text-white shadow-xs'
-                : 'cv-mac-segment-thumb text-fg'
-              : isInspectionRoute
-                ? 'text-slate-400 hover:text-slate-100'
-                : 'text-fg-muted hover:text-fg'
-          "
+          :class="mode.active ? 'cv-mac-segment-thumb text-fg' : 'text-fg-muted hover:text-fg'"
           @click="mode.go()"
         >
           {{ mode.label }}
@@ -339,7 +325,7 @@ function handleProjectPillClick(): void {
           <span>只读</span>
         </span>
 
-        <UiTooltip v-if="props.isDocumentMode && !isInspectionRoute" :content="theme === 'dark' ? '切换浅色' : '切换深色'">
+        <UiTooltip v-if="props.isDocumentMode" :content="theme === 'dark' ? '切换浅色' : '切换深色'">
           <button
             type="button"
             class="cv-mac-toolbar-btn size-7 cursor-pointer shrink-0"
@@ -356,8 +342,7 @@ function handleProjectPillClick(): void {
           <button
             type="button"
             aria-label="全局命令与算子快搜"
-            class="inline-flex size-7 items-center justify-center rounded-[7px] transition-colors cursor-pointer shrink-0"
-            :class="isInspectionRoute ? 'text-slate-400 hover:bg-white/10 hover:text-white' : 'cv-mac-toolbar-btn'"
+            class="cv-mac-toolbar-btn size-7 cursor-pointer shrink-0"
             data-testid="btn-command-palette"
             @click="emit('open-command-palette')"
           >

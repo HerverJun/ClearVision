@@ -167,7 +167,7 @@ async function mountCanvasSession(): Promise<void> {
 
   imageCanvas = new ImageCanvas(canvasId, {
     interactionMode: 'roi-rect',
-    stageTone: 'darkroom',
+    stageTone: 'theme',
     showLegacyInfoOverlay: false,
     onOverlayChanged: handleOverlayChanged,
     onViewStateChange: (state) => {
@@ -200,23 +200,23 @@ onBeforeUnmount(() => disposeCanvas());
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-stage-bg">
-    <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-stage-chrome px-3 text-xs text-slate-200">
+  <div class="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--cv-hairline)] bg-stage-bg">
+    <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--cv-hairline)] bg-stage-chrome px-3 text-xs text-fg">
       <div class="flex items-center gap-2 min-w-0">
-        <span class="font-medium tracking-tight text-slate-100">标定图像画布</span>
-        <span v-if="imageBounds" class="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-slate-300">
+        <span class="font-medium tracking-tight text-fg">标定图像画布</span>
+        <span v-if="imageBounds" class="rounded bg-toolbar px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted">
           {{ imageBounds.width }} × {{ imageBounds.height }}
         </span>
       </div>
       <div class="flex shrink-0 items-center gap-1">
-        <span v-if="imageBounds" class="mr-1 rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-slate-300" data-testid="npoint-zoom-label">
+        <span v-if="imageBounds" class="mr-1 rounded bg-toolbar px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted" data-testid="npoint-zoom-label">
           {{ zoomPercent }}%
         </span>
         <button
           type="button"
           :disabled="!imageSrc"
           data-testid="btn-npoint-fit"
-          class="inline-flex h-6.5 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
+          class="inline-flex h-6.5 items-center gap-1 rounded-md border border-[var(--cv-hairline-strong)] bg-surface px-2 text-xs text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-35 transition-colors cursor-pointer"
           @click="imageCanvas?.fitToWindow()"
         >
           <Maximize2 class="size-3" /><span>适应</span>
@@ -225,7 +225,7 @@ onBeforeUnmount(() => disposeCanvas());
           type="button"
           :disabled="!imageSrc"
           data-testid="btn-npoint-actual"
-          class="inline-flex h-6.5 items-center rounded-md border border-white/10 bg-white/[0.03] px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
+          class="inline-flex h-6.5 items-center rounded-md border border-[var(--cv-hairline-strong)] bg-surface px-2 text-xs text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-35 transition-colors cursor-pointer"
           @click="imageCanvas?.actualSize()"
         >
           1:1
@@ -234,7 +234,7 @@ onBeforeUnmount(() => disposeCanvas());
           type="button"
           :disabled="!imageSrc"
           data-testid="btn-npoint-reset-view"
-          class="inline-flex h-6.5 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
+          class="inline-flex h-6.5 items-center gap-1 rounded-md border border-[var(--cv-hairline-strong)] bg-surface px-2 text-xs text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-35 transition-colors cursor-pointer"
           @click="imageCanvas?.resetView()"
         >
           <RotateCcw class="size-3" /><span>重置</span>
@@ -244,11 +244,11 @@ onBeforeUnmount(() => disposeCanvas());
 
     <div class="relative flex-1 min-h-[260px] w-full overflow-hidden bg-stage-bg" data-testid="npoint-canvas-stage">
       <canvas v-if="imageSrc" :id="canvasId" class="block h-full w-full" data-testid="npoint-stage-canvas" />
-      <div v-if="!imageSrc" class="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center text-slate-300" data-testid="npoint-canvas-empty">
-        <ImageOff class="size-7 text-slate-500" />
+      <div v-if="!imageSrc" class="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center text-fg-muted" data-testid="npoint-canvas-empty">
+        <ImageOff class="size-7 text-fg-subtle" />
         <p class="text-xs font-medium">请先运行节点预览或导入测试图像作为标定底图</p>
       </div>
-      <div v-else-if="loadingImage" class="absolute inset-0 flex items-center justify-center gap-2 bg-stage-bg/80 text-xs text-slate-200">
+      <div v-else-if="loadingImage" class="absolute inset-0 flex items-center justify-center gap-2 bg-stage-bg/80 text-xs text-fg-muted">
         <Loader2 class="size-4 animate-spin text-action" /><span>正在加载底图...</span>
       </div>
       <div v-else-if="imageError" class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-stage-bg/90 px-6 text-center text-xs text-ng-soft-fg">
@@ -256,7 +256,7 @@ onBeforeUnmount(() => disposeCanvas());
       </div>
     </div>
 
-    <div class="shrink-0 border-t border-white/10 bg-stage-chrome px-3 py-1.5 text-[11px] text-slate-400">
+    <div class="shrink-0 border-t border-[var(--cv-hairline)] bg-stage-chrome px-3 py-1.5 text-[11px] text-fg-subtle">
       左键采集像素点 · 拖拽绿点微调 · 蓝/红向量表示重投影误差 · 右键平移 · 滚轮缩放
     </div>
   </div>

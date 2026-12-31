@@ -5,7 +5,7 @@
  *
  * Palette philosophy:
  * - Light: Pure white document canvas (#FFFFFF) + calm cool-gray sidebar (#F5F5F7)
- * - Dark:  Pro Dark Graphite (#1E1E20) + deep sidebar (#171719) + darkroom (#141416)
+ * - Dark:  Pro Dark Graphite (#1E1E20) + deep sidebar (#171719) + canvas (#141416)
  * - Accent: 98% neutral + Apple System Blue interactive + 2% Cinnabar brand touch
  * ============================================================================ */
 
@@ -57,10 +57,13 @@
   --cv-warn-soft: rgba(255, 149, 0, 0.12);
   --cv-warn-soft-fg: #9f5200;
 
-  /* Optical Darkroom Stage Semantics */
-  --cv-stage-ok: #63e685;
-  --cv-stage-ng: #ff7b73;
-  --cv-stage-warn: #ffc466;
+  /* Theme-adaptive image stage semantics (light neutral canvas + readable status tones) */
+  --cv-stage-bg: #f5f5f7;
+  --cv-stage-canvas: #f2f2f5;
+  --cv-stage-chrome: #f7f7f9;
+  --cv-stage-ok: var(--cv-ok-soft-fg);
+  --cv-stage-ng: var(--cv-ng-soft-fg);
+  --cv-stage-warn: var(--cv-warn-soft-fg);
 
   /* Subtle elevation reserved strictly for true overlays & popovers */
   --cv-shadow-card: 0 0 0 1px rgba(0, 0, 0, 0.075);
@@ -91,7 +94,7 @@
 
 :root[data-theme="dark"],
 :root.dark {
-  /* Pro Dark Graphite Hierarchy (#1E1E20 canvas / #171719 sidebar / #141416 darkroom) */
+  /* Pro Dark Graphite Hierarchy (#1E1E20 canvas / #171719 sidebar / #141416 stage) */
   --cv-bg: #1e1e20;
   --cv-sidebar-bg: #171719;
   --cv-chrome: #1e1e20;
@@ -137,6 +140,14 @@
   --cv-warn-soft: rgba(255, 159, 10, 0.17);
   --cv-warn-soft-fg: #ffc466;
 
+  /* Theme-adaptive image stage semantics (dark graphite canvas) */
+  --cv-stage-bg: #141416;
+  --cv-stage-canvas: #121215;
+  --cv-stage-chrome: #1c1c1f;
+  --cv-stage-ok: var(--cv-ok-soft-fg);
+  --cv-stage-ng: var(--cv-ng-soft-fg);
+  --cv-stage-warn: var(--cv-warn-soft-fg);
+
   --cv-shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08);
   --cv-shadow-card-hover:
     0 8px 24px -10px rgba(0, 0, 0, 0.55),
@@ -147,7 +158,7 @@
     0 0 0 0.5px rgba(255, 255, 255, 0.11);
   --cv-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
-  /* Final Cut Pro Optical Darkroom Canvas */
+  /* Dark Graphite Canvas Surface */
   --flow-canvas-background: #141416;
   --flow-canvas-border: rgba(255, 255, 255, 0.08);
   --flow-canvas-grid: rgba(255, 255, 255, 0.1);
@@ -174,21 +185,6 @@
 .cv-mac-topbar {
   background-color: var(--cv-bg);
   border-bottom: 1px solid var(--cv-hairline);
-}
-
-.cv-mac-topbar[data-darkroom="true"] {
-  background-color: #131418;
-  border-bottom-color: rgba(255, 255, 255, 0.08);
-  color: #e2e8f0;
-}
-
-.cv-mac-topbar[data-darkroom="true"] .cv-mac-segment-track {
-  background-color: rgba(255, 255, 255, 0.08);
-}
-
-.cv-mac-topbar[data-darkroom="true"] .cv-mac-segment-thumb {
-  background-color: rgba(255, 255, 255, 0.16);
-  box-shadow: none;
 }
 
 /* Native macOS Flat Toolbar Controls (no floating bubble clutter) */

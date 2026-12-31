@@ -89,15 +89,15 @@ const displayError = computed(() => props.error || canvasLoadError.value);
 const outcomeBadgeClass = computed(() => {
   switch (props.outcomeTone) {
     case 'ok':
-      return 'bg-ok/25 text-stage-ok border-transparent';
+      return 'bg-ok-soft text-ok-soft-fg border-transparent';
     case 'ng':
     case 'error':
     case 'invalid':
-      return 'bg-ng/25 text-stage-ng border-transparent';
+      return 'bg-ng-soft text-ng-soft-fg border-transparent';
     case 'warning':
-      return 'bg-warn/25 text-stage-warn border-transparent';
+      return 'bg-warn-soft text-warn-soft-fg border-transparent';
     default:
-      return 'bg-white/10 text-slate-300 border-transparent';
+      return 'bg-toolbar text-fg-muted border-transparent';
   }
 });
 
@@ -253,7 +253,7 @@ onMounted(async () => {
   if (!el) return;
   imageCanvas = new ImageCanvas(canvasId, {
     interactionMode: 'legacy',
-    stageTone: 'darkroom',
+    stageTone: 'theme',
     showLegacyInfoOverlay: false,
     onViewStateChange: () => syncZoomPercent(),
   });
@@ -322,13 +322,13 @@ onBeforeUnmount(() => {
 
 <template>
   <section
-    class="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[#0a0b0e]"
+    class="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[var(--flow-canvas-background)]"
     data-testid="inspection-canvas-panel"
   >
-    <!-- 100% Full-Bleed Darkroom Optical Canvas -->
+    <!-- Full-Bleed Theme-Adaptive Inspection Canvas -->
     <div
       ref="stageRef"
-      class="relative flex-1 min-h-[240px] w-full overflow-hidden bg-[#0a0b0e]"
+      class="relative flex-1 min-h-[240px] w-full overflow-hidden bg-[var(--flow-canvas-background)]"
       data-testid="inspection-canvas-stage"
       @mousemove="handlePointerMove"
       @mouseleave="handlePointerLeave"
@@ -342,9 +342,9 @@ onBeforeUnmount(() => {
         data-testid="canvas-ng-pulse"
       />
 
-      <!-- Top-Left Floating Optical Verdict HUD (Final Cut / Zeiss Darkroom Glass) -->
+      <!-- Top-Left Floating Verdict HUD -->
       <div
-        class="pointer-events-auto absolute top-4 left-4 z-20 flex items-center gap-3 rounded-[12px] border border-white/10 bg-[#14161c]/82 px-3.5 py-2 backdrop-blur-xl shadow-2xl"
+        class="cv-glass-popover pointer-events-auto absolute top-4 left-4 z-20 flex items-center gap-3 rounded-[12px] px-3.5 py-2"
         data-testid="inspection-verdict-hud"
       >
         <div
@@ -358,61 +358,61 @@ onBeforeUnmount(() => {
           <Activity v-else class="size-4" />
           <span>{{ outcomeLabel }}</span>
         </div>
-        <div v-else class="flex items-center gap-2 text-xs font-medium text-slate-300">
+        <div v-else class="flex items-center gap-2 text-xs font-medium text-fg-muted">
           <span class="size-2 rounded-full bg-brand" />
-          <span>光学暗房监看</span>
+          <span>实时检测</span>
         </div>
 
         <template v-if="processingTimeMs !== null || imageSize">
-          <span class="h-4 w-px bg-white/12" aria-hidden="true" />
-          <div class="flex items-center gap-3 font-mono text-[12px] tabular-nums text-slate-300">
-            <span v-if="processingTimeMs !== null" class="font-semibold text-white">
+          <span class="h-4 w-px bg-[var(--cv-hairline)]" aria-hidden="true" />
+          <div class="flex items-center gap-3 font-mono text-[12px] tabular-nums text-fg-muted">
+            <span v-if="processingTimeMs !== null" class="font-semibold text-fg">
               {{ formatDurationMs(processingTimeMs) }}
             </span>
-            <span v-if="defectCount !== null && defectCount > 0" class="text-stage-ng font-semibold">
+            <span v-if="defectCount !== null && defectCount > 0" class="text-ng-soft-fg font-semibold">
               {{ defectCount }} 缺陷
             </span>
-            <span v-if="imageSize" class="text-slate-400">
+            <span v-if="imageSize" class="text-fg-subtle">
               {{ imageSize.width }} × {{ imageSize.height }}
             </span>
           </div>
         </template>
       </div>
 
-      <!-- Top-Right Floating Telemetry Strip (Click to Open Full Darkroom Inspector) -->
+      <!-- Top-Right Floating Telemetry Strip (Click to Toggle Inspection Details Drawer) -->
       <button
         v-if="stats"
         type="button"
-        class="pointer-events-auto absolute top-4 right-4 z-20 flex items-center gap-3.5 rounded-[12px] border border-white/10 bg-[#14161c]/82 px-3.5 py-2 text-left backdrop-blur-xl shadow-2xl transition-colors hover:border-white/20 hover:bg-[#1a1d25]/90 cursor-pointer"
+        class="cv-glass-popover pointer-events-auto absolute top-4 right-4 z-20 flex items-center gap-3.5 rounded-[12px] px-3.5 py-2 text-left transition-colors hover:border-[var(--cv-border-strong)] cursor-pointer"
         :class="analysisOpen && 'right-[356px]'"
         data-testid="inspection-telemetry-hud"
         @click="emit('toggle-analysis')"
       >
         <div class="flex items-baseline gap-1.5">
-          <span class="text-[11px] text-slate-400">总数</span>
-          <span class="font-mono text-[14px] font-semibold tabular-nums text-white">{{ stats.total }}</span>
+          <span class="text-[11px] text-fg-subtle">总数</span>
+          <span class="font-mono text-[14px] font-semibold tabular-nums text-fg">{{ stats.total }}</span>
         </div>
-        <span class="h-3.5 w-px bg-white/12" aria-hidden="true" />
+        <span class="h-3.5 w-px bg-[var(--cv-hairline)]" aria-hidden="true" />
         <div class="flex items-baseline gap-1.5">
-          <span class="text-[11px] text-slate-400">OK</span>
-          <span class="font-mono text-[14px] font-semibold tabular-nums text-stage-ok">{{ stats.ok }}</span>
+          <span class="text-[11px] text-fg-subtle">OK</span>
+          <span class="font-mono text-[14px] font-semibold tabular-nums text-ok-soft-fg">{{ stats.ok }}</span>
         </div>
         <div class="flex items-baseline gap-1.5">
-          <span class="text-[11px] text-slate-400">NG</span>
-          <span class="font-mono text-[14px] font-semibold tabular-nums text-stage-ng">{{ stats.ng }}</span>
+          <span class="text-[11px] text-fg-subtle">NG</span>
+          <span class="font-mono text-[14px] font-semibold tabular-nums text-ng-soft-fg">{{ stats.ng }}</span>
         </div>
-        <span class="h-3.5 w-px bg-white/12" aria-hidden="true" />
+        <span class="h-3.5 w-px bg-[var(--cv-hairline)]" aria-hidden="true" />
         <div class="flex items-baseline gap-1.5">
-          <span class="text-[11px] text-slate-400">良率</span>
-          <span class="font-mono text-[14px] font-semibold tabular-nums text-white">{{ yieldDisplay }}</span>
+          <span class="text-[11px] text-fg-subtle">良率</span>
+          <span class="font-mono text-[14px] font-semibold tabular-nums text-fg">{{ yieldDisplay }}</span>
         </div>
-        <PanelRight class="ml-0.5 size-3.5 text-slate-400" />
+        <PanelRight class="ml-0.5 size-3.5 text-fg-subtle" />
       </button>
 
-      <!-- Loading / Error / Empty Optical Reticle -->
+      <!-- Loading / Error / Empty Stage -->
       <div
         v-if="loading"
-        class="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-black/50 text-xs text-slate-200"
+        class="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-bg/70 backdrop-blur-[2px] text-xs text-fg-muted"
       >
         <Loader2 class="size-4 animate-spin text-action" />
         <span>正在加载检测图像...</span>
@@ -420,73 +420,73 @@ onBeforeUnmount(() => {
 
       <div
         v-else-if="displayError"
-        class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 px-6 text-center text-xs text-stage-ng"
+        class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-bg/85 px-6 text-center text-xs text-ng-soft-fg"
         data-testid="inspection-canvas-error"
       >
-        <ImageOff class="size-6" />
+        <ImageOff class="size-6 text-ng" />
         <span>{{ displayError }}</span>
       </div>
 
       <div
         v-else-if="!imageUrl"
         class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-6 text-center"
-        style="background-image: radial-gradient(circle, rgba(255, 255, 255, 0.08) 1px, transparent 1px); background-size: 32px 32px;"
+        style="background-image: radial-gradient(circle, var(--flow-canvas-grid) 1px, transparent 1px); background-size: 28px 28px;"
         data-testid="inspection-canvas-empty"
       >
         <span aria-hidden="true" class="relative mb-1 block size-14">
-          <span class="absolute top-1/2 left-0 h-px w-full -translate-y-1/2 bg-white/15" />
-          <span class="absolute top-0 left-1/2 h-full w-px -translate-x-1/2 bg-white/15" />
-          <span class="absolute top-1/2 left-1/2 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25" />
+          <span class="absolute top-1/2 left-0 h-px w-full -translate-y-1/2 bg-[var(--cv-hairline-strong)]" />
+          <span class="absolute top-0 left-1/2 h-full w-px -translate-x-1/2 bg-[var(--cv-hairline-strong)]" />
+          <span class="absolute top-1/2 left-1/2 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--cv-hairline-strong)]" />
           <span class="absolute top-1/2 left-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand" />
         </span>
-        <span class="text-[14px] font-medium tracking-tight text-slate-200">光学暗房就绪</span>
-        <span class="text-[12px] text-slate-500">点击顶栏「单次运行」「选图」或启动「连续」实时监看</span>
+        <span class="text-[14px] font-medium tracking-tight text-fg">实时检测就绪</span>
+        <span class="text-[12px] text-fg-subtle">点击顶栏「单次运行」「选图」或启动「连续」实时监看</span>
       </div>
 
-      <!-- Bottom Floating Darkroom Control Dock & Recent Results Filmstrip -->
+      <!-- Bottom Floating Control Dock & Recent Results Filmstrip -->
       <div
-        class="pointer-events-auto absolute bottom-4 left-1/2 z-20 flex max-w-[calc(100%-32px)] -translate-x-1/2 items-center gap-3 rounded-[12px] border border-white/10 bg-[#14161c]/85 px-3 py-1.5 backdrop-blur-xl shadow-2xl"
+        class="cv-glass-popover pointer-events-auto absolute bottom-4 left-1/2 z-20 flex max-w-[calc(100%-32px)] -translate-x-1/2 items-center gap-3 rounded-[12px] px-3 py-1.5"
       >
         <!-- Pixel Probe -->
         <span
-          class="max-w-[240px] truncate font-mono text-[11px] tabular-nums text-slate-400"
+          class="max-w-[240px] truncate font-mono text-[11px] tabular-nums text-fg-muted"
           :title="probeText"
           data-testid="inspection-pixel-probe"
         >
           {{ probeText }}
         </span>
 
-        <span class="h-3.5 w-px bg-white/12 shrink-0" aria-hidden="true" />
+        <span class="h-3.5 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
 
         <!-- Zoom Controls -->
         <div class="flex items-center gap-0.5 shrink-0">
           <button
             type="button" :disabled="!imageSize" title="缩小" data-testid="btn-canvas-zoom-out"
-            class="inline-flex size-6.5 items-center justify-center rounded-[6px] text-slate-300 hover:bg-white/12 hover:text-white disabled:opacity-35 cursor-pointer"
+            class="cv-mac-toolbar-btn size-6.5 disabled:opacity-35 cursor-pointer"
             @click="handleZoomBy(0.8)"
           >
             <ZoomOut class="size-3.5" />
           </button>
-          <span class="min-w-[40px] text-center font-mono text-[11px] tabular-nums text-slate-200" data-testid="canvas-zoom-label">
+          <span class="min-w-[40px] text-center font-mono text-[11px] tabular-nums text-fg" data-testid="canvas-zoom-label">
             {{ zoomPercent }}%
           </span>
           <button
             type="button" :disabled="!imageSize" title="放大" data-testid="btn-canvas-zoom-in"
-            class="inline-flex size-6.5 items-center justify-center rounded-[6px] text-slate-300 hover:bg-white/12 hover:text-white disabled:opacity-35 cursor-pointer"
+            class="cv-mac-toolbar-btn size-6.5 disabled:opacity-35 cursor-pointer"
             @click="handleZoomBy(1.25)"
           >
             <ZoomIn class="size-3.5" />
           </button>
           <button
             type="button" :disabled="!imageSize" title="适应窗口" data-testid="btn-canvas-fit"
-            class="inline-flex h-6.5 items-center gap-1 rounded-[6px] px-2 text-[11px] text-slate-300 hover:bg-white/12 hover:text-white disabled:opacity-35 cursor-pointer"
+            class="cv-mac-toolbar-btn h-6.5 gap-1 px-2 text-[11px] disabled:opacity-35 cursor-pointer"
             @click="handleFitToScreen"
           >
             <Maximize2 class="size-3" /><span>适应</span>
           </button>
           <button
             type="button" :disabled="!imageSize" title="1:1 原始大小" data-testid="btn-canvas-actual"
-            class="inline-flex h-6.5 items-center gap-1 rounded-[6px] px-2 text-[11px] text-slate-300 hover:bg-white/12 hover:text-white disabled:opacity-35 cursor-pointer"
+            class="cv-mac-toolbar-btn h-6.5 gap-1 px-2 text-[11px] disabled:opacity-35 cursor-pointer"
             @click="handleActualSize"
           >
             <RotateCcw class="size-3" /><span>1:1</span>
@@ -495,7 +495,7 @@ onBeforeUnmount(() => {
 
         <!-- Mini Filmstrip of Recent Frames -->
         <template v-if="recentResults.length > 0">
-          <span class="h-3.5 w-px bg-white/12 shrink-0" aria-hidden="true" />
+          <span class="h-3.5 w-px bg-[var(--cv-hairline)] shrink-0" aria-hidden="true" />
           <div class="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]" data-testid="inspection-filmstrip">
             <button
               v-for="item in recentResults.slice(0, 8)"
@@ -503,13 +503,13 @@ onBeforeUnmount(() => {
               type="button"
               class="inline-flex h-6 shrink-0 items-center gap-1 rounded-[6px] px-2 font-mono text-[10.5px] tabular-nums transition-all cursor-pointer"
               :class="[
-                activeResultId === item.id ? 'bg-white/18 text-white ring-1 ring-white/25' : 'bg-white/[0.05] text-slate-400 hover:bg-white/12 hover:text-slate-200',
+                activeResultId === item.id ? 'bg-action-soft text-action-soft-fg ring-1 ring-action/25' : 'bg-toolbar text-fg-muted hover:bg-surface-2 hover:text-fg',
               ]"
               @click="emit('select-result', item.id)"
             >
               <span
                 class="size-1.5 rounded-full"
-                :class="item.outcomeTone === 'ok' ? 'bg-stage-ok' : 'bg-stage-ng'"
+                :class="item.outcomeTone === 'ok' ? 'bg-ok' : 'bg-ng'"
               />
               <span>{{ formatDurationMs(item.processingTimeMs) }}</span>
             </button>

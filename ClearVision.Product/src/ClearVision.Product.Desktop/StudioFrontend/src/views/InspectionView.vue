@@ -322,8 +322,8 @@ onBeforeUnmount(() => {
       @toggle-analysis="toggleAnalysisPanel"
     />
 
-    <!-- Full-Bleed Final Cut Pro / Zeiss Darkroom Optical Monitor (100% Width by default) -->
-    <div class="relative flex-1 min-h-0 overflow-hidden bg-[#0a0b0e]">
+    <!-- Theme-adaptive Full-Bleed Inspection Canvas Stage -->
+    <div class="relative flex-1 min-h-0 overflow-hidden bg-[var(--flow-canvas-background)]">
       <InspectionCanvas
         :image-url="inspectionStore.resultImageUrl"
         :loading="inspectionStore.resultImageLoading"
@@ -341,10 +341,10 @@ onBeforeUnmount(() => {
         @select-result="inspectionStore.selectRecentResult"
       />
 
-      <!-- On-Demand Floating Darkroom Inspector Slide-Over -->
+      <!-- On-Demand Floating Inspection Inspector Slide-Over -->
       <aside
         v-if="!analysisCollapsed"
-        class="absolute inset-y-0 right-0 z-30 flex w-[340px] max-w-[90vw] flex-col border-l border-white/10 bg-[#14161b]/95 shadow-2xl backdrop-blur-xl"
+        class="absolute inset-y-0 right-0 z-30 flex w-[340px] max-w-[90vw] flex-col border-l border-[var(--cv-hairline)] bg-bg shadow-[var(--cv-shadow-float)]"
         data-testid="inspection-analysis-drawer"
       >
         <AnalysisCardsList

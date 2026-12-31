@@ -24,7 +24,7 @@ import UiButton from '@/components/ui/UiButton.vue';
 
 const THEME_OPTIONS = [
   { value: 'light', label: '浅色', description: '纯白文档画布与发丝线层次' },
-  { value: 'dark', label: '深色', description: '低眩光石墨暗房工作环境' },
+  { value: 'dark', label: '深色', description: '低眩光深色石墨工作环境' },
 ] as const;
 
 const auth = useAuthStore();
