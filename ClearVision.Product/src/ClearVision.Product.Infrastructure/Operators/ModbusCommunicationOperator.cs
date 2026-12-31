@@ -61,13 +61,13 @@ internal sealed class ModbusTcpConnection(TcpClient client, IModbusMaster master
 [AlgorithmInfo(
     Name = "基于 KeyedConnectionPool 统一连接池与 IByteTransform 字节序编解码的异步 Modbus TCP 通信",
     CoreApi = "IExecutionResourceProfileResolver.ResolvePlc + KeyedConnectionPool<ModbusTcpConnection> + NModbus 异步主站 API + IByteTransform",
-    ImplementationStrategy = "拦截裸 IpAddress/Port/SlaveId 与退役 RTU 参数，通过服务端 ProfileId 解析端点、UnitId、DataType 与 ByteOrder；依托大小写不敏感池键 MODBUS:{host}:{port} 的 KeyedConnectionPool 串行复用连接，单次链接超时令牌覆盖等锁/建连/异步收发并传播外部取消，从站 SlaveException 保留健康连接不退池。",
-    TimeComplexity = "O(N)，N 为读写线圈（1~2000）或寄存器（读 1~125 / 写 1~123）数量",
+    ImplementationStrategy = "拦截裸 IpAddress/Port/SlaveId 与退役 RTU 参数，通过服务端 ProfileId 解析端点、UnitId、DataType 与 ByteOrder；依托大小写不敏感池键 MODBUS:{host}:{port} 的 KeyedConnectionPool 串行复用连接，对超过单帧协议上限（读 125 寄存器 / 2000 线圈，写 123 寄存器 / 1968 线圈）的批量请求自动分帧拆包收发并按完整数据体统一解码，单次链接超时令牌覆盖等锁/建连/异步收发并传播外部取消，从站 SlaveException 保留健康连接不退池。",
+    TimeComplexity = "O(N)，N 为读写线圈或寄存器数量（超单帧自动分片）",
     TypicalLatency = "局域网连接复用后通常 1~10 ms",
     SpaceComplexity = "O(N) 帧载荷，共享上限 32 条连接并按 10 分钟空闲自动回收",
     SuitableUseCases = new[] { "与支持标准 Modbus TCP 的 PLC、IO 模块、温控器或智能仪表读写线圈、离散输入与 16/32/64 位寄存器。", "通过上游 JudgmentValue/Value/Data 动态回写检测判定、整数或 IEEE754 浮点数。" },
     UnsuitableUseCases = new[] { "串口 RS-485 Modbus RTU 通信（显式拒绝 RTU 并返回 MODBUS_RTU_UNSUPPORTED）。" },
-    KnownLimitations = new[] { "单次读上限为 2000 线圈或 125 寄存器；WriteMultiple (FC16) 上限 123 寄存器（线圈 1968）；WriteSingle 不支持多寄存器类型。", "网络 IO/Socket/超时故障自动退役连接，从站业务异常码 (SlaveException) 复用现有连接。" },
+    KnownLimitations = new[] { "单帧协议请求上限为读 2000 线圈 / 125 寄存器、写 1968 线圈 / 123 寄存器（超限时算子自动分帧拆包，总体受 Profile MaxElementCount 与 0..65535 地址边界约束）；WriteSingle 不支持多寄存器类型。", "网络 IO/Socket/超时故障自动退役连接，从站业务异常码 (SlaveException) 复用现有连接。" },
     Dependencies = new[] { "NModbus" }
 )]
 [OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
@@ -83,8 +83,8 @@ internal sealed class ModbusTcpConnection(TcpClient client, IModbusMaster master
 [OutputPort("Value", "解析值", PortDataType.Any, Description = "读取功能码解码后的强类型值或数组；写入功能码下为写入后的值或数组。")]
 [OperatorParam("ProfileId", "PLC Profile", "string", DefaultValue = "", Description = "服务端预授权的 Modbus TCP 设备 Profile 标识（必填，绑定目标 IP、端口、从站号、字节序及寄存器权限）。")]
 [OperatorParam("RegisterAddress", "Register Address", "int", DefaultValue = 0, Min = 0, Max = 65535, Description = "零基起始线圈或寄存器地址（0~65535），须在所选 Profile 授权范围内。")]
-[OperatorParam("RegisterCount", "Register Count", "int", DefaultValue = 1, Min = 1, Max = 2000, Description = "读功能码连续读取的元素数量（线圈/离散输入 1~2000；寄存器总字数 1~125）。")]
-[OperatorParam("FunctionCode", "Function Code", "enum", DefaultValue = "ReadHolding", Options = new[] { "ReadHolding|读取保持寄存器(03)", "ReadInputRegisters|读取输入寄存器(04)", "ReadCoils|读取线圈(01)", "ReadDiscreteInputs|读取离散输入(02)", "WriteSingle|写单个寄存器(06)", "WriteMultiple|写多个寄存器(16)" }, Description = "Modbus TCP 功能码操作类型：支持 01/02/03/04 读取及 06/16 写入。")]
+[OperatorParam("RegisterCount", "Register Count", "int", DefaultValue = 1, Min = 1, Max = 65535, Description = "读功能码连续读取的元素数量（1~65535，超过单帧 2000 线圈 / 125 寄存器时自动分帧读取，且受 Profile MaxElementCount 与 65535 地址边界限制）。")]
+[OperatorParam("FunctionCode", "Function Code", "enum", DefaultValue = "ReadHolding", Options = new[] { "ReadHolding|读取保持寄存器(03)", "ReadInputRegisters|读取输入寄存器(04)", "ReadCoils|读取线圈(01)", "ReadDiscreteInputs|读取离散输入(02)", "WriteSingle|写单个值(线圈05/寄存器06)", "WriteMultiple|写多个值(线圈15/寄存器16)" }, Description = "Modbus TCP 功能码操作类型：支持 01/02/03/04 读取及 05/06/15/16 写入。")]
 [OperatorParam("WriteValue", "Write Value", "string", DefaultValue = "", Description = "写操作静态值；多值以英文逗号分隔，按绑定 DataType 与 Profile ByteOrder 编码。")]
 [OperatorParam("TimeoutMs", "Timeout (ms)", "int", DefaultValue = 5000, Min = 100, Max = 60000, Description = "等锁、建连与单次 Modbus 事务的总超时时间（毫秒，范围 100~60000）。")]
 public class ModbusCommunicationOperator : OperatorBase
@@ -205,14 +205,78 @@ public class ModbusCommunicationOperator : OperatorBase
         var (m, uid) = (conn.Master, (byte)plan.UnitId);
         return plan.FunctionCode switch
         {
-            "ReadCoils" => FormatCoils(await AwaitWithObservedCancellationAsync(m.ReadCoilsAsync(uid, plan.StartAddress, plan.ReadPointCount), ct)),
-            "ReadDiscreteInputs" => FormatCoils(await AwaitWithObservedCancellationAsync(m.ReadInputsAsync(uid, plan.StartAddress, plan.ReadPointCount), ct)),
-            "ReadHolding" => DecodeRegisters(await AwaitWithObservedCancellationAsync(m.ReadHoldingRegistersAsync(uid, plan.StartAddress, plan.ReadPointCount), ct), plan.DataType, plan.ByteOrder),
-            "ReadInputRegisters" => DecodeRegisters(await AwaitWithObservedCancellationAsync(m.ReadInputRegistersAsync(uid, plan.StartAddress, plan.ReadPointCount), ct), plan.DataType, plan.ByteOrder),
+            "ReadCoils" => FormatCoils(await ReadCoilsChunkedAsync(m, uid, plan.StartAddress, plan.ReadPointCount, isDiscreteInput: false, ct)),
+            "ReadDiscreteInputs" => FormatCoils(await ReadCoilsChunkedAsync(m, uid, plan.StartAddress, plan.ReadPointCount, isDiscreteInput: true, ct)),
+            "ReadHolding" => DecodeRegisters(await ReadRegistersChunkedAsync(m, uid, plan.StartAddress, plan.ReadPointCount, isInputRegister: false, ct), plan.DataType, plan.ByteOrder),
+            "ReadInputRegisters" => DecodeRegisters(await ReadRegistersChunkedAsync(m, uid, plan.StartAddress, plan.ReadPointCount, isInputRegister: true, ct), plan.DataType, plan.ByteOrder),
             "WriteSingle" => await WriteAsync(m, uid, plan.StartAddress, plan.WritePayload!, true, ct),
             "WriteMultiple" => await WriteAsync(m, uid, plan.StartAddress, plan.WritePayload!, false, ct),
             _ => throw new InvalidOperationException($"Unsupported Modbus function code: {plan.FunctionCode}")
         };
+    }
+
+    private static async Task<bool[]> ReadCoilsChunkedAsync(
+        IModbusMaster master,
+        byte unitId,
+        ushort startAddress,
+        ushort totalCount,
+        bool isDiscreteInput,
+        CancellationToken ct)
+    {
+        if (totalCount <= MaxReadCoils)
+        {
+            return isDiscreteInput
+                ? await AwaitWithObservedCancellationAsync(master.ReadInputsAsync(unitId, startAddress, totalCount), ct)
+                : await AwaitWithObservedCancellationAsync(master.ReadCoilsAsync(unitId, startAddress, totalCount), ct);
+        }
+
+        var result = new bool[totalCount];
+        var offset = 0;
+        while (offset < totalCount)
+        {
+            ct.ThrowIfCancellationRequested();
+            var chunkCount = (ushort)Math.Min(MaxReadCoils, totalCount - offset);
+            var chunkAddress = checked((ushort)(startAddress + offset));
+            var chunk = isDiscreteInput
+                ? await AwaitWithObservedCancellationAsync(master.ReadInputsAsync(unitId, chunkAddress, chunkCount), ct)
+                : await AwaitWithObservedCancellationAsync(master.ReadCoilsAsync(unitId, chunkAddress, chunkCount), ct);
+            Array.Copy(chunk, 0, result, offset, chunkCount);
+            offset += chunkCount;
+        }
+
+        return result;
+    }
+
+    private static async Task<ushort[]> ReadRegistersChunkedAsync(
+        IModbusMaster master,
+        byte unitId,
+        ushort startAddress,
+        ushort totalCount,
+        bool isInputRegister,
+        CancellationToken ct)
+    {
+        if (totalCount <= MaxReadRegisters)
+        {
+            return isInputRegister
+                ? await AwaitWithObservedCancellationAsync(master.ReadInputRegistersAsync(unitId, startAddress, totalCount), ct)
+                : await AwaitWithObservedCancellationAsync(master.ReadHoldingRegistersAsync(unitId, startAddress, totalCount), ct);
+        }
+
+        var result = new ushort[totalCount];
+        var offset = 0;
+        while (offset < totalCount)
+        {
+            ct.ThrowIfCancellationRequested();
+            var chunkCount = (ushort)Math.Min(MaxReadRegisters, totalCount - offset);
+            var chunkAddress = checked((ushort)(startAddress + offset));
+            var chunk = isInputRegister
+                ? await AwaitWithObservedCancellationAsync(master.ReadInputRegistersAsync(unitId, chunkAddress, chunkCount), ct)
+                : await AwaitWithObservedCancellationAsync(master.ReadHoldingRegistersAsync(unitId, chunkAddress, chunkCount), ct);
+            Array.Copy(chunk, 0, result, offset, chunkCount);
+            offset += chunkCount;
+        }
+
+        return result;
     }
 
     private static async Task<T> AwaitWithObservedCancellationAsync<T>(Task<T> task, CancellationToken ct)
@@ -245,10 +309,48 @@ public class ModbusCommunicationOperator : OperatorBase
 
     private static async Task<ModbusExecutionResult> WriteAsync(IModbusMaster m, byte uid, ushort addr, WritePayload p, bool isSingle, CancellationToken ct)
     {
-        if (isSingle && p.Coils != null) await AwaitWithObservedCancellationAsync(m.WriteSingleCoilAsync(uid, addr, p.Coils[0]), ct);
-        else if (isSingle) await AwaitWithObservedCancellationAsync(m.WriteSingleRegisterAsync(uid, addr, p.Registers![0]), ct);
-        else if (p.Coils != null) await AwaitWithObservedCancellationAsync(m.WriteMultipleCoilsAsync(uid, addr, p.Coils), ct);
-        else await AwaitWithObservedCancellationAsync(m.WriteMultipleRegistersAsync(uid, addr, p.Registers!), ct);
+        if (isSingle && p.Coils != null)
+        {
+            await AwaitWithObservedCancellationAsync(m.WriteSingleCoilAsync(uid, addr, p.Coils[0]), ct);
+        }
+        else if (isSingle)
+        {
+            await AwaitWithObservedCancellationAsync(m.WriteSingleRegisterAsync(uid, addr, p.Registers![0]), ct);
+        }
+        else if (p.Coils != null)
+        {
+            var offset = 0;
+            while (offset < p.Coils.Length)
+            {
+                ct.ThrowIfCancellationRequested();
+                var chunkCount = Math.Min(MaxWriteCoils, p.Coils.Length - offset);
+                var chunk = chunkCount == p.Coils.Length && offset == 0
+                    ? p.Coils
+                    : p.Coils.AsSpan(offset, chunkCount).ToArray();
+                await AwaitWithObservedCancellationAsync(
+                    m.WriteMultipleCoilsAsync(uid, checked((ushort)(addr + offset)), chunk),
+                    ct);
+                offset += chunkCount;
+            }
+        }
+        else
+        {
+            var regs = p.Registers!;
+            var offset = 0;
+            while (offset < regs.Length)
+            {
+                ct.ThrowIfCancellationRequested();
+                var chunkCount = Math.Min(MaxWriteRegisters, regs.Length - offset);
+                var chunk = chunkCount == regs.Length && offset == 0
+                    ? regs
+                    : regs.AsSpan(offset, chunkCount).ToArray();
+                await AwaitWithObservedCancellationAsync(
+                    m.WriteMultipleRegistersAsync(uid, checked((ushort)(addr + offset)), chunk),
+                    ct);
+                offset += chunkCount;
+            }
+        }
+
         return new(p.Summary, p.Value);
     }
 
@@ -324,7 +426,7 @@ public class ModbusCommunicationOperator : OperatorBase
         else
         {
             if (!TryReadStrictIntParameter(@operator, "RegisterCount", 1, out requestedCount, out error)) return false;
-            var maxCount = isBitRead ? MaxReadCoils : MaxReadRegisters;
+            var maxCount = ushort.MaxValue;
             if (requestedCount < 1 || requestedCount > maxCount) return Fail(out error, $"MODBUS_REGISTER_COUNT_OUT_OF_RANGE: RegisterCount for {fc} must be between 1 and {maxCount} (actual: {requestedCount}).");
             authCount = requestedCount;
         }
@@ -357,8 +459,7 @@ public class ModbusCommunicationOperator : OperatorBase
             var totalPoints = isBitRead ? (long)requestedCount : (long)requestedCount * GetRegistersPerElement(res.DataType);
             if (totalPoints > res.MaxElementCount)
                 return Fail(out error, $"RESOURCE_PLC_COUNT_NOT_AUTHORIZED: Reading {requestedCount} element(s) of {res.DataType} requires {totalPoints} point(s), exceeding MaxElementCount {res.MaxElementCount}.");
-            var maxLimit = isBitRead ? MaxReadCoils : MaxReadRegisters;
-            if (totalPoints < 1 || totalPoints > maxLimit) return Fail(out error, $"MODBUS_REGISTER_COUNT_OUT_OF_RANGE: Reading {requestedCount} element(s) of {res.DataType} requires {totalPoints} point(s), exceeding limit {maxLimit}.");
+            if (totalPoints < 1 || totalPoints > ushort.MaxValue) return Fail(out error, $"MODBUS_REGISTER_COUNT_OUT_OF_RANGE: Reading {requestedCount} element(s) of {res.DataType} requires {totalPoints} point(s), exceeding limit {ushort.MaxValue}.");
             if (startAddress + totalPoints > 65536) return Fail(out error, $"MODBUS_REGISTER_ADDRESS_OUT_OF_RANGE: Address {startAddress} + {totalPoints} exceeds 65535.");
             readPoints = (ushort)totalPoints;
         }
@@ -535,8 +636,8 @@ public class ModbusCommunicationOperator : OperatorBase
 
     private static bool ValidateWriteBounds(ushort start, int wireCount, int protocolMax, int profileMax, string unit, out string error)
     {
+        _ = protocolMax;
         if (wireCount > profileMax) return Fail(out error, $"RESOURCE_PLC_COUNT_NOT_AUTHORIZED: Writing requires {wireCount} {unit}, exceeding MaxElementCount {profileMax}.");
-        if (wireCount > protocolMax) return Fail(out error, $"MODBUS_WRITE_LIMIT_EXCEEDED: WriteMultiple supports at most {protocolMax} {unit} per request (requested {wireCount}).");
         if (start + wireCount > 65536) return Fail(out error, $"MODBUS_REGISTER_ADDRESS_OUT_OF_RANGE: Address {start} + {wireCount} exceeds 65535.");
         error = string.Empty;
         return true;
@@ -719,7 +820,7 @@ public class ModbusCommunicationOperator : OperatorBase
         }
     }
 
-    private static void StopHeartbeat()
+    public static void StopHeartbeat()
     {
         CancellationTokenSource? cts;
         Task? task;

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO.Ports;
 using System.Linq;
+using System.Text.RegularExpressions;
 using ClearVision.Product.Desktop.Endpoints;
 using Microsoft.Win32;
 
@@ -12,15 +13,41 @@ namespace ClearVision.Product.Desktop.Services;
 
 internal static class SerialPhotoelectricPortDiscovery
 {
+    private static readonly Regex WindowsComPortRegex = new(
+        @"^COM(?<num>\d+)$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex LinuxTtyPortRegex = new(
+        @"^/dev/tty(?<kind>USB|ACM|S)(?<num>\d+)$",
+        RegexOptions.Compiled);
+
     public static IReadOnlyList<SerialPhotoelectricPortInfo> DiscoverPorts()
     {
-        var friendlyNames = ReadSerialPortFriendlyNamesFromRegistry();
-        var portNames = SerialPort.GetPortNames()
-            .Select(port => port.Trim().ToUpperInvariant())
-            .Where(IsComPortName)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(ExtractComPortNumber)
-            .ThenBy(port => port, StringComparer.OrdinalIgnoreCase)
+        return DiscoverFromPortNames(
+            SerialPort.GetPortNames(),
+            OperatingSystem.IsWindows(),
+            OperatingSystem.IsLinux());
+    }
+
+    internal static IReadOnlyList<SerialPhotoelectricPortInfo> DiscoverFromPortNames(
+        IEnumerable<string> rawPortNames,
+        bool isWindows,
+        bool isLinux)
+    {
+        var friendlyNames = isWindows
+            ? ReadSerialPortFriendlyNamesFromRegistry()
+            : new Dictionary<string, string>(StringComparer.Ordinal);
+        var portComparer = isWindows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var portComparison = isWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        var portNames = (rawPortNames ?? Array.Empty<string>())
+            .Where(port => !string.IsNullOrWhiteSpace(port))
+            .Select(port => NormalizePortName(port, isWindows))
+            .Where(port => IsSupportedSerialPortName(port, isWindows, isLinux))
+            .Distinct(portComparer)
+            .OrderBy(port => ExtractPortKindPriority(port))
+            .ThenBy(ExtractPortNumber)
+            .ThenBy(port => port, portComparer)
             .ToArray();
 
         var candidates = portNames
@@ -32,21 +59,23 @@ internal static class SerialPhotoelectricPortDiscovery
                 return new SerialPhotoelectricPortCandidate(
                     port,
                     displayName,
-                    ScoreSerialPhotoelectricPort(displayName));
+                    ScoreSerialPhotoelectricPort(port, displayName));
             })
             .ToArray();
 
         var recommended = candidates
             .Where(candidate => candidate.Score > 0)
             .OrderByDescending(candidate => candidate.Score)
-            .ThenBy(candidate => ExtractComPortNumber(candidate.PortName))
+            .ThenBy(candidate => ExtractPortKindPriority(candidate.PortName))
+            .ThenBy(candidate => ExtractPortNumber(candidate.PortName))
             .FirstOrDefault();
 
         recommended ??= candidates.Length == 1
             ? candidates[0]
             : candidates
                 .Where(candidate => !LooksLikeBluetoothSerialPort(candidate.DisplayName))
-                .OrderBy(candidate => ExtractComPortNumber(candidate.PortName))
+                .OrderBy(candidate => ExtractPortKindPriority(candidate.PortName))
+                .ThenBy(candidate => ExtractPortNumber(candidate.PortName))
                 .FirstOrDefault();
 
         var recommendedPortName = recommended?.PortName;
@@ -54,8 +83,35 @@ internal static class SerialPhotoelectricPortDiscovery
             .Select(candidate => new SerialPhotoelectricPortInfo(
                 candidate.PortName,
                 candidate.DisplayName,
-                string.Equals(candidate.PortName, recommendedPortName, StringComparison.OrdinalIgnoreCase)))
+                string.Equals(candidate.PortName, recommendedPortName, portComparison)))
             .ToArray();
+    }
+
+    internal static string NormalizePortName(string? value) =>
+        NormalizePortName(value, OperatingSystem.IsWindows());
+
+    internal static string NormalizePortName(string? value, bool isWindows)
+    {
+        var trimmed = (value ?? string.Empty).Trim();
+        return isWindows ? trimmed.ToUpperInvariant() : trimmed;
+    }
+
+    internal static bool IsSupportedSerialPortName(string? value) =>
+        IsSupportedSerialPortName(value, OperatingSystem.IsWindows(), OperatingSystem.IsLinux());
+
+    internal static bool IsSupportedSerialPortName(string? value, bool isWindows, bool isLinux)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        var trimmed = value.Trim();
+        if (isWindows)
+            return WindowsComPortRegex.IsMatch(trimmed);
+
+        if (isLinux)
+            return LinuxTtyPortRegex.IsMatch(trimmed);
+
+        return WindowsComPortRegex.IsMatch(trimmed) || LinuxTtyPortRegex.IsMatch(trimmed);
     }
 
     private static Dictionary<string, string> ReadSerialPortFriendlyNamesFromRegistry()
@@ -142,37 +198,48 @@ internal static class SerialPhotoelectricPortDiscovery
             return false;
 
         var candidate = friendlyName.Substring(start + 1, end - start - 1).Trim().ToUpperInvariant();
-        if (!IsComPortName(candidate))
+        if (!WindowsComPortRegex.IsMatch(candidate))
             return false;
 
         portName = candidate;
         return true;
     }
 
-    private static bool IsComPortName(string value)
+    private static int ExtractPortKindPriority(string portName)
     {
-        if (value.Length <= 3 || !value.StartsWith("COM", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        for (var index = 3; index < value.Length; index++)
-        {
-            if (!char.IsDigit(value[index]))
-                return false;
-        }
-
-        return true;
+        if (portName.StartsWith("/dev/ttyUSB", StringComparison.Ordinal))
+            return 0;
+        if (portName.StartsWith("/dev/ttyACM", StringComparison.Ordinal))
+            return 1;
+        if (portName.StartsWith("/dev/ttyS", StringComparison.Ordinal))
+            return 2;
+        return 0;
     }
 
-    private static int ExtractComPortNumber(string portName) =>
-        int.TryParse(portName.AsSpan(3), out var number) ? number : int.MaxValue;
+    private static int ExtractPortNumber(string portName)
+    {
+        var winMatch = WindowsComPortRegex.Match(portName);
+        if (winMatch.Success && int.TryParse(winMatch.Groups["num"].Value, out var comNum))
+            return comNum;
 
-    private static int ScoreSerialPhotoelectricPort(string displayName)
+        var linuxMatch = LinuxTtyPortRegex.Match(portName);
+        if (linuxMatch.Success && int.TryParse(linuxMatch.Groups["num"].Value, out var ttyNum))
+            return ttyNum;
+
+        return int.MaxValue;
+    }
+
+    private static int ScoreSerialPhotoelectricPort(string portName, string displayName)
     {
         var normalized = displayName.ToLowerInvariant();
         if (LooksLikeBluetoothSerialPort(normalized))
             return -100;
 
         var score = 0;
+        if (portName.StartsWith("/dev/ttyUSB", StringComparison.Ordinal) ||
+            portName.StartsWith("/dev/ttyACM", StringComparison.Ordinal))
+            score += 80;
+
         if (normalized.Contains("ch340", StringComparison.OrdinalIgnoreCase) ||
             normalized.Contains("ch341", StringComparison.OrdinalIgnoreCase))
             score += 120;

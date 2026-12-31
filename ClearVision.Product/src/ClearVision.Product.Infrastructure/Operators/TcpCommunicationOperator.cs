@@ -35,7 +35,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(L_req + L_resp)",
     SuitableUseCases = new[] { "与工业机器人、扫码器、激光打标机或上位机通过 TCP Client/Server 进行文本或 HEX 报文收发。", "结合下游字符串格式化、JSON 提取或条件判断算子实现可组合的协议编解码与流程分支。" },
     UnsuitableUseCases = new[] { "未在服务端通讯中心注册 Profile 的临时裸 IP:Port 直连。", "西门子 S7、三菱 MC、欧姆龙 FINS、Modbus TCP 等标准工业 PLC 寄存器协议（应使用对应专用算子）。" },
-    KnownLimitations = new[] { "单帧最大接收长度为 1MB（1048576 字节），超限或半包提前断连会明确失败并断开连接。", "复杂响应字段提取与判定应交由下游字符串/JSON/比较算子完成，本算子仅负责可靠收发。" }
+    KnownLimitations = new[] { "单帧最大接收长度为 1MB（1048576 字节），超限或半包提前断连会明确失败并断开连接。", "复杂响应字段提取与判定应交由下游字符串/JSON/比较算子完成，本算子仅负责可靠收发；TCP Server 模式下留空 TargetClientEndpoint 时默认投递至最新连接的客户端，多客户端场景建议显式指定 TargetClientEndpoint（IP:Port 或 IP）。" }
 )]
 [OperatorGenerationDependency(typeof(TcpDeviceManager))]
 [OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
@@ -53,6 +53,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("FixedLength", "固定接收长度", "int", DefaultValue = 0, Min = 0, Max = 1048576, IsRequired = false, Description = "固定字节长度模式下需接收的字节数（1~1048576）。")]
 [OperatorParam("StripDelimiter", "移除结束符", "bool", DefaultValue = true, IsRequired = false, Description = "启用后自动移除按行或自定义分隔符响应末尾的结束符。")]
 [OperatorParam("TimeoutMs", "超时时间(ms)", "int", DefaultValue = 0, Min = 0, Max = 600000, IsRequired = false, Description = "单次操作超时时间（毫秒）；0 表示跟随所选 TCP Profile 超时配置。")]
+[OperatorParam("DrainBeforeReceive", "接收前清残留", "bool", DefaultValue = false, IsRequired = false, Description = "启用后在 ReceiveOnly 接收前清空旧缓冲，防止上一周期残留帧污染本次接收结果。")]
+[OperatorParam("TargetClientEndpoint", "目标客户端(Server)", "string", DefaultValue = "", IsRequired = false, Description = "仅 TCP Server 模式有效；可指定目标客户端 IP:Port 或 IP，留空时默认投递至最新连接的客户端。")]
 [OperatorParameterRule("ProfileId", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ResourceKind = OperatorResourceKind.TcpProfile, ReasonCode = "TCP_PROFILE_REQUIRED")]
 [OperatorParameterRule("SendData", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, DisabledWhenAll = new[] { "Operation==ReceiveOnly" }, ReasonCode = "TCP_SEND_DATA_DISABLED_FOR_RECEIVE_ONLY")]
 [OperatorParameterRule("Encoding", DisabledWhenAll = new[] { "DataFormat==Hex" }, ReasonCode = "TCP_ENCODING_DISABLED_FOR_HEX")]
@@ -60,6 +62,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParameterRule("Delimiter", RequiredWhenAll = new[] { "Operation!=SendOnly", "ReceiveEndMode==Delimiter" }, EnabledWhenAll = new[] { "Operation!=SendOnly", "ReceiveEndMode==Delimiter" }, ReasonCode = "TCP_DELIMITER_REQUIRED_FOR_DELIMITER_MODE")]
 [OperatorParameterRule("FixedLength", RequiredWhenAll = new[] { "Operation!=SendOnly", "ReceiveEndMode==FixedLength" }, EnabledWhenAll = new[] { "Operation!=SendOnly", "ReceiveEndMode==FixedLength" }, ReasonCode = "TCP_FIXED_LENGTH_REQUIRED_FOR_FIXED_LENGTH_MODE")]
 [OperatorParameterRule("StripDelimiter", DisabledWhenAny = new[] { "Operation==SendOnly", "ReceiveEndMode==Profile" }, ReasonCode = "TCP_STRIP_DELIMITER_DISABLED_FOR_SEND_ONLY_OR_PROFILE")]
+[OperatorParameterRule("DrainBeforeReceive", DisabledWhenAll = new[] { "Operation==SendOnly" }, ReasonCode = "TCP_DRAIN_DISABLED_FOR_SEND_ONLY")]
 public class TcpCommunicationOperator : OperatorBase
 {
     private static readonly string[] DeclaredInputPorts = ["Data"];
@@ -134,7 +137,14 @@ public class TcpCommunicationOperator : OperatorBase
         TcpDeviceSendResult result;
         try
         {
-            result = await _tcpDeviceManager.SendAsync(parsed.ProfileId, request, cancellationToken);
+            var needsAdvanced = parsed.DrainBeforeReceive || !string.IsNullOrWhiteSpace(parsed.TargetClientEndpoint);
+            result = needsAdvanced && _tcpDeviceManager is TcpDeviceManager concreteManager
+                ? await concreteManager.SendAsync(
+                    parsed.ProfileId,
+                    request,
+                    new TcpSendAdvancedOptions(parsed.DrainBeforeReceive, parsed.TargetClientEndpoint),
+                    cancellationToken)
+                : await _tcpDeviceManager.SendAsync(parsed.ProfileId, request, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -261,7 +271,9 @@ public class TcpCommunicationOperator : OperatorBase
             !TryReadString(@operator, "Delimiter", "\\r\\n", out var rawDelimiter, out error) ||
             !TryReadStrictInt(@operator, "FixedLength", 0, out var fixedLength, out error) ||
             !TryReadBool(@operator, "StripDelimiter", true, out var stripDelimiter, out error) ||
-            !TryReadStrictInt(@operator, "TimeoutMs", 0, out var timeoutMs, out error))
+            !TryReadStrictInt(@operator, "TimeoutMs", 0, out var timeoutMs, out error) ||
+            !TryReadBool(@operator, "DrainBeforeReceive", false, out var drainBeforeReceive, out error) ||
+            !TryReadString(@operator, "TargetClientEndpoint", string.Empty, out var targetClientEndpoint, out error))
             return false;
 
         if (fixedLength is < 0 or > TcpCommunicationProfile.MaxFrameBytes)
@@ -333,7 +345,9 @@ public class TcpCommunicationOperator : OperatorBase
             decodedDelimiter,
             fixedLength,
             stripDelimiter,
-            timeoutMs);
+            timeoutMs,
+            drainBeforeReceive,
+            targetClientEndpoint.Trim());
         error = string.Empty;
         return true;
     }
@@ -464,5 +478,7 @@ public class TcpCommunicationOperator : OperatorBase
         string DecodedDelimiter,
         int FixedLength,
         bool StripDelimiter,
-        int TimeoutMs);
+        int TimeoutMs,
+        bool DrainBeforeReceive,
+        string TargetClientEndpoint);
 }

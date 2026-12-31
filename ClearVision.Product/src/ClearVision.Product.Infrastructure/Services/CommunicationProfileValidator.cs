@@ -143,6 +143,13 @@ public static class CommunicationProfileValidator
                 errors.Add(new AppConfigValidationError($"{path}.heartbeatIntervalMs", "心跳间隔必须为 0（关闭）或 1000-600000 ms。"));
             }
 
+            var mcAddressMode = McAddressMode.Default;
+            if (protocol == ExecutionPlcProtocols.MitsubishiMc &&
+                !McAddressParser.TryParseAddressMode(profile.McAddressMode, out mcAddressMode))
+            {
+                errors.Add(new AppConfigValidationError($"{path}.mcAddressMode", "MC 地址模式必须为 Default 或 IqF_Octal。"));
+            }
+
             if (!string.IsNullOrWhiteSpace(profile.HeartbeatAddress))
             {
                 if (protocol == ExecutionPlcProtocols.ModbusTcp)
@@ -166,7 +173,7 @@ public static class CommunicationProfileValidator
                             $"Modbus 心跳地址 '{hbReg}' 必须匹配一条已授权的只读/可读地址绑定。"));
                     }
                 }
-                else if (!IsValidPlcAddress(protocol, profile.HeartbeatAddress, out var hbError))
+                else if (!IsValidPlcAddress(protocol, profile.HeartbeatAddress, mcAddressMode, out var hbError))
                 {
                     errors.Add(new AppConfigValidationError($"{path}.heartbeatAddress", $"心跳地址无效：{hbError}"));
                 }
@@ -290,16 +297,26 @@ public static class CommunicationProfileValidator
                         {
                             errors.Add(new AppConfigValidationError($"{bPath}.allowedFunctionCodes", "已启用“可读”权限，但未勾选任何读功能码（ReadCoils/ReadDiscreteInputs/ReadHolding/ReadInputRegisters）。"));
                         }
+
+                        var hasBitOnlyFunction = binding.AllowedFunctionCodes.Any(fc =>
+                            ServerExecutionResourceProfileResolver.TryNormalizeModbusFunction(fc, out var normFc) &&
+                            normFc is "ReadCoils" or "ReadDiscreteInputs");
+                        if (hasBitOnlyFunction && normalizedType is not ("Bool" or "Bit"))
+                        {
+                            errors.Add(new AppConfigValidationError(
+                                $"{bPath}.dataType",
+                                $"Modbus 位功能码（ReadCoils/ReadDiscreteInputs）仅支持 Bool/Bit 数据类型，当前为 '{binding.DataType}'。"));
+                        }
                     }
 
-                    if (binding.MaxElementCount is < 1 or > 2000)
+                    if (binding.MaxElementCount is < 1 or > 65535)
                     {
-                        errors.Add(new AppConfigValidationError($"{bPath}.maxElementCount", "Modbus 最大元素数必须在 1-2000 之间。"));
+                        errors.Add(new AppConfigValidationError($"{bPath}.maxElementCount", "Modbus 最大元素数必须在 1-65535 之间。"));
                     }
                 }
                 else
                 {
-                    if (!IsValidPlcAddress(protocol, addr, out var addrError))
+                    if (!IsValidPlcAddress(protocol, addr, mcAddressMode, out var addrError))
                     {
                         errors.Add(new AppConfigValidationError($"{bPath}.address", $"PLC 地址 '{addr}' 格式无效：{addrError}"));
                     }
@@ -378,16 +395,45 @@ public static class CommunicationProfileValidator
         }
     }
 
+    public static List<AppConfigValidationError> ValidatePlcDraftForConnectionTest(PlcExecutionResourceProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var temp = new PlcExecutionResourceProfile
+        {
+            Id = string.IsNullOrWhiteSpace(profile.Id) ? "draft" : profile.Id,
+            Name = profile.Name,
+            Enabled = false, // 草稿试连允许尚未配置 Bindings 的新 Profile 先测连接
+            Protocol = profile.Protocol,
+            Host = profile.Host,
+            Port = profile.Port,
+            CpuType = profile.CpuType,
+            Rack = profile.Rack,
+            Slot = profile.Slot,
+            UnitId = profile.UnitId,
+            ByteOrder = profile.ByteOrder,
+            McAddressMode = profile.McAddressMode,
+            HeartbeatAddress = profile.HeartbeatAddress,
+            HeartbeatIntervalMs = profile.HeartbeatIntervalMs,
+            Description = profile.Description,
+            AllowSandboxLiveTest = profile.AllowSandboxLiveTest,
+            Bindings = profile.Bindings ?? new List<PlcExecutionResourceBinding>()
+        };
+
+        var errors = new List<AppConfigValidationError>();
+        ValidatePlcProfiles([temp], errors);
+        return errors;
+    }
+
     private static readonly S7AddressParser S7Parser = new();
     private static readonly McAddressParser McParser = new();
     private static readonly FinsAddressParser FinsParser = new();
 
-    private static bool IsValidPlcAddress(string protocol, string address, out string error)
+    private static bool IsValidPlcAddress(string protocol, string address, McAddressMode mcAddressMode, out string error)
     {
         var parsed = protocol switch
         {
             ExecutionPlcProtocols.SiemensS7 => S7Parser.Parse(address),
-            ExecutionPlcProtocols.MitsubishiMc => McParser.Parse(address),
+            ExecutionPlcProtocols.MitsubishiMc => McParser.Parse(address, mcAddressMode),
             ExecutionPlcProtocols.OmronFins => FinsParser.Parse(address),
             _ => ClearVision.PlcComm.Core.OperateResult<ClearVision.PlcComm.Core.PlcAddress>.Failure("未知协议")
         };

@@ -13,6 +13,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ClearVision.Product.Infrastructure.Services;
 
+public sealed record TcpSendAdvancedOptions(
+    bool DrainBeforeReceive = false,
+    string? TargetClientEndpoint = null);
+
 public sealed class TcpDeviceManager : ITcpDeviceManager
 {
     private const int MaxFrameBytes = TcpCommunicationProfile.MaxFrameBytes;
@@ -85,7 +89,14 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         }
     }
 
-    public async Task<TcpDeviceSendResult> SendAsync(string profileId, TcpDeviceSendRequest request, CancellationToken cancellationToken = default)
+    public Task<TcpDeviceSendResult> SendAsync(string profileId, TcpDeviceSendRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync(profileId, request, advancedOptions: null, cancellationToken);
+
+    public async Task<TcpDeviceSendResult> SendAsync(
+        string profileId,
+        TcpDeviceSendRequest request,
+        TcpSendAdvancedOptions? advancedOptions,
+        CancellationToken cancellationToken = default)
     {
         if (_disposed) return TcpDeviceSendResult.Fail("TCP 设备管理器已释放。");
 
@@ -98,7 +109,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             return TcpDeviceSendResult.Fail("TCP Profile 校验失败。", await GetStatusAsync(profile.Id, cancellationToken), validation.Errors);
 
         request ??= new TcpDeviceSendRequest();
-        if (!TryBuildEffectiveOptions(profile, request, out var options, out var optionError))
+        if (!TryBuildEffectiveOptions(profile, request, advancedOptions, out var options, out var optionError))
             return TcpDeviceSendResult.Fail(optionError, await GetStatusAsync(profile.Id, cancellationToken));
 
         var effectiveOperation = options.Operation switch
@@ -506,7 +517,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                     try
                     {
                         var stream = session.Stream;
-                        if (options.Operation != TcpOperationMode.ReceiveOnly)
+                        if (options.Operation != TcpOperationMode.ReceiveOnly || options.DrainBeforeReceive)
                         {
                             DrainResidualData(session);
                             if (!session.IsConnected)
@@ -519,7 +530,10 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                                     failureMessage = invalidationError;
                                 goto AfterClientIo;
                             }
+                        }
 
+                        if (options.Operation != TcpOperationMode.ReceiveOnly)
+                        {
                             writeAttempted = true;
                             await stream.WriteAsync(payloadBytes, timeoutCts.Token);
                             await stream.FlushAsync(timeoutCts.Token);
@@ -656,9 +670,28 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             return TcpDeviceSendResult.Fail("TCP Server 未监听，请先启动监听。", await GetStatusAsync(profile.Id, cancellationToken));
 
         if (options.Operation == TcpOperationMode.ReceiveOnly)
-            return await ReceiveFromServerQueueAsync(profile, session, options, cancellationToken);
+        {
+            if (options.DrainBeforeReceive)
+            {
+                session.DrainPendingReceiveOnlyFrames(options.TargetClientEndpoint);
+            }
 
-        var client = session.GetLatestClient();
+            return await ReceiveFromServerQueueAsync(profile, session, options, cancellationToken);
+        }
+
+        ServerClientSession? client;
+        if (!string.IsNullOrWhiteSpace(options.TargetClientEndpoint))
+        {
+            if (!session.TryResolveTargetClient(options.TargetClientEndpoint, out client, out var resolveError))
+            {
+                return TcpDeviceSendResult.Fail(resolveError!, BuildServerStatus(profile, session));
+            }
+        }
+        else
+        {
+            client = session.GetLatestClient();
+        }
+
         if (client == null || !client.TryRetain())
             return TcpDeviceSendResult.Fail("TCP Server 当前没有已连接客户端。", BuildServerStatus(profile, session));
 
@@ -861,7 +894,9 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 StripDelimiter: false,
                 IsLineDefaultLf: false,
                 AppendProfileLineEnding: false,
-                session.Profile.TimeoutMs);
+                TimeoutMs: session.Profile.TimeoutMs,
+                DrainBeforeReceive: false,
+                TargetClientEndpoint: null);
         }
 
         var readBuffer = new byte[DefaultReadBufferSize];
@@ -1098,6 +1133,14 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         TcpCommunicationProfile profile,
         TcpDeviceSendRequest request,
         out EffectiveRequestOptions options,
+        out string error) =>
+        TryBuildEffectiveOptions(profile, request, advancedOptions: null, out options, out error);
+
+    private static bool TryBuildEffectiveOptions(
+        TcpCommunicationProfile profile,
+        TcpDeviceSendRequest request,
+        TcpSendAdvancedOptions? advancedOptions,
+        out EffectiveRequestOptions options,
         out string error)
     {
         options = default;
@@ -1240,7 +1283,22 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         var appendProfileLineEnding = operation == TcpOperationMode.SendOnly
             ? useProfileMode && profile.FrameMode == TcpCommunicationProfile.FrameModeLine
             : receiveMode == TcpReceiveMode.Line;
-        options = new EffectiveRequestOptions(operation, isHex, textEncoding, receiveMode, delimiterBytes, fixedLength, stripDelimiter, isLineDefaultLf, appendProfileLineEnding, timeoutMs);
+        var targetClientEndpoint = string.IsNullOrWhiteSpace(advancedOptions?.TargetClientEndpoint)
+            ? null
+            : advancedOptions!.TargetClientEndpoint!.Trim();
+        options = new EffectiveRequestOptions(
+            operation,
+            isHex,
+            textEncoding,
+            receiveMode,
+            delimiterBytes,
+            fixedLength,
+            stripDelimiter,
+            isLineDefaultLf,
+            appendProfileLineEnding,
+            timeoutMs,
+            advancedOptions?.DrainBeforeReceive ?? false,
+            targetClientEndpoint);
         return true;
     }
 
@@ -1279,13 +1337,18 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         var lineEnding = options.AppendProfileLineEnding
             ? ResolveProfileLineEndingString(profile)
             : string.Empty;
-        var wireText = !string.IsNullOrEmpty(lineEnding) && !text.EndsWith(lineEnding, StringComparison.Ordinal)
+        var wireText = !string.IsNullOrEmpty(lineEnding) && !EndsWithLineEnding(text)
             ? text + lineEnding
             : text;
         bytes = options.TextEncoding.GetBytes(wireText);
         error = string.Empty;
         return true;
     }
+
+    private static bool EndsWithLineEnding(string text) =>
+        text.EndsWith("\r\n", StringComparison.Ordinal) ||
+        text.EndsWith('\n') ||
+        text.EndsWith('\r');
 
     private static bool TryParseHex(string value, out byte[] bytes, out string error)
     {
@@ -1347,15 +1410,13 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         };
 
     private static string ResolveProfileLineEndingString(TcpCommunicationProfile profile) =>
-        profile.FrameMode == TcpCommunicationProfile.FrameModeLine
-            ? profile.LineEnding switch
-            {
-                TcpCommunicationProfile.LineEndingCr => "\r",
-                TcpCommunicationProfile.LineEndingLf => "\n",
-                TcpCommunicationProfile.LineEndingCrlf => "\r\n",
-                _ => string.Empty
-            }
-            : string.Empty;
+        profile.LineEnding switch
+        {
+            TcpCommunicationProfile.LineEndingCr => "\r",
+            TcpCommunicationProfile.LineEndingLf => "\n",
+            TcpCommunicationProfile.LineEndingCrlf => "\r\n",
+            _ => "\n"
+        };
 
     private static byte[] ResolveProfileLineEndingBytes(TcpCommunicationProfile profile, out bool isDefaultLf)
     {
@@ -1646,7 +1707,9 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         bool StripDelimiter,
         bool IsLineDefaultLf,
         bool AppendProfileLineEnding,
-        int TimeoutMs);
+        int TimeoutMs,
+        bool DrainBeforeReceive,
+        string? TargetClientEndpoint);
 
     private sealed class TcpFrameProtocolException(string message) : IOException(message);
 
@@ -2132,8 +2195,8 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         public StreamFrameBuffer FrameBuffer { get; } = new();
         public SemaphoreSlim IoLock { get; } = new(1, 1);
         public bool IsConnected => Volatile.Read(ref _closed) == 0 && IsSocketConnected(_client);
-        public string? LocalEndpoint => TryGetEndpoint(() => _client.Client.LocalEndPoint?.ToString());
-        public string? RemoteEndpoint => TryGetEndpoint(() => _client.Client.RemoteEndPoint?.ToString());
+        public string? LocalEndpoint => TryGetEndpoint(() => FormatEndPoint(_client.Client.LocalEndPoint));
+        public string? RemoteEndpoint => TryGetEndpoint(() => FormatEndPoint(_client.Client.RemoteEndPoint));
 
         public bool TryRetain()
         {
@@ -2220,7 +2283,7 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         public SemaphoreSlim RequestLock { get; } = new(1, 1);
         public Task? AcceptLoopTask { get; set; }
         public bool IsListening => Volatile.Read(ref _disposed) == 0 && !Cancellation.IsCancellationRequested;
-        public string? LocalEndpoint { get { try { return Listener.LocalEndpoint?.ToString(); } catch { return null; } } }
+        public string? LocalEndpoint { get { try { return FormatEndPoint(Listener.LocalEndpoint); } catch { return null; } } }
         public int ConnectedClientCount => _clients.Values.Count(c => c.IsConnected);
 
         public void AddClient(ServerClientSession client) => _clients[client.Id] = client;
@@ -2453,6 +2516,113 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         public ServerClientSession? GetLatestClient() =>
             _clients.Values.Where(c => c.IsConnected).OrderByDescending(c => c.ConnectedAtUtc).FirstOrDefault();
 
+        public bool TryResolveTargetClient(
+            string targetEndpoint,
+            out ServerClientSession? client,
+            out string? error)
+        {
+            client = null;
+            error = null;
+            var target = (targetEndpoint ?? string.Empty).Trim();
+            var normalizedTarget = NormalizeEndpointString(target);
+            var online = _clients.Values.Where(c => c.IsConnected).ToArray();
+            if (online.Length == 0)
+            {
+                error = "TCP Server 当前没有已连接客户端。";
+                return false;
+            }
+
+            var exact = online.FirstOrDefault(c =>
+                string.Equals(NormalizeEndpointString(c.RemoteEndpoint), normalizedTarget, StringComparison.OrdinalIgnoreCase));
+            if (exact != null)
+            {
+                client = exact;
+                return true;
+            }
+
+            var ipMatches = online
+                .Where(c => MatchesHostOnly(c.RemoteEndpoint, target))
+                .ToArray();
+            if (ipMatches.Length == 1)
+            {
+                client = ipMatches[0];
+                return true;
+            }
+
+            if (ipMatches.Length > 1)
+            {
+                error = $"TCP Server 目标客户端 '{target}' 匹配到 {ipMatches.Length} 个并发连接，请指定完整 IP:Port（在线：{string.Join(", ", ipMatches.Select(c => c.RemoteEndpoint))}）。";
+                return false;
+            }
+
+            var onlineEndpoints = string.Join(", ", online.Select(c => c.RemoteEndpoint ?? "(unknown)"));
+            error = $"TCP Server 未找到匹配目标 '{target}' 的在线客户端（当前在线 {online.Length} 个：{onlineEndpoints}）。";
+            return false;
+        }
+
+        public void DrainPendingReceiveOnlyFrames(string? targetEndpoint = null)
+        {
+            var trimmedTarget = (targetEndpoint ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(trimmedTarget))
+            {
+                while (_readyClientIds.Reader.TryRead(out _)) { }
+                lock (_disconnectedSync)
+                {
+                    _disconnectedOrder.Clear();
+                    _disconnectedUnread.Clear();
+                }
+
+                foreach (var client in _clients.Values)
+                {
+                    if (!client.RxBuffer.IsExclusiveRequestActive)
+                    {
+                        client.RxBuffer.Clear();
+                    }
+                }
+
+                return;
+            }
+
+            var normalizedTarget = NormalizeEndpointString(trimmedTarget);
+            foreach (var client in _clients.Values)
+            {
+                if (!client.RxBuffer.IsExclusiveRequestActive &&
+                    (string.Equals(NormalizeEndpointString(client.RemoteEndpoint), normalizedTarget, StringComparison.OrdinalIgnoreCase) ||
+                     MatchesHostOnly(client.RemoteEndpoint, trimmedTarget)))
+                {
+                    client.RxBuffer.Clear();
+                }
+            }
+        }
+
+        private static bool MatchesHostOnly(string? remoteEndpoint, string target)
+        {
+            if (string.IsNullOrWhiteSpace(remoteEndpoint) || string.IsNullOrWhiteSpace(target))
+            {
+                return false;
+            }
+
+            var normalizedTargetHost = target.Trim().Trim('[', ']');
+            if (IPEndPoint.TryParse(remoteEndpoint.Trim(), out var parsed))
+            {
+                var remoteAddress = NormalizeIpAddress(parsed.Address);
+                if (IPAddress.TryParse(normalizedTargetHost, out var targetAddress))
+                {
+                    return remoteAddress.Equals(NormalizeIpAddress(targetAddress));
+                }
+
+                return string.Equals(remoteAddress.ToString(), normalizedTargetHost, StringComparison.OrdinalIgnoreCase);
+            }
+
+            var colonIdx = remoteEndpoint.LastIndexOf(':');
+            if (colonIdx > 0)
+            {
+                return string.Equals(remoteEndpoint[..colonIdx], normalizedTargetHost, StringComparison.OrdinalIgnoreCase);
+            }
+
+            return false;
+        }
+
         public async ValueTask DisposeAsync()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
@@ -2493,5 +2663,40 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             _clientReadTasks.Clear();
             CancellationSource.Dispose();
         }
+    }
+
+    private static IPAddress NormalizeIpAddress(IPAddress address) =>
+        address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+
+    private static string? FormatEndPoint(EndPoint? endpoint) =>
+        endpoint is IPEndPoint ipEndPoint
+            ? new IPEndPoint(NormalizeIpAddress(ipEndPoint.Address), ipEndPoint.Port).ToString()
+            : endpoint?.ToString();
+
+    private static string NormalizeEndpointString(string? endpoint)
+    {
+        if (string.IsNullOrWhiteSpace(endpoint))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = endpoint.Trim();
+        if (HasExplicitPort(trimmed) && IPEndPoint.TryParse(trimmed, out var parsed))
+        {
+            return new IPEndPoint(NormalizeIpAddress(parsed.Address), parsed.Port).ToString();
+        }
+
+        return trimmed;
+    }
+
+    private static bool HasExplicitPort(string endpoint)
+    {
+        if (endpoint.StartsWith('['))
+        {
+            return endpoint.Contains("]:", StringComparison.Ordinal);
+        }
+
+        var firstColon = endpoint.IndexOf(':');
+        return firstColon > 0 && firstColon == endpoint.LastIndexOf(':');
     }
 }

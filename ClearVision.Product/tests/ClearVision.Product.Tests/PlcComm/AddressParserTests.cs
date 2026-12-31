@@ -304,4 +304,115 @@ public class AddressParserTests
         second.Content!.StartAddress.Should().Be(first.Content!.StartAddress);
         second.Content!.BitOffset.Should().Be(first.Content!.BitOffset);
     }
+
+    [Theory]
+    [InlineData("V0.0", PlcDataType.Bit, 0, 0)]
+    [InlineData("V12.7", PlcDataType.Bit, 12, 7)]
+    [InlineData("VB10", PlcDataType.Byte, 10, -1)]
+    [InlineData("VW100", PlcDataType.Word, 100, -1)]
+    [InlineData("VD200", PlcDataType.DWord, 200, -1)]
+    public void S7AddressParser_ShouldParse_VMemoryAsDb1AndRoundTrip(
+        string address,
+        PlcDataType expectedDataType,
+        int expectedStart,
+        int expectedBit)
+    {
+        var parser = new S7AddressParser();
+
+        var result = parser.Parse(address);
+
+        result.IsSuccess.Should().BeTrue(result.Message);
+        result.Content!.AreaType.Should().Be("V");
+        result.Content.DbNumber.Should().Be(1);
+        result.Content.DeviceCode.Should().Be(0x84);
+        result.Content.DataType.Should().Be(expectedDataType);
+        result.Content.StartAddress.Should().Be(expectedStart);
+        result.Content.BitOffset.Should().Be(expectedBit);
+
+        var formatted = parser.ToAddressString(result.Content);
+        formatted.Should().Be(address.ToUpperInvariant());
+        var roundTrip = parser.Parse(formatted);
+        roundTrip.IsSuccess.Should().BeTrue(roundTrip.Message);
+        roundTrip.Content!.DbNumber.Should().Be(1);
+        roundTrip.Content.StartAddress.Should().Be(expectedStart);
+        roundTrip.Content.BitOffset.Should().Be(expectedBit);
+    }
+
+    [Theory]
+    [InlineData("V10")]
+    [InlineData("V0.8")]
+    [InlineData("V-1.0")]
+    public void S7AddressParser_ShouldReject_AmbiguousOrInvalidVAddresses(string address)
+    {
+        var parser = new S7AddressParser();
+
+        parser.Parse(address).IsSuccess.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("X0", 0)]
+    [InlineData("X7", 7)]
+    [InlineData("X10", 8)]
+    [InlineData("Y17", 15)]
+    [InlineData("Y20", 16)]
+    public void McAddressParser_IqFOctalMode_ShouldParseOctalXYAndRoundTrip(string address, int expectedAddress)
+    {
+        var parser = new McAddressParser(McAddressMode.IqF_Octal);
+
+        var result = parser.Parse(address);
+
+        result.IsSuccess.Should().BeTrue(result.Message);
+        result.Content!.StartAddress.Should().Be(expectedAddress);
+        result.Content.DataType.Should().Be(PlcDataType.Bit);
+        parser.ToAddressString(result.Content).Should().Be(address);
+    }
+
+    [Theory]
+    [InlineData("X8")]
+    [InlineData("X9")]
+    [InlineData("Y8")]
+    [InlineData("Y9")]
+    [InlineData("XAB")]
+    public void McAddressParser_IqFOctalMode_ShouldRejectNonOctalXY(string address)
+    {
+        var parser = new McAddressParser(McAddressMode.IqF_Octal);
+
+        var result = parser.Parse(address);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Message.Should().Contain("IqF_Octal");
+    }
+
+    [Theory]
+    [InlineData("TIM0", PlcDataType.Word, -1)]
+    [InlineData("TIM10.0", PlcDataType.Bit, 0)]
+    [InlineData("CNT5", PlcDataType.Word, -1)]
+    [InlineData("CNT5.0", PlcDataType.Bit, 0)]
+    public void FinsAddressParser_ShouldAllow_TimAndCntWithoutBitOrBitZero(
+        string address,
+        PlcDataType expectedDataType,
+        int expectedBit)
+    {
+        var parser = new FinsAddressParser();
+
+        var result = parser.Parse(address);
+
+        result.IsSuccess.Should().BeTrue(result.Message);
+        result.Content!.DataType.Should().Be(expectedDataType);
+        result.Content.BitOffset.Should().Be(expectedBit);
+    }
+
+    [Theory]
+    [InlineData("TIM10.1")]
+    [InlineData("TIM10.15")]
+    [InlineData("CNT5.1")]
+    [InlineData("CNT5.15")]
+    public void FinsAddressParser_ShouldReject_TimAndCntBitOffsetsOtherThanZero(string address)
+    {
+        var parser = new FinsAddressParser();
+
+        var result = parser.Parse(address);
+
+        result.IsSuccess.Should().BeFalse();
+    }
 }

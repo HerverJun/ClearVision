@@ -17,10 +17,17 @@ public class OmronFinsClient : PlcBaseClient
 
     private readonly FinsAddressParser _addressParser = new();
     private readonly FinsFrameBuilder _frameBuilder = new();
+    private byte _localNode;
+    private byte _remoteNode;
     private byte _clientNode;
     private byte _serverNode;
 
     public OmronFinsClient(string ipAddress, ILogger? logger = null)
+        : this(ipAddress, logger, 0, 0)
+    {
+    }
+
+    public OmronFinsClient(string ipAddress, ILogger? logger, byte localNode, byte remoteNode)
         : base(logger)
     {
         if (string.IsNullOrWhiteSpace(ipAddress))
@@ -28,6 +35,8 @@ public class OmronFinsClient : PlcBaseClient
 
         IpAddress = ipAddress.Trim();
         Port = DefaultPort;
+        LocalNode = localNode;
+        RemoteNode = remoteNode;
         // 欧姆龙 CS/CJ/CP/NJ/NX 原生 32/64 位多字存储为 CDAB（字内大端、低字在前）
         ByteTransform = WordSwappedBigEndianTransform.Instance;
     }
@@ -79,13 +88,41 @@ public class OmronFinsClient : PlcBaseClient
         return OperateResult.Success();
     }
 
+    /// <summary>
+    /// 可选客户端本地 FINS 节点号（0 表示由 PLC 自动分配，1..254 表示显式指定）。
+    /// </summary>
+    public byte LocalNode
+    {
+        get => _localNode;
+        set
+        {
+            if (value == 255)
+                throw new ArgumentOutOfRangeException(nameof(value), value, "FINS LocalNode 必须为 0（自动）或 1..254。");
+            _localNode = value;
+        }
+    }
+
+    /// <summary>
+    /// 可选目标 PLC FINS 节点号（0 表示使用握手响应节点号，1..254 表示显式指定）。
+    /// </summary>
+    public byte RemoteNode
+    {
+        get => _remoteNode;
+        set
+        {
+            if (value == 255)
+                throw new ArgumentOutOfRangeException(nameof(value), value, "FINS RemoteNode 必须为 0（自动）或 1..254。");
+            _remoteNode = value;
+        }
+    }
+
     public byte ClientNode => _clientNode;
     public byte ServerNode => _serverNode;
 
     protected override async Task<bool> ConnectCoreAsync(CancellationToken ct)
     {
         var stream = Volatile.Read(ref _networkStream) ?? throw new IOException("网络流未初始化");
-        var handshakeRequest = _frameBuilder.BuildNodeAddressRequest();
+        var handshakeRequest = _frameBuilder.BuildNodeAddressRequest(_localNode);
         LogFrame("TX", handshakeRequest);
 
         await stream.WriteAsync(handshakeRequest, ct);
@@ -147,8 +184,8 @@ public class OmronFinsClient : PlcBaseClient
             throw new IOException(error ?? "FINS/TCP 节点握手失败");
         }
 
-        _clientNode = clientNode;
-        _serverNode = serverNode;
+        _clientNode = _localNode != 0 ? _localNode : clientNode;
+        _serverNode = _remoteNode != 0 ? _remoteNode : serverNode;
         return true;
     }
 

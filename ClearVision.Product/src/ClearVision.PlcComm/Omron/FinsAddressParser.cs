@@ -95,6 +95,12 @@ public class FinsAddressParser : IAddressParser
         }
         else if (AreaCodes.TryGetValue(normalizedPrefix, out var codes))
         {
+            if (normalizedPrefix is "TIM" or "CNT" && hasBitOffset && bitOffset != 0)
+            {
+                return OperateResult<PlcAddress>.Failure(
+                    $"{normalizedPrefix} completion flag addresses only support bit offset .0 or word access without bit offset (bit offsets .1~.15 are invalid).");
+            }
+
             wordCode = codes.wordCode;
             bitCode = codes.bitCode;
         }

@@ -1050,4 +1050,30 @@ public class SerialCommunicationOperatorTests
 
         public void Dispose() => Disposed = true;
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithLinuxDevicePath_ShouldPreserveExactPortPathCase()
+    {
+        var fakeConnection = new FakeSerialPortConnection(Encoding.ASCII.GetBytes("OK"));
+        SerialCommunicationOperator.SerialPortConnectionSettings? captured = null;
+        var sut = new SerialCommunicationOperator(
+            Substitute.For<ILogger<SerialCommunicationOperator>>(),
+            CreateSerialResolver(
+                portName: " /dev/ttyUSB0 ",
+                baudRate: 115200,
+                dataBits: 8,
+                stopBits: "One",
+                parity: "None"),
+            settings =>
+            {
+                captured = settings;
+                return fakeConnection;
+            });
+
+        var result = await sut.ExecuteAsync(CreateOperator(("SendData", "PING")));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        captured.Should().NotBeNull();
+        captured!.Value.PortName.Should().Be("/dev/ttyUSB0");
+    }
 }

@@ -4,6 +4,19 @@ using ClearVision.PlcComm.Interfaces;
 
 namespace ClearVision.PlcComm.Mitsubishi;
 
+public enum McAddressMode
+{
+    /// <summary>
+    /// 默认模式（MELSEC Q / L / iQ-R）：X/Y 使用 16 进制地址。
+    /// </summary>
+    Default = 0,
+
+    /// <summary>
+    /// 三菱 iQ-F / FX 系列模式（FX3U / FX5U）：X/Y 使用 8 进制地址（拒绝 X8/X9 等非八进制编号）。
+    /// </summary>
+    IqF_Octal = 1
+}
+
 public class McAddressParser : IAddressParser
 {
     private const int MaxMcAddress = 0xFFFFFF;
@@ -46,7 +59,50 @@ public class McAddressParser : IAddressParser
         .ThenBy(key => key, StringComparer.Ordinal)
         .ToArray();
 
-    public OperateResult<PlcAddress> Parse(string address)
+    public McAddressParser(McAddressMode addressMode = McAddressMode.Default)
+    {
+        AddressMode = addressMode;
+    }
+
+    public McAddressMode AddressMode { get; }
+
+    public static McAddressMode ParseAddressMode(string? rawMode)
+    {
+        var normalized = (rawMode ?? string.Empty).Trim().ToUpperInvariant();
+        return normalized switch
+        {
+            "" or "DEFAULT" => McAddressMode.Default,
+            "IQF_OCTAL" or "IQF-OCTAL" or "IQFOCTAL" or "OCTAL" => McAddressMode.IqF_Octal,
+            _ => throw new ArgumentException(
+                $"不支持的 MC 地址模式: '{rawMode}'。仅支持 Default 或 IqF_Octal。",
+                nameof(rawMode))
+        };
+    }
+
+    public static bool TryParseAddressMode(string? rawMode, out McAddressMode mode)
+    {
+        var normalized = (rawMode ?? string.Empty).Trim().ToUpperInvariant();
+        switch (normalized)
+        {
+            case "":
+            case "DEFAULT":
+                mode = McAddressMode.Default;
+                return true;
+            case "IQF_OCTAL":
+            case "IQF-OCTAL":
+            case "IQFOCTAL":
+            case "OCTAL":
+                mode = McAddressMode.IqF_Octal;
+                return true;
+            default:
+                mode = McAddressMode.Default;
+                return false;
+        }
+    }
+
+    public OperateResult<PlcAddress> Parse(string address) => Parse(address, AddressMode);
+
+    public OperateResult<PlcAddress> Parse(string address, McAddressMode addressMode)
     {
         if (string.IsNullOrWhiteSpace(address))
         {
@@ -54,9 +110,10 @@ public class McAddressParser : IAddressParser
         }
 
         var normalized = address.Trim().ToUpperInvariant();
-        if (!TryMatchPrefix(normalized, out var prefix, out var numberText))
+        if (!TryMatchPrefix(normalized, addressMode, out var prefix, out var numberText, out var octalError))
         {
-            return OperateResult<PlcAddress>.Failure($"Invalid or unsupported MC address format: {normalized}");
+            return OperateResult<PlcAddress>.Failure(
+                octalError ?? $"Invalid or unsupported MC address format: {normalized}");
         }
 
         if (string.IsNullOrEmpty(numberText))
@@ -65,7 +122,8 @@ public class McAddressParser : IAddressParser
         }
 
         var device = Devices[prefix];
-        if (!TryParseAddress(numberText, device.NumberBase, out var startAddress))
+        var numberBase = GetEffectiveNumberBase(prefix, device.NumberBase, addressMode);
+        if (!TryParseAddress(numberText, numberBase, out var startAddress))
         {
             return OperateResult<PlcAddress>.Failure($"Invalid MC address number for {prefix}: {numberText}");
         }
@@ -86,9 +144,11 @@ public class McAddressParser : IAddressParser
         });
     }
 
-    public bool TryParse(string address, out PlcAddress result)
+    public bool TryParse(string address, out PlcAddress result) => TryParse(address, AddressMode, out result);
+
+    public bool TryParse(string address, McAddressMode addressMode, out PlcAddress result)
     {
-        var parseResult = Parse(address);
+        var parseResult = Parse(address, addressMode);
         if (parseResult.IsSuccess && parseResult.Content != null)
         {
             result = parseResult.Content;
@@ -99,7 +159,9 @@ public class McAddressParser : IAddressParser
         return false;
     }
 
-    public string ToAddressString(PlcAddress address)
+    public string ToAddressString(PlcAddress address) => ToAddressString(address, AddressMode);
+
+    public string ToAddressString(PlcAddress address, McAddressMode addressMode)
     {
         var prefix = address.AreaType.ToUpperInvariant();
         if (!Devices.TryGetValue(prefix, out var device))
@@ -107,19 +169,33 @@ public class McAddressParser : IAddressParser
             return address.ToString();
         }
 
-        var number = device.NumberBase == 16
-            ? address.StartAddress.ToString("X", CultureInfo.InvariantCulture)
-            : address.StartAddress.ToString(CultureInfo.InvariantCulture);
+        var numberBase = GetEffectiveNumberBase(prefix, device.NumberBase, addressMode);
+        var number = numberBase switch
+        {
+            16 => address.StartAddress.ToString("X", CultureInfo.InvariantCulture),
+            8 => Convert.ToString(address.StartAddress, 8).ToUpperInvariant(),
+            _ => address.StartAddress.ToString(CultureInfo.InvariantCulture)
+        };
         return prefix + number;
     }
 
-    public bool IsValidAddress(string address)
-    {
-        return Parse(address).IsSuccess;
-    }
+    public bool IsValidAddress(string address) => IsValidAddress(address, AddressMode);
 
-    private static bool TryMatchPrefix(string normalized, out string prefix, out string numberText)
+    public bool IsValidAddress(string address, McAddressMode addressMode) => Parse(address, addressMode).IsSuccess;
+
+    private static int GetEffectiveNumberBase(string prefix, int defaultBase, McAddressMode addressMode) =>
+        addressMode == McAddressMode.IqF_Octal && prefix is "X" or "Y"
+            ? 8
+            : defaultBase;
+
+    private static bool TryMatchPrefix(
+        string normalized,
+        McAddressMode addressMode,
+        out string prefix,
+        out string numberText,
+        out string? octalError)
     {
+        octalError = null;
         foreach (var candidate in OrderedPrefixes)
         {
             if (!normalized.StartsWith(candidate, StringComparison.Ordinal))
@@ -134,11 +210,18 @@ public class McAddressParser : IAddressParser
             }
 
             var device = Devices[candidate];
-            if (IsValidNumberCharacters(remainder, device.NumberBase))
+            var numberBase = GetEffectiveNumberBase(candidate, device.NumberBase, addressMode);
+            if (IsValidNumberCharacters(remainder, numberBase))
             {
                 prefix = candidate;
                 numberText = remainder;
                 return true;
+            }
+
+            if (numberBase == 8 && IsValidNumberCharacters(remainder, 16))
+            {
+                octalError =
+                    $"Invalid MC address '{normalized}' in IqF_Octal mode: {candidate} uses octal numbering (0-7 only; X8/X9 and hex digits are invalid).";
             }
         }
 
@@ -151,9 +234,12 @@ public class McAddressParser : IAddressParser
     {
         foreach (var ch in text)
         {
-            var valid = numberBase == 16
-                ? ch is (>= '0' and <= '9') or (>= 'A' and <= 'F')
-                : ch is >= '0' and <= '9';
+            var valid = numberBase switch
+            {
+                16 => ch is (>= '0' and <= '9') or (>= 'A' and <= 'F'),
+                8 => ch is >= '0' and <= '7',
+                _ => ch is >= '0' and <= '9'
+            };
             if (!valid)
             {
                 return false;
@@ -165,6 +251,29 @@ public class McAddressParser : IAddressParser
 
     private static bool TryParseAddress(string value, int numberBase, out int address)
     {
+        if (numberBase == 8)
+        {
+            long acc = 0;
+            foreach (var ch in value)
+            {
+                if (ch is < '0' or > '7')
+                {
+                    address = 0;
+                    return false;
+                }
+
+                acc = (acc << 3) + (ch - '0');
+                if (acc > MaxMcAddress)
+                {
+                    address = 0;
+                    return false;
+                }
+            }
+
+            address = (int)acc;
+            return true;
+        }
+
         var style = numberBase == 16 ? NumberStyles.AllowHexSpecifier : NumberStyles.None;
         return int.TryParse(value, style, CultureInfo.InvariantCulture, out address) && address >= 0;
     }

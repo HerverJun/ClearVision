@@ -1,6 +1,7 @@
 using System.IO.Ports;
 using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Desktop.Services;
 using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Desktop.Triggers;
@@ -88,7 +89,7 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
 
         if (!TryCreateConnectionOptions(options.PortName, options.BaudRate, out var serialOptions))
         {
-            throw new InvalidOperationException("串口光电触发需要配置有效串口号，例如 COM3。");
+            throw new InvalidOperationException("串口光电触发需要配置有效串口号（Windows 如 COM3，Linux 如 /dev/ttyUSB0）。");
         }
 
         var timeoutMs = CameraSoftwareTriggerSourceExtensions.NormalizeSerialPhotoelectricTimeoutMs(options.TimeoutMs);
@@ -340,7 +341,7 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
         string.Equals(
             NormalizePortName(configuredPortName),
             NormalizePortName(actualPortName),
-            StringComparison.OrdinalIgnoreCase);
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private static bool TryCreateConnectionOptions(
         string? portName,
@@ -349,7 +350,7 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
     {
         options = default!;
         var normalizedPortName = NormalizePortName(portName);
-        if (!IsWindowsComPortName(normalizedPortName))
+        if (!SerialPhotoelectricPortDiscovery.IsSupportedSerialPortName(normalizedPortName))
         {
             return false;
         }
@@ -361,25 +362,7 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
     }
 
     private static string NormalizePortName(string? value) =>
-        (value ?? string.Empty).Trim().ToUpperInvariant();
-
-    private static bool IsWindowsComPortName(string value)
-    {
-        if (value.Length <= 3 || !value.StartsWith("COM", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        for (var index = 3; index < value.Length; index++)
-        {
-            if (!char.IsDigit(value[index]))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+        SerialPhotoelectricPortDiscovery.NormalizePortName(value);
 
     private sealed record SerialPhotoelectricConnectionOptions(string PortName, int BaudRate);
 
@@ -454,7 +437,10 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
         }
 
         public bool Matches(SerialPhotoelectricConnectionOptions options) =>
-            string.Equals(_options.PortName, options.PortName, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(
+                _options.PortName,
+                options.PortName,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
             _options.BaudRate == options.BaudRate;
 
         public void Start()

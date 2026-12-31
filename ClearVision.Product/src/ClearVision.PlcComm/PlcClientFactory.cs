@@ -27,16 +27,32 @@ public static class PlcClientFactory
         "heartbeatAddress"
     };
 
-    private static readonly HashSet<string> AllowedCommonQueryKeys = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> AllowedMcQueryKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "byteOrder",
-        "heartbeatAddress"
+        "heartbeatAddress",
+        "mcAddressMode"
     };
 
+    private static readonly HashSet<string> AllowedFinsQueryKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "byteOrder",
+        "heartbeatAddress",
+        "localNode",
+        "remoteNode"
+    };
+
+    /// <summary>
+    /// 获取西门子各系列 CPU 的默认机架槽位（默认 Rack=0）。
+    /// S7-1200 / S7-1500 / S7-200 / S7-200 Smart 默认 Slot=1（S7-200/Smart 使用 TSAP 寻址）；
+    /// S7-300 固定为 Slot=2；
+    /// S7-400 默认 Slot=3（双宽电源占 0-1 槽时的常规 CPU 槽位；若实际硬件组态 CPU 在 2 号槽或 H 冗余站，请显式指定 slot 参数）。
+    /// </summary>
     public static int GetDefaultSlot(SiemensCpuType cpuType) =>
         cpuType switch
         {
             SiemensCpuType.S7300 => 2,
+            SiemensCpuType.S7400 => 3,
             _ => 1
         };
 
@@ -60,10 +76,17 @@ public static class PlcClientFactory
     public static IPlcClient CreateMitsubishiMc(
         string ipAddress,
         ILogger? logger = null,
-        IByteTransform? byteTransform = null)
+        IByteTransform? byteTransform = null) =>
+        CreateMitsubishiMc(ipAddress, logger, byteTransform, McAddressMode.Default);
+
+    public static IPlcClient CreateMitsubishiMc(
+        string ipAddress,
+        ILogger? logger,
+        IByteTransform? byteTransform,
+        McAddressMode addressMode)
     {
         ValidateIpAddress(ipAddress);
-        var client = new MitsubishiMcClient(ipAddress.Trim(), logger);
+        var client = new MitsubishiMcClient(ipAddress.Trim(), logger, addressMode);
         if (byteTransform != null)
             client.ByteTransform = byteTransform;
         return client;
@@ -72,10 +95,18 @@ public static class PlcClientFactory
     public static IPlcClient CreateOmronFins(
         string ipAddress,
         ILogger? logger = null,
-        IByteTransform? byteTransform = null)
+        IByteTransform? byteTransform = null) =>
+        CreateOmronFins(ipAddress, logger, byteTransform, localNode: 0, remoteNode: 0);
+
+    public static IPlcClient CreateOmronFins(
+        string ipAddress,
+        ILogger? logger,
+        IByteTransform? byteTransform,
+        byte localNode,
+        byte remoteNode)
     {
         ValidateIpAddress(ipAddress);
-        var client = new OmronFinsClient(ipAddress.Trim(), logger);
+        var client = new OmronFinsClient(ipAddress.Trim(), logger, localNode, remoteNode);
         if (byteTransform != null)
             client.ByteTransform = byteTransform;
         return client;
@@ -208,9 +239,10 @@ public static class PlcClientFactory
         NameValueCollection queryParams,
         ILogger? logger)
     {
-        ValidateQueryKeys(queryParams, AllowedCommonQueryKeys, "MC");
+        ValidateQueryKeys(queryParams, AllowedMcQueryKeys, "MC");
         var customTransform = ResolveByteTransform(queryParams["byteOrder"]);
-        var client = new MitsubishiMcClient(host, logger);
+        var addressMode = McAddressParser.ParseAddressMode(queryParams["mcAddressMode"]);
+        var client = new MitsubishiMcClient(host, logger, addressMode);
         if (uri.Port > 0)
             client.Port = uri.Port;
         if (customTransform != null)
@@ -226,9 +258,11 @@ public static class PlcClientFactory
         NameValueCollection queryParams,
         ILogger? logger)
     {
-        ValidateQueryKeys(queryParams, AllowedCommonQueryKeys, "FINS");
+        ValidateQueryKeys(queryParams, AllowedFinsQueryKeys, "FINS");
         var customTransform = ResolveByteTransform(queryParams["byteOrder"]);
-        var client = new OmronFinsClient(host, logger);
+        var localNode = ParseFinsNode(queryParams["localNode"], "localNode");
+        var remoteNode = ParseFinsNode(queryParams["remoteNode"], "remoteNode");
+        var client = new OmronFinsClient(host, logger, localNode, remoteNode);
         if (uri.Port > 0)
             client.Port = uri.Port;
         if (customTransform != null)
@@ -236,6 +270,22 @@ public static class PlcClientFactory
         ApplyOptionalHeartbeat(client, queryParams);
 
         return client;
+    }
+
+    private static byte ParseFinsNode(string? raw, string paramName)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return 0;
+        }
+
+        if (!int.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ||
+            parsed is < 0 or > 254)
+        {
+            throw new ArgumentException($"FINS 连接字符串参数 {paramName} 无效: '{raw}'，必须为 0（自动）或 1-254。");
+        }
+
+        return (byte)parsed;
     }
 
     private static void ApplyOptionalHeartbeat(IPlcClient client, NameValueCollection queryParams)

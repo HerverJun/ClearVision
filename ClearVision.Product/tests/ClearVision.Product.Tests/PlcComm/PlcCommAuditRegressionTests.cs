@@ -1,12 +1,17 @@
 using System.Text;
+using ClearVision.PlcComm;
 using ClearVision.PlcComm.Common;
 using ClearVision.PlcComm.Core;
 using ClearVision.PlcComm.Interfaces;
 using ClearVision.PlcComm.Mitsubishi;
 using ClearVision.PlcComm.Omron;
 using ClearVision.PlcComm.Siemens;
+using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Interfaces;
+using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace ClearVision.Product.Tests.PlcComm;
 
@@ -139,6 +144,133 @@ public sealed class PlcCommAuditRegressionTests
 
         await Assert.ThrowsAsync<ObjectDisposedException>(() => connectTask);
         client.DisconnectCount.Should().BeGreaterThanOrEqualTo(1);
+    }
+
+    [Fact]
+    public void PlcClientFactory_ShouldApplyS7DefaultSlots_McAddressMode_AndFinsNodeNumbers()
+    {
+        PlcClientFactory.GetDefaultSlot(SiemensCpuType.S71200).Should().Be(1);
+        PlcClientFactory.GetDefaultSlot(SiemensCpuType.S71500).Should().Be(1);
+        PlcClientFactory.GetDefaultSlot(SiemensCpuType.S7300).Should().Be(2);
+        PlcClientFactory.GetDefaultSlot(SiemensCpuType.S7400).Should().Be(3);
+
+        using var mc = (MitsubishiMcClient)PlcClientFactory.CreateFromConnectionString("MC://127.0.0.1:5002?mcAddressMode=IqF_Octal");
+        mc.AddressMode.Should().Be(McAddressMode.IqF_Octal);
+
+        using var fins = (OmronFinsClient)PlcClientFactory.CreateFromConnectionString("FINS://127.0.0.1:9600?localNode=12&remoteNode=3");
+        fins.LocalNode.Should().Be(12);
+        fins.RemoteNode.Should().Be(3);
+
+        var badFins = () => PlcClientFactory.CreateFromConnectionString("FINS://127.0.0.1:9600?localNode=255");
+        badFins.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void CommunicationProfileValidator_ShouldEnforceModbusBitDataTypes_AndMcOctalAddresses()
+    {
+        var profiles = new List<PlcExecutionResourceProfile>
+        {
+            new()
+            {
+                Id = "mb-bit-mismatch",
+                Enabled = true,
+                Protocol = "MODBUS_TCP",
+                Host = "127.0.0.1",
+                Port = 502,
+                Bindings =
+                [
+                    new PlcExecutionResourceBinding
+                    {
+                        Address = "0",
+                        DataType = "Word",
+                        CanRead = true,
+                        AllowedFunctionCodes = ["ReadCoils"],
+                        MaxElementCount = 1
+                    }
+                ]
+            },
+            new()
+            {
+                Id = "mc-octal-bad",
+                Enabled = true,
+                Protocol = "MC",
+                Host = "127.0.0.1",
+                Port = 5002,
+                McAddressMode = "IqF_Octal",
+                Bindings =
+                [
+                    new PlcExecutionResourceBinding
+                    {
+                        Address = "X8",
+                        DataType = "Bool",
+                        CanRead = true,
+                        MaxElementCount = 1
+                    }
+                ]
+            }
+        };
+
+        var errors = CommunicationProfileValidator.ValidateAll(profiles, [], []);
+
+        errors.Should().Contain(e => e.Field == "plcProfiles[0].bindings[0].dataType");
+        errors.Should().Contain(e => e.Field == "plcProfiles[1].bindings[0].address");
+    }
+
+    [Fact]
+    public async Task CommunicationProfileService_TestDraft_ShouldWarnUnverifiedProtocolWhenNoProbeAddress_WithoutPersistingOrClearingPools()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        var acceptTask = Task.Run(async () =>
+        {
+            try
+            {
+                using var c1 = await listener.AcceptTcpClientAsync();
+                using var c2 = await listener.AcceptTcpClientAsync();
+            }
+            catch { }
+        });
+
+        var tempPath = Path.Combine(Path.GetTempPath(), $"cv_m2_draft_{Guid.NewGuid():N}.json");
+        try
+        {
+            var cfg = new JsonConfigurationService(NullLogger<JsonConfigurationService>.Instance, tempPath);
+            var coordinator = Substitute.For<ICommunicationLifecycleCoordinator>();
+            var svc = new CommunicationProfileService(cfg, coordinator, NullLogger<CommunicationProfileService>.Instance);
+
+            var modbusRes = await svc.TestPlcDraftAsync(new PlcExecutionResourceProfile
+            {
+                Protocol = "MODBUS_TCP",
+                Host = "127.0.0.1",
+                Port = port,
+                UnitId = 1
+            });
+
+            modbusRes.Success.Should().BeTrue(modbusRes.Message);
+            modbusRes.VerifiedProtocol.Should().BeFalse();
+            modbusRes.Warning.Should().Be(CommunicationProfileService.UnverifiedProtocolWarning);
+
+            var mcRes = await svc.TestPlcDraftAsync(new PlcExecutionResourceProfile
+            {
+                Protocol = "MC",
+                Host = "127.0.0.1",
+                Port = port
+            });
+
+            mcRes.Success.Should().BeTrue(mcRes.Message);
+            mcRes.VerifiedProtocol.Should().BeFalse();
+            mcRes.Warning.Should().Be(CommunicationProfileService.UnverifiedProtocolWarning);
+
+            await coordinator.DidNotReceive().OnProfilesUpdatedAsync(Arg.Any<ExecutionResourceProfilesConfig>(), Arg.Any<CancellationToken>());
+            File.Exists(tempPath).Should().BeFalse();
+        }
+        finally
+        {
+            listener.Stop();
+            await acceptTask;
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
     }
 
     private sealed class StubPlcClient : PlcBaseClient

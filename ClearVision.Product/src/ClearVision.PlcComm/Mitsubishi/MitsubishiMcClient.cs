@@ -19,6 +19,11 @@ public class MitsubishiMcClient : PlcBaseClient
     private readonly McFrameBuilder _frameBuilder = new();
 
     public MitsubishiMcClient(string ipAddress, ILogger? logger = null)
+        : this(ipAddress, logger, McAddressMode.Default)
+    {
+    }
+
+    public MitsubishiMcClient(string ipAddress, ILogger? logger, McAddressMode addressMode)
         : base(logger)
     {
         if (string.IsNullOrWhiteSpace(ipAddress))
@@ -26,17 +31,20 @@ public class MitsubishiMcClient : PlcBaseClient
 
         IpAddress = ipAddress.Trim();
         Port = DefaultPort;
+        AddressMode = addressMode;
         ByteTransform = LittleEndianTransform.Instance;
     }
 
     public override int DefaultPort => 5002;
 
+    public McAddressMode AddressMode { get; set; }
+
     protected override bool RequiresWordAlignedStringWrite(string address) =>
-        _addressParser.Parse(address) is { IsSuccess: true, Content.DataType: not PlcDataType.Bit };
+        _addressParser.Parse(address, AddressMode) is { IsSuccess: true, Content.DataType: not PlcDataType.Bit };
 
     protected override OperateResult ValidateStringAccess(string address, bool isWrite)
     {
-        var parsed = _addressParser.Parse(address);
+        var parsed = _addressParser.Parse(address, AddressMode);
         if (!parsed.IsSuccess || parsed.Content == null)
             return OperateResult.Failure(parsed.ErrorCode, parsed.Message);
 
@@ -51,7 +59,7 @@ public class MitsubishiMcClient : PlcBaseClient
 
     protected override OperateResult ValidateTypedAccess<T>(string address, bool isWrite)
     {
-        var parsed = _addressParser.Parse(address);
+        var parsed = _addressParser.Parse(address, AddressMode);
         if (!parsed.IsSuccess || parsed.Content == null)
             return OperateResult.Failure(parsed.ErrorCode, parsed.Message);
 
@@ -87,7 +95,7 @@ public class MitsubishiMcClient : PlcBaseClient
 
     protected override ushort GetReadLengthForType<T>(string address)
     {
-        var parsed = _addressParser.Parse(address);
+        var parsed = _addressParser.Parse(address, AddressMode);
         if (parsed.IsSuccess && parsed.Content?.DataType == PlcDataType.Bit)
             return 1;
 
@@ -101,7 +109,7 @@ public class MitsubishiMcClient : PlcBaseClient
 
     protected override async Task<OperateResult<byte[]>> ReadCoreAsync(string address, ushort length, CancellationToken ct)
     {
-        var parsed = _addressParser.Parse(address);
+        var parsed = _addressParser.Parse(address, AddressMode);
         if (!parsed.IsSuccess || parsed.Content == null)
             return OperateResult<byte[]>.Failure(parsed.ErrorCode, parsed.Message);
 
@@ -167,7 +175,7 @@ public class MitsubishiMcClient : PlcBaseClient
 
     protected override async Task<OperateResult> WriteCoreAsync(string address, byte[] value, CancellationToken ct)
     {
-        var parsed = _addressParser.Parse(address);
+        var parsed = _addressParser.Parse(address, AddressMode);
         if (!parsed.IsSuccess || parsed.Content == null)
             return OperateResult.Failure(parsed.ErrorCode, parsed.Message);
 
