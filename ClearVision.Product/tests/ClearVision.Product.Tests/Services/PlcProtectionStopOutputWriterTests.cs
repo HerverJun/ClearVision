@@ -111,7 +111,7 @@ public sealed class PlcProtectionStopOutputWriterTests
             .ExecuteAsync(Arg.Any<Operator>(), Arg.Any<Dictionary<string, object>?>(), Arg.Any<CancellationToken>())
             .Returns(async Task<OperatorExecutionOutput> (callInfo) =>
             {
-                await Task.Delay(TimeSpan.FromSeconds(5), callInfo.Arg<CancellationToken>());
+                await Task.Delay(Timeout.InfiniteTimeSpan, callInfo.Arg<CancellationToken>());
                 return OperatorExecutionOutput.Success([]);
             });
 
