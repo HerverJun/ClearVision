@@ -9,7 +9,6 @@ interface OverrideEntry {
   key: number;
   parameterId: string;
   label: string;
-  valueType: 'number' | 'boolean' | 'string';
   value: string;
 }
 
@@ -31,9 +30,25 @@ const validationError = ref('');
 
 const NUMERIC_PARAM_TYPES = new Set(['int', 'int32', 'int64', 'double', 'float', 'decimal', 'number']);
 
+function readFiniteNum(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '' || typeof raw === 'boolean' || typeof raw === 'object') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function canExposeRuntimeNumericParam(paramName: string, defaultValue: number, minVal: number | null, maxVal: number | null): boolean {
+  if (minVal !== null || maxVal !== null) return true;
+  const lower = paramName.toLowerCase();
+  if (lower.includes('threshold')) return true;
+  if ((lower.includes('confidence') || lower.includes('score') || lower.includes('iou') || lower.includes('ratio')) && defaultValue >= 0 && defaultValue <= 1) {
+    return true;
+  }
+  return ['x', 'y', 'x1', 'y1', 'x2', 'y2'].includes(lower) || lower.endsWith('x') || lower.endsWith('y');
+}
+
 const workspaceCandidates = computed(() => {
-  const list: Array<{ parameterId: string; label: string; valueType: 'number'; value: string }> = [];
-  // RuntimeSiteProfile 仅支持导出运行包参数 Schema 中的数值型算子参数，ID 格式严格对齐 RuntimePackageExporter.BuildParameterId：`node.<operatorId>.<parameterName>`。
+  const list: Array<{ parameterId: string; label: string; value: string }> = [];
+  // 严格对齐 RuntimePackageExporter.ShouldExposeRuntimeParameter & BuildParameterId（仅导入带有效数值范围的启用算子数值参数）
   const operators = workspaceStore.currentProject?.flow?.operators ?? [];
   for (const rawOp of operators) {
     const op = rawOp as Record<string, unknown>;
@@ -46,17 +61,16 @@ const workspaceCandidates = computed(() => {
       if (!rawParam || typeof rawParam !== 'object') continue;
       const p = rawParam as Record<string, unknown>;
       const paramName = String(p.name ?? p.Name ?? '').trim();
-      const rawVal = p.value ?? p.Value ?? p.defaultValue ?? p.DefaultValue;
-      if (!paramName || rawVal === null || rawVal === undefined || typeof rawVal === 'object' || typeof rawVal === 'boolean') continue;
       const typeLower = String(p.dataType ?? p.DataType ?? '').trim().toLowerCase();
-      const isNumericType = typeof rawVal === 'number' || NUMERIC_PARAM_TYPES.has(typeLower);
-      if (!isNumericType) continue;
-      const numVal = Number(rawVal);
-      if (!Number.isFinite(numVal)) continue;
+      if (!paramName || !NUMERIC_PARAM_TYPES.has(typeLower)) continue;
+      const numVal = readFiniteNum(p.value ?? p.Value ?? p.defaultValue ?? p.DefaultValue);
+      if (numVal === null) continue;
+      const minVal = readFiniteNum(p.minValue ?? p.MinValue);
+      const maxVal = readFiniteNum(p.maxValue ?? p.MaxValue);
+      if (!canExposeRuntimeNumericParam(paramName, numVal, minVal, maxVal)) continue;
       list.push({
         parameterId: `node.${opId}.${paramName}`,
         label: `${opLabel} · ${String(p.displayName ?? paramName)}`,
-        valueType: 'number',
         value: String(numVal),
       });
     }
@@ -69,16 +83,10 @@ function buildPayloadObject() {
     .map((row) => {
       const id = row.parameterId.trim();
       if (!id) return null;
-      let parsedValue: unknown = row.value;
-      if (row.valueType === 'number') {
-        const num = Number(row.value);
-        parsedValue = Number.isFinite(num) ? num : 0;
-      } else if (row.valueType === 'boolean') {
-        parsedValue = row.value === 'true';
-      }
-      return { parameterId: id, value: parsedValue };
+      const num = Number(row.value);
+      return { parameterId: id, value: Number.isFinite(num) ? num : 0 };
     })
-    .filter((item): item is { parameterId: string; value: unknown } => item !== null);
+    .filter((item): item is { parameterId: string; value: number } => item !== null);
   return {
     profileVersion: '1.0',
     packageId: props.station.packageId || '',
@@ -106,7 +114,6 @@ function addEmptyRow(): void {
     key: nextRowKey++,
     parameterId: '',
     label: '',
-    valueType: 'number',
     value: '0',
   });
   syncJsonFromForm();
@@ -120,7 +127,6 @@ function importFromWorkspace(): void {
         key: nextRowKey++,
         parameterId: item.parameterId,
         label: item.label,
-        valueType: item.valueType,
         value: item.value,
       });
       existingIds.add(item.parameterId);
@@ -200,7 +206,7 @@ function handleSubmit(): void {
       <div
         v-for="row in entries"
         :key="row.key"
-        class="grid grid-cols-1 gap-1.5 rounded-md border border-border bg-surface p-2 sm:grid-cols-[minmax(0,1.2fr)_92px_minmax(0,1fr)_auto]"
+        class="grid grid-cols-1 gap-1.5 rounded-md border border-border bg-surface p-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto]"
       >
         <div class="min-w-0">
           <input
@@ -213,33 +219,12 @@ function handleSubmit(): void {
           />
           <div v-if="row.label" class="mt-0.5 truncate text-[10.5px] text-fg-subtle">{{ row.label }}</div>
         </div>
-        <select
-          v-model="row.valueType"
-          :disabled="disabled"
-          class="h-7 rounded border border-border bg-bg px-1.5 text-xs text-fg focus:border-action focus:outline-none"
-          @change="syncJsonFromForm"
-        >
-          <option value="number">数值</option>
-          <option value="boolean">开关</option>
-          <option value="string">文本</option>
-        </select>
-        <select
-          v-if="row.valueType === 'boolean'"
-          v-model="row.value"
-          :disabled="disabled"
-          class="h-7 rounded border border-border bg-bg px-2 text-xs text-fg focus:border-action focus:outline-none"
-          @change="syncJsonFromForm"
-        >
-          <option value="true">开启 (true)</option>
-          <option value="false">关闭 (false)</option>
-        </select>
         <input
-          v-else
           v-model="row.value"
-          :type="row.valueType === 'number' ? 'number' : 'text'"
+          type="number"
           step="any"
           :disabled="disabled"
-          placeholder="覆盖值"
+          placeholder="覆盖数值"
           class="h-7 w-full rounded border border-border bg-bg px-2 text-xs text-fg focus:border-action focus:outline-none"
           @input="syncJsonFromForm"
         />

@@ -1319,6 +1319,12 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
                     await EnsureProducerHealthyOrThrowAsync(entry, cancellationToken);
                     continue;
                 }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    // 切片等待取消前检查生产者健康度，防止在最后 1 秒切片内相机掉线被外层误判为缺料停机。
+                    await EnsureProducerHealthyOrThrowAsync(entry, CancellationToken.None);
+                    throw;
+                }
             }
             finally
             {

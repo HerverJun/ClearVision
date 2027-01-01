@@ -4253,7 +4253,8 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             OperatorType.SiemensS7Communication or
             OperatorType.MitsubishiMcCommunication or
             OperatorType.OmronFinsCommunication or
-            OperatorType.ModbusCommunication);
+            OperatorType.ModbusCommunication or
+            OperatorType.ModbusRtuCommunication);
     }
 
     private void TrimDebugCacheUnderLock((Guid DebugSessionId, Guid OperatorId) protectedKey)

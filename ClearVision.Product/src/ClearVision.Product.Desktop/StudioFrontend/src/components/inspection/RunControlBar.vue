@@ -132,6 +132,7 @@ const streamBadge = computed(() => {
 });
 
 const stopReasonBanner = computed(() => {
+  if (isRealtimeActive.value) return null;
   const st = props.runtimeState;
   const evt = props.latestStatusEvent;
   const statusLower = st.status.toLowerCase();

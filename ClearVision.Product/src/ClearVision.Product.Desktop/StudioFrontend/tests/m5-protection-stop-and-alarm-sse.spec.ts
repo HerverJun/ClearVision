@@ -101,5 +101,45 @@ describe('Protection Stop Four-State Output & Station Alarm SSE', () => {
     expect(softOnlyBar.get('[data-testid="banner-runtime-raw-event"]').classes()).toContain('bg-warn-soft');
     expect(softOnlyBar.get('[data-testid="protection-stop-output-badge"]').text()).toContain('仅软件停机');
     softOnlyBar.unmount();
+
+    // P2-3 回归：重启进入 Running 状态后，即便 latestStatusEvent 仍保留旧停机记录，也绝不显示旧停机横幅
+    const runningBar = mount(RunControlBar, {
+      props: {
+        projects: [{ id: 'p1', name: '产线1' } as never],
+        selectedProjectId: 'p1',
+        runMode: 'camera',
+        selectedCameraId: '',
+        runtimeState: {
+          projectId: 'p1',
+          status: 'Running',
+          isBusy: true,
+          sessionId: 's2',
+          startedAt: null,
+          stoppedAt: null,
+          errorMessage: null,
+        },
+        latestStatusEvent: {
+          id: 'evt-old',
+          eventType: 'stateChanged',
+          projectId: 'p1',
+          sessionId: 's1',
+          oldState: 'Running',
+          newState: 'Stopped',
+          errorMessage: null,
+          timestamp: new Date().toISOString(),
+          isSnapshot: false,
+          stopReasonCode: 'ProtectionConsecutiveNg',
+          stopReasonMessage: '旧停机原因',
+          protectionStopOutputStatus: 'Failed',
+          protectionStopOutputMessage: '旧PLC输出失败',
+        },
+        streamState: 'connected',
+        executingSingle: false,
+        startingRealtime: false,
+        stoppingRealtime: false,
+      },
+    });
+    expect(runningBar.find('[data-testid="banner-runtime-raw-event"]').exists()).toBe(false);
+    runningBar.unmount();
   });
 });

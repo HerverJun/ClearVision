@@ -177,6 +177,9 @@ describe('M5 Industrial Delivery & Hardware/Station Contracts', () => {
             isEnabled: true,
             parameters: [
               { name: 'Threshold', displayName: '阈值', dataType: 'Double', value: 128 },
+              { name: 'CustomRange', displayName: '有界数值', dataType: 'Int32', value: 10, minValue: 1, maxValue: 50 },
+              { name: 'UnboundedCount', displayName: '无界数值', dataType: 'Int32', value: 5 },
+              { name: 'NumericEnum', displayName: '数字枚举', dataType: 'Enum', value: 2 },
               { name: 'Mode', displayName: '模式', dataType: 'String', value: 'Binary' },
               { name: 'Invert', displayName: '反相', dataType: 'Bool', value: false },
             ],
@@ -197,9 +200,12 @@ describe('M5 Industrial Delivery & Hardware/Station Contracts', () => {
     await formW.get('[data-testid="btn-apply-site-profile"]').trigger('click');
     const appliedJson = formW.emitted('apply')?.[0]?.[0] as string;
     expect(JSON.parse(appliedJson)).toMatchObject({
-      overrides: [{ parameterId: `node.${opId}.Threshold`, value: 128 }],
+      overrides: [
+        { parameterId: `node.${opId}.Threshold`, value: 128 },
+        { parameterId: `node.${opId}.CustomRange`, value: 10 },
+      ],
     });
-    expect(JSON.parse(appliedJson).overrides).toHaveLength(1);
+    expect(JSON.parse(appliedJson).overrides).toHaveLength(2);
     formW.unmount();
 
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

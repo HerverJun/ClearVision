@@ -462,7 +462,7 @@ public sealed class ContinuousInspectionWorker
                         waitSliceCts.Token);
                     return (false, waitedFrame, null);
                 }
-                catch (OperationCanceledException) when (!workerCt.IsCancellationRequested)
+                catch (OperationCanceledException) when (waitSliceCts.IsCancellationRequested && !workerCt.IsCancellationRequested)
                 {
                 }
                 catch (TimeoutException) when (!workerCt.IsCancellationRequested)

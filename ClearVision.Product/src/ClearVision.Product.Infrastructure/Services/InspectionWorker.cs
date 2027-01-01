@@ -1474,7 +1474,7 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                         stopwatch.Stop();
                         return CreateMissingMaterialWaitResult(projectId, executionSnapshot, sessionId, stopwatch.ElapsedMilliseconds);
                     }
-                    catch (OperationCanceledException) when (acquireSliceCts != null && !ct.IsCancellationRequested)
+                    catch (OperationCanceledException) when (acquireSliceCts != null && acquireSliceCts.IsCancellationRequested && !ct.IsCancellationRequested)
                     {
                         stopwatch.Stop();
                         return CreateMissingMaterialWaitResult(projectId, executionSnapshot, sessionId, stopwatch.ElapsedMilliseconds);
@@ -1521,7 +1521,7 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                         stopwatch.Stop();
                         return CreateMissingMaterialWaitResult(projectId, executionSnapshot, sessionId, stopwatch.ElapsedMilliseconds);
                     }
-                    catch (OperationCanceledException) when (acquireSliceCts != null && !ct.IsCancellationRequested)
+                    catch (OperationCanceledException) when (acquireSliceCts != null && acquireSliceCts.IsCancellationRequested && !ct.IsCancellationRequested)
                     {
                         stopwatch.Stop();
                         return CreateMissingMaterialWaitResult(projectId, executionSnapshot, sessionId, stopwatch.ElapsedMilliseconds);

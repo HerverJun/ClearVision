@@ -144,7 +144,7 @@ internal sealed partial class RuntimeCameraLoopRunner
                     {
                         frame = await _streamCoordinator!.WaitForNextFrameAsync(lease, lastSequence, waitCts.Token);
                     }
-                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    catch (OperationCanceledException) when (waitCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                     {
                         tracker.MissingMaterialWaitStartedAtUtc ??= waitAttemptStartedAtUtc;
                         var waitDecision = RuntimeProtectionEvaluator.EvaluateMissingMaterialWait(
@@ -306,7 +306,7 @@ internal sealed partial class RuntimeCameraLoopRunner
 
                                 continue;
                             }
-                            catch (OperationCanceledException) when (triggerWaitCts != null && !cancellationToken.IsCancellationRequested)
+                            catch (OperationCanceledException) when (triggerWaitCts != null && triggerWaitCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                             {
                                 tracker.MissingMaterialWaitStartedAtUtc ??= waitAttemptStartedAtUtc;
                                 var waitDecision = RuntimeProtectionEvaluator.EvaluateMissingMaterialWait(

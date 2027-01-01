@@ -284,7 +284,7 @@ public sealed class PlcProtectionStopOutputWriter : IProtectionStopOutputWriter
             return "WriteMultiple";
         }
 
-        return singleResolution.Resolved ? "WriteSingle" : "WriteSingle";
+        return "WriteSingle";
     }
 
     private static Operator CreatePlcWriteOperator(string protocol, string profileId, string address, string value)

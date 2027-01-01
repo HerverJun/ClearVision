@@ -131,7 +131,9 @@ internal static class StationStatusEvaluator
 
         if (requirements.RequiredPlcProfiles.Count == 0 && plcOperators.Count == 0 && hasProtectionStopPlc)
         {
-            return new("保护输出就绪", AntdUI.TState.Success, "已配置保护停机 PLC 联动输出，预检通过");
+            return localConfig != null
+                ? new("保护输出就绪", AntdUI.TState.Success, "已配置保护停机 PLC 联动输出，预检通过")
+                : new("未评估", AntdUI.TState.Warn, "本地设备配置未加载，无法预检保护停机 PLC 输出");
         }
 
         if (requirements.RequiredPlcProfiles.Count > 0)

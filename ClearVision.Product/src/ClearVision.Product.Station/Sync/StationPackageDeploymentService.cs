@@ -109,10 +109,11 @@ public sealed partial class StationPackageDeploymentService
                     await _runtimeHost.StopAsync(cancellationToken);
 
                 var hadPreviousActive = File.Exists(Path.Combine(activeRoot, "package.json"));
+                var backupCompleted = false;
                 if (hadPreviousActive)
                 {
                     _copyDirectory(activeRoot, backupStaging);
-                    ReplaceDirectoryAtomically(backupStaging, lastKnownGoodRoot, packageRoot);
+                    backupCompleted = true;
                 }
 
                 var displacedActive = Path.Combine(packageRoot, $".deploy-displaced-{Guid.NewGuid():N}");
@@ -141,6 +142,12 @@ public sealed partial class StationPackageDeploymentService
                     var packageVersion = ResolvePackageVersion(payload, manifest, _runtimeHost.LoadedPackage);
                     _settingsStore.UpdateLastGoodPackage(activeRoot, packageVersion);
 
+                    // 仅在新包加载确认成功后再原子更新 last-known-good，避免部署失败时破坏历史回滚版本。
+                    if (backupCompleted && Directory.Exists(backupStaging))
+                    {
+                        ReplaceDirectoryAtomically(backupStaging, lastKnownGoodRoot, packageRoot);
+                    }
+
                     if (Directory.Exists(displacedActive))
                     {
                         try { _moveDirectory(displacedActive, archiveTarget); }
@@ -160,7 +167,7 @@ public sealed partial class StationPackageDeploymentService
                         RestoreOriginalActivePackage(
                             activeRoot,
                             displacedActive,
-                            hadPreviousActive && Directory.Exists(lastKnownGoodRoot) ? lastKnownGoodRoot : null);
+                            backupCompleted && Directory.Exists(backupStaging) ? backupStaging : null);
                         await TryReloadRolledBackPackageAsync(activeRoot);
                     }
                     throw;
