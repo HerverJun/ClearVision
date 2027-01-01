@@ -19,62 +19,32 @@ public enum RuntimeRunMode
     CameraContinuous = 3
 }
 
-internal sealed class RuntimeCameraLoopRunner
+internal sealed partial class RuntimeCameraLoopRunner
 {
     private readonly ICameraManager? _cameraManager;
     private readonly ICameraFrameStreamCoordinator? _streamCoordinator;
     private readonly IProtectionStopOutputWriter? _protectionStopOutputWriter;
     private readonly IConfigurationService? _configurationService;
     private readonly ILogger _logger;
+    private readonly ITriggerInputService? _triggerInputService;
+    private readonly ISerialPhotoelectricTriggerInputService? _serialPhotoelectricTriggerInputService;
 
     public RuntimeCameraLoopRunner(
         ICameraManager? cameraManager,
         ICameraFrameStreamCoordinator? streamCoordinator,
         IProtectionStopOutputWriter? protectionStopOutputWriter,
         IConfigurationService? configurationService,
-        ILogger logger)
+        ILogger logger,
+        ITriggerInputService? triggerInputService = null,
+        ISerialPhotoelectricTriggerInputService? serialPhotoelectricTriggerInputService = null)
     {
         _cameraManager = cameraManager;
         _streamCoordinator = streamCoordinator;
         _protectionStopOutputWriter = protectionStopOutputWriter;
         _configurationService = configurationService;
         _logger = logger;
-    }
-
-    public static bool TryResolveCameraId(RuntimePackage package, string? explicitCameraId, out string cameraId)
-    {
-        if (!string.IsNullOrWhiteSpace(explicitCameraId))
-        {
-            cameraId = explicitCameraId.Trim();
-            return true;
-        }
-
-        var requiredCamera = package.DeviceRequirements?.RequiredCameras?
-            .FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.CameraId));
-        if (requiredCamera != null)
-        {
-            cameraId = requiredCamera.CameraId.Trim();
-            return true;
-        }
-
-        var flow = package.PackageFlow ?? package.Flow;
-        foreach (var op in flow.Operators.Where(item => item.IsEnabled && item.Type == OperatorType.ImageAcquisition))
-        {
-            var sourceType = NormalizeOptionValue(ReadOperatorParameter(op, "SourceType", "sourceType"));
-            var opCameraId = ReadOperatorParameter(op, "CameraId", "CameraBindingId", "cameraId");
-            if (string.Equals(sourceType, "Camera", StringComparison.OrdinalIgnoreCase) ||
-                (string.IsNullOrWhiteSpace(sourceType) && !string.IsNullOrWhiteSpace(opCameraId)))
-            {
-                if (!string.IsNullOrWhiteSpace(opCameraId))
-                {
-                    cameraId = opCameraId.Trim();
-                    return true;
-                }
-            }
-        }
-
-        cameraId = string.Empty;
-        return false;
+        _triggerInputService = triggerInputService;
+        _serialPhotoelectricTriggerInputService = serialPhotoelectricTriggerInputService;
     }
 
     public async Task<RuntimeProtectionDecision?> RunAsync(
@@ -137,26 +107,46 @@ internal sealed class RuntimeCameraLoopRunner
 
         try
         {
-            lease = await _streamCoordinator!.AcquireStreamLeaseAsync(cameraId, cancellationToken);
-            logCallback?.Invoke($"相机采集流已建立：{cameraId}（模式 {lease.TriggerMode}，目标帧率 {lease.TargetFrameRateFps} fps）。");
-
             while (!cancellationToken.IsCancellationRequested)
             {
-                CameraStreamFrame? frame = null;
-                while (!cancellationToken.IsCancellationRequested && frame == null)
+                if (lease == null)
                 {
-                    var waitSliceMs = options.MissingMaterialTimeoutSeconds > 0
-                        ? Math.Clamp(options.MissingMaterialTimeoutSeconds * 250, 200, 1000)
-                        : 1000;
+                    try
+                    {
+                        lease = await _streamCoordinator!.AcquireStreamLeaseAsync(cameraId, cancellationToken);
+                        lastSequence = null;
+                        logCallback?.Invoke($"相机采集流已建立：{cameraId}（模式 {lease.TriggerMode}，目标帧率 {lease.TargetFrameRateFps} fps）。");
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        return null;
+                    }
+                    catch (Exception ex)
+                    {
+                        var stopOnLeaseFault = await HandleStreamFaultAsync(package, cameraId, options, tracker, ex, logCallback, alarmCallback, cancellationToken);
+                        if (stopOnLeaseFault != null)
+                        {
+                            return stopOnLeaseFault;
+                        }
+                        continue;
+                    }
+                }
+
+                CameraStreamFrame? frame = null;
+                while (!cancellationToken.IsCancellationRequested && frame == null && lease != null)
+                {
+                    var waitAttemptStartedAtUtc = DateTimeOffset.UtcNow;
+                    var waitSliceMs = ComputeWaitSliceMs(options, tracker, waitAttemptStartedAtUtc);
                     using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                     waitCts.CancelAfter(waitSliceMs);
 
                     try
                     {
-                        frame = await _streamCoordinator.WaitForNextFrameAsync(lease, lastSequence, waitCts.Token);
+                        frame = await _streamCoordinator!.WaitForNextFrameAsync(lease, lastSequence, waitCts.Token);
                     }
                     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                     {
+                        tracker.MissingMaterialWaitStartedAtUtc ??= waitAttemptStartedAtUtc;
                         var waitDecision = RuntimeProtectionEvaluator.EvaluateMissingMaterialWait(
                             options,
                             tracker,
@@ -173,34 +163,22 @@ internal sealed class RuntimeCameraLoopRunner
                     }
                     catch (Exception ex)
                     {
-                        var isCameraLost = IsCameraDisconnectError(ex, _cameraManager, cameraId);
-                        var failureDecision = RuntimeProtectionEvaluator.EvaluateFailure(
-                            options,
-                            tracker,
-                            ex.Message,
-                            isCameraStreamLost: isCameraLost);
-                        if (isCameraLost)
+                        try { await _streamCoordinator!.ReleaseStreamLeaseAsync(lease); } catch { }
+                        lease = null;
+                        var stopOnWaitFault = await HandleStreamFaultAsync(package, cameraId, options, tracker, ex, logCallback, alarmCallback, cancellationToken);
+                        if (stopOnWaitFault != null)
                         {
-                            alarmCallback?.Invoke(new RuntimeAlarmNotification(
-                                "CAMERA_DISCONNECTED",
-                                $"相机 {cameraId} 连接或帧流异常：{ex.Message}",
-                                IsCritical: true,
-                                OccurredAtUtc: DateTimeOffset.UtcNow,
-                                Source: "RuntimeCameraLoopRunner",
-                                RecoveryAction: "请检查相机电源、网线及相机绑定配置。"));
+                            return stopOnWaitFault;
                         }
-
-                        if (failureDecision.ShouldStop)
-                        {
-                            await HandleProtectionStopAsync(package, failureDecision, logCallback, alarmCallback);
-                            return failureDecision;
-                        }
-
-                        await Task.Delay(500, cancellationToken);
                     }
                 }
 
-                if (frame == null || cancellationToken.IsCancellationRequested)
+                if (frame == null)
+                {
+                    continue;
+                }
+
+                if (cancellationToken.IsCancellationRequested)
                 {
                     break;
                 }
@@ -278,13 +256,81 @@ internal sealed class RuntimeCameraLoopRunner
                 try
                 {
                     var binding = _cameraManager.FindBinding(cameraId);
-                    if (binding != null &&
-                        binding.IsEnabled &&
-                        !binding.UsesEnterPhotoelectricTrigger() &&
-                        !binding.UsesSerialPhotoelectricTrigger())
+                    if (binding != null && binding.IsEnabled)
                     {
-                        await using var lease = await _cameraManager.AcquireByBindingLeaseAsync(cameraId, cancellationToken);
-                        acquiredBytes = await lease.Camera.AcquireSingleFrameAsync();
+                        binding.Normalize();
+                        var usesEnterTrigger = binding.UsesEnterPhotoelectricTrigger();
+                        var usesSerialTrigger = binding.UsesSerialPhotoelectricTrigger();
+                        var canWaitTriggerLocally =
+                            (usesEnterTrigger && _triggerInputService != null) ||
+                            (usesSerialTrigger && _serialPhotoelectricTriggerInputService != null);
+
+                        if (canWaitTriggerLocally)
+                        {
+                            var waitAttemptStartedAtUtc = DateTimeOffset.UtcNow;
+                            var hasMissingMaterialTimeout = options.ApplyProtectionRules && options.MissingMaterialTimeoutSeconds > 0;
+                            using var triggerWaitCts = hasMissingMaterialTimeout
+                                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+                                : null;
+                            if (triggerWaitCts != null)
+                            {
+                                triggerWaitCts.CancelAfter(ComputeWaitSliceMs(options, tracker, waitAttemptStartedAtUtc));
+                            }
+
+                            var triggerToken = triggerWaitCts?.Token ?? cancellationToken;
+                            try
+                            {
+                                if (usesEnterTrigger)
+                                {
+                                    await _triggerInputService!.WaitForEnterPhotoelectricAsync(
+                                        binding.ToEnterPhotoelectricTriggerOptions(),
+                                        triggerToken);
+                                }
+                                else if (usesSerialTrigger)
+                                {
+                                    await _serialPhotoelectricTriggerInputService!.WaitForSerialPhotoelectricAsync(
+                                        binding.ToSerialPhotoelectricTriggerOptions(),
+                                        triggerToken);
+                                }
+                            }
+                            catch (TimeoutException)
+                            {
+                                tracker.MissingMaterialWaitStartedAtUtc ??= waitAttemptStartedAtUtc;
+                                var waitDecision = RuntimeProtectionEvaluator.EvaluateMissingMaterialWait(
+                                    options,
+                                    tracker,
+                                    DateTimeOffset.UtcNow);
+                                if (waitDecision.ShouldStop)
+                                {
+                                    await HandleProtectionStopAsync(package, waitDecision, logCallback, alarmCallback);
+                                    return waitDecision;
+                                }
+
+                                continue;
+                            }
+                            catch (OperationCanceledException) when (triggerWaitCts != null && !cancellationToken.IsCancellationRequested)
+                            {
+                                tracker.MissingMaterialWaitStartedAtUtc ??= waitAttemptStartedAtUtc;
+                                var waitDecision = RuntimeProtectionEvaluator.EvaluateMissingMaterialWait(
+                                    options,
+                                    tracker,
+                                    DateTimeOffset.UtcNow);
+                                if (waitDecision.ShouldStop)
+                                {
+                                    await HandleProtectionStopAsync(package, waitDecision, logCallback, alarmCallback);
+                                    return waitDecision;
+                                }
+
+                                continue;
+                            }
+                        }
+
+                        if (!usesEnterTrigger && !usesSerialTrigger || canWaitTriggerLocally)
+                        {
+                            await using var lease = await _cameraManager.AcquireByBindingLeaseAsync(cameraId, cancellationToken);
+                            await ApplySoftwareBindingSettingsAsync(lease.Camera, binding);
+                            acquiredBytes = await lease.Camera.AcquireSingleFrameAsync();
+                        }
                     }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -497,81 +543,52 @@ internal sealed class RuntimeCameraLoopRunner
         }
     }
 
-    internal RuntimeProtectionOptions ResolveProtectionOptions(RuntimeProfile profile)
+    private async Task<RuntimeProtectionDecision?> HandleStreamFaultAsync(
+        RuntimePackage package,
+        string cameraId,
+        RuntimeProtectionOptions options,
+        RuntimeProtectionTracker tracker,
+        Exception ex,
+        Action<string>? logCallback,
+        Action<RuntimeAlarmNotification>? alarmCallback,
+        CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(profile);
-        var runtimeConfig = _configurationService?.GetCurrent()?.Runtime;
-        var apply = profile.ApplyProtectionRules && (runtimeConfig == null || runtimeConfig.ApplyProtectionRules);
-        if (profile.HasProtectionSettingsSnapshot)
+        var isCameraLost = IsCameraDisconnectError(ex, _cameraManager, cameraId);
+        var isReconnectLimit = IsReconnectLimitExceeded(ex);
+        var failureDecision = RuntimeProtectionEvaluator.EvaluateFailure(
+            options,
+            tracker,
+            ex.Message,
+            isCameraStreamLost: isCameraLost);
+        if (isCameraLost)
         {
-            return new RuntimeProtectionOptions(
-                apply,
-                Math.Max(0, profile.StopOnConsecutiveNg),
-                Math.Max(0, profile.MissingMaterialTimeoutSeconds),
-                Math.Max(0, profile.ConsecutiveFailureStopThreshold));
+            alarmCallback?.Invoke(new RuntimeAlarmNotification(
+                "CAMERA_DISCONNECTED",
+                $"相机 {cameraId} 连接或帧流异常：{ex.Message}",
+                IsCritical: true,
+                OccurredAtUtc: DateTimeOffset.UtcNow,
+                Source: "RuntimeCameraLoopRunner",
+                RecoveryAction: "请检查相机电源、网线及相机绑定配置。"));
         }
 
-        return new RuntimeProtectionOptions(
-            apply,
-            ResolveLegacyThreshold(profile.StopOnConsecutiveNg, runtimeConfig?.StopOnConsecutiveNg, 0),
-            ResolveLegacyThreshold(profile.MissingMaterialTimeoutSeconds, runtimeConfig?.MissingMaterialTimeoutSeconds, RuntimeConfig.DefaultMissingMaterialTimeoutSeconds),
-            ResolveLegacyThreshold(profile.ConsecutiveFailureStopThreshold, runtimeConfig?.ConsecutiveFailureStopThreshold, RuntimeConfig.DefaultConsecutiveFailureStopThreshold));
-    }
-
-    private static int ResolveLegacyThreshold(int profileValue, int? configValue, int defaultValue) =>
-        profileValue >= 0 ? profileValue : Math.Max(0, configValue ?? defaultValue);
-
-    private static bool IsFrameDrivenCamera(ICameraManager cameraManager, string cameraId)
-    {
-        var binding = cameraManager.FindBinding(cameraId);
-        if (binding == null) return false;
-        binding.Normalize();
-        return CameraTriggerModeExtensions.Normalize(binding.TriggerMode).IsFrameDriven();
-    }
-
-    private static bool IsCameraDisconnectError(Exception ex, ICameraManager? cameraManager, string? cameraId)
-    {
-        if (cameraManager != null && !string.IsNullOrWhiteSpace(cameraId) &&
-            cameraManager.GetCamera(cameraId) is { IsConnected: false })
+        if (isReconnectLimit || failureDecision.ShouldStop)
         {
-            return true;
+            var stopDecision = failureDecision.ShouldStop
+                ? failureDecision
+                : new RuntimeProtectionDecision(
+                    ShouldStop: true,
+                    TargetStatus: RuntimeStatus.Faulted,
+                    StopReasonCode: RuntimeStopReasonCodes.CameraStreamLost,
+                    StopReasonMessage: $"相机采集流重连超限，已触发故障停机：{ex.Message}",
+                    RecoveryAction: "请检查相机电源、网线及相机绑定配置后重新启动。",
+                    ConsecutiveNgCount: tracker.ConsecutiveNgCount,
+                    ConsecutiveFailureCount: tracker.ConsecutiveFailureCount,
+                    MissingMaterialElapsedSeconds: tracker.MissingMaterialElapsedSeconds);
+            await HandleProtectionStopAsync(package, stopDecision, logCallback, alarmCallback);
+            return stopDecision;
         }
 
-        var msg = ex.Message ?? string.Empty;
-        return msg.Contains("camera", StringComparison.OrdinalIgnoreCase) ||
-               msg.Contains("相机", StringComparison.OrdinalIgnoreCase) ||
-               msg.Contains("stream", StringComparison.OrdinalIgnoreCase) ||
-               msg.Contains("disconnect", StringComparison.OrdinalIgnoreCase) ||
-               msg.Contains("断开", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string? ReadOperatorParameter(OperatorDto op, params string[] names)
-    {
-        foreach (var name in names)
-        {
-            var param = op.Parameters.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
-            var raw = param?.Value ?? param?.DefaultValue;
-            if (raw is string s && !string.IsNullOrWhiteSpace(s)) return s.Trim();
-            if (raw is JsonElement { ValueKind: JsonValueKind.String } el && el.GetString() is { } text && !string.IsNullOrWhiteSpace(text))
-                return text.Trim();
-        }
-
+        await Task.Delay(500, cancellationToken);
         return null;
     }
-
-    private static string NormalizeOptionValue(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
-        var trimmed = value.Trim();
-        var sep = trimmed.IndexOf('|', StringComparison.Ordinal);
-        return sep >= 0 ? trimmed[..sep].Trim() : trimmed;
-    }
-
-    private static string SanitizeToken(string value) =>
-        RuntimePathGuard.SanitizeFileName(value, "camera");
-
-    private static string? FirstNonEmpty(string? first, string? second) =>
-        !string.IsNullOrWhiteSpace(first) ? first.Trim()
-        : !string.IsNullOrWhiteSpace(second) ? second.Trim()
-        : null;
 }

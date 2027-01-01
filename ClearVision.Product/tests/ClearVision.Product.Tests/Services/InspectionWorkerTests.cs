@@ -1386,7 +1386,11 @@ public class InspectionWorkerTests
             .Returns(Task.FromResult(new FlowValidationResult { IsValid = true }));
         var imageAcquisition = Substitute.For<IImageAcquisitionService>();
         imageAcquisition.AcquireFromCameraAsync("cam-1", Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromException<ImageDto>(new TimeoutException("trigger timeout")));
+            .Returns(async Task<ImageDto> (callInfo) =>
+            {
+                await Task.Delay(120, callInfo.Arg<CancellationToken>());
+                throw new TimeoutException("trigger timeout");
+            });
 
         var resultChannelWriter = Substitute.For<IInspectionResultChannelWriter>();
         var configurationService = Substitute.For<IConfigurationService>();
@@ -1395,7 +1399,7 @@ public class InspectionWorkerTests
             Runtime = new RuntimeConfig
             {
                 ApplyProtectionRules = true,
-                MissingMaterialTimeoutSeconds = 0
+                MissingMaterialTimeoutSeconds = 1
             }
         });
 
@@ -1406,34 +1410,47 @@ public class InspectionWorkerTests
             Substitute.For<IInspectionResultRepository>(),
             Substitute.For<IProjectRepository>(),
             configurationService);
+        var coordinator = new InspectionRuntimeCoordinator(NullLogger<InspectionRuntimeCoordinator>.Instance);
+        var eventBus = new InMemoryInspectionEventBus(
+            NullLogger<InMemoryInspectionEventBus>.Instance,
+            new InMemoryEventStore(NullLogger<InMemoryEventStore>.Instance));
+        var stateEvents = new List<InspectionStateChangedEvent>();
+        eventBus.Subscribe<InspectionStateChangedEvent>((evt, _) =>
+        {
+            stateEvents.Add(evt);
+            return Task.CompletedTask;
+        });
+
         var worker = new InspectionWorker(
             serviceProvider.GetRequiredService<IServiceScopeFactory>(),
-            new InspectionRuntimeCoordinator(NullLogger<InspectionRuntimeCoordinator>.Instance),
-            new InMemoryInspectionEventBus(
-                NullLogger<InMemoryInspectionEventBus>.Instance,
-                new InMemoryEventStore(NullLogger<InMemoryEventStore>.Instance)),
+            coordinator,
+            eventBus,
             NullLogger<InspectionWorker>.Instance,
             Substitute.For<IHostApplicationLifetime>(),
             new InspectionMetrics(),
             new AnalysisDataBuilder());
 
-        var flow = new OperatorFlow("TriggerTimeout");
-        var op = new Operator(Guid.NewGuid(), "ResultJudgment", OperatorType.ResultJudgment, 0, 0);
-        flow.AddOperator(op);
-        flow.BindStringDecision(op);
+        var flow = CreateDecisionFlow("TriggerTimeout", "JudgmentResult");
+        var snapshot = CreateExecutionSnapshot(Guid.NewGuid(), flow, externalCameraBindingId: "cam-1");
+        await coordinator.TryStartAsync(snapshot, snapshot.SessionId, CancellationToken.None);
 
-        var result = await InvokeExecuteCycleAsync(
+        await Task.Run(async () => await InvokeRunRealtimeLoopAsync(
             worker,
             flow,
-            "cam-1",
             flowExecution,
             imageAcquisition,
+            resultChannelWriter,
+            configurationService,
             CancellationToken.None,
-            configurationService: configurationService);
+            cameraId: "cam-1",
+            frameDrivenExecution: true,
+            snapshotOverride: snapshot)).WaitAsync(TimeSpan.FromSeconds(10));
 
-        result.GetOutcome().Execution.Should().Be(ExecutionOutcome.Skipped);
-        result.GetOutcome().ReasonCode.Should().Be("TriggerWaitTimeout");
         await resultChannelWriter.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
+        stateEvents.Should().Contain(evt =>
+            evt.NewState == "Stopped" &&
+            evt.StopReasonCode == RuntimeStopReasonCodes.ProtectionMissingMaterial &&
+            evt.MissingMaterialElapsedSeconds >= 0.9);
     }
 
     private static async Task<InspectionResult> InvokeExecuteCycleAsync(

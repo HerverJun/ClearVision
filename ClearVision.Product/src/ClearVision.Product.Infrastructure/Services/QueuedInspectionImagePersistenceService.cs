@@ -158,8 +158,8 @@ public sealed class QueuedInspectionImagePersistenceService : BackgroundService,
         }
 
         var deterministicRelativePath = InspectionImagePersistencePolicy.BuildDeterministicRelativePath(result);
-        result.SetSavedImagePath(deterministicRelativePath);
         var snapshot = SnapshotResult(result);
+        snapshot.SetSavedImagePath(deterministicRelativePath);
         if (!_queue.Writer.TryWrite(snapshot))
         {
             ReleaseQueuedImageBytes(snapshot);
@@ -172,6 +172,7 @@ public sealed class QueuedInspectionImagePersistenceService : BackgroundService,
         }
         else
         {
+            result.SetSavedImagePath(deterministicRelativePath);
             Interlocked.Increment(ref _queuedItemCount);
             _lastEnqueueRejectedByFullQueue = false;
         }

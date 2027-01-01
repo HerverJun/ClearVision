@@ -56,6 +56,8 @@ public sealed class RuntimeHost : IAsyncDisposable
     private readonly IProjectVariableStateStore? _projectVariableStateStore;
     private readonly ICameraManager? _cameraManager;
     private readonly ICameraFrameStreamCoordinator? _streamCoordinator;
+    private readonly ITriggerInputService? _triggerInputService;
+    private readonly ISerialPhotoelectricTriggerInputService? _serialPhotoelectricTriggerInputService;
     private readonly IProtectionStopOutputWriter? _protectionStopOutputWriter;
     private readonly IConfigurationService? _configurationService;
     private readonly RuntimeStorageRetentionManager _storageRetentionManager = new();
@@ -78,7 +80,9 @@ public sealed class RuntimeHost : IAsyncDisposable
         ICameraManager? cameraManager = null,
         ICameraFrameStreamCoordinator? streamCoordinator = null,
         IProtectionStopOutputWriter? protectionStopOutputWriter = null,
-        IConfigurationService? configurationService = null)
+        IConfigurationService? configurationService = null,
+        ITriggerInputService? triggerInputService = null,
+        ISerialPhotoelectricTriggerInputService? serialPhotoelectricTriggerInputService = null)
         : this(
             flowExecutionService: null,
             serviceScopeFactory: serviceScopeFactory ?? throw new ArgumentNullException(nameof(serviceScopeFactory)),
@@ -90,7 +94,9 @@ public sealed class RuntimeHost : IAsyncDisposable
             cameraManager: cameraManager,
             streamCoordinator: streamCoordinator,
             protectionStopOutputWriter: protectionStopOutputWriter,
-            configurationService: configurationService)
+            configurationService: configurationService,
+            triggerInputService: triggerInputService,
+            serialPhotoelectricTriggerInputService: serialPhotoelectricTriggerInputService)
     {
     }
 
@@ -103,7 +109,9 @@ public sealed class RuntimeHost : IAsyncDisposable
         ICameraManager? cameraManager = null,
         ICameraFrameStreamCoordinator? streamCoordinator = null,
         IProtectionStopOutputWriter? protectionStopOutputWriter = null,
-        IConfigurationService? configurationService = null)
+        IConfigurationService? configurationService = null,
+        ITriggerInputService? triggerInputService = null,
+        ISerialPhotoelectricTriggerInputService? serialPhotoelectricTriggerInputService = null)
     {
         return new RuntimeHost(
             flowExecutionService,
@@ -115,7 +123,9 @@ public sealed class RuntimeHost : IAsyncDisposable
             cameraManager: cameraManager,
             streamCoordinator: streamCoordinator,
             protectionStopOutputWriter: protectionStopOutputWriter,
-            configurationService: configurationService);
+            configurationService: configurationService,
+            triggerInputService: triggerInputService,
+            serialPhotoelectricTriggerInputService: serialPhotoelectricTriggerInputService);
     }
 
     internal RuntimeHost(
@@ -140,7 +150,9 @@ public sealed class RuntimeHost : IAsyncDisposable
         ICameraManager? cameraManager = null,
         ICameraFrameStreamCoordinator? streamCoordinator = null,
         IProtectionStopOutputWriter? protectionStopOutputWriter = null,
-        IConfigurationService? configurationService = null)
+        IConfigurationService? configurationService = null,
+        ITriggerInputService? triggerInputService = null,
+        ISerialPhotoelectricTriggerInputService? serialPhotoelectricTriggerInputService = null)
         : this(
             flowExecutionService ?? throw new ArgumentNullException(nameof(flowExecutionService)),
             serviceScopeFactory: null,
@@ -154,7 +166,9 @@ public sealed class RuntimeHost : IAsyncDisposable
             cameraManager,
             streamCoordinator,
             protectionStopOutputWriter,
-            configurationService)
+            configurationService,
+            triggerInputService,
+            serialPhotoelectricTriggerInputService)
     {
     }
 
@@ -171,7 +185,9 @@ public sealed class RuntimeHost : IAsyncDisposable
         ICameraManager? cameraManager = null,
         ICameraFrameStreamCoordinator? streamCoordinator = null,
         IProtectionStopOutputWriter? protectionStopOutputWriter = null,
-        IConfigurationService? configurationService = null)
+        IConfigurationService? configurationService = null,
+        ITriggerInputService? triggerInputService = null,
+        ISerialPhotoelectricTriggerInputService? serialPhotoelectricTriggerInputService = null)
     {
         _directFlowExecutionService = flowExecutionService;
         _serviceScopeFactory = serviceScopeFactory;
@@ -180,6 +196,8 @@ public sealed class RuntimeHost : IAsyncDisposable
         _logger = logger;
         _cameraManager = cameraManager ?? ResolveOptionalSingleton<ICameraManager>(serviceScopeFactory);
         _streamCoordinator = streamCoordinator ?? ResolveOptionalSingleton<ICameraFrameStreamCoordinator>(serviceScopeFactory);
+        _triggerInputService = triggerInputService ?? ResolveOptionalSingleton<ITriggerInputService>(serviceScopeFactory);
+        _serialPhotoelectricTriggerInputService = serialPhotoelectricTriggerInputService ?? ResolveOptionalSingleton<ISerialPhotoelectricTriggerInputService>(serviceScopeFactory);
         _protectionStopOutputWriter = protectionStopOutputWriter ?? ResolveOptionalSingleton<IProtectionStopOutputWriter>(serviceScopeFactory);
         _configurationService = configurationService ?? ResolveOptionalSingleton<IConfigurationService>(serviceScopeFactory);
         _resultWriterFactory = resultWriterFactory ?? ((dataRoot, profile) =>
@@ -876,7 +894,9 @@ public sealed class RuntimeHost : IAsyncDisposable
             _streamCoordinator,
             _protectionStopOutputWriter,
             _configurationService,
-            _logger);
+            _logger,
+            _triggerInputService,
+            _serialPhotoelectricTriggerInputService);
 
         try
         {

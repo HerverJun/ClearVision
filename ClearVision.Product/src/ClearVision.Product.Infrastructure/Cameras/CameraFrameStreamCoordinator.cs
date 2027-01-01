@@ -1302,6 +1302,8 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
                     throw new OperationCanceledException($"Camera stream '{entry.CameraBindingId}' is not running.", cancellationToken);
                 }
 
+                await EnsureProducerHealthyOrThrowAsync(entry, cancellationToken);
+
                 TaskCompletionSource<long> signal;
                 lock (entry.SignalGate)
                 {
@@ -1314,32 +1316,7 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
                 }
                 catch (TimeoutException)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (!entry.IsRunning)
-                    {
-                        throw new OperationCanceledException($"Camera stream '{entry.CameraBindingId}' is not running.", cancellationToken);
-                    }
-
-                    var connected = IsProducerCameraConnected(entry);
-                    if (connected && IsProducerCameraAcquiring(entry))
-                    {
-                        continue;
-                    }
-
-                    var message = connected
-                        ? $"Camera stream '{entry.CameraBindingId}' stopped producing frames because the camera acquisition loop is no longer running."
-                        : $"Camera stream '{entry.CameraBindingId}' lost connection to the camera.";
-                    if (await TryMarkProducerFaultedIfStoppedAcquiringAsync(entry, message))
-                    {
-                        throw new InvalidOperationException(message);
-                    }
-
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (!entry.IsRunning)
-                    {
-                        throw new OperationCanceledException($"Camera stream '{entry.CameraBindingId}' is not running.", cancellationToken);
-                    }
-
+                    await EnsureProducerHealthyOrThrowAsync(entry, cancellationToken);
                     continue;
                 }
             }
@@ -1350,6 +1327,37 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
         }
 
         throw new OperationCanceledException(cancellationToken);
+    }
+
+    private async Task EnsureProducerHealthyOrThrowAsync(
+        ProducerEntry entry,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!entry.IsRunning)
+        {
+            throw new OperationCanceledException($"Camera stream '{entry.CameraBindingId}' is not running.", cancellationToken);
+        }
+
+        var connected = IsProducerCameraConnected(entry);
+        if (connected && IsProducerCameraAcquiring(entry))
+        {
+            return;
+        }
+
+        var message = connected
+            ? $"Camera stream '{entry.CameraBindingId}' stopped producing frames because the camera acquisition loop is no longer running."
+            : $"Camera stream '{entry.CameraBindingId}' lost connection to the camera.";
+        if (await TryMarkProducerFaultedIfStoppedAcquiringAsync(entry, message))
+        {
+            throw new InvalidOperationException(message);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!entry.IsRunning)
+        {
+            throw new OperationCanceledException($"Camera stream '{entry.CameraBindingId}' is not running.", cancellationToken);
+        }
     }
 
     private bool IsProducerCameraAcquiring(ProducerEntry entry)
