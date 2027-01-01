@@ -31,6 +31,26 @@ public sealed class PlcProtectionStopOutputWriterTests
 
         result.Attempted.Should().BeFalse();
         result.Succeeded.Should().BeTrue();
+        result.EffectiveStatus.Should().Be(ProtectionStopOutputStatuses.NotConfigured);
+    }
+
+    [Fact]
+    public async Task TryWriteProtectionStopAsync_WhenHalfConfigured_ShouldReturnFailedWithoutThrowing()
+    {
+        var sut = new PlcProtectionStopOutputWriter(
+            Substitute.For<IExecutionResourceProfileResolver>(),
+            NullLogger<PlcProtectionStopOutputWriter>.Instance);
+
+        var result = await sut.TryWriteProtectionStopAsync(new ProtectionStopOutputRequest(
+            PlcProfileId: "plc-s7",
+            PlcAddress: "",
+            PlcValue: "1",
+            StopReasonCode: "ProtectionConsecutiveNg"));
+
+        result.Attempted.Should().BeTrue();
+        result.Succeeded.Should().BeFalse();
+        result.EffectiveStatus.Should().Be(ProtectionStopOutputStatuses.Failed);
+        result.Message.Should().Contain("不完整");
     }
 
     [Fact]
@@ -50,9 +70,10 @@ public sealed class PlcProtectionStopOutputWriterTests
             "missing-plc", "DB1.DBX0.0", "true", "ProtectionConsecutiveNg"));
         missingRes.Attempted.Should().BeTrue();
         missingRes.Succeeded.Should().BeFalse();
+        missingRes.EffectiveStatus.Should().Be(ProtectionStopOutputStatuses.Failed);
         missingRes.Message.Should().Contain("RESOURCE_PLC_PROFILE_NOT_FOUND");
 
-        // Executor throws exception -> must be caught and reported as Succeeded=false
+        // Executor throws exception -> must be caught and reported as Unknown (actual machine state uncertain)
         resolver.ResolvePlcEndpoint("s7-err").Returns(
             ExecutionResourceProfileResolution<ResolvedPlcEndpoint>.Allow(
                 new ResolvedPlcEndpoint("s7-err", "S7", ExecutionPlcProtocols.SiemensS7, "127.0.0.1", 102, "S71200", 0, 1, 0, "Default", "", 0)));
@@ -72,7 +93,62 @@ public sealed class PlcProtectionStopOutputWriterTests
             "s7-err", "DB1.DBX0.0", "true", "ProtectionMissingMaterial"));
         faultRes.Attempted.Should().BeTrue();
         faultRes.Succeeded.Should().BeFalse();
+        faultRes.EffectiveStatus.Should().Be(ProtectionStopOutputStatuses.Unknown);
         faultRes.Message.Should().Contain("Simulated socket fault");
+        faultRes.Message.Should().Contain("实际设备停机状态未知");
+    }
+
+    [Fact]
+    public async Task TryWriteProtectionStopAsync_WhenWriteTimesOutOrPermissionDenied_ShouldDistinguishUnknownFromFailed()
+    {
+        var resolver = Substitute.For<IExecutionResourceProfileResolver>();
+        resolver.ResolvePlcEndpoint("s7-1").Returns(
+            ExecutionResourceProfileResolution<ResolvedPlcEndpoint>.Allow(
+                new ResolvedPlcEndpoint("s7-1", "S7", ExecutionPlcProtocols.SiemensS7, "127.0.0.1", 102, "S71200", 0, 1, 0, "Default", "", 0)));
+
+        var slowExecutor = Substitute.For<IOperatorExecutor>();
+        slowExecutor
+            .ExecuteAsync(Arg.Any<Operator>(), Arg.Any<Dictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns(async Task<OperatorExecutionOutput> (callInfo) =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), callInfo.Arg<CancellationToken>());
+                return OperatorExecutionOutput.Success([]);
+            });
+
+        var timeoutSut = new PlcProtectionStopOutputWriter(
+            resolver,
+            NullLogger<PlcProtectionStopOutputWriter>.Instance,
+            null,
+            NullLoggerFactory.Instance,
+            _ => slowExecutor,
+            writeTimeoutMs: 50);
+
+        var timeoutRes = await timeoutSut.TryWriteProtectionStopAsync(new ProtectionStopOutputRequest(
+            "s7-1", "DB1.DBX0.0", "1", "ProtectionConsecutiveNg"));
+        timeoutRes.Attempted.Should().BeTrue();
+        timeoutRes.Succeeded.Should().BeFalse();
+        timeoutRes.EffectiveStatus.Should().Be(ProtectionStopOutputStatuses.Unknown);
+        timeoutRes.Message.Should().Contain("超时");
+        timeoutRes.Message.Should().Contain("实际设备停机状态未知");
+
+        var deniedExecutor = Substitute.For<IOperatorExecutor>();
+        deniedExecutor
+            .ExecuteAsync(Arg.Any<Operator>(), Arg.Any<Dictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(OperatorExecutionOutput.Failure("RESOURCE_PLC_WRITE_FORBIDDEN: address is read-only")));
+
+        var deniedSut = new PlcProtectionStopOutputWriter(
+            resolver,
+            NullLogger<PlcProtectionStopOutputWriter>.Instance,
+            null,
+            NullLoggerFactory.Instance,
+            _ => deniedExecutor);
+
+        var deniedRes = await deniedSut.TryWriteProtectionStopAsync(new ProtectionStopOutputRequest(
+            "s7-1", "DB1.DBX0.0", "1", "ProtectionConsecutiveNg"));
+        deniedRes.Attempted.Should().BeTrue();
+        deniedRes.Succeeded.Should().BeFalse();
+        deniedRes.EffectiveStatus.Should().Be(ProtectionStopOutputStatuses.Failed);
+        deniedRes.Message.Should().Contain("RESOURCE_PLC_WRITE_FORBIDDEN");
     }
 
     [Fact]
@@ -106,11 +182,14 @@ public sealed class PlcProtectionStopOutputWriterTests
             "s7-alarm", "V0.0", "true", "ProtectionConsecutiveNg"));
         s7Result.Attempted.Should().BeTrue();
         s7Result.Succeeded.Should().BeTrue();
+        s7Result.EffectiveStatus.Should().Be(ProtectionStopOutputStatuses.Succeeded);
+        s7Result.Message.Should().Contain("现场联锁");
 
         var mbResult = await sut.TryWriteProtectionStopAsync(new ProtectionStopOutputRequest(
             "mb-alarm", "10", "1", "ProtectionMissingMaterial"));
         mbResult.Attempted.Should().BeTrue();
         mbResult.Succeeded.Should().BeTrue();
+        mbResult.EffectiveStatus.Should().Be(ProtectionStopOutputStatuses.Succeeded);
 
         capturedOperators.Should().HaveCount(2);
         capturedOperators[0].Type.Should().Be(OperatorType.SiemensS7Communication);

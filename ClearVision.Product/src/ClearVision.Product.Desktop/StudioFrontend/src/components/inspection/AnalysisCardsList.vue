@@ -15,6 +15,7 @@ import {
 import { formatDurationMs } from '@/lib/utils';
 import UiTabs, { type UiTabItem } from '@/components/ui/UiTabs.vue';
 import {
+  resolveProtectionStopOutputMeta,
   translateInspectionStatus,
   type InspectionEventLogItem,
   type InspectionResultRecord,
@@ -95,6 +96,10 @@ function formatConfidence(score: number | null | undefined): string {
   if (typeof score !== 'number' || !Number.isFinite(score)) return '--';
   const pct = score <= 1 ? score * 100 : score;
   return `${pct.toFixed(1)}%`;
+}
+
+function getStopOutputMeta(evt: InspectionEventLogItem) {
+  return resolveProtectionStopOutputMeta(evt.protectionStopOutputStatus, evt.protectionStopOutputMessage);
 }
 </script>
 
@@ -305,6 +310,14 @@ function formatConfidence(score: number | null | undefined): string {
             </div>
             <div v-if="evt.stopReasonMessage || evt.errorMessage" class="text-ng-soft-fg break-all">
               {{ evt.stopReasonMessage || evt.errorMessage }}
+            </div>
+            <div
+              v-if="getStopOutputMeta(evt)"
+              class="text-[11px] break-all"
+              :class="getStopOutputMeta(evt)?.tone === 'danger' ? 'font-semibold text-ng' : 'text-fg-muted'"
+              data-testid="sse-event-stop-output"
+            >
+              {{ getStopOutputMeta(evt)?.label }}：{{ getStopOutputMeta(evt)?.detail }}
             </div>
             <div v-if="evt.isSnapshot" class="text-xs text-fg-subtle">连接初始快照</div>
           </div>

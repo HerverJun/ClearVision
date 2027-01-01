@@ -265,6 +265,20 @@ export const useStationsStore = defineStore('stations', () => {
       if (sensitiveReadEnabled.value) mergeSelectedCommand(normalizeCommand(c.command ?? c, asStr(c.stationId)));
       return;
     }
+    if (eventName === 'stationAlarm') {
+      const rec = normalizeAlarm(c.alarm ?? c);
+      if (rec.alarmId) {
+        if (rec.isActive) {
+          fleetAlarms.value = dedupeByKey([rec, ...fleetAlarms.value], (a) => `${a.stationId}:${a.alarmId}`);
+        } else {
+          fleetAlarms.value = fleetAlarms.value.filter((a) => !(a.stationId === rec.stationId && a.alarmId === rec.alarmId));
+        }
+        if (rec.stationId === selectedStationId.value) {
+          selectedAlarms.value = dedupeByKey([rec, ...selectedAlarms.value], (a) => `${a.stationId}:${a.alarmId}`);
+        }
+      }
+      return;
+    }
     if (eventName === 'stationLogAdded' && !sensitiveReadEnabled.value) return;
     if (c.station) upsertStationStatus(normalizeStation(c.station));
     if (eventName === 'stationResultAdded' && c.result) {

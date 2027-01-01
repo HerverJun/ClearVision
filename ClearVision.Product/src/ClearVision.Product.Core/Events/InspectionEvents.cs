@@ -21,6 +21,8 @@ public record InspectionStateChangedEvent : IInspectionEvent
     public string? RecoveryAction { get; init; }
     public int ConsecutiveNgCount { get; init; }
     public double? MissingMaterialElapsedSeconds { get; init; }
+    public string? ProtectionStopOutputStatus { get; init; }
+    public string? ProtectionStopOutputMessage { get; init; }
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.UtcNow;
 }
 

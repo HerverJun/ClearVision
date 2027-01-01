@@ -243,6 +243,8 @@ export const useInspectionStore = defineStore('inspection', () => {
           stopReasonCode: nextState.stopReasonCode ?? null,
           stopReasonMessage: nextState.stopReasonMessage ?? null,
           recoveryAction: nextState.recoveryAction ?? null,
+          protectionStopOutputStatus: nextState.protectionStopOutputStatus ?? null,
+          protectionStopOutputMessage: nextState.protectionStopOutputMessage ?? null,
         });
       }
       return;
@@ -258,6 +260,8 @@ export const useInspectionStore = defineStore('inspection', () => {
         stopReasonCode: nextFault.stopReasonCode ?? null,
         stopReasonMessage: nextFault.stopReasonMessage ?? null,
         recoveryAction: nextFault.recoveryAction ?? null,
+        protectionStopOutputStatus: nextFault.protectionStopOutputStatus ?? null,
+        protectionStopOutputMessage: nextFault.protectionStopOutputMessage ?? null,
       });
       return;
     }
@@ -382,7 +386,18 @@ export const useInspectionStore = defineStore('inspection', () => {
       try {
         const raw = await apiClient.post<Record<string, unknown>>('/inspection/realtime/start', buildExecutionBody(payload));
         if (!runtimeState.value.isBusy) {
-          runtimeState.value = { ...runtimeState.value, projectId: payload.projectId, status: 'Running', isBusy: true, errorMessage: null };
+          runtimeState.value = {
+            ...runtimeState.value,
+            projectId: payload.projectId,
+            status: 'Running',
+            isBusy: true,
+            errorMessage: null,
+            stopReasonCode: null,
+            stopReasonMessage: null,
+            recoveryAction: null,
+            protectionStopOutputStatus: null,
+            protectionStopOutputMessage: null,
+          };
         }
         return {
           message: readOptStr(raw, 'message', 'Message') ?? '实时检测已启动',

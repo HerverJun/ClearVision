@@ -161,18 +161,45 @@ describe('M5 Industrial Delivery & Hardware/Station Contracts', () => {
     expect(ackedGap.isAcknowledged).toBe(true);
   });
 
-  it('imports Int64 globalVariable as numeric in StationSiteProfileForm, tracks minFreeSpaceGb dirty, and maps details.errors', async () => {
+  it('imports only enabled numeric operator params using node.<opId>.<paramName> in StationSiteProfileForm, tracks minFreeSpaceGb dirty, and maps details.errors', async () => {
+    const opId = '11111111-2222-3333-4444-555555555555';
+    const disabledOpId = '99999999-2222-3333-4444-555555555555';
     const workspace = useWorkspaceStore();
     workspace.currentProject = {
       id: 'p1', name: 'Demo', persistenceRevision: 1,
       globalVariables: { variables: [{ name: 'NgLimit', valueType: 'Int64', initialValue: 12 }] },
-      flow: { operators: [], connections: [] },
+      flow: {
+        operators: [
+          {
+            id: opId,
+            name: '阈值分割',
+            type: 'Thresholding',
+            isEnabled: true,
+            parameters: [
+              { name: 'Threshold', displayName: '阈值', dataType: 'Double', value: 128 },
+              { name: 'Mode', displayName: '模式', dataType: 'String', value: 'Binary' },
+              { name: 'Invert', displayName: '反相', dataType: 'Bool', value: false },
+            ],
+          },
+          {
+            id: disabledOpId,
+            name: '禁用节点',
+            type: 'Thresholding',
+            isEnabled: false,
+            parameters: [{ name: 'Threshold', dataType: 'Double', value: 64 }],
+          },
+        ],
+        connections: [],
+      },
     };
     const formW = mount(StationSiteProfileForm, { props: { station: { stationId: 's1', packageId: 'pkg-1' } as never } });
     await formW.get('[data-testid="btn-import-workspace-params"]').trigger('click');
     await formW.get('[data-testid="btn-apply-site-profile"]').trigger('click');
     const appliedJson = formW.emitted('apply')?.[0]?.[0] as string;
-    expect(JSON.parse(appliedJson)).toMatchObject({ overrides: [{ parameterId: 'NgLimit', value: 12 }] });
+    expect(JSON.parse(appliedJson)).toMatchObject({
+      overrides: [{ parameterId: `node.${opId}.Threshold`, value: 128 }],
+    });
+    expect(JSON.parse(appliedJson).overrides).toHaveLength(1);
     formW.unmount();
 
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

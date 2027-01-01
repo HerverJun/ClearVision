@@ -153,8 +153,7 @@ internal sealed partial class RuntimeCameraLoopRunner
                             DateTimeOffset.UtcNow);
                         if (waitDecision.ShouldStop)
                         {
-                            await HandleProtectionStopAsync(package, waitDecision, logCallback, alarmCallback);
-                            return waitDecision;
+                            return await HandleProtectionStopAsync(package, waitDecision, logCallback, alarmCallback);
                         }
                     }
                     catch (OperationCanceledException)
@@ -302,8 +301,7 @@ internal sealed partial class RuntimeCameraLoopRunner
                                     DateTimeOffset.UtcNow);
                                 if (waitDecision.ShouldStop)
                                 {
-                                    await HandleProtectionStopAsync(package, waitDecision, logCallback, alarmCallback);
-                                    return waitDecision;
+                                    return await HandleProtectionStopAsync(package, waitDecision, logCallback, alarmCallback);
                                 }
 
                                 continue;
@@ -317,8 +315,7 @@ internal sealed partial class RuntimeCameraLoopRunner
                                     DateTimeOffset.UtcNow);
                                 if (waitDecision.ShouldStop)
                                 {
-                                    await HandleProtectionStopAsync(package, waitDecision, logCallback, alarmCallback);
-                                    return waitDecision;
+                                    return await HandleProtectionStopAsync(package, waitDecision, logCallback, alarmCallback);
                                 }
 
                                 continue;
@@ -358,8 +355,7 @@ internal sealed partial class RuntimeCameraLoopRunner
 
                     if (failureDecision.ShouldStop)
                     {
-                        await HandleProtectionStopAsync(package, failureDecision, logCallback, alarmCallback);
-                        return failureDecision;
+                        return await HandleProtectionStopAsync(package, failureDecision, logCallback, alarmCallback);
                     }
 
                     await Task.Delay(250, cancellationToken);
@@ -412,8 +408,7 @@ internal sealed partial class RuntimeCameraLoopRunner
                     DateTimeOffset.UtcNow);
                 if (waitDecision.ShouldStop)
                 {
-                    await HandleProtectionStopAsync(package, waitDecision, logCallback, alarmCallback);
-                    return waitDecision;
+                    return await HandleProtectionStopAsync(package, waitDecision, logCallback, alarmCallback);
                 }
 
                 await Task.Delay(50, cancellationToken);
@@ -431,8 +426,7 @@ internal sealed partial class RuntimeCameraLoopRunner
             var decision = RuntimeProtectionEvaluator.EvaluateOutcome(options, tracker, outcome);
             if (decision.ShouldStop)
             {
-                await HandleProtectionStopAsync(package, decision, logCallback, alarmCallback);
-                return decision;
+                return await HandleProtectionStopAsync(package, decision, logCallback, alarmCallback);
             }
 
             return null;
@@ -461,85 +455,11 @@ internal sealed partial class RuntimeCameraLoopRunner
 
             if (decision.ShouldStop)
             {
-                await HandleProtectionStopAsync(package, decision, logCallback, alarmCallback);
-                return decision;
+                return await HandleProtectionStopAsync(package, decision, logCallback, alarmCallback);
             }
 
             await Task.Delay(200, cancellationToken);
             return null;
-        }
-    }
-
-    private async Task HandleProtectionStopAsync(
-        RuntimePackage package,
-        RuntimeProtectionDecision decision,
-        Action<string>? logCallback,
-        Action<RuntimeAlarmNotification>? alarmCallback)
-    {
-        var reasonCode = string.IsNullOrWhiteSpace(decision.StopReasonCode) ? "PROTECTION_STOP" : decision.StopReasonCode!;
-        var message = string.IsNullOrWhiteSpace(decision.StopReasonMessage)
-            ? $"触发运行保护停机：{reasonCode}"
-            : decision.StopReasonMessage!;
-        var recoveryAction = string.IsNullOrWhiteSpace(decision.RecoveryAction)
-            ? "请排查连续异常/缺料/设备故障原因后复位重启。"
-            : decision.RecoveryAction!;
-        _logger.LogWarning("Runtime protection triggered stop ({ReasonCode}): {Message}", reasonCode, message);
-        logCallback?.Invoke(message);
-
-        alarmCallback?.Invoke(new RuntimeAlarmNotification(
-            Code: reasonCode,
-            Message: message,
-            IsCritical: true,
-            OccurredAtUtc: DateTimeOffset.UtcNow,
-            Source: "RuntimeProtectionEvaluator",
-            RecoveryAction: recoveryAction));
-
-        await TryWriteProtectionStopOutputAsync(package, decision, reasonCode, message, logCallback);
-    }
-
-    private async Task TryWriteProtectionStopOutputAsync(
-        RuntimePackage package,
-        RuntimeProtectionDecision decision,
-        string reasonCode,
-        string message,
-        Action<string>? logCallback)
-    {
-        if (_protectionStopOutputWriter == null)
-        {
-            return;
-        }
-
-        var profile = package.RuntimeProfile;
-        var runtimeConfig = _configurationService?.GetCurrent()?.Runtime;
-        var plcProfileId = FirstNonEmpty(profile.ProtectionStopPlcProfileId, runtimeConfig?.ProtectionStopPlcProfileId);
-        var plcAddress = FirstNonEmpty(profile.ProtectionStopPlcAddress, runtimeConfig?.ProtectionStopPlcAddress);
-        var plcValue = FirstNonEmpty(profile.ProtectionStopPlcValue, runtimeConfig?.ProtectionStopPlcValue);
-
-        if (string.IsNullOrWhiteSpace(plcProfileId) || string.IsNullOrWhiteSpace(plcAddress))
-        {
-            return;
-        }
-
-        try
-        {
-            var writeResult = await _protectionStopOutputWriter.TryWriteProtectionStopAsync(
-                new ProtectionStopOutputRequest(
-                    plcProfileId,
-                    plcAddress,
-                    plcValue,
-                    reasonCode,
-                    message,
-                    package.Manifest.ProjectId != Guid.Empty ? package.Manifest.ProjectId : package.Manifest.SourceProjectId,
-                    null),
-                CancellationToken.None);
-
-            logCallback?.Invoke(writeResult.Succeeded
-                ? $"已执行停机 PLC 输出：{plcProfileId}:{plcAddress}={plcValue ?? "1"}。"
-                : $"停机 PLC 输出未写入：{writeResult.Message ?? "未知原因"}");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to write protection stop output signal.");
         }
     }
 
@@ -584,8 +504,7 @@ internal sealed partial class RuntimeCameraLoopRunner
                     ConsecutiveNgCount: tracker.ConsecutiveNgCount,
                     ConsecutiveFailureCount: tracker.ConsecutiveFailureCount,
                     MissingMaterialElapsedSeconds: tracker.MissingMaterialElapsedSeconds);
-            await HandleProtectionStopAsync(package, stopDecision, logCallback, alarmCallback);
-            return stopDecision;
+            return await HandleProtectionStopAsync(package, stopDecision, logCallback, alarmCallback);
         }
 
         await Task.Delay(500, cancellationToken);

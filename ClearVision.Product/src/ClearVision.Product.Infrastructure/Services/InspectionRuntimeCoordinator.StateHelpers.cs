@@ -11,6 +11,18 @@ public partial class InspectionRuntimeCoordinator
         if (!_sessions.TryGetValue(projectId, out var session))
             return null;
 
+        return CreateRuntimeStateSnapshot(session);
+    }
+
+    public RuntimeState? GetLastTerminalState(Guid projectId)
+    {
+        return _lastTerminalStates.TryGetValue(projectId, out var state)
+            ? CloneRuntimeState(state)
+            : null;
+    }
+
+    private static RuntimeState CreateRuntimeStateSnapshot(RuntimeSession session)
+    {
         return new RuntimeState
         {
             ProjectId = session.ProjectId,
@@ -24,12 +36,40 @@ public partial class InspectionRuntimeCoordinator
             RecoveryAction = session.RecoveryAction,
             ConsecutiveNgCount = session.ConsecutiveNgCount,
             MissingMaterialElapsedSeconds = session.MissingMaterialElapsedSeconds,
+            ProtectionStopOutputStatus = session.ProtectionStopOutputStatus,
+            ProtectionStopOutputMessage = session.ProtectionStopOutputMessage,
             AutoRunLastMessage = session.AutoRunLastMessage,
             ExecutionSnapshotId = session.ExecutionSnapshot?.SnapshotId,
             FlowHash = session.ExecutionSnapshot?.FlowHash,
             ProjectRevision = session.ExecutionSnapshot?.PersistenceRevision,
             DecisionConfigurationHash = session.ExecutionSnapshot?.DecisionConfigurationHash,
             ExecutionSource = session.ExecutionSnapshot?.Source.ToString()
+        };
+    }
+
+    private static RuntimeState CloneRuntimeState(RuntimeState state)
+    {
+        return new RuntimeState
+        {
+            ProjectId = state.ProjectId,
+            SessionId = state.SessionId,
+            Status = state.Status,
+            StartedAt = state.StartedAt,
+            StoppedAt = state.StoppedAt,
+            ErrorMessage = state.ErrorMessage,
+            StopReasonCode = state.StopReasonCode,
+            StopReasonMessage = state.StopReasonMessage,
+            RecoveryAction = state.RecoveryAction,
+            ConsecutiveNgCount = state.ConsecutiveNgCount,
+            MissingMaterialElapsedSeconds = state.MissingMaterialElapsedSeconds,
+            ProtectionStopOutputStatus = state.ProtectionStopOutputStatus,
+            ProtectionStopOutputMessage = state.ProtectionStopOutputMessage,
+            AutoRunLastMessage = state.AutoRunLastMessage,
+            ExecutionSnapshotId = state.ExecutionSnapshotId,
+            FlowHash = state.FlowHash,
+            ProjectRevision = state.ProjectRevision,
+            DecisionConfigurationHash = state.DecisionConfigurationHash,
+            ExecutionSource = state.ExecutionSource
         };
     }
 
@@ -103,6 +143,7 @@ public partial class InspectionRuntimeCoordinator
         };
 
         _sessions[projectId] = session;
+        _lastTerminalStates.TryRemove(projectId, out _);
 
         _logger.LogInformation("[Coordinator] 会话已启动: {ProjectId}, Session: {SessionId}",
             projectId, sessionId);
@@ -121,7 +162,9 @@ public partial class InspectionRuntimeCoordinator
         string? stopReasonMessage = null,
         string? recoveryAction = null,
         int consecutiveNgCount = 0,
-        double? missingMaterialElapsedSeconds = null)
+        double? missingMaterialElapsedSeconds = null,
+        string? protectionStopOutputStatus = null,
+        string? protectionStopOutputMessage = null)
     {
         return new StateChangedEventArgs
         {
@@ -134,7 +177,9 @@ public partial class InspectionRuntimeCoordinator
             StopReasonMessage = stopReasonMessage,
             RecoveryAction = recoveryAction,
             ConsecutiveNgCount = consecutiveNgCount,
-            MissingMaterialElapsedSeconds = missingMaterialElapsedSeconds
+            MissingMaterialElapsedSeconds = missingMaterialElapsedSeconds,
+            ProtectionStopOutputStatus = protectionStopOutputStatus,
+            ProtectionStopOutputMessage = protectionStopOutputMessage
         };
     }
 
@@ -253,6 +298,11 @@ public partial class InspectionRuntimeCoordinator
             }
         }
 
+        if (session.Status is RuntimeStatus.Stopped or RuntimeStatus.Faulted)
+        {
+            _lastTerminalStates[projectId] = CreateRuntimeStateSnapshot(session);
+        }
+
         _sessions.TryRemove(projectId, out _);
     }
 
@@ -286,6 +336,8 @@ public class RuntimeSession
     public string? RecoveryAction { get; set; }
     public int ConsecutiveNgCount { get; set; }
     public double? MissingMaterialElapsedSeconds { get; set; }
+    public string? ProtectionStopOutputStatus { get; set; }
+    public string? ProtectionStopOutputMessage { get; set; }
     public string? AutoRunLastMessage { get; set; }
     public CancellationTokenSource? CancellationTokenSource { get; set; }
     public ExecutionSnapshot? ExecutionSnapshot { get; init; }

@@ -225,4 +225,49 @@ public class InspectionRuntimeCoordinatorTests
         reentrantStopCompleted.Should().BeTrue();
         coordinator.GetState(projectId)!.Status.Should().Be(RuntimeStatus.Stopping);
     }
+
+    [Fact]
+    public async Task MarkAsStopped_ShouldRetainTerminalStopSummaryAfterCleanupAndClearOnNextStart()
+    {
+        var coordinator = new InspectionRuntimeCoordinator(NullLogger<InspectionRuntimeCoordinator>.Instance);
+        var projectId = Guid.NewGuid();
+        var sessionId = Guid.NewGuid();
+
+        (await coordinator.TryStartAsync(projectId, sessionId, CancellationToken.None))
+            .Should().Be(StartResult.Success);
+
+        coordinator.MarkAsStopped(
+            projectId,
+            sessionId,
+            stopReasonCode: RuntimeStopReasonCodes.ProtectionConsecutiveNg,
+            stopReasonMessage: "连续 NG 达到阈值",
+            recoveryAction: "请人工确认设备已安全停机",
+            consecutiveNgCount: 3,
+            missingMaterialElapsedSeconds: null,
+            protectionStopOutputStatus: "Failed",
+            protectionStopOutputMessage: "仅软件已停机，PLC 停机输出写入失败");
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (coordinator.GetState(projectId) != null && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(25);
+        }
+
+        // 活跃会话清理后 GetState 仍为 null（保持既有生命周期契约）
+        coordinator.GetState(projectId).Should().BeNull();
+
+        // 终态快照仍保留停机原因与 PLC 停机输出反馈（供页面刷新/SSE 重连展示）
+        var terminal = coordinator.GetLastTerminalState(projectId);
+        terminal.Should().NotBeNull();
+        terminal!.Status.Should().Be(RuntimeStatus.Stopped);
+        terminal.StopReasonCode.Should().Be(RuntimeStopReasonCodes.ProtectionConsecutiveNg);
+        terminal.ConsecutiveNgCount.Should().Be(3);
+        terminal.ProtectionStopOutputStatus.Should().Be("Failed");
+        terminal.ProtectionStopOutputMessage.Should().Contain("PLC 停机输出写入失败");
+
+        // 重启新会话后自动清空旧终态
+        (await coordinator.TryStartAsync(projectId, Guid.NewGuid(), CancellationToken.None))
+            .Should().Be(StartResult.Success);
+        coordinator.GetLastTerminalState(projectId).Should().BeNull();
+    }
 }

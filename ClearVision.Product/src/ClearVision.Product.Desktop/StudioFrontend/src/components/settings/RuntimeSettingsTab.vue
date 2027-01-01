@@ -411,7 +411,7 @@ onMounted(() => {
             />
           </div>
         </MacSettingsRow>
-        <MacSettingsRow label="报警输出寄存器/线圈地址" description="例如 D100、M10 或 40001。" html-for="runtime-stop-plc-addr">
+        <MacSettingsRow label="报警输出寄存器/线圈地址" description="例如 D100、M10 或 0（Modbus 使用 0 基寄存器/线圈偏移）。" html-for="runtime-stop-plc-addr">
           <input
             id="runtime-stop-plc-addr"
             type="text"

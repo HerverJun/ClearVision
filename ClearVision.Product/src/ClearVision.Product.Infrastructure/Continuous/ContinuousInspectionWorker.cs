@@ -117,22 +117,7 @@ public sealed class ContinuousInspectionWorker
 
         async Task ExecuteProtectionStopAsync(RuntimeProtectionDecision decision)
         {
-            // 先立即锁定上层 RuntimeCoordinator 的停机原因，再取消循环，避免竞态被 FlowCompleted 覆盖
-            if (onProtectionStop != null)
-            {
-                try
-                {
-                    await onProtectionStop(decision);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(
-                        ex,
-                        "[ContinuousInspection] Protection stop callback failed. ProjectId={ProjectId}",
-                        projectId);
-                }
-            }
-
+            // 先立即取消采集与调度循环（外层 finally 会等待本任务结束，因此不会提前被 FlowCompleted 覆盖）
             try
             {
                 await stopCts.CancelAsync();
@@ -141,32 +126,70 @@ public sealed class ContinuousInspectionWorker
             {
             }
 
-            if (protectionStopOutputWriter != null)
+            string outputStatus;
+            string? outputMessage;
+            var runtime = configurationService?.GetCurrent()?.Runtime;
+            var hasPlcProfile = !string.IsNullOrWhiteSpace(runtime?.ProtectionStopPlcProfileId);
+            var hasPlcAddress = !string.IsNullOrWhiteSpace(runtime?.ProtectionStopPlcAddress);
+            if (!hasPlcProfile && !hasPlcAddress)
             {
-                var runtime = configurationService?.GetCurrent()?.Runtime;
-                if (runtime != null &&
-                    !string.IsNullOrWhiteSpace(runtime.ProtectionStopPlcProfileId) &&
-                    !string.IsNullOrWhiteSpace(runtime.ProtectionStopPlcAddress))
+                outputStatus = ProtectionStopOutputStatuses.NotConfigured;
+                outputMessage = "仅软件已停机，未配置保护停机 PLC 输出。";
+            }
+            else if (protectionStopOutputWriter == null)
+            {
+                outputStatus = ProtectionStopOutputStatuses.Failed;
+                outputMessage = "已配置保护停机 PLC 输出，但当前运行宿主未注册 PLC 输出服务；仅软件已停机，实际设备停机状态未知，请立即现场确认。";
+                _logger.LogError(
+                    "[ContinuousInspection] {Message} ProjectId={ProjectId}",
+                    outputMessage,
+                    projectId);
+            }
+            else
+            {
+                try
                 {
-                    try
-                    {
-                        await protectionStopOutputWriter.TryWriteProtectionStopAsync(
-                            new ProtectionStopOutputRequest(
-                                runtime.ProtectionStopPlcProfileId,
-                                runtime.ProtectionStopPlcAddress,
-                                runtime.ProtectionStopPlcValue,
-                                decision.StopReasonCode ?? RuntimeStopReasonCodes.ProtectionConsecutiveFailure,
-                                decision.StopReasonMessage,
-                                projectId),
-                            CancellationToken.None);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(
-                            ex,
-                            "[ContinuousInspection] Protection stop PLC output write failed without blocking stop. ProjectId={ProjectId}",
-                            projectId);
-                    }
+                    var writeResult = await protectionStopOutputWriter.TryWriteProtectionStopAsync(
+                        new ProtectionStopOutputRequest(
+                            runtime!.ProtectionStopPlcProfileId,
+                            runtime.ProtectionStopPlcAddress,
+                            runtime.ProtectionStopPlcValue,
+                            decision.StopReasonCode ?? RuntimeStopReasonCodes.ProtectionConsecutiveFailure,
+                            decision.StopReasonMessage,
+                            projectId),
+                        CancellationToken.None);
+                    outputStatus = writeResult.EffectiveStatus;
+                    outputMessage = writeResult.Message;
+                }
+                catch (Exception ex)
+                {
+                    outputStatus = ProtectionStopOutputStatuses.Unknown;
+                    outputMessage = $"保护停机 PLC 写入异常（实际设备停机状态未知，请立即现场确认）：{ex.Message}";
+                    _logger.LogError(
+                        ex,
+                        "[ContinuousInspection] Protection stop PLC output write failed without blocking stop. ProjectId={ProjectId}",
+                        projectId);
+                }
+            }
+
+            var enrichedDecision = decision with
+            {
+                ProtectionStopOutputStatus = outputStatus,
+                ProtectionStopOutputMessage = outputMessage
+            };
+
+            if (onProtectionStop != null)
+            {
+                try
+                {
+                    await onProtectionStop(enrichedDecision);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "[ContinuousInspection] Protection stop callback failed. ProjectId={ProjectId}",
+                        projectId);
                 }
             }
         }

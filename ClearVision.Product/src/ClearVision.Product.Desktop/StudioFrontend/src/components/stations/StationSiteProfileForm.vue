@@ -29,47 +29,15 @@ const advancedJson = ref('{\n  "profileVersion": "1.0",\n  "overrides": []\n}');
 const jsonDirty = ref(false);
 const validationError = ref('');
 
-const workspaceCandidates = computed(() => {
-  const list: Array<{ parameterId: string; label: string; valueType: 'number' | 'boolean' | 'string'; value: string }> = [];
-  const rawGvs: unknown = workspaceStore.currentProject?.globalVariables;
-  let gvItems: Array<Record<string, unknown>> = [];
-  if (Array.isArray(rawGvs)) {
-    gvItems = rawGvs as Array<Record<string, unknown>>;
-  } else if (rawGvs && typeof rawGvs === 'object' && Array.isArray((rawGvs as Record<string, unknown>).variables)) {
-    gvItems = (rawGvs as Record<string, unknown>).variables as Array<Record<string, unknown>>;
-  } else if (typeof rawGvs === 'string' && rawGvs.trim()) {
-    try {
-      const parsed = JSON.parse(rawGvs);
-      if (Array.isArray(parsed)) gvItems = parsed as Array<Record<string, unknown>>;
-      else if (parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).variables)) {
-        gvItems = (parsed as Record<string, unknown>).variables as Array<Record<string, unknown>>;
-      }
-    } catch {
-      gvItems = [];
-    }
-  }
-  for (const gv of gvItems) {
-    const name = String(gv.name ?? gv.Name ?? '').trim();
-    if (!name) continue;
-    const typeLower = String(gv.valueType ?? gv.ValueType ?? gv.dataType ?? gv.DataType ?? '').toLowerCase();
-    const valueType: 'number' | 'boolean' | 'string' =
-      typeLower === 'bool' || typeLower === 'boolean'
-        ? 'boolean'
-        : typeLower === 'int' || typeLower === 'int32' || typeLower === 'int64' || typeLower === 'double' || typeLower === 'float' || typeLower === 'decimal' || typeLower === 'number'
-          ? 'number'
-          : 'string';
-    const rawInitial = gv.initialValue ?? gv.InitialValue ?? gv.value ?? gv.Value ?? '';
-    list.push({
-      parameterId: name,
-      label: `全局变量 · ${name}`,
-      valueType,
-      value: rawInitial === null || rawInitial === undefined ? '' : String(rawInitial),
-    });
-  }
+const NUMERIC_PARAM_TYPES = new Set(['int', 'int32', 'int64', 'double', 'float', 'decimal', 'number']);
 
+const workspaceCandidates = computed(() => {
+  const list: Array<{ parameterId: string; label: string; valueType: 'number'; value: string }> = [];
+  // RuntimeSiteProfile 仅支持导出运行包参数 Schema 中的数值型算子参数，ID 格式严格对齐 RuntimePackageExporter.BuildParameterId：`node.<operatorId>.<parameterName>`。
   const operators = workspaceStore.currentProject?.flow?.operators ?? [];
   for (const rawOp of operators) {
     const op = rawOp as Record<string, unknown>;
+    if (op.isEnabled === false || op.IsEnabled === false) continue;
     const opId = String(op.id ?? op.Id ?? '').trim();
     if (!opId) continue;
     const opLabel = String(op.title ?? op.name ?? op.Name ?? op.type ?? opId);
@@ -79,19 +47,17 @@ const workspaceCandidates = computed(() => {
       const p = rawParam as Record<string, unknown>;
       const paramName = String(p.name ?? p.Name ?? '').trim();
       const rawVal = p.value ?? p.Value ?? p.defaultValue ?? p.DefaultValue;
-      if (!paramName || rawVal === null || rawVal === undefined || typeof rawVal === 'object') continue;
-      const typeLower = String(p.dataType ?? p.DataType ?? '').toLowerCase();
-      const valueType: 'number' | 'boolean' | 'string' =
-        typeof rawVal === 'boolean' || typeLower === 'bool' || typeLower === 'boolean'
-          ? 'boolean'
-          : typeof rawVal === 'number' || typeLower === 'int' || typeLower === 'double' || typeLower === 'float'
-            ? 'number'
-            : 'string';
+      if (!paramName || rawVal === null || rawVal === undefined || typeof rawVal === 'object' || typeof rawVal === 'boolean') continue;
+      const typeLower = String(p.dataType ?? p.DataType ?? '').trim().toLowerCase();
+      const isNumericType = typeof rawVal === 'number' || NUMERIC_PARAM_TYPES.has(typeLower);
+      if (!isNumericType) continue;
+      const numVal = Number(rawVal);
+      if (!Number.isFinite(numVal)) continue;
       list.push({
-        parameterId: `${opId}:${paramName}`,
+        parameterId: `node.${opId}.${paramName}`,
         label: `${opLabel} · ${String(p.displayName ?? paramName)}`,
-        valueType,
-        value: String(rawVal),
+        valueType: 'number',
+        value: String(numVal),
       });
     }
   }
@@ -205,7 +171,7 @@ function handleSubmit(): void {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
         <div class="text-xs font-semibold text-fg">现场参数下发</div>
-        <p class="text-[11px] text-fg-subtle">按参数表单覆盖工站运行包参数，无需手写协议报文。</p>
+        <p class="text-[11px] text-fg-subtle">按运行包参数标识（node.&lt;算子ID&gt;.&lt;参数名&gt;）覆盖现场可调数值参数，无需手写报文。</p>
       </div>
       <div class="flex items-center gap-1.5">
         <UiButton
@@ -241,7 +207,7 @@ function handleSubmit(): void {
             v-model="row.parameterId"
             type="text"
             :disabled="disabled"
-            placeholder="参数标识（如全局变量名）"
+            placeholder="参数标识（如 node.<算子ID>.Threshold）"
             class="h-7 w-full rounded border border-border bg-bg px-2 text-xs text-fg focus:border-action focus:outline-none"
             @input="syncJsonFromForm"
           />

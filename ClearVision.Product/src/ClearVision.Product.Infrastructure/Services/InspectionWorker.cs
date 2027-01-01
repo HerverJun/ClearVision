@@ -1005,34 +1005,79 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
         IProtectionStopOutputWriter? stopOutputWriter,
         bool writeOutput = true)
     {
-        if (writeOutput && stopOutputWriter != null)
+        string outputStatus;
+        string? outputMessage;
+
+        if (!writeOutput)
+        {
+            outputStatus = !string.IsNullOrWhiteSpace(decision.ProtectionStopOutputStatus)
+                ? decision.ProtectionStopOutputStatus!
+                : ProtectionStopOutputStatuses.NotConfigured;
+            outputMessage = decision.ProtectionStopOutputMessage;
+        }
+        else
         {
             var runtime = configurationService?.GetCurrent()?.Runtime;
-            if (runtime != null &&
-                !string.IsNullOrWhiteSpace(runtime.ProtectionStopPlcProfileId) &&
-                !string.IsNullOrWhiteSpace(runtime.ProtectionStopPlcAddress))
+            var hasPlcProfile = !string.IsNullOrWhiteSpace(runtime?.ProtectionStopPlcProfileId);
+            var hasPlcAddress = !string.IsNullOrWhiteSpace(runtime?.ProtectionStopPlcAddress);
+            if (!hasPlcProfile && !hasPlcAddress)
+            {
+                outputStatus = ProtectionStopOutputStatuses.NotConfigured;
+                outputMessage = "仅软件已停机，未配置保护停机 PLC 输出。";
+            }
+            else if (stopOutputWriter == null)
+            {
+                outputStatus = ProtectionStopOutputStatuses.Failed;
+                outputMessage = "已配置保护停机 PLC 输出，但当前运行宿主未注册 PLC 输出服务；仅软件已停机，实际设备停机状态未知，请立即现场确认。";
+                _logger.LogError(
+                    "[InspectionWorker] {Message} ProjectId={ProjectId}, Reason={Reason}",
+                    outputMessage,
+                    projectId,
+                    decision.StopReasonCode);
+            }
+            else
             {
                 try
                 {
-                    await stopOutputWriter.TryWriteProtectionStopAsync(
+                    var writeResult = await stopOutputWriter.TryWriteProtectionStopAsync(
                         new ProtectionStopOutputRequest(
-                            runtime.ProtectionStopPlcProfileId,
+                            runtime!.ProtectionStopPlcProfileId,
                             runtime.ProtectionStopPlcAddress,
                             runtime.ProtectionStopPlcValue,
                             decision.StopReasonCode ?? RuntimeStopReasonCodes.ProtectionConsecutiveFailure,
                             decision.StopReasonMessage,
                             projectId),
                         CancellationToken.None);
+                    outputStatus = writeResult.EffectiveStatus;
+                    outputMessage = writeResult.Message;
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(
+                    outputStatus = ProtectionStopOutputStatuses.Unknown;
+                    outputMessage = $"保护停机 PLC 写入异常（实际设备停机状态未知，请立即现场确认）：{ex.Message}";
+                    _logger.LogError(
                         ex,
-                        "[InspectionWorker] 保护停机 PLC 输出写入失败（不阻塞停机）。ProjectId={ProjectId}",
+                        "[InspectionWorker] 保护停机 PLC 输出写入异常（实际设备停机状态未知，不阻塞软件停机）。ProjectId={ProjectId}",
                         projectId);
                 }
             }
         }
+
+        var outputFailedOrUnknown = outputStatus is ProtectionStopOutputStatuses.Failed or ProtectionStopOutputStatuses.Unknown;
+        if (outputFailedOrUnknown)
+        {
+            _logger.LogError(
+                "[InspectionWorker] 保护停机 PLC 输出未确认成功: ProjectId={ProjectId}, OutputStatus={OutputStatus}, Detail={Detail}",
+                projectId,
+                outputStatus,
+                outputMessage);
+        }
+
+        var effectiveRecoveryAction = outputFailedOrUnknown
+            ? string.IsNullOrWhiteSpace(decision.RecoveryAction)
+                ? "请立即现场人工确认设备已安全停机，并检查 PLC 连接与保护停机点位写权限后再复位重启。"
+                : $"请立即现场人工确认设备停机状态，并排查 PLC 停机输出故障；{decision.RecoveryAction}"
+            : decision.RecoveryAction;
 
         var currentState = _coordinator.GetState(projectId);
         var oldStateName = currentState?.Status.ToString() ?? nameof(RuntimeStatus.Running);
@@ -1049,9 +1094,11 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                 ErrorMessage = isFault ? decision.StopReasonMessage : null,
                 StopReasonCode = decision.StopReasonCode,
                 StopReasonMessage = decision.StopReasonMessage,
-                RecoveryAction = decision.RecoveryAction,
+                RecoveryAction = effectiveRecoveryAction,
                 ConsecutiveNgCount = decision.ConsecutiveNgCount,
-                MissingMaterialElapsedSeconds = decision.MissingMaterialElapsedSeconds
+                MissingMaterialElapsedSeconds = decision.MissingMaterialElapsedSeconds,
+                ProtectionStopOutputStatus = outputStatus,
+                ProtectionStopOutputMessage = outputMessage
             }, CancellationToken.None);
         }
         catch (Exception ex)
@@ -1067,9 +1114,11 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                 decision.StopReasonMessage ?? "运行保护触发故障停机",
                 decision.StopReasonCode,
                 decision.StopReasonMessage,
-                decision.RecoveryAction,
+                effectiveRecoveryAction,
                 decision.ConsecutiveNgCount,
-                decision.MissingMaterialElapsedSeconds);
+                decision.MissingMaterialElapsedSeconds,
+                outputStatus,
+                outputMessage);
         }
         else
         {
@@ -1078,9 +1127,11 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                 sessionId,
                 decision.StopReasonCode,
                 decision.StopReasonMessage,
-                decision.RecoveryAction,
+                effectiveRecoveryAction,
                 decision.ConsecutiveNgCount,
-                decision.MissingMaterialElapsedSeconds);
+                decision.MissingMaterialElapsedSeconds,
+                outputStatus,
+                outputMessage);
         }
     }
 

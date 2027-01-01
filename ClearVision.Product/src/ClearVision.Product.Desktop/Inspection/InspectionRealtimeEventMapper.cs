@@ -31,6 +31,8 @@ public static class InspectionRealtimeEventMapper
                     recoveryAction: state.RecoveryAction,
                     consecutiveNgCount: state.ConsecutiveNgCount,
                     missingMaterialElapsedSeconds: state.MissingMaterialElapsedSeconds,
+                    protectionStopOutputStatus: state.ProtectionStopOutputStatus,
+                    protectionStopOutputMessage: state.ProtectionStopOutputMessage,
                     autoRunLastMessage: state.AutoRunLastMessage))
         };
 
@@ -47,7 +49,9 @@ public static class InspectionRealtimeEventMapper
                     state.StopReasonMessage,
                     state.RecoveryAction,
                     state.ConsecutiveNgCount,
-                    state.MissingMaterialElapsedSeconds)));
+                    state.MissingMaterialElapsedSeconds,
+                    state.ProtectionStopOutputStatus,
+                    state.ProtectionStopOutputMessage)));
         }
 
         return messages;
@@ -140,6 +144,8 @@ public static class InspectionRealtimeEventMapper
                     recoveryAction: evt.RecoveryAction,
                     consecutiveNgCount: evt.ConsecutiveNgCount,
                     missingMaterialElapsedSeconds: evt.MissingMaterialElapsedSeconds,
+                    protectionStopOutputStatus: evt.ProtectionStopOutputStatus,
+                    protectionStopOutputMessage: evt.ProtectionStopOutputMessage,
                     autoRunLastMessage: null))
         };
 
@@ -156,7 +162,9 @@ public static class InspectionRealtimeEventMapper
                     evt.StopReasonMessage,
                     evt.RecoveryAction,
                     evt.ConsecutiveNgCount,
-                    evt.MissingMaterialElapsedSeconds)));
+                    evt.MissingMaterialElapsedSeconds,
+                    evt.ProtectionStopOutputStatus,
+                    evt.ProtectionStopOutputMessage)));
         }
 
         return messages;
@@ -177,6 +185,8 @@ public static class InspectionRealtimeEventMapper
         string? recoveryAction,
         int consecutiveNgCount,
         double? missingMaterialElapsedSeconds,
+        string? protectionStopOutputStatus,
+        string? protectionStopOutputMessage,
         string? autoRunLastMessage)
     {
         return new
@@ -191,6 +201,8 @@ public static class InspectionRealtimeEventMapper
             recoveryAction,
             consecutiveNgCount,
             missingMaterialElapsedSeconds,
+            protectionStopOutputStatus,
+            protectionStopOutputMessage,
             autoRunLastMessage,
             timestamp,
             isSnapshot,
@@ -208,7 +220,9 @@ public static class InspectionRealtimeEventMapper
         string? stopReasonMessage,
         string? recoveryAction,
         int consecutiveNgCount,
-        double? missingMaterialElapsedSeconds)
+        double? missingMaterialElapsedSeconds,
+        string? protectionStopOutputStatus,
+        string? protectionStopOutputMessage)
     {
         return new
         {
@@ -220,6 +234,8 @@ public static class InspectionRealtimeEventMapper
             recoveryAction,
             consecutiveNgCount,
             missingMaterialElapsedSeconds,
+            protectionStopOutputStatus,
+            protectionStopOutputMessage,
             timestamp
         };
     }

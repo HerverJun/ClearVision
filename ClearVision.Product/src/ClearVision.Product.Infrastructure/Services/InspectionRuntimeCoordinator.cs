@@ -21,6 +21,9 @@ public partial class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinato
     // 会话状态存储
     private readonly ConcurrentDictionary<Guid, RuntimeSession> _sessions = new();
 
+    // 已结束会话终态快照（在活跃会话清理后供 REST/SSE 查询展示停机原因与 PLC 输出状态，新会话启动时清除）
+    private readonly ConcurrentDictionary<Guid, RuntimeState> _lastTerminalStates = new();
+
     // 取消令牌源存储（用于 Worker 取消）
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _ctsMap = new();
 
@@ -225,7 +228,9 @@ public partial class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinato
         string? stopReasonMessage,
         string? recoveryAction,
         int consecutiveNgCount = 0,
-        double? missingMaterialElapsedSeconds = null)
+        double? missingMaterialElapsedSeconds = null,
+        string? protectionStopOutputStatus = null,
+        string? protectionStopOutputMessage = null)
     {
         RuntimeSession? session;
         RuntimeStatus oldStatus;
@@ -250,7 +255,10 @@ public partial class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinato
             session.RecoveryAction = recoveryAction ?? session.RecoveryAction;
             session.ConsecutiveNgCount = consecutiveNgCount;
             session.MissingMaterialElapsedSeconds = missingMaterialElapsedSeconds;
+            session.ProtectionStopOutputStatus = protectionStopOutputStatus ?? session.ProtectionStopOutputStatus;
+            session.ProtectionStopOutputMessage = protectionStopOutputMessage ?? session.ProtectionStopOutputMessage;
             session.StoppedAt = DateTime.UtcNow;
+            _lastTerminalStates[projectId] = CreateRuntimeStateSnapshot(session);
         }
         finally
         {
@@ -270,7 +278,9 @@ public partial class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinato
             session.StopReasonMessage,
             session.RecoveryAction,
             session.ConsecutiveNgCount,
-            session.MissingMaterialElapsedSeconds));
+            session.MissingMaterialElapsedSeconds,
+            session.ProtectionStopOutputStatus,
+            session.ProtectionStopOutputMessage));
         ScheduleCleanup(projectId, sessionId);
     }
 
@@ -284,7 +294,9 @@ public partial class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinato
         string? stopReasonMessage = null,
         string? recoveryAction = null,
         int consecutiveNgCount = 0,
-        double? missingMaterialElapsedSeconds = null)
+        double? missingMaterialElapsedSeconds = null,
+        string? protectionStopOutputStatus = null,
+        string? protectionStopOutputMessage = null)
     {
         RuntimeSession? session;
         RuntimeStatus oldStatus;
@@ -312,7 +324,10 @@ public partial class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinato
             session.RecoveryAction = recoveryAction ?? session.RecoveryAction;
             session.ConsecutiveNgCount = consecutiveNgCount;
             session.MissingMaterialElapsedSeconds = missingMaterialElapsedSeconds;
+            session.ProtectionStopOutputStatus = protectionStopOutputStatus ?? session.ProtectionStopOutputStatus;
+            session.ProtectionStopOutputMessage = protectionStopOutputMessage ?? session.ProtectionStopOutputMessage;
             session.StoppedAt = DateTime.UtcNow;
+            _lastTerminalStates[projectId] = CreateRuntimeStateSnapshot(session);
         }
         finally
         {
@@ -332,7 +347,9 @@ public partial class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinato
             session.StopReasonMessage,
             session.RecoveryAction,
             session.ConsecutiveNgCount,
-            session.MissingMaterialElapsedSeconds));
+            session.MissingMaterialElapsedSeconds,
+            session.ProtectionStopOutputStatus,
+            session.ProtectionStopOutputMessage));
         ScheduleCleanup(projectId, sessionId);
     }
 
@@ -412,6 +429,7 @@ public partial class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinato
 
             _ctsMap.Clear();
             _sessions.Clear();
+            _lastTerminalStates.Clear();
             _mutationLeases.Clear();
         }
         finally

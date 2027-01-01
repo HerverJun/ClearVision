@@ -56,7 +56,9 @@ public sealed record RuntimeProtectionDecision(
     string? RecoveryAction,
     int ConsecutiveNgCount,
     int ConsecutiveFailureCount,
-    double? MissingMaterialElapsedSeconds)
+    double? MissingMaterialElapsedSeconds,
+    string? ProtectionStopOutputStatus = null,
+    string? ProtectionStopOutputMessage = null)
 {
     public static RuntimeProtectionDecision Continue(RuntimeProtectionTracker tracker) =>
         new(

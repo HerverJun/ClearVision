@@ -370,6 +370,16 @@ public sealed class MainForm : Form
         });
 
         _runtimeHost.LogMessage += message => Ui(() => AppendLog(message));
+
+        _runtimeHost.AlarmRaised += alarm => Ui(() =>
+        {
+            var levelTag = alarm.IsCritical ? "严重告警" : "告警";
+            var actionSuffix = string.IsNullOrWhiteSpace(alarm.RecoveryAction)
+                ? string.Empty
+                : $" 建议：{alarm.RecoveryAction}";
+            AppendLog($"[{levelTag}][{alarm.Code}] {alarm.Message}{actionSuffix}");
+            RefreshHeaderCards();
+        });
     }
 
     private void ApplyCapabilitiesForCurrentPackage()

@@ -44,7 +44,7 @@ public static class InspectionEventEndpoints
         app.MapGet("/api/inspection/realtime/{projectId:guid}/state", (
             Guid projectId,
             IInspectionRuntimeCoordinator coordinator) =>
-            Results.Ok(ToRuntimeStateDto(projectId, coordinator.GetState(projectId))))
+            Results.Ok(ToRuntimeStateDto(projectId, coordinator.GetState(projectId) ?? coordinator.GetLastTerminalState(projectId))))
             .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
         app.MapGet("/api/inspection/realtime/{projectId:guid}/events", HandleSseEventsAsync)
             .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
@@ -134,6 +134,8 @@ public static class InspectionEventEndpoints
                 RecoveryAction = (string?)null,
                 ConsecutiveNgCount = 0,
                 MissingMaterialElapsedSeconds = (double?)null,
+                ProtectionStopOutputStatus = (string?)null,
+                ProtectionStopOutputMessage = (string?)null,
                 AutoRunLastMessage = (string?)null
             };
         }
@@ -153,6 +155,8 @@ public static class InspectionEventEndpoints
             state.RecoveryAction,
             state.ConsecutiveNgCount,
             state.MissingMaterialElapsedSeconds,
+            state.ProtectionStopOutputStatus,
+            state.ProtectionStopOutputMessage,
             state.AutoRunLastMessage
         };
     }
@@ -271,7 +275,7 @@ public static class InspectionEventEndpoints
         await context.Response.StartAsync(streamCt);
 
         var lastSequenceId = ParseLastEventId(context.Request);
-        var currentState = coordinator.GetState(projectId);
+        var currentState = coordinator.GetState(projectId) ?? coordinator.GetLastTerminalState(projectId);
         var replayWatermark = lastSequenceId;
 
         var channel = Channel.CreateBounded<SseMessage>(new BoundedChannelOptions(ResolveSseChannelCapacity())

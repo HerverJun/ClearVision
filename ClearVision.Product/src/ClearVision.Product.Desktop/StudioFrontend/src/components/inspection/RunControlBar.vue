@@ -23,6 +23,7 @@ import UiTooltip from '@/components/ui/UiTooltip.vue';
 import { pushToast } from '@/lib/toast';
 import {
   MAX_SELECTED_INSPECTION_IMAGE_BYTES,
+  resolveProtectionStopOutputMeta,
   resolveRecoveryActionMeta,
   translateInspectionStatus,
   type FinalDecisionActionPrompt,
@@ -138,13 +139,19 @@ const stopReasonBanner = computed(() => {
   const stopMsg = st.stopReasonMessage || evt?.stopReasonMessage || st.errorMessage || evt?.errorMessage || '';
   const stopCode = st.stopReasonCode || evt?.stopReasonCode || null;
   const recovery = resolveRecoveryActionMeta(st.recoveryAction || evt?.recoveryAction, stopCode);
+  const outputMeta = resolveProtectionStopOutputMeta(
+    st.protectionStopOutputStatus ?? evt?.protectionStopOutputStatus,
+    st.protectionStopOutputMessage ?? evt?.protectionStopOutputMessage
+  );
+  const escalateDanger = outputMeta?.tone === 'danger';
 
-  if (st.stopReasonMessage || evt?.stopReasonMessage) {
+  if (st.stopReasonMessage || evt?.stopReasonMessage || outputMeta) {
     return {
-      isFault: statusLower === 'faulted' || statusLower === 'error',
+      isFault: escalateDanger || statusLower === 'faulted' || statusLower === 'error',
       stateText: translateInspectionStatus(st.status),
       message: stopMsg,
       recovery,
+      outputMeta,
       timestamp: evt ? formatEventTime(evt.timestamp) : null,
     };
   }
@@ -153,20 +160,22 @@ const stopReasonBanner = computed(() => {
     const isEvtStop = evt.eventType === 'faulted' || evtLower === 'faulted' || evtLower === 'stopped';
     if (isEvtStop || evt.errorMessage) {
       return {
-        isFault: evt.eventType === 'faulted' || evtLower === 'faulted',
+        isFault: escalateDanger || evt.eventType === 'faulted' || evtLower === 'faulted',
         stateText: translateInspectionStatus(evt.newState || (evt.eventType === 'faulted' ? 'Faulted' : '')),
         message: evt.errorMessage || '',
         recovery: isEvtStop ? recovery : null,
+        outputMeta,
         timestamp: formatEventTime(evt.timestamp),
       };
     }
   }
   if (isStopOrFault && stopMsg) {
     return {
-      isFault: statusLower === 'faulted' || statusLower === 'error',
+      isFault: escalateDanger || statusLower === 'faulted' || statusLower === 'error',
       stateText: translateInspectionStatus(st.status),
       message: stopMsg,
       recovery,
+      outputMeta,
       timestamp: null,
     };
   }
@@ -434,11 +443,33 @@ function handleFileChange(event: Event): void {
     :class="stopReasonBanner.isFault ? 'border-ng/25 bg-ng-soft text-ng-soft-fg' : 'border-warn/25 bg-warn-soft text-warn-soft-fg'"
     data-testid="banner-runtime-raw-event"
   >
-    <div class="flex items-center gap-2 min-w-0">
+    <div class="flex flex-wrap items-center gap-2 min-w-0">
       <AlertTriangle class="size-3.5 shrink-0" :class="stopReasonBanner.isFault ? 'text-ng' : 'text-warn'" />
       <span v-if="stopReasonBanner.timestamp" class="font-mono text-xs tabular-nums shrink-0">[{{ stopReasonBanner.timestamp }}]</span>
       <span class="font-semibold shrink-0">{{ stopReasonBanner.stateText }}</span>
       <span v-if="stopReasonBanner.message" class="truncate">{{ stopReasonBanner.message }}</span>
+      <span
+        v-if="stopReasonBanner.outputMeta"
+        class="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-semibold"
+        :class="
+          stopReasonBanner.outputMeta.tone === 'danger'
+            ? 'bg-ng text-white'
+            : stopReasonBanner.outputMeta.tone === 'warn'
+              ? 'bg-warn/20 text-warn-soft-fg'
+              : 'bg-toolbar text-fg-muted'
+        "
+        :title="stopReasonBanner.outputMeta.detail"
+        data-testid="protection-stop-output-badge"
+      >
+        {{ stopReasonBanner.outputMeta.label }}
+      </span>
+      <span
+        v-if="stopReasonBanner.outputMeta && stopReasonBanner.outputMeta.tone === 'danger'"
+        class="text-[11px] font-medium"
+        data-testid="protection-stop-output-message"
+      >
+        {{ stopReasonBanner.outputMeta.detail }}
+      </span>
       <span v-if="(runtimeState.consecutiveNgCount ?? 0) > 0" class="shrink-0 font-mono text-[11px] opacity-85">
         连续 NG {{ runtimeState.consecutiveNgCount }} 次
       </span>

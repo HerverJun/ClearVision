@@ -5,6 +5,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Runtime.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Runtime;
 
@@ -159,4 +160,136 @@ internal sealed partial class RuntimeCameraLoopRunner
         !string.IsNullOrWhiteSpace(first) ? first.Trim()
         : !string.IsNullOrWhiteSpace(second) ? second.Trim()
         : null;
+
+    private async Task<RuntimeProtectionDecision> HandleProtectionStopAsync(
+        RuntimePackage package,
+        RuntimeProtectionDecision decision,
+        Action<string>? logCallback,
+        Action<RuntimeAlarmNotification>? alarmCallback)
+    {
+        var reasonCode = string.IsNullOrWhiteSpace(decision.StopReasonCode) ? "PROTECTION_STOP" : decision.StopReasonCode!;
+        var message = string.IsNullOrWhiteSpace(decision.StopReasonMessage)
+            ? $"触发运行保护停机：{reasonCode}"
+            : decision.StopReasonMessage!;
+        var recoveryAction = string.IsNullOrWhiteSpace(decision.RecoveryAction)
+            ? "请排查连续异常/缺料/设备故障原因后复位重启。"
+            : decision.RecoveryAction!;
+
+        var outputResult = await TryWriteProtectionStopOutputAsync(package, reasonCode, message, logCallback);
+        var outputStatus = outputResult.EffectiveStatus;
+        var outputMessage = outputResult.Message;
+        var isOutputFailure = outputStatus is ProtectionStopOutputStatuses.Failed or ProtectionStopOutputStatuses.Unknown;
+
+        var effectiveRecoveryAction = isOutputFailure
+            ? $"请立即现场人工确认设备已安全停机，并检查 PLC 连接与保护停机点位写权限；{recoveryAction}"
+            : recoveryAction;
+
+        var enrichedDecision = decision with
+        {
+            RecoveryAction = effectiveRecoveryAction,
+            ProtectionStopOutputStatus = outputStatus,
+            ProtectionStopOutputMessage = outputMessage
+        };
+
+        _logger.LogWarning(
+            "Runtime protection triggered stop ({ReasonCode}): {Message} | PlcOutputStatus={PlcOutputStatus}",
+            reasonCode,
+            message,
+            outputStatus);
+        logCallback?.Invoke(message);
+
+        alarmCallback?.Invoke(new RuntimeAlarmNotification(
+            Code: reasonCode,
+            Message: string.IsNullOrWhiteSpace(outputMessage) ? message : $"{message}（{outputMessage}）",
+            IsCritical: true,
+            OccurredAtUtc: DateTimeOffset.UtcNow,
+            Source: "RuntimeProtectionEvaluator",
+            RecoveryAction: effectiveRecoveryAction));
+
+        if (isOutputFailure)
+        {
+            var alarmCode = outputStatus == ProtectionStopOutputStatuses.Unknown
+                ? "PROTECTION_STOP_PLC_OUTPUT_UNKNOWN"
+                : "PROTECTION_STOP_PLC_OUTPUT_FAILED";
+            var alarmMsg = outputMessage ?? "保护停机 PLC 输出写入失败，仅软件已停机，实际设备停机状态未知。";
+            _logger.LogError(
+                "Protection stop PLC output was not confirmed ({AlarmCode}): {Message}",
+                alarmCode,
+                alarmMsg);
+            alarmCallback?.Invoke(new RuntimeAlarmNotification(
+                Code: alarmCode,
+                Message: alarmMsg,
+                IsCritical: true,
+                OccurredAtUtc: DateTimeOffset.UtcNow,
+                Source: "PlcProtectionStopOutputWriter",
+                RecoveryAction: "请立即现场人工确认设备是否已安全停机，并检查 PLC 连接、点位白名单及写权限配置。"));
+        }
+
+        return enrichedDecision;
+    }
+
+    private async Task<ProtectionStopOutputResult> TryWriteProtectionStopOutputAsync(
+        RuntimePackage package,
+        string reasonCode,
+        string message,
+        Action<string>? logCallback)
+    {
+        var profile = package.RuntimeProfile;
+        var runtimeConfig = _configurationService?.GetCurrent()?.Runtime;
+        var plcProfileId = FirstNonEmpty(profile.ProtectionStopPlcProfileId, runtimeConfig?.ProtectionStopPlcProfileId);
+        var plcAddress = FirstNonEmpty(profile.ProtectionStopPlcAddress, runtimeConfig?.ProtectionStopPlcAddress);
+        var plcValue = FirstNonEmpty(profile.ProtectionStopPlcValue, runtimeConfig?.ProtectionStopPlcValue);
+
+        if (string.IsNullOrWhiteSpace(plcProfileId) && string.IsNullOrWhiteSpace(plcAddress))
+        {
+            const string notConfiguredMsg = "仅软件已停机，未配置保护停机 PLC 输出。";
+            logCallback?.Invoke(notConfiguredMsg);
+            return new ProtectionStopOutputResult(
+                Attempted: false,
+                Succeeded: true,
+                Message: notConfiguredMsg,
+                Status: ProtectionStopOutputStatuses.NotConfigured);
+        }
+
+        if (_protectionStopOutputWriter == null)
+        {
+            const string missingWriterMsg = "已配置保护停机 PLC 输出，但当前工站未注册 PLC 输出服务；仅软件已停机，实际设备停机状态未知。";
+            logCallback?.Invoke(missingWriterMsg);
+            return new ProtectionStopOutputResult(
+                Attempted: true,
+                Succeeded: false,
+                Message: missingWriterMsg,
+                Status: ProtectionStopOutputStatuses.Failed);
+        }
+
+        try
+        {
+            var writeResult = await _protectionStopOutputWriter.TryWriteProtectionStopAsync(
+                new ProtectionStopOutputRequest(
+                    plcProfileId,
+                    plcAddress,
+                    plcValue,
+                    reasonCode,
+                    message,
+                    package.Manifest.ProjectId != Guid.Empty ? package.Manifest.ProjectId : package.Manifest.SourceProjectId,
+                    null),
+                CancellationToken.None);
+
+            logCallback?.Invoke(writeResult.Message ?? (writeResult.Succeeded
+                ? $"软件已停止，已向 PLC 发送停机请求：{plcProfileId}:{plcAddress}={plcValue ?? "1"}（实际设备停机状态以现场联锁为准）。"
+                : "仅软件已停机，停机 PLC 输出未成功。"));
+            return writeResult;
+        }
+        catch (Exception ex)
+        {
+            var errorMsg = $"保护停机 PLC 写入异常（实际设备停机状态未知，请立即现场确认）：{ex.Message}";
+            _logger.LogError(ex, "Failed to write protection stop output signal.");
+            logCallback?.Invoke(errorMsg);
+            return new ProtectionStopOutputResult(
+                Attempted: true,
+                Succeeded: false,
+                Message: errorMsg,
+                Status: ProtectionStopOutputStatuses.Unknown);
+        }
+    }
 }

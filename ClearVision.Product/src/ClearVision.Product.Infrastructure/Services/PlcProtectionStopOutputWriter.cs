@@ -26,13 +26,14 @@ public sealed class PlcProtectionStopOutputWriter : IProtectionStopOutputWriter
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<PlcProtectionStopOutputWriter> _logger;
     private readonly Func<string, IOperatorExecutor>? _executorFactoryOverride;
+    private readonly int _writeTimeoutMs;
 
     public PlcProtectionStopOutputWriter(
         IExecutionResourceProfileResolver profileResolver,
         ILogger<PlcProtectionStopOutputWriter> logger,
         IConfigurationService? configurationService = null,
         ILoggerFactory? loggerFactory = null)
-        : this(profileResolver, logger, configurationService, loggerFactory, null)
+        : this(profileResolver, logger, configurationService, loggerFactory, null, DefaultWriteTimeoutMs)
     {
     }
 
@@ -41,31 +42,43 @@ public sealed class PlcProtectionStopOutputWriter : IProtectionStopOutputWriter
         ILogger<PlcProtectionStopOutputWriter> logger,
         IConfigurationService? configurationService,
         ILoggerFactory? loggerFactory,
-        Func<string, IOperatorExecutor>? executorFactoryOverride)
+        Func<string, IOperatorExecutor>? executorFactoryOverride,
+        int writeTimeoutMs = DefaultWriteTimeoutMs)
     {
         _profileResolver = profileResolver ?? throw new ArgumentNullException(nameof(profileResolver));
         _logger = logger ?? NullLogger<PlcProtectionStopOutputWriter>.Instance;
         _configurationService = configurationService;
         _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
         _executorFactoryOverride = executorFactoryOverride;
+        _writeTimeoutMs = Math.Max(10, writeTimeoutMs);
     }
 
     public async Task<ProtectionStopOutputResult> TryWriteProtectionStopAsync(
         ProtectionStopOutputRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (request == null ||
-            string.IsNullOrWhiteSpace(request.PlcProfileId) ||
-            string.IsNullOrWhiteSpace(request.PlcAddress))
+        var hasProfileId = !string.IsNullOrWhiteSpace(request?.PlcProfileId);
+        var hasAddress = !string.IsNullOrWhiteSpace(request?.PlcAddress);
+        if (request == null || (!hasProfileId && !hasAddress))
         {
             return new ProtectionStopOutputResult(
                 Attempted: false,
                 Succeeded: true,
-                Message: "未配置保护停机 PLC 输出。");
+                Message: "仅软件已停机，未配置保护停机 PLC 输出。",
+                Status: ProtectionStopOutputStatuses.NotConfigured);
         }
 
-        var profileId = request.PlcProfileId.Trim();
-        var address = request.PlcAddress.Trim();
+        if (!hasProfileId || !hasAddress)
+        {
+            return Fail(
+                "保护停机 PLC 输出配置不完整（缺少设备连接或报警输出地址），未能下发 PLC 停机请求；仅软件已停机，请人工确认设备状态。",
+                request.PlcProfileId?.Trim() ?? string.Empty,
+                request.PlcAddress?.Trim() ?? string.Empty,
+                request.StopReasonCode);
+        }
+
+        var profileId = request.PlcProfileId!.Trim();
+        var address = request.PlcAddress!.Trim();
         var value = string.IsNullOrWhiteSpace(request.PlcValue) ? "1" : request.PlcValue.Trim();
 
         try
@@ -94,7 +107,7 @@ public sealed class PlcProtectionStopOutputWriter : IProtectionStopOutputWriter
                 }
 
                 var functionCode = ResolveModbusWriteFunctionCode(profileId, registerAddress);
-                op = CreateModbusWriteOperator(profileId, registerAddress, functionCode, value);
+                op = CreateModbusWriteOperator(profileId, registerAddress, functionCode, value, _writeTimeoutMs);
             }
             else if (protocol is ExecutionPlcProtocols.SiemensS7 or ExecutionPlcProtocols.MitsubishiMc or ExecutionPlcProtocols.OmronFins)
             {
@@ -111,16 +124,23 @@ public sealed class PlcProtectionStopOutputWriter : IProtectionStopOutputWriter
 
             var executor = CreateExecutor(protocol);
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(DefaultWriteTimeoutMs);
+            timeoutCts.CancelAfter(_writeTimeoutMs);
 
             var execution = await executor.ExecuteAsync(op, null, timeoutCts.Token);
             if (!execution.IsSuccess)
             {
-                return Fail(
-                    execution.ErrorMessage ?? "PLC 保护停机写入返回失败。",
-                    profileId,
-                    address,
-                    request.StopReasonCode);
+                var errorDetail = execution.ErrorMessage ?? "PLC 保护停机写入返回失败。";
+                return IsUncertainTransportError(errorDetail)
+                    ? UnknownOutcome(
+                        $"保护停机 PLC 写入通讯状态不明确（实际设备停机状态未知，请立即现场确认）：{errorDetail}",
+                        profileId,
+                        address,
+                        request.StopReasonCode)
+                    : Fail(
+                        $"仅软件已停机，PLC 停机输出写入失败（实际设备未确认停机，请人工确认）：{errorDetail}",
+                        profileId,
+                        address,
+                        request.StopReasonCode);
             }
 
             _logger.LogInformation(
@@ -134,40 +154,84 @@ public sealed class PlcProtectionStopOutputWriter : IProtectionStopOutputWriter
             return new ProtectionStopOutputResult(
                 Attempted: true,
                 Succeeded: true,
-                Message: $"保护停机报警信号已写入 {protocol} ({profileId} @ {address} = {value})。");
+                Message: $"软件已停止，并已向 {protocol} ({profileId} @ {address} = {value}) 发送停机请求（实际设备停机状态请以现场联锁为准）。",
+                Status: ProtectionStopOutputStatuses.Succeeded);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return Fail("保护停机 PLC 写入被取消。", profileId, address, request.StopReasonCode);
+            return UnknownOutcome(
+                "保护停机 PLC 写入被取消，实际设备停机状态未知，请立即现场确认。",
+                profileId,
+                address,
+                request.StopReasonCode);
         }
         catch (OperationCanceledException)
         {
-            return Fail($"保护停机 PLC 写入超时 ({DefaultWriteTimeoutMs}ms)。", profileId, address, request.StopReasonCode);
+            return UnknownOutcome(
+                $"保护停机 PLC 写入超时 ({_writeTimeoutMs}ms)，实际设备停机状态未知，请立即现场确认。",
+                profileId,
+                address,
+                request.StopReasonCode);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(
+            _logger.LogError(
                 ex,
-                "[ProtectionStopOutput] 保护停机 PLC 写入异常: Profile={ProfileId}, Address={Address}, Reason={Reason}",
+                "[ProtectionStopOutput] 保护停机 PLC 写入异常（设备停机状态未知）: Profile={ProfileId}, Address={Address}, Reason={Reason}",
                 profileId,
                 address,
                 request.StopReasonCode);
             return new ProtectionStopOutputResult(
                 Attempted: true,
                 Succeeded: false,
-                Message: $"保护停机 PLC 写入异常: {ex.Message}");
+                Message: $"保护停机 PLC 写入异常（实际设备停机状态未知，请立即现场确认）: {ex.Message}",
+                Status: ProtectionStopOutputStatuses.Unknown);
         }
     }
 
     private ProtectionStopOutputResult Fail(string message, string profileId, string address, string reasonCode)
     {
-        _logger.LogWarning(
+        _logger.LogError(
             "[ProtectionStopOutput] 保护停机 PLC 写入失败: Profile={ProfileId}, Address={Address}, Reason={Reason}, Error={Error}",
             profileId,
             address,
             reasonCode,
             message);
-        return new ProtectionStopOutputResult(Attempted: true, Succeeded: false, Message: message);
+        return new ProtectionStopOutputResult(
+            Attempted: true,
+            Succeeded: false,
+            Message: message,
+            Status: ProtectionStopOutputStatuses.Failed);
+    }
+
+    private ProtectionStopOutputResult UnknownOutcome(string message, string profileId, string address, string reasonCode)
+    {
+        _logger.LogError(
+            "[ProtectionStopOutput] 保护停机 PLC 写入结果未知: Profile={ProfileId}, Address={Address}, Reason={Reason}, Detail={Detail}",
+            profileId,
+            address,
+            reasonCode,
+            message);
+        return new ProtectionStopOutputResult(
+            Attempted: true,
+            Succeeded: false,
+            Message: message,
+            Status: ProtectionStopOutputStatuses.Unknown);
+    }
+
+    private static bool IsUncertainTransportError(string message)
+    {
+        return message.Contains("timeout", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("timed out", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("超时", StringComparison.Ordinal) ||
+               message.Contains("disconnect", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("断开", StringComparison.Ordinal) ||
+               message.Contains("socket", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("connection reset", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("broken pipe", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("cancelled", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("canceled", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("取消", StringComparison.Ordinal);
     }
 
     private IOperatorExecutor CreateExecutor(string protocol)
@@ -241,14 +305,14 @@ public sealed class PlcProtectionStopOutputWriter : IProtectionStopOutputWriter
         return op;
     }
 
-    private static Operator CreateModbusWriteOperator(string profileId, ushort registerAddress, string functionCode, string value)
+    private static Operator CreateModbusWriteOperator(string profileId, ushort registerAddress, string functionCode, string value, int writeTimeoutMs)
     {
         var op = new Operator("ProtectionStopModbusWrite", OperatorType.ModbusCommunication, 0, 0);
         op.AddParameter(CreateParam("ProfileId", profileId, "string"));
         op.AddParameter(CreateParam("RegisterAddress", (int)registerAddress, "int"));
         op.AddParameter(CreateParam("FunctionCode", functionCode, "enum"));
         op.AddParameter(CreateParam("WriteValue", value, "string"));
-        op.AddParameter(CreateParam("TimeoutMs", DefaultWriteTimeoutMs, "int"));
+        op.AddParameter(CreateParam("TimeoutMs", writeTimeoutMs, "int"));
         return op;
     }
 

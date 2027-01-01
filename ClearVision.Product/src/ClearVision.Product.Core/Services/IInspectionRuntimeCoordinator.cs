@@ -45,6 +45,11 @@ public interface IInspectionRuntimeCoordinator
     RuntimeState? GetState(Guid projectId);
 
     /// <summary>
+    /// 获取项目最近一次已结束会话的终态快照（在活跃会话清理后仍保留停机原因与保护停机输出反馈，直至新会话启动）。
+    /// </summary>
+    RuntimeState? GetLastTerminalState(Guid projectId) => null;
+
+    /// <summary>
     /// 获取会话的取消令牌（用于 Worker 内部取消）
     /// </summary>
     /// <param name="projectId">项目ID</param>
@@ -67,7 +72,9 @@ public interface IInspectionRuntimeCoordinator
         string? stopReasonMessage,
         string? recoveryAction,
         int consecutiveNgCount = 0,
-        double? missingMaterialElapsedSeconds = null) =>
+        double? missingMaterialElapsedSeconds = null,
+        string? protectionStopOutputStatus = null,
+        string? protectionStopOutputMessage = null) =>
         MarkAsFaulted(projectId, sessionId, errorMessage);
 
     /// <summary>
@@ -84,7 +91,9 @@ public interface IInspectionRuntimeCoordinator
         string? stopReasonMessage = null,
         string? recoveryAction = null,
         int consecutiveNgCount = 0,
-        double? missingMaterialElapsedSeconds = null) =>
+        double? missingMaterialElapsedSeconds = null,
+        string? protectionStopOutputStatus = null,
+        string? protectionStopOutputMessage = null) =>
         MarkAsStopped(projectId, sessionId);
 
     void RecordAutoRunStatus(
@@ -183,6 +192,8 @@ public class RuntimeState
     public string? RecoveryAction { get; set; }
     public int ConsecutiveNgCount { get; set; }
     public double? MissingMaterialElapsedSeconds { get; set; }
+    public string? ProtectionStopOutputStatus { get; set; }
+    public string? ProtectionStopOutputMessage { get; set; }
     public string? AutoRunLastMessage { get; set; }
     public Guid? ExecutionSnapshotId { get; init; }
     public string? FlowHash { get; init; }
@@ -218,5 +229,7 @@ public class StateChangedEventArgs : EventArgs
     public string? RecoveryAction { get; init; }
     public int ConsecutiveNgCount { get; init; }
     public double? MissingMaterialElapsedSeconds { get; init; }
+    public string? ProtectionStopOutputStatus { get; init; }
+    public string? ProtectionStopOutputMessage { get; init; }
     public DateTimeOffset Timestamp { get; } = DateTimeOffset.UtcNow;
 }
