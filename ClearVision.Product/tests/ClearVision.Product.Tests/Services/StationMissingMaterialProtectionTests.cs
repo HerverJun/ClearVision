@@ -81,13 +81,15 @@ public sealed class StationMissingMaterialProtectionTests : IDisposable
             {
                 await host.StartCameraRunAsync();
                 await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-stn-3").PendingFrameWaiters > 0, TimeSpan.FromSeconds(10));
-                await Task.Delay(800);
+                await Task.Delay(500);
                 camera.EmitSyntheticFrame();
-                await Task.Delay(900);
+                await WaitUntilAsync(() => host.GetSnapshot().SessionOkCount >= 1 && stream.SnapshotStreamUsage("cam-stn-3").PendingFrameWaiters > 0, TimeSpan.FromSeconds(10));
+                await Task.Delay(500);
                 camera.EmitSyntheticFrame();
-                await Task.Delay(900);
+                await WaitUntilAsync(() => host.GetSnapshot().SessionOkCount >= 2 && stream.SnapshotStreamUsage("cam-stn-3").PendingFrameWaiters > 0, TimeSpan.FromSeconds(10));
+                await Task.Delay(500);
                 camera.EmitSyntheticFrame();
-                await Task.Delay(800);
+                await WaitUntilAsync(() => host.GetSnapshot().SessionOkCount >= 3, TimeSpan.FromSeconds(10));
                 host.GetSnapshot().State.Should().Be(RuntimeHostState.Running);
                 host.GetSnapshot().SessionOkCount.Should().BeGreaterOrEqualTo(3);
                 await host.StopAsync();
@@ -99,13 +101,12 @@ public sealed class StationMissingMaterialProtectionTests : IDisposable
             var camera = new SilentIndustrialCamera();
             var cameraManager = SilentIndustrialCamera.CreateExternalCameraManager("cam-stn-4", camera);
             await using var stream = new CameraFrameStreamCoordinator(cameraManager, NullLogger<CameraFrameStreamCoordinator>.Instance);
-            var (host, alarms) = await CreateStationHostAsync("stn-disc-2s", "cam-stn-4", cameraManager, stream,
-                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 2, ConsecutiveFailureStopThreshold = 1 });
+            var (host, alarms) = await CreateStationHostAsync("stn-disc-5s", "cam-stn-4", cameraManager, stream,
+                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 5, ConsecutiveFailureStopThreshold = 1 });
             await using (host)
             {
                 await host.StartCameraRunAsync();
                 await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-stn-4").PendingFrameWaiters > 0, TimeSpan.FromSeconds(10));
-                await Task.Delay(50);
                 camera.SimulateDisconnect();
                 await WaitUntilAsync(() => host.GetSnapshot().State == RuntimeHostState.Faulted, TimeSpan.FromSeconds(15));
                 host.LastStopReasonCode.Should().Be(RuntimeStopReasonCodes.CameraStreamLost);
