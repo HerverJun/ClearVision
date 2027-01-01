@@ -52,6 +52,7 @@ public sealed partial class HardwareSettingsDialog : Form
     private readonly Label _statusLabel = new();
     private AntdUI.Button _saveCameraButton = null!;
     private AntdUI.Button _saveCommButton = null!;
+    private AntdUI.Button _generateSkeletonButton = null!;
 
     // PLC / Modbus controls
     private readonly ListBox _plcList = new();
@@ -75,6 +76,7 @@ public sealed partial class HardwareSettingsDialog : Form
     // TCP controls
     private readonly ListBox _tcpList = new();
     private Label _tcpCountLabel = null!;
+    private AntdUI.Button _testTcpButton = null!;
     private readonly AntdUI.Input _tcpIdTextBox = StationTheme.CreateInput("例如 tcp-1");
     private readonly AntdUI.Input _tcpNameTextBox = StationTheme.CreateInput("例如 MES 上报通道");
     private readonly AntdUI.Checkbox _tcpEnabledCheckBox = StationTheme.CreateCheckbox("启用该 Profile", true);
@@ -184,13 +186,16 @@ public sealed partial class HardwareSettingsDialog : Form
 
         var refreshButton = StationTheme.CreateButton("刷新配置", AntdUI.TTypeMini.Default, async (_, _) => await LoadSettingsAsync());
         refreshButton.Margin = new Padding(0, 0, 8, 0);
+        _generateSkeletonButton = StationTheme.CreateButton("从运行包补全缺失骨架", AntdUI.TTypeMini.Default, (_, _) => GenerateSkeletonFromLoadedPackage());
+        _generateSkeletonButton.Margin = new Padding(0, 0, 8, 0);
+        _generateSkeletonButton.Enabled = _settingsService.HasLoadedPackage;
         _saveCameraButton = StationTheme.CreateButton("保存相机配置", AntdUI.TTypeMini.Primary, async (_, _) => await SaveCameraSettingsAsync());
         _saveCameraButton.Margin = new Padding(0);
         _saveCommButton = StationTheme.CreateButton("保存全部通讯配置", AntdUI.TTypeMini.Primary, async (_, _) => await SaveCommunicationProfilesAsync());
         _saveCommButton.Margin = new Padding(0);
 
         row.Controls.Add(_statusLabel, 0, 0);
-        row.Controls.Add(CreateActionFlow(wrapContents: false, refreshButton, _saveCameraButton, _saveCommButton), 1, 0);
+        row.Controls.Add(CreateActionFlow(wrapContents: false, refreshButton, _generateSkeletonButton, _saveCameraButton, _saveCommButton), 1, 0);
         footerPanel.Controls.Add(row);
         return footerPanel;
     }

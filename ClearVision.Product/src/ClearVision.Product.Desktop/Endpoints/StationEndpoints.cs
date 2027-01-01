@@ -107,6 +107,85 @@ public static class StationEndpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireStationAdmin);
 
+        app.MapGet("/api/stations/alarms", (
+            string? stationId,
+            bool? activeOnly,
+            int? take,
+            [FromServices] StationRegistryService registry) =>
+        {
+            return Results.Ok(registry.GetAlarms(stationId, activeOnly, Math.Clamp(take ?? 100, 1, 500)));
+        });
+
+        app.MapGet("/api/stations/{stationId}/alarms", (
+            string stationId,
+            bool? activeOnly,
+            int? take,
+            [FromServices] StationRegistryService registry) =>
+        {
+            return Results.Ok(registry.GetAlarms(stationId, activeOnly, Math.Clamp(take ?? 100, 1, 500)));
+        });
+
+        app.MapPost("/api/stations/{stationId}/alarms/{alarmId}/ack", (
+            string stationId,
+            string alarmId,
+            [FromBody] StationAlarmAckDto? request,
+            [FromServices] StationRegistryService registry,
+            HttpContext context) =>
+        {
+            if (!IsStationAdmin(context))
+            {
+                return ForbiddenStationAdmin();
+            }
+
+            var actor = GetAuthenticatedUserName(context);
+            if (string.IsNullOrEmpty(actor))
+            {
+                return UnauthorizedSession();
+            }
+
+            var ackedBy = string.IsNullOrWhiteSpace(request?.AcknowledgedBy) ? actor : request!.AcknowledgedBy!.Trim();
+            var acked = registry.AcknowledgeAlarm(stationId, alarmId, ackedBy, request?.Note);
+            return acked == null
+                ? ApiErrorResults.NotFound("AlarmNotFound", $"未找到工站 {stationId} 的告警 {alarmId}。")
+                : Results.Ok(acked);
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireStationAdmin);
+
+        app.MapGet("/api/stations/{stationId}/result-gaps", (
+            string stationId,
+            int? take,
+            [FromServices] StationRegistryService registry) =>
+        {
+            return Results.Ok(registry.GetResultGaps(stationId, Math.Clamp(take ?? 100, 1, 500)));
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireStationAdmin);
+
+        app.MapPost("/api/stations/{stationId}/result-gaps/{gapId}/ack", (
+            string stationId,
+            string gapId,
+            [FromBody] StationResultGapAckDto? request,
+            [FromServices] StationRegistryService registry,
+            HttpContext context) =>
+        {
+            if (!IsStationAdmin(context))
+            {
+                return ForbiddenStationAdmin();
+            }
+
+            var actor = GetAuthenticatedUserName(context);
+            if (string.IsNullOrEmpty(actor))
+            {
+                return UnauthorizedSession();
+            }
+
+            var ackedBy = string.IsNullOrWhiteSpace(request?.AcknowledgedBy) ? actor : request!.AcknowledgedBy!.Trim();
+            var acked = registry.AcknowledgeResultGap(stationId, gapId, ackedBy, request?.Note);
+            return acked == null
+                ? ApiErrorResults.NotFound("ResultGapNotFound", $"未找到工站 {stationId} 的结果缺口 {gapId}。")
+                : Results.Ok(acked);
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireStationAdmin);
+
         app.MapPatch("/api/stations/{stationId}/identity", (
             string stationId,
             [FromBody] StationIdentityUpdateRequest request,
@@ -115,13 +194,13 @@ public static class StationEndpoints
         {
             if (!IsStationAdmin(context))
             {
-                return Results.Json(new { error = "StationAdminRequired" }, statusCode: StatusCodes.Status403Forbidden);
+                return ForbiddenStationAdmin();
             }
 
             var issuedBy = GetAuthenticatedUserName(context);
             if (string.IsNullOrEmpty(issuedBy))
             {
-                return Results.Json(new { error = "InvalidUserSession" }, statusCode: StatusCodes.Status401Unauthorized);
+                return UnauthorizedSession();
             }
 
             var updated = registry.UpdateIdentity(
@@ -129,6 +208,7 @@ public static class StationEndpoints
                 request,
                 issuedBy,
                 context.Connection.RemoteIpAddress?.ToString());
+            NotifyStationIdentityUpdated(context, registry, stationId);
             return Results.Ok(updated);
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireStationAdmin);
@@ -148,29 +228,29 @@ public static class StationEndpoints
         {
             if (!IsStationAdmin(context))
             {
-                return Results.Json(new { error = "StationAdminRequired" }, statusCode: StatusCodes.Status403Forbidden);
+                return ForbiddenStationAdmin();
             }
 
             var issuedBy = GetAuthenticatedUserName(context);
             if (string.IsNullOrEmpty(issuedBy))
             {
-                return Results.Json(new { error = "InvalidUserSession" }, statusCode: StatusCodes.Status401Unauthorized);
+                return UnauthorizedSession();
             }
 
             if (string.IsNullOrWhiteSpace(stationId))
             {
-                return Results.BadRequest(new { error = "StationIdRequired" });
+                return ApiErrorResults.BadRequest("StationIdRequired", "工站标识不能为空。");
             }
 
             if (!TryNormalizePayloadJson(request.PayloadJson, out var payloadJson, out var payloadError))
             {
-                return Results.BadRequest(new { error = payloadError });
+                return ApiErrorResults.BadRequest(payloadError ?? "PayloadJsonInvalid", "指令负载 JSON 格式无效。");
             }
 
             if (request.CommandType == StationCommandType.DeployPackage &&
                 !TryValidateDeployPackagePayloadUrl(payloadJson, out var urlError))
             {
-                return Results.BadRequest(new { error = urlError });
+                return ApiErrorResults.BadRequest(urlError, "下发运行包下载地址无效。");
             }
 
             var command = store.CreateCommand(
@@ -179,6 +259,40 @@ public static class StationEndpoints
                 payloadJson,
                 issuedBy,
                 TimeSpan.FromSeconds(Math.Clamp(request.ExpiresInSeconds ?? 300, 30, 86_400)));
+            registry.RecordCreatedCommand(command);
+            NotifyStationCommandAvailable(context, registry, stationId, command.CommandId);
+            return Results.Ok(command);
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireStationAdmin);
+
+        app.MapPost("/api/stations/{stationId}/rollback", (
+            string stationId,
+            [FromServices] StationCentralStore commandStore,
+            [FromServices] StationRegistryService registry,
+            HttpContext context) =>
+        {
+            if (!IsStationAdmin(context))
+            {
+                return ForbiddenStationAdmin();
+            }
+
+            var issuedBy = GetAuthenticatedUserName(context);
+            if (string.IsNullOrEmpty(issuedBy))
+            {
+                return UnauthorizedSession();
+            }
+
+            if (string.IsNullOrWhiteSpace(stationId))
+            {
+                return ApiErrorResults.BadRequest("StationIdRequired", "工站标识不能为空。");
+            }
+
+            var command = commandStore.CreateCommand(
+                stationId,
+                StationCommandType.RollbackPackage,
+                "{}",
+                issuedBy,
+                TimeSpan.FromMinutes(10));
             registry.RecordCreatedCommand(command);
             NotifyStationCommandAvailable(context, registry, stationId, command.CommandId);
             return Results.Ok(command);
@@ -195,38 +309,36 @@ public static class StationEndpoints
         {
             if (!IsStationAdmin(context))
             {
-                return Results.Json(new { error = "StationAdminRequired" }, statusCode: StatusCodes.Status403Forbidden);
+                return ForbiddenStationAdmin();
             }
 
             var issuedBy = GetAuthenticatedUserName(context);
             if (string.IsNullOrEmpty(issuedBy))
             {
-                return Results.Json(new { error = "InvalidUserSession" }, statusCode: StatusCodes.Status401Unauthorized);
+                return UnauthorizedSession();
             }
 
             if (string.IsNullOrWhiteSpace(stationId))
             {
-                return Results.BadRequest(new { error = "StationIdRequired" });
+                return ApiErrorResults.BadRequest("StationIdRequired", "工站标识不能为空。");
             }
 
             if (string.IsNullOrWhiteSpace(request.PackageId))
             {
-                return Results.BadRequest(new { error = "PackageIdRequired" });
+                return ApiErrorResults.BadRequest("PackageIdRequired", "运行包标识不能为空。");
             }
 
             var package = packageStore.GetPackage(request.PackageId);
             if (package == null)
             {
-                return Results.NotFound(new { error = "PackageNotFound" });
+                return ApiErrorResults.NotFound("PackageNotFound", $"未找到运行包 {request.PackageId}。");
             }
 
             if (package.PackageKind != StationPackageKind.Production)
             {
-                return Results.BadRequest(new
-                {
-                    error = "ProductionPackageRequired",
-                    message = "测试包不能通过正式部署入口下发，请使用“下发测试包”。"
-                });
+                return ApiErrorResults.BadRequest(
+                    "ProductionPackageRequired",
+                    "测试包不能通过正式部署入口下发，请使用“下发测试包”。");
             }
 
             var payload = System.Text.Json.JsonSerializer.Serialize(new
@@ -259,13 +371,13 @@ public static class StationEndpoints
         {
             if (!IsStationAdmin(context))
             {
-                return Results.Json(new { error = "StationAdminRequired" }, statusCode: StatusCodes.Status403Forbidden);
+                return ForbiddenStationAdmin();
             }
 
             var issuedBy = GetAuthenticatedUserName(context);
             if (string.IsNullOrEmpty(issuedBy))
             {
-                return Results.Json(new { error = "InvalidUserSession" }, statusCode: StatusCodes.Status401Unauthorized);
+                return UnauthorizedSession();
             }
 
             return Results.Ok(await packageStore.CreateTestPackageAsync(cancellationToken));
@@ -279,12 +391,14 @@ public static class StationEndpoints
         {
             if (!CanDownloadStationPackage(context))
             {
-                return Results.Json(new { error = "StationPackageDownloadPermissionRequired" }, statusCode: StatusCodes.Status403Forbidden);
+                return Results.Json(
+                    ApiErrorResults.BuildPayload("StationPackageDownloadPermissionRequired", "无权限下载工站运行包。"),
+                    statusCode: StatusCodes.Status403Forbidden);
             }
 
             if (!packageStore.TryGetPackageFileForDownload(packageId, out var path))
             {
-                return Results.NotFound(new { error = "PackageNotFound" });
+                return ApiErrorResults.NotFound("PackageNotFound", $"未找到运行包 {packageId}。");
             }
 
             return Results.File(path, "application/octet-stream", Path.GetFileName(path));
@@ -300,19 +414,23 @@ public static class StationEndpoints
             string? reason = null;
             if (stationAuth == null || !stationAuth.TryAuthorize(context, out reason))
             {
-                return Results.Json(new { error = "StationTokenUnauthorized", message = reason ?? "Unauthorized." }, statusCode: StatusCodes.Status401Unauthorized);
+                return Results.Json(
+                    ApiErrorResults.BuildPayload("StationTokenUnauthorized", reason ?? "Unauthorized."),
+                    statusCode: StatusCodes.Status401Unauthorized);
             }
 
             var safeStationId = SanitizeDiagnosticsSegment(stationId);
             if (string.IsNullOrWhiteSpace(safeStationId))
             {
-                return Results.BadRequest(new { error = "InvalidStationId" });
+                return ApiErrorResults.BadRequest("InvalidStationId", "工站标识格式无效。");
             }
 
             const long maxBundleBytes = 32L * 1024L * 1024L;
             if (context.Request.ContentLength is > maxBundleBytes)
             {
-                return Results.Json(new { error = "DiagnosticsBundleTooLarge", maxBytes = maxBundleBytes }, statusCode: StatusCodes.Status413PayloadTooLarge);
+                return Results.Json(
+                    ApiErrorResults.BuildPayload("DiagnosticsBundleTooLarge", "诊断日志包超过大小限制。", new { maxBytes = maxBundleBytes }),
+                    statusCode: StatusCodes.Status413PayloadTooLarge);
             }
 
             var safeCommandId = SanitizeDiagnosticsSegment(commandId);
@@ -343,7 +461,9 @@ public static class StationEndpoints
                         {
                             output.Close();
                             TryDeleteFileSafe(tempPath);
-                            return Results.Json(new { error = "DiagnosticsBundleTooLarge", maxBytes = maxBundleBytes }, statusCode: StatusCodes.Status413PayloadTooLarge);
+                            return Results.Json(
+                                ApiErrorResults.BuildPayload("DiagnosticsBundleTooLarge", "诊断日志包超过大小限制。", new { maxBytes = maxBundleBytes }),
+                                statusCode: StatusCodes.Status413PayloadTooLarge);
                         }
 
                         if (headerBytesRead < 2)
@@ -360,7 +480,7 @@ public static class StationEndpoints
                 if (totalBytes < 4 || header[0] != (byte)'P' || header[1] != (byte)'K')
                 {
                     TryDeleteFileSafe(tempPath);
-                    return Results.BadRequest(new { error = "InvalidDiagnosticsZipBundle" });
+                    return ApiErrorResults.BadRequest("InvalidDiagnosticsZipBundle", "诊断日志包必须是有效的 ZIP 压缩文件。");
                 }
 
                 File.Move(tempPath, finalPath, overwrite: true);
@@ -389,14 +509,14 @@ public static class StationEndpoints
         {
             if (!IsStationAdmin(context))
             {
-                return Results.Json(new { error = "StationAdminRequired" }, statusCode: StatusCodes.Status403Forbidden);
+                return ForbiddenStationAdmin();
             }
 
             var safeStationId = SanitizeDiagnosticsSegment(stationId);
             var safeBundleName = SanitizeDiagnosticsFileName(bundleName);
             if (string.IsNullOrWhiteSpace(safeStationId) || string.IsNullOrWhiteSpace(safeBundleName))
             {
-                return Results.BadRequest(new { error = "InvalidDiagnosticsPath" });
+                return ApiErrorResults.BadRequest("InvalidDiagnosticsPath", "诊断日志路径参数无效。");
             }
 
             var stationDir = Path.GetFullPath(Path.Combine(StationSettingsPaths.GetStudioStationDiagnosticsDirectory(), safeStationId));
@@ -404,7 +524,7 @@ public static class StationEndpoints
             var normalizedDir = stationDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (!targetPath.StartsWith(normalizedDir, StringComparison.OrdinalIgnoreCase) || !File.Exists(targetPath))
             {
-                return Results.NotFound(new { error = "DiagnosticsBundleNotFound" });
+                return ApiErrorResults.NotFound("DiagnosticsBundleNotFound", "未找到请求的诊断日志包。");
             }
 
             return Results.File(targetPath, "application/zip", safeBundleName);
@@ -441,7 +561,7 @@ public static class StationEndpoints
             var station = registry.GetStation(stationId);
             if (station is null)
             {
-                return Results.NotFound();
+                return ApiErrorResults.NotFound("StationNotFound", $"未找到工站 {stationId}。");
             }
 
             return Results.Ok(IsStationAdmin(context)
@@ -627,13 +747,21 @@ public static class StationEndpoints
         return StationResultQueryBudget.Normalize(requestedWindow.Item1, requestedWindow.Item2, now);
     }
 
+    private static IResult ForbiddenStationAdmin() =>
+        Results.Json(
+            ApiErrorResults.BuildPayload("StationAdminRequired", "需要工站管理权限。"),
+            statusCode: StatusCodes.Status403Forbidden);
+
+    private static IResult UnauthorizedSession() =>
+        Results.Json(
+            ApiErrorResults.BuildPayload("InvalidUserSession", "当前登录会话无效。"),
+            statusCode: StatusCodes.Status401Unauthorized);
+
     private static IResult StationBudgetViolation(StationResultQueryBudgetException exception) =>
-        Results.BadRequest(new
-        {
-            error = exception.ErrorCode,
-            message = exception.Message,
-            maximumWindowDays = StationResultQueryBudget.MaximumWindowDays
-        });
+        ApiErrorResults.BadRequest(
+            exception.ErrorCode,
+            exception.Message,
+            new { maximumWindowDays = StationResultQueryBudget.MaximumWindowDays });
 
     private static bool TryValidateDeployPackagePayloadUrl(string payloadJson, out string error)
     {
@@ -803,6 +931,37 @@ public static class StationEndpoints
 
         var stationAuthService = context.RequestServices.GetService<StationIngressAuthService>();
         return stationAuthService?.TryAuthorize(context, out _) == true;
+    }
+
+    private static void NotifyStationIdentityUpdated(
+        HttpContext context,
+        StationRegistryService registry,
+        string stationId)
+    {
+        if (!registry.TryGetConnectionId(stationId, out var connectionId) ||
+            string.IsNullOrWhiteSpace(connectionId))
+        {
+            return;
+        }
+
+        var identity = registry.GetAuthoritativeIdentity(stationId);
+        var hubContext = context.RequestServices.GetService<IHubContext<StationHub>>();
+        if (identity == null || hubContext == null)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await hubContext.Clients.Client(connectionId)
+                    .SendAsync(StationHubClientEvents.IdentityUpdated, identity, CancellationToken.None);
+            }
+            catch
+            {
+            }
+        });
     }
 
     private static void NotifyStationCommandAvailable(

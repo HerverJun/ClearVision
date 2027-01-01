@@ -33,7 +33,8 @@ function isEditableEqual(a: StorageSettingsDto, b: StorageSettingsDto): boolean 
   return (
     a.imageSavePath === b.imageSavePath &&
     a.savePolicy === b.savePolicy &&
-    a.retentionDays === b.retentionDays
+    a.retentionDays === b.retentionDays &&
+    a.minFreeSpaceGb === b.minFreeSpaceGb
   );
 }
 
@@ -152,6 +153,7 @@ export const useStorageSettingsStore = defineStore('storageSettings', () => {
           imageSavePath: config.value.imageSavePath.trim(),
           savePolicy: config.value.savePolicy,
           retentionDays: config.value.retentionDays,
+          minFreeSpaceGb: config.value.minFreeSpaceGb,
         },
       };
 

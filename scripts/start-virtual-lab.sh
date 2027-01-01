@@ -8,6 +8,7 @@ MODBUS_PORT=1502
 MODBUS_UNIT_ID=1
 MC_PORT=5002
 FINS_PORT=9600
+S7_PORT=1102
 TCP_PORT=19000
 SKIP_MODBUS=0
 
@@ -18,6 +19,7 @@ while [[ $# -gt 0 ]]; do
     --unit-id) MODBUS_UNIT_ID="$2"; shift 2 ;;
     --mc-port) MC_PORT="$2"; shift 2 ;;
     --fins-port) FINS_PORT="$2"; shift 2 ;;
+    --s7-port) S7_PORT="$2"; shift 2 ;;
     --tcp-port) TCP_PORT="$2"; shift 2 ;;
     --skip-modbus) SKIP_MODBUS=1; shift ;;
     -h|--help)
@@ -28,6 +30,7 @@ Usage: $(basename "$0") [options]
   --unit-id <id>       Modbus unit/slave id (default: 1)
   --mc-port <port>     Mitsubishi MC 3E port (default: 5002)
   --fins-port <port>   Omron FINS/TCP port (default: 9600)
+  --s7-port <port>     Siemens S7 ISO-on-TCP port (default: 1102)
   --tcp-port <port>    Virtual TCP peer port (default: 19000)
   --skip-modbus        Skip starting virtual Modbus TCP PLC
 EOF
@@ -117,6 +120,12 @@ fi
 MC_FINS_PID="$!"
 PIDS+=("$MC_FINS_PID")
 
+"$PYTHON_BIN" "$ROOT_DIR/tools/virtual-plc/s7/virtual_plc_s7.py" \
+  --host "$HOST" \
+  --port "$S7_PORT" &
+S7_PID="$!"
+PIDS+=("$S7_PID")
+
 "$PYTHON_BIN" "$ROOT_DIR/tools/virtual-plc/tcp/virtual_tcp_peer.py" \
   --host "$HOST" \
   --port "$TCP_PORT" &
@@ -127,6 +136,10 @@ sleep 0.4
 
 if ! kill -0 "$MC_FINS_PID" 2>/dev/null; then
   echo "[ERROR] Virtual MC/FINS PLC failed to start (check if ports ${MC_PORT}/${FINS_PORT} are in use)." >&2
+  exit 1
+fi
+if ! kill -0 "$S7_PID" 2>/dev/null; then
+  echo "[ERROR] Virtual S7 PLC failed to start (check if port ${S7_PORT} is in use)." >&2
   exit 1
 fi
 if ! kill -0 "$TCP_PID" 2>/dev/null; then
@@ -144,12 +157,14 @@ cat <<EOF
  lab-modbus  Modbus TCP       ${HOST}:${MODBUS_PORT} (Unit=${MODBUS_UNIT_ID})  ${MODBUS_STATUS}
  lab-mc      Mitsubishi MC    ${HOST}:${MC_PORT}           RUNNING
  lab-fins    Omron FINS/TCP   ${HOST}:${FINS_PORT}           RUNNING
+ lab-s7      Siemens S7       ${HOST}:${S7_PORT}           RUNNING
  lab-tcp     TCP Peer (CRLF)  ${HOST}:${TCP_PORT}          RUNNING
 --------------------------------------------------------------------------------
  Quick Point / Command Map:
    lab-modbus : HR0(Cmd), HR1(Status), HR10(Result, init=1234), HR2/3/4, Coil1/2
    lab-mc     : D0=0x1234 (probe), D100(Result), D101(DefectCount)
    lab-fins   : DM0=0x1234 (probe), DM100(Result), DM101(DefectCount), Node 1/2
+   lab-s7     : DB1.DBW0=0x1234 (probe), VW100=0x5678, MW0=0x1234, V/DB/M/I/Q
    lab-tcp    : PING->PONG | TRIG/TRIGGER->START | RESULT,...->ACK:<msg>
 ================================================================================
 

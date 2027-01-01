@@ -3,6 +3,7 @@
 
 namespace ClearVision.Product.Application.DTOs;
 
+using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.ProjectVariables;
 using System.Text.Json.Serialization;
 
@@ -47,6 +48,8 @@ public class ProjectDto
 
     public ProjectAssetsDto Assets { get; set; } = new();
 
+    public StationUiProfile? StationUiProfile { get; set; }
+
     /// <summary>
     /// 创建时间
     /// </summary>
@@ -77,6 +80,104 @@ public class CreateProjectRequest
     public OperatorFlowDto? Flow { get; set; }
 
     public ProjectGlobalVariableSchema? GlobalVariables { get; set; }
+
+    public ProjectAssetsDto? Assets { get; set; }
+
+    public StationUiProfile? StationUiProfile { get; set; }
+}
+
+/// <summary>
+/// 复制/另存工程请求
+/// </summary>
+public sealed class CloneProjectRequest
+{
+    public string Name { get; set; } = string.Empty;
+
+    public string? Description { get; set; }
+}
+
+/// <summary>
+/// 工程原子打包保存请求（元数据 + 流程 + 全局变量 + StationUiProfile）
+/// </summary>
+public sealed class SaveProjectBundleRequest
+{
+    private string? _name;
+    private string? _description;
+    private OperatorFlowDto? _flow;
+    private ProjectGlobalVariableSchema? _globalVariables;
+    private StationUiProfile? _stationUiProfile;
+
+    public long? ExpectedPersistenceRevision { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name
+    {
+        get => _name;
+        set
+        {
+            _name = value;
+            HasName = true;
+        }
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description
+    {
+        get => _description;
+        set
+        {
+            _description = value;
+            HasDescription = true;
+        }
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OperatorFlowDto? Flow
+    {
+        get => _flow;
+        set
+        {
+            _flow = value;
+            HasFlow = true;
+        }
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProjectGlobalVariableSchema? GlobalVariables
+    {
+        get => _globalVariables;
+        set
+        {
+            _globalVariables = value;
+            HasGlobalVariables = true;
+        }
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StationUiProfile? StationUiProfile
+    {
+        get => _stationUiProfile;
+        set
+        {
+            _stationUiProfile = value;
+            HasStationUiProfile = true;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasName { get; private set; }
+
+    [JsonIgnore]
+    public bool HasDescription { get; private set; }
+
+    [JsonIgnore]
+    public bool HasFlow { get; private set; }
+
+    [JsonIgnore]
+    public bool HasGlobalVariables { get; private set; }
+
+    [JsonIgnore]
+    public bool HasStationUiProfile { get; private set; }
 }
 
 /// <summary>

@@ -648,6 +648,8 @@ public class SiemensS7Client : PlcBaseClient
         return address.AreaType.ToUpperInvariant() switch
         {
             "DB" => (DataType.DataBlock, address.DbNumber),
+            // S7-200 / S7-200 Smart 的 V 区在 S7Comm 协议层统一映射到 DB1 (0x84)
+            "V" => (DataType.DataBlock, 1),
             "M" => (DataType.Memory, 0),
             "I" or "E" => (DataType.Input, 0),
             "Q" or "A" => (DataType.Output, 0),

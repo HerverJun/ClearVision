@@ -73,12 +73,12 @@ async function handleToggleRevealToken(): Promise<void> {
   try {
     const token = await store.revealToken();
     pushToast(
-      token ? '已显示共享 Token 明文，60 秒后自动隐藏。' : '当前尚未生成共享 Token。',
+      token ? '已显示工站连接口令明文，60 秒后自动隐藏。' : '当前尚未生成工站连接口令。',
       token ? 'info' : 'warning'
     );
   } catch (err) {
     if (isStaleSessionError(err)) return;
-    const msg = formatError(err, '显示共享 Token 失败');
+    const msg = formatError(err, '显示工站连接口令失败');
     emit('error', msg);
     pushToast(msg, 'error');
   }
@@ -89,14 +89,14 @@ async function handleCopyToken(): Promise<void> {
   try {
     const token = store.revealedToken || (await store.revealToken());
     if (!token) {
-      pushToast('当前没有可复制的共享 Token。', 'warning');
+      pushToast('当前没有可复制的工站连接口令。', 'warning');
       return;
     }
     await copyText(token);
-    pushToast('共享 Token 已复制到剪贴板（60 秒后自动隐藏明文）。', 'success');
+    pushToast('工站连接口令已复制到剪贴板（60 秒后自动隐藏明文）。', 'success');
   } catch (err) {
     if (isStaleSessionError(err)) return;
-    const msg = formatError(err, '复制共享 Token 失败');
+    const msg = formatError(err, '复制工站连接口令失败');
     emit('error', msg);
     pushToast(msg, 'error');
   }
@@ -107,10 +107,10 @@ async function handleConfirmRegenerateToken(): Promise<void> {
   try {
     await store.regenerateToken();
     regenerateDialogOpen.value = false;
-    pushToast('共享 Token 已重新生成（60 秒后自动隐藏明文），请按提示重启进程并同步远端工站。', 'success', 5000);
+    pushToast('工站连接口令已重新生成（60 秒后自动隐藏明文），请按提示重启进程并同步远端工站。', 'success', 5000);
   } catch (err) {
     if (isStaleSessionError(err)) return;
-    regenerateError.value = formatError(err, '重新生成共享 Token 失败');
+    regenerateError.value = formatError(err, '重新生成工站连接口令失败');
     pushToast(regenerateError.value, 'error');
   }
 }
@@ -125,7 +125,7 @@ onBeforeUnmount(() => {
     <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <KeyRound class="size-4 text-action" />
-        <h3 class="text-[14px] font-semibold text-fg">共享 Token 分发</h3>
+        <h3 class="text-[14px] font-semibold text-fg">工站连接口令分发</h3>
         <span
           class="rounded-full border border-transparent px-2.5 py-0.5 text-[11.5px] font-medium"
           :class="
@@ -155,7 +155,7 @@ onBeforeUnmount(() => {
         size="sm"
         class="h-9"
         :disabled="!canManageToken || store.tokenLoading || !store.loaded"
-        :title="canManageToken ? '显示或隐藏共享 Token 明文' : '当前账号缺少 Token 管理权限（需要管理员）'"
+        :title="canManageToken ? '显示或隐藏工站连接口令明文' : '当前账号缺少口令管理权限（需要管理员）'"
         data-testid="btn-toggle-station-token"
         @click="handleToggleRevealToken"
       >
@@ -172,7 +172,7 @@ onBeforeUnmount(() => {
         @click="handleCopyToken"
       >
         <Copy class="size-3.5" />
-        <span>复制 Token</span>
+        <span>复制口令</span>
       </UiButton>
       <UiButton
         variant="danger"
@@ -183,7 +183,7 @@ onBeforeUnmount(() => {
         @click="regenerateError = ''; regenerateDialogOpen = true"
       >
         <RefreshCw class="size-3.5" :class="store.tokenLoading && 'animate-spin'" />
-        <span>重新生成 Token</span>
+        <span>重新生成口令</span>
       </UiButton>
     </div>
 
@@ -203,7 +203,7 @@ onBeforeUnmount(() => {
                 <ShieldAlert class="size-4" />
               </div>
               <div>
-                <DialogTitle class="text-sm font-semibold text-fg">确认重新生成共享 Token</DialogTitle>
+                <DialogTitle class="text-sm font-semibold text-fg">确认重新生成工站连接口令</DialogTitle>
                 <DialogDescription class="text-xs text-fg-subtle">高风险凭据轮换操作</DialogDescription>
               </div>
             </div>
@@ -220,7 +220,7 @@ onBeforeUnmount(() => {
 
           <div class="mt-4 flex items-start gap-2 rounded-xl bg-warn-soft/85 px-3.5 py-2.5 text-xs leading-relaxed text-warn-soft-fg">
             <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
-            <span>重新生成后当前共享 Token 将立即失效，远端 Station 需同步更新新 Token 并重启，本机 Studio 也需重启生效。</span>
+            <span>重新生成后当前工站连接口令将立即失效，远端工站需同步更新新口令并重启，本机 Studio 也需重启生效。</span>
           </div>
 
           <div

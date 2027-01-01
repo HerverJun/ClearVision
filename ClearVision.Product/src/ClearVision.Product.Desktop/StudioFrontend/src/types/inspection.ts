@@ -63,6 +63,10 @@ export interface InspectionResultRecord {
 export interface InspectionRuntimeStateDto {
   projectId: string | null; status: string; isBusy: boolean; sessionId: string | null;
   startedAt: string | null; stoppedAt: string | null; errorMessage: string | null;
+  stopReasonCode?: string | null; stopReasonMessage?: string | null; recoveryAction?: string | null;
+  consecutiveNgCount?: number; missingMaterialElapsedSeconds?: number;
+  protectionStopOutputStatus?: string | null; protectionStopOutputMessage?: string | null;
+  autoRunLastMessage?: string | null;
 }
 
 export interface InspectionProgressState {
@@ -74,6 +78,8 @@ export interface InspectionEventLogItem {
   id: string; eventType: 'stateChanged' | 'faulted'; projectId: string | null;
   sessionId: string | null; oldState: string | null; newState: string | null;
   errorMessage: string | null; timestamp: string; isSnapshot: boolean;
+  stopReasonCode?: string | null; stopReasonMessage?: string | null; recoveryAction?: string | null;
+  protectionStopOutputStatus?: string | null; protectionStopOutputMessage?: string | null;
 }
 
 export interface RuntimeGlobalVariableValueDto {
@@ -115,7 +121,23 @@ function parseJsonObj(raw: unknown): Record<string, unknown> | null {
 }
 
 export function createIdleRuntimeState(projectId: string | null = null): InspectionRuntimeStateDto {
-  return { projectId, status: 'Idle', isBusy: false, sessionId: null, startedAt: null, stoppedAt: null, errorMessage: null };
+  return {
+    projectId,
+    status: 'Idle',
+    isBusy: false,
+    sessionId: null,
+    startedAt: null,
+    stoppedAt: null,
+    errorMessage: null,
+    stopReasonCode: null,
+    stopReasonMessage: null,
+    recoveryAction: null,
+    consecutiveNgCount: 0,
+    missingMaterialElapsedSeconds: 0,
+    protectionStopOutputStatus: null,
+    protectionStopOutputMessage: null,
+    autoRunLastMessage: null,
+  };
 }
 
 export function normalizeRuntimeState(raw: unknown, fallbackProjectId: string | null = null): InspectionRuntimeStateDto {
@@ -130,7 +152,82 @@ export function normalizeRuntimeState(raw: unknown, fallbackProjectId: string | 
     startedAt: readStr(src, 'startedAt', 'StartedAt'),
     stoppedAt: readStr(src, 'stoppedAt', 'StoppedAt'),
     errorMessage: readStr(src, 'errorMessage', 'ErrorMessage'),
+    stopReasonCode: readStr(src, 'stopReasonCode', 'StopReasonCode'),
+    stopReasonMessage: readStr(src, 'stopReasonMessage', 'StopReasonMessage'),
+    recoveryAction: readStr(src, 'recoveryAction', 'RecoveryAction'),
+    consecutiveNgCount: readNum(src, 'consecutiveNgCount', 'ConsecutiveNgCount') ?? 0,
+    missingMaterialElapsedSeconds: readNum(src, 'missingMaterialElapsedSeconds', 'MissingMaterialElapsedSeconds') ?? 0,
+    protectionStopOutputStatus: readStr(src, 'protectionStopOutputStatus', 'ProtectionStopOutputStatus'),
+    protectionStopOutputMessage: readStr(src, 'protectionStopOutputMessage', 'ProtectionStopOutputMessage'),
+    autoRunLastMessage: readStr(src, 'autoRunLastMessage', 'AutoRunLastMessage'),
   };
+}
+
+export function resolveProtectionStopOutputMeta(
+  status: string | null | undefined,
+  message?: string | null
+): { status: 'NotConfigured' | 'Succeeded' | 'Failed' | 'Unknown'; label: string; detail: string; tone: 'neutral' | 'warn' | 'danger' } | null {
+  const normalized = String(status ?? '').trim().toLowerCase();
+  if (!normalized) return null;
+  if (normalized === 'failed') {
+    return {
+      status: 'Failed',
+      label: 'PLC停机输出失败 · 实际设备未确认停机',
+      detail: message?.trim() || '仅软件已停机，PLC 停机输出写入失败，请立即人工确认设备状态。',
+      tone: 'danger',
+    };
+  }
+  if (normalized === 'unknown') {
+    return {
+      status: 'Unknown',
+      label: '实际设备停机状态未知 · 请立即现场确认',
+      detail: message?.trim() || 'PLC 停机输出超时或通讯异常，实际设备是否已停机未知，请立即现场确认。',
+      tone: 'danger',
+    };
+  }
+  if (normalized === 'succeeded') {
+    return {
+      status: 'Succeeded',
+      label: '已发送PLC停机请求（实际停机以现场联锁为准）',
+      detail: message?.trim() || '软件已停机并发送 PLC 停机请求，实际设备停机状态请以现场联锁为准。',
+      tone: 'warn',
+    };
+  }
+  return {
+    status: 'NotConfigured',
+    label: '仅软件停机（未配置PLC停机输出）',
+    detail: message?.trim() || '仅软件已停机，未配置保护停机 PLC 输出。',
+    tone: 'neutral',
+  };
+}
+
+export function translateInspectionStatus(status: string | null | undefined): string {
+  switch (String(status ?? '').trim().toLowerCase()) {
+    case 'idle': return '待机';
+    case 'starting': return '启动中';
+    case 'running': return '运行中';
+    case 'stopping': return '停止中';
+    case 'stopped': return '已停止';
+    case 'faulted': return '故障停机';
+    case 'error': return '异常';
+    default: return status ? String(status) : '未知';
+  }
+}
+
+export function resolveRecoveryActionMeta(
+  recoveryAction: string | null | undefined,
+  stopReasonCode?: string | null
+): { kind: 'restart' | 'settings'; label: string } | null {
+  const act = String(recoveryAction ?? '').trim().toLowerCase();
+  const code = String(stopReasonCode ?? '').trim().toLowerCase();
+  if (!act && !code) return null;
+  if (act.includes('setting') || act.includes('protection') || code.includes('ng') || code.includes('missing')) {
+    return { kind: 'settings', label: '前往保护设置' };
+  }
+  if (act.includes('restart') || act.includes('reset') || act.includes('retry')) {
+    return { kind: 'restart', label: '复位并重启' };
+  }
+  return { kind: 'restart', label: '复位并重启' };
 }
 
 export function normalizeInspectionResult(raw: unknown, fallbackProjectId = ''): InspectionResultRecord {

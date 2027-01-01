@@ -7,7 +7,9 @@ import UiSelect from '@/components/ui/UiSelect.vue';
 import {
   isLoopbackHost,
   TCP_ENCODINGS,
+  TCP_FRAME_MODE_LABELS,
   TCP_FRAME_MODES,
+  TCP_LINE_ENDING_LABELS,
   TCP_LINE_ENDINGS,
   TCP_OPERATIONS,
   type TcpCommunicationProfile,
@@ -36,13 +38,39 @@ const isAllOperationsAllowed = computed(
   () => props.profile.allowedOperations.length === 0 || props.profile.allowedOperations.length === TCP_OPERATIONS.length
 );
 const encodingOptions = TCP_ENCODINGS.map((item) => ({ value: item, label: item }));
-const frameModeOptions = TCP_FRAME_MODES.map((item) => ({ value: item, label: item }));
-const lineEndingOptions = TCP_LINE_ENDINGS.map((item) => ({ value: item, label: item }));
+const frameModeOptions = TCP_FRAME_MODES.map((item) => ({ value: item, label: TCP_FRAME_MODE_LABELS[item] }));
+const lineEndingOptions = TCP_LINE_ENDINGS.map((item) => ({ value: item, label: TCP_LINE_ENDING_LABELS[item] }));
+const canStripDelimiter = computed(
+  () => props.profile.frameMode === 'Line' || props.profile.frameMode === 'Delimiter'
+);
 const TCP_OPERATION_LABELS: Readonly<Record<TcpOperation, string>> = {
   SendAndReceive: '发送并接收',
   SendOnly: '仅发送',
   ReceiveOnly: '仅接收',
 };
+
+function applyRobotPreset(preset: 'csv' | 'json'): void {
+  if (!props.canUpdateProfiles) return;
+  if (preset === 'csv') {
+    emit('update', {
+      encoding: 'UTF8',
+      frameMode: 'Line',
+      lineEnding: 'CRLF',
+      stripDelimiter: true,
+      sampleResponse: '0.00,0.00,0.00,OK',
+    });
+    pushToast('已应用通用机器人 CSV（按行/CRLF）参数预设', 'info');
+  } else {
+    emit('update', {
+      encoding: 'UTF8',
+      frameMode: 'Line',
+      lineEnding: 'LF',
+      stripDelimiter: true,
+      sampleResponse: '{"x":0,"y":0,"rz":0,"ok":true}',
+    });
+    pushToast('已应用通用机器人 JSON（按行/LF）参数预设', 'info');
+  }
+}
 
 function toggleOperation(op: TcpOperation): void {
   if (!props.canUpdateProfiles) return;
@@ -69,9 +97,9 @@ async function copyProfileId(): Promise<void> {
   if (!props.profile.id) return;
   try {
     await navigator.clipboard.writeText(props.profile.id);
-    pushToast(`已复制 ProfileId：${props.profile.id}`, 'success');
+    pushToast(`已复制连接标识：${props.profile.id}`, 'success');
   } catch {
-    pushToast(`ProfileId：${props.profile.id}`, 'info');
+    pushToast(`连接标识：${props.profile.id}`, 'info');
   }
 }
 </script>
@@ -84,7 +112,7 @@ async function copyProfileId(): Promise<void> {
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cv-hairline)] px-5 py-3.5">
       <div class="flex min-w-0 items-center gap-2">
         <h3 class="truncate text-[14px] font-semibold text-fg">
-          配置参数 · {{ profile.name || '未命名 Profile' }}
+          配置参数 · {{ profile.name || '未命名设备连接' }}
         </h3>
         <span
           class="rounded-full border border-transparent px-2.5 py-0.5 text-[11.5px] font-medium"
@@ -94,28 +122,48 @@ async function copyProfileId(): Promise<void> {
               : 'bg-info-soft text-info-soft-fg'
           "
         >
-          {{ isServer ? 'Server 服务端监听' : 'Client 客户端连接' }}
+          {{ isServer ? '服务端监听' : '客户端连接' }}
         </span>
       </div>
 
-      <label class="inline-flex items-center gap-2 text-xs text-fg select-none cursor-pointer">
-        <input
-          type="checkbox"
-          :checked="profile.enabled"
+      <div class="flex flex-wrap items-center gap-2">
+        <UiButton
+          variant="ghost"
+          size="xs"
           :disabled="!canUpdateProfiles"
-          class="cv-mac-switch cv-mac-switch-sm accent-action cursor-pointer"
-          data-testid="input-tcp-enabled"
-          @change="emit('update', { enabled: ($event.target as HTMLInputElement).checked })"
-        />
-        <span>启用该 Profile</span>
-      </label>
+          data-testid="btn-tcp-preset-robot-csv"
+          @click="applyRobotPreset('csv')"
+        >
+          机器人 CSV 预设
+        </UiButton>
+        <UiButton
+          variant="ghost"
+          size="xs"
+          :disabled="!canUpdateProfiles"
+          data-testid="btn-tcp-preset-robot-json"
+          @click="applyRobotPreset('json')"
+        >
+          机器人 JSON 预设
+        </UiButton>
+        <label class="inline-flex items-center gap-2 text-xs text-fg select-none cursor-pointer">
+          <input
+            type="checkbox"
+            :checked="profile.enabled"
+            :disabled="!canUpdateProfiles"
+            class="cv-mac-switch cv-mac-switch-sm accent-action cursor-pointer"
+            data-testid="input-tcp-enabled"
+            @change="emit('update', { enabled: ($event.target as HTMLInputElement).checked })"
+          />
+          <span>启用连接</span>
+        </label>
+      </div>
     </div>
 
     <div class="space-y-4 p-5">
       <!-- Basic Identity & Role -->
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label class="space-y-1">
-          <span class="block text-xs font-medium text-fg-muted">ProfileId</span>
+          <span class="block text-xs font-medium text-fg-muted">连接标识</span>
           <div class="flex items-center gap-1.5">
             <input
               type="text"
@@ -127,8 +175,8 @@ async function copyProfileId(): Promise<void> {
             />
             <button
               type="button"
-              title="复制 ProfileId"
-              aria-label="复制 ProfileId"
+              title="复制连接标识"
+              aria-label="复制连接标识"
               data-testid="btn-copy-tcp-id"
               class="inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-transparent bg-toolbar text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg cursor-pointer"
               @click="copyProfileId"
@@ -139,7 +187,7 @@ async function copyProfileId(): Promise<void> {
         </label>
 
         <label class="space-y-1">
-          <span class="block text-xs font-medium text-fg-muted">Profile 名称</span>
+          <span class="block text-xs font-medium text-fg-muted">连接名称</span>
           <input
             type="text"
             :value="profile.name"
@@ -361,17 +409,17 @@ async function copyProfileId(): Promise<void> {
         <div class="flex items-end pb-2 sm:col-span-2">
           <label
             class="inline-flex items-center gap-1.5 text-xs select-none"
-            :class="!canUpdateProfiles || profile.frameMode !== 'Delimiter' ? 'cursor-not-allowed text-fg-subtle' : 'cursor-pointer text-fg'"
+            :class="!canUpdateProfiles || !canStripDelimiter ? 'cursor-not-allowed text-fg-subtle' : 'cursor-pointer text-fg'"
           >
             <input
               type="checkbox"
               :checked="profile.stripDelimiter"
-              :disabled="!canUpdateProfiles || profile.frameMode !== 'Delimiter'"
+              :disabled="!canUpdateProfiles || !canStripDelimiter"
               class="size-3.5 accent-action"
               data-testid="checkbox-tcp-strip-delimiter"
               @change="emit('update', { stripDelimiter: ($event.target as HTMLInputElement).checked })"
             />
-            <span>接收时剥离分隔符 (stripDelimiter)</span>
+            <span>接收时自动去除行尾/分隔符</span>
           </label>
         </div>
       </div>
@@ -408,7 +456,7 @@ async function copyProfileId(): Promise<void> {
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label class="space-y-1">
-            <span class="block text-xs font-medium text-fg-muted">沙盒模拟回包 (sampleResponse)</span>
+            <span class="block text-xs font-medium text-fg-muted">沙盒模拟回包内容</span>
             <input
               type="text"
               :value="profile.sampleResponse"
@@ -462,12 +510,12 @@ async function copyProfileId(): Promise<void> {
         variant="danger"
         size="xs"
         :disabled="!canUpdateProfiles || saving"
-        :title="canUpdateProfiles ? '从待保存列表中删除当前 Profile' : '需要管理员权限'"
+        :title="canUpdateProfiles ? '从待保存列表中删除当前设备连接' : '需要工程师或管理员权限'"
         data-testid="btn-delete-tcp-profile"
         @click="emit('remove')"
       >
         <Trash2 class="size-3" />
-        <span>删除 Profile</span>
+        <span>删除连接</span>
       </UiButton>
 
       <span class="text-xs text-fg-subtle">修改后请点击页面顶部「保存配置」统一提交。</span>

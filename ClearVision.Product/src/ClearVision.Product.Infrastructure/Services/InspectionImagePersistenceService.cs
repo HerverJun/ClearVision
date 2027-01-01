@@ -52,16 +52,11 @@ public sealed class InspectionImagePersistenceService : IInspectionImagePersiste
 
         try
         {
-            var capturedAt = DateTime.Now;
-            var dateFolder = capturedAt.ToString("yyyyMMdd");
-            var statusFolder = result.Status switch
-            {
-                InspectionStatus.OK => "OK",
-                InspectionStatus.NG => "NG",
-                _ => "ERROR"
-            };
             var persistedImage = EncodeForPersistence(result.OutputImage);
-            var fileName = $"{result.ProjectId:N}_{result.Id:N}_{capturedAt:HHmmssfff}{persistedImage.Extension}";
+            var relativePath = InspectionImagePersistencePolicy.BuildDeterministicRelativePath(
+                result,
+                persistedImage.Extension);
+            var platformRelativePath = InspectionImagePersistencePolicy.ToPlatformRelativePath(relativePath);
 
             foreach (var rootPath in InspectionImagePersistencePaths.ResolveImageSaveRoots(storage.ImageSavePath))
             {
@@ -73,12 +68,20 @@ public sealed class InspectionImagePersistenceService : IInspectionImagePersiste
                     continue;
                 }
 
-                var targetDir = Path.Combine(managedRoot, dateFolder, statusFolder);
-                var targetPath = Path.Combine(targetDir, fileName);
+                var targetPath = Path.Combine(managedRoot, platformRelativePath);
+                var targetDir = Path.GetDirectoryName(targetPath)!;
                 try
                 {
                     Directory.CreateDirectory(targetDir);
                     await File.WriteAllBytesAsync(targetPath, persistedImage.Bytes, cancellationToken);
+                    result.SetSavedImagePath(relativePath);
+                    _storageGovernor.RecordImagePersisted(
+                        managedRoot,
+                        targetPath,
+                        persistedImage.Bytes.Length,
+                        result.InspectionTime == default
+                            ? null
+                            : new DateTimeOffset(DateTime.SpecifyKind(result.InspectionTime, DateTimeKind.Utc)));
                     _logger.LogDebug("[InspectionImagePersistence] 检测图像已落盘: {Path}", targetPath);
                     return;
                 }

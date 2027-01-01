@@ -3,6 +3,8 @@
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Infrastructure.Services;
@@ -99,15 +101,15 @@ public static class GpuAvailabilityChecker
         version = null;
         try
         {
-            // 方法1: 检查CUDA_PATH环境变量
-            var cudaPath = Environment.GetEnvironmentVariable("CUDA_PATH");
-            if (!string.IsNullOrEmpty(cudaPath) && Directory.Exists(cudaPath))
+            foreach (var envPath in GetCudaPathsFromEnvironment())
             {
-                version = GetCudaVersionFromPath(cudaPath);
-                return true;
+                if (Directory.Exists(envPath))
+                {
+                    version = GetCudaVersionFromPath(envPath);
+                    return true;
+                }
             }
 
-            // 方法2: 检查nvcc可执行文件
             var nvccPath = FindNvccExecutable();
             if (!string.IsNullOrEmpty(nvccPath))
             {
@@ -115,34 +117,137 @@ public static class GpuAvailabilityChecker
                 return true;
             }
 
-            // 方法3: 尝试加载CUDA运行时库（仅Windows）
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
-                var cudaDllPaths = new[]
+                var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                var baseDirs = new[]
                 {
-                    @"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.2\bin\cudart64_12.dll",
-                    @"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.1\bin\cudart64_12.dll",
-                    @"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.0\bin\cudart64_12.dll",
-                    @"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v11.8\bin\cudart64_11.dll",
-                    @"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v11.7\bin\cudart64_11.dll",
-                };
+                    string.IsNullOrWhiteSpace(programFiles)
+                        ? @"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA"
+                        : Path.Combine(programFiles, "NVIDIA GPU Computing Toolkit", "CUDA"),
+                    @"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA"
+                }.Distinct(StringComparer.OrdinalIgnoreCase);
 
-                foreach (var dllPath in cudaDllPaths)
+                foreach (var baseDir in baseDirs)
                 {
-                    if (File.Exists(dllPath))
-                    {
-                        version = Path.GetFileNameWithoutExtension(dllPath).Replace("cudart64_", "").Replace("_", ".");
-                        return true;
-                    }
+                    var latest = SelectLatestCudaToolkitDirectory(baseDir, isWindows: true);
+                    if (latest is not null) { version = latest.Value.VersionText; return true; }
                 }
+            }
+            else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            {
+                var latest = SelectLatestCudaToolkitDirectory("/usr/local", isWindows: false);
+                if (latest is not null) { version = latest.Value.VersionText; return true; }
             }
 
             return false;
         }
-        catch
+        catch { return false; }
+    }
+
+    internal static IReadOnlyList<string> GetCudaPathsFromEnvironment()
+    {
+        var results = new List<(Version? Version, string Path)>();
+        var primary = Environment.GetEnvironmentVariable("CUDA_PATH");
+        if (!string.IsNullOrWhiteSpace(primary))
+            results.Add((new Version(int.MaxValue, 0), primary.Trim()));
+
+        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
         {
-            return false;
+            if (entry.Key is not string key || !key.StartsWith("CUDA_PATH_V", StringComparison.OrdinalIgnoreCase) ||
+                entry.Value is not string val || string.IsNullOrWhiteSpace(val))
+                continue;
+
+            Version.TryParse(key["CUDA_PATH_V".Length..].Replace('_', '.'), out var parsed);
+            results.Add((parsed, val.Trim()));
         }
+
+        return results.OrderByDescending(i => i.Version ?? new Version(0, 0))
+            .Select(i => i.Path)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    internal static (string DirectoryPath, string VersionText)? SelectLatestCudaToolkitDirectory(string baseDir, bool isWindows)
+    {
+        if (string.IsNullOrWhiteSpace(baseDir) || !Directory.Exists(baseDir)) return null;
+
+        var candidates = new List<(Version Version, string Dir, string VersionText)>();
+        foreach (var dir in Directory.EnumerateDirectories(baseDir))
+        {
+            var name = Path.GetFileName(dir);
+            if (isWindows)
+            {
+                if (!TryParseCudaVersionToken(name, out var ver, out var verText)) continue;
+                var binDir = Path.Combine(dir, "bin");
+                if (Directory.Exists(binDir) && Directory.EnumerateFiles(binDir, "cudart64_*.dll").Any())
+                    candidates.Add((ver, dir, verText));
+            }
+            else if (name.StartsWith("cuda", StringComparison.OrdinalIgnoreCase))
+            {
+                var libDir = Path.Combine(dir, "lib64");
+                if (!Directory.Exists(libDir) || !Directory.EnumerateFiles(libDir, "libcudart.so*").Any()) continue;
+                var token = name.Equals("cuda", StringComparison.OrdinalIgnoreCase)
+                    ? string.Empty
+                    : name["cuda".Length..].TrimStart('-', '_', 'v', 'V');
+                var parsedOk = TryParseCudaVersionToken(token, out var ver, out var verText);
+                if (!parsedOk)
+                {
+                    verText = GetCudaVersionFromPath(dir) ?? "cuda";
+                    ver = Version.TryParse(verText, out var v) ? v : new Version(0, 0);
+                }
+                candidates.Add((ver, dir, verText));
+            }
+        }
+
+        var best = candidates.OrderByDescending(c => c.Version).FirstOrDefault();
+        return best.Dir is null ? null : (best.Dir, best.VersionText);
+    }
+
+    internal static bool TryParseCudaVersionToken(string? raw, out Version version, out string versionText)
+    {
+        version = new Version(0, 0);
+        versionText = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        var trimmed = raw.Trim().TrimStart('v', 'V');
+        if (!Version.TryParse(trimmed, out var parsed) || parsed is null) return false;
+        version = parsed;
+        versionText = trimmed;
+        return true;
+    }
+
+    internal static string? TryParseVersionFromVersionJson(string jsonContent)
+    {
+        if (string.IsNullOrWhiteSpace(jsonContent)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonContent);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+            foreach (var sectionName in new[] { "cuda", "cuda_cudart", "cuda_nvcc" })
+            {
+                if (doc.RootElement.TryGetProperty(sectionName, out var section) &&
+                    section.ValueKind == JsonValueKind.Object &&
+                    section.TryGetProperty("version", out var verElem) &&
+                    verElem.ValueKind == JsonValueKind.String)
+                {
+                    var text = verElem.GetString()?.Trim();
+                    if (!string.IsNullOrWhiteSpace(text)) return text;
+                }
+            }
+        }
+        catch { /* Ignore malformed version.json */ }
+        return null;
+    }
+
+    internal static string? TryParseNvccReleaseVersion(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return null;
+        }
+
+        var match = Regex.Match(output, @"release\s+(\d+(?:\.\d+)+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return match.Success ? match.Groups[1].Value : null;
     }
 
     /// <summary>
@@ -274,8 +379,11 @@ public static class GpuAvailabilityChecker
             try
             {
                 var content = File.ReadAllText(versionFile);
-                // 简化版本提取
-                return "12.x"; // 实际应解析JSON
+                var parsed = TryParseVersionFromVersionJson(content);
+                if (!string.IsNullOrWhiteSpace(parsed))
+                {
+                    return parsed;
+                }
             }
             catch (Exception ex)
             {
@@ -284,9 +392,12 @@ public static class GpuAvailabilityChecker
         }
 
         // 从路径名推断
-        var dirName = Path.GetFileName(cudaPath);
-        if (dirName.StartsWith("v"))
-            return dirName.Substring(1);
+        var dirName = Path.GetFileName(cudaPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (TryParseCudaVersionToken(dirName, out _, out var tokenVersion))
+            return tokenVersion;
+
+        if (dirName.StartsWith("cuda-", StringComparison.OrdinalIgnoreCase))
+            return dirName["cuda-".Length..];
 
         return null;
     }
@@ -296,12 +407,13 @@ public static class GpuAvailabilityChecker
     /// </summary>
     private static string? FindNvccExecutable()
     {
+        var nvccFileName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "nvcc.exe" : "nvcc";
         try
         {
             var cudaPath = Environment.GetEnvironmentVariable("CUDA_PATH");
             if (!string.IsNullOrEmpty(cudaPath))
             {
-                var nvccPath = Path.Combine(cudaPath, "bin", "nvcc.exe");
+                var nvccPath = Path.Combine(cudaPath, "bin", nvccFileName);
                 if (File.Exists(nvccPath))
                     return nvccPath;
             }
@@ -310,9 +422,9 @@ public static class GpuAvailabilityChecker
             var path = Environment.GetEnvironmentVariable("PATH");
             if (!string.IsNullOrEmpty(path))
             {
-                foreach (var dir in path.Split(Path.PathSeparator))
+                foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
                 {
-                    var nvccPath = Path.Combine(dir, "nvcc.exe");
+                    var nvccPath = Path.Combine(dir, nvccFileName);
                     if (File.Exists(nvccPath))
                         return nvccPath;
                 }
@@ -347,8 +459,7 @@ public static class GpuAvailabilityChecker
             {
                 process.WaitForExit(5000);
                 var output = process.StandardOutput.ReadToEnd();
-                // 解析 "release 12.1" 这样的输出
-                return "12.x"; // 简化处理
+                return TryParseNvccReleaseVersion(output) ?? "unknown";
             }
         }
         catch (Exception ex)

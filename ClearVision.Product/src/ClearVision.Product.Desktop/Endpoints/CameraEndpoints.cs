@@ -5,6 +5,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Claims;
 using ClearVision.Product.Application.Security;
 using ClearVision.Product.Core.Cameras;
@@ -47,7 +48,9 @@ public static class CameraEndpoints
         app.MapGet("/api/cameras/discover/hikvision", (ICameraManager cameraManager) =>
         {
             var devices = CameraProviderFactory.DiscoverHikvisionOnly();
-            return Results.Ok(MapDiscoveredDevices(devices, cameraManager));
+            var mapped = MapDiscoveredDevices(devices, cameraManager).ToList();
+            var diagnostics = BuildHikvisionDiagnostics(mapped.Count);
+            return Results.Ok(new { devices = mapped, diagnostics });
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
 
@@ -56,26 +59,26 @@ public static class CameraEndpoints
         {
             var bindings = cameraManager.GetBindings();
             var discoveredDevices = await cameraManager.EnumerateCamerasAsync();
-            var duplicateIds = discoveredDevices
+            var duplicateDiscoveredIds = discoveredDevices
                 .Where(device => !string.IsNullOrWhiteSpace(device.CameraId))
-                .GroupBy(device => device.CameraId, StringComparer.OrdinalIgnoreCase)
+                .GroupBy(device => device.CameraId.Trim(), StringComparer.OrdinalIgnoreCase)
                 .Where(group => group.Count() > 1)
                 .Select(group => group.Key)
-                .ToArray();
-            if (duplicateIds.Length > 0)
-            {
-                return Results.Conflict(new
-                {
-                    code = "CAMERA_DUPLICATE_DEVICE_ID",
-                    error = $"检测到重复的相机设备 ID: {string.Join(", ", duplicateIds)}"
-                });
-            }
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var duplicateBoundIds = bindings
+                .Where(binding => !string.IsNullOrWhiteSpace(binding.SerialNumber))
+                .GroupBy(binding => binding.SerialNumber!.Trim(), StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() > 1)
+                .Select(group => group.Key)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             var discoveredLookup = discoveredDevices
                 .Where(device => !string.IsNullOrWhiteSpace(device.CameraId))
+                .GroupBy(device => device.CameraId.Trim(), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(
-                    device => device.CameraId,
-                    device => device,
+                    group => group.Key,
+                    group => group.First(),
                     StringComparer.OrdinalIgnoreCase);
 
             var payload = bindings.Select(binding =>
@@ -89,6 +92,17 @@ public static class CameraEndpoints
                     && discoveredLookup.TryGetValue(serialNumber, out _);
 
                 var connectionStatus = ResolveBindingConnectionStatus(binding, runtimeCamera, isDiscovered);
+                var isOnline = runtimeCamera?.IsConnected == true || isDiscovered;
+                var hasDiscoveredDuplicate = !string.IsNullOrWhiteSpace(serialNumber) && duplicateDiscoveredIds.Contains(serialNumber);
+                var hasBindingDuplicate = !string.IsNullOrWhiteSpace(serialNumber) && duplicateBoundIds.Contains(serialNumber);
+                var hasDuplicateDeviceId = hasDiscoveredDuplicate || hasBindingDuplicate;
+                string? conflictReason = (hasDiscoveredDuplicate, hasBindingDuplicate) switch
+                {
+                    (true, true) => $"设备 ID '{serialNumber}' 在在线枚举与本地绑定中均存在重复。",
+                    (true, false) => $"检测到重复的在线相机设备 ID: {serialNumber}",
+                    (false, true) => $"多个相机绑定共用了同一设备 ID: {serialNumber}",
+                    _ => null
+                };
 
                 return new
                 {
@@ -118,7 +132,10 @@ public static class CameraEndpoints
                     binding.SerialPhotoelectricTimeoutMs,
                     binding.IgnoreSerialPhotoelectricTriggerWhileBusy,
                     binding.TargetFrameRateFps,
-                    ConnectionStatus = connectionStatus
+                    ConnectionStatus = connectionStatus,
+                    IsOnline = isOnline,
+                    HasDuplicateDeviceId = hasDuplicateDeviceId,
+                    ConflictReason = conflictReason
                 };
             });
 
@@ -159,7 +176,7 @@ public static class CameraEndpoints
         {
             if (string.IsNullOrWhiteSpace(request.CameraBindingId))
             {
-                return Results.BadRequest(new { Error = "CameraBindingId is required." });
+                return ApiErrorResults.BadRequest("CAMERA_BINDING_ID_REQUIRED", "CameraBindingId is required.");
             }
 
             try
@@ -168,16 +185,15 @@ public static class CameraEndpoints
                     .FirstOrDefault(b => b.Id.Equals(request.CameraBindingId, StringComparison.OrdinalIgnoreCase));
                 if (binding == null)
                 {
-                    return Results.NotFound(new { Error = $"Camera binding not found: {request.CameraBindingId}" });
+                    return ApiErrorResults.NotFound("CAMERA_BINDING_NOT_FOUND", $"Camera binding not found: {request.CameraBindingId}");
                 }
 
                 binding.Normalize();
                 if (CameraTriggerModeExtensions.Normalize(binding.TriggerMode) != CameraTriggerMode.Software)
                 {
-                    return Results.BadRequest(new
-                    {
-                        Error = "当前相机绑定不是 Software 触发模式，请使用共享帧流预览/取图接口。"
-                    });
+                    return ApiErrorResults.BadRequest(
+                        "CAMERA_SOFT_TRIGGER_MODE_REQUIRED",
+                        "当前相机绑定不是 Software 触发模式，请使用共享帧流预览/取图接口。");
                 }
 
                 await using var cameraLease = await cameraManager.AcquireByBindingLeaseAsync(
@@ -218,7 +234,7 @@ public static class CameraEndpoints
                 var frameBytes = await camera.AcquireSingleFrameAsync();
                 if (!TryReadPngDimensions(frameBytes, out var width, out var height))
                 {
-                    return Results.BadRequest(new { Error = "Camera frame metadata parse failed." });
+                    return ApiErrorResults.BadRequest("CAMERA_FRAME_PARSE_FAILED", "Camera frame metadata parse failed.");
                 }
 
                 context.Response.Headers["X-Image-Width"] = width.ToString();
@@ -231,7 +247,7 @@ public static class CameraEndpoints
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { Error = ex.Message });
+                return ApiErrorResults.BadRequest("CAMERA_SOFT_TRIGGER_FAILED", ex.Message);
             }
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
@@ -244,7 +260,7 @@ public static class CameraEndpoints
         {
             if (string.IsNullOrWhiteSpace(request.CameraBindingId))
             {
-                return Results.BadRequest(new { Error = "CameraBindingId is required." });
+                return ApiErrorResults.BadRequest("CAMERA_BINDING_ID_REQUIRED", "CameraBindingId is required.");
             }
 
             var ownerHash = ResolveContinuousPreviewOwnerHash(context);
@@ -271,7 +287,7 @@ public static class CameraEndpoints
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { Error = ex.Message });
+                return ApiErrorResults.BadRequest("CAMERA_CONTINUOUS_PREVIEW_START_FAILED", ex.Message);
             }
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
@@ -284,7 +300,7 @@ public static class CameraEndpoints
         {
             if (string.IsNullOrWhiteSpace(sessionId))
             {
-                return Results.BadRequest(new { Error = "SessionId is required." });
+                return ApiErrorResults.BadRequest("CAMERA_PREVIEW_SESSION_ID_REQUIRED", "SessionId is required.");
             }
 
             var ownerHash = ResolveContinuousPreviewOwnerHash(context);
@@ -310,11 +326,11 @@ public static class CameraEndpoints
             }
             catch (KeyNotFoundException ex)
             {
-                return Results.NotFound(new { Error = ex.Message });
+                return ApiErrorResults.NotFound("CAMERA_PREVIEW_SESSION_NOT_FOUND", ex.Message);
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { Error = ex.Message });
+                return ApiErrorResults.BadRequest("CAMERA_CONTINUOUS_PREVIEW_FRAME_FAILED", ex.Message);
             }
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
@@ -327,7 +343,7 @@ public static class CameraEndpoints
         {
             if (string.IsNullOrWhiteSpace(request.SessionId))
             {
-                return Results.BadRequest(new { Error = "SessionId is required." });
+                return ApiErrorResults.BadRequest("CAMERA_PREVIEW_SESSION_ID_REQUIRED", "SessionId is required.");
             }
 
             var ownerHash = ResolveContinuousPreviewOwnerHash(context);
@@ -341,7 +357,7 @@ public static class CameraEndpoints
                 ownerHash,
                 cancellationToken);
             return heartbeat == null
-                ? Results.NotFound(new { Error = "Continuous preview session was not found." })
+                ? ApiErrorResults.NotFound("CAMERA_PREVIEW_SESSION_NOT_FOUND", "Continuous preview session was not found.")
                 : Results.Ok(new
                 {
                     heartbeat.SessionId,
@@ -357,7 +373,7 @@ public static class CameraEndpoints
         {
             if (string.IsNullOrWhiteSpace(request.SessionId))
             {
-                return Results.BadRequest(new { Error = "SessionId is required." });
+                return ApiErrorResults.BadRequest("CAMERA_PREVIEW_SESSION_ID_REQUIRED", "SessionId is required.");
             }
 
             var ownerHash = ResolveContinuousPreviewOwnerHash(context);
@@ -368,7 +384,7 @@ public static class CameraEndpoints
 
             return await streamCoordinator.StopPreviewSessionAsync(request.SessionId, ownerHash)
                 ? Results.Ok(new { Message = "Continuous preview session stopped." })
-                : Results.NotFound(new { Error = "Continuous preview session was not found." });
+                : ApiErrorResults.NotFound("CAMERA_PREVIEW_SESSION_NOT_FOUND", "Continuous preview session was not found.");
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
 
@@ -494,55 +510,57 @@ public static class CameraEndpoints
     private static object BuildHuarayDiagnostics(int deviceCount)
     {
         var sdkLoaded = MindVisionCamera.IsSdkLoaded;
-        var sdkPath = MindVisionCamera.SdkAssemblyLocation;
         var sdkLoadError = MindVisionCamera.LastSdkLoadError;
         var enumerateDetail = MindVisionCamera.LastEnumerateError;
+        var message = deviceCount > 0
+            ? $"华睿搜索成功，发现 {deviceCount} 台设备。"
+            : !sdkLoaded
+                ? (string.IsNullOrWhiteSpace(sdkLoadError) ? "华睿 SDK 未加载成功，请检查 MVSDK_Net.dll。" : $"华睿 SDK 未加载成功：{sdkLoadError}")
+                : !string.IsNullOrWhiteSpace(enumerateDetail)
+                    ? $"华睿 SDK 已加载，但枚举结果为空：{enumerateDetail}"
+                    : "华睿 SDK 已加载，但未发现设备。请检查相机供电、网线与网卡网段。";
 
-        string message;
-        if (deviceCount > 0)
+        return new { sdkLoaded, sdkPath = MindVisionCamera.SdkAssemblyLocation, sdkLoadError, enumerateDetail, message };
+    }
+
+    private static object BuildHikvisionDiagnostics(int deviceCount)
+    {
+        var sdkLoaded = deviceCount > 0;
+        string? sdkLoadError = null;
+        if (!sdkLoaded)
         {
-            message = $"华睿搜索成功，发现 {deviceCount} 台设备。";
-        }
-        else if (!sdkLoaded)
-        {
-            message = string.IsNullOrWhiteSpace(sdkLoadError)
-                ? "华睿 SDK 未加载成功，请检查 MVSDK_Net.dll。"
-                : $"华睿 SDK 未加载成功：{sdkLoadError}";
-        }
-        else if (!string.IsNullOrWhiteSpace(enumerateDetail))
-        {
-            message = $"华睿 SDK 已加载，但枚举结果为空：{enumerateDetail}";
-        }
-        else
-        {
-            message = "华睿 SDK 已加载，但未发现设备。请检查相机供电、网线与网卡网段。";
+            try
+            {
+                if (NativeLibrary.TryLoad("MvCameraControl", typeof(HikvisionCamera).Assembly, null, out var handle))
+                {
+                    NativeLibrary.Free(handle);
+                    sdkLoaded = true;
+                }
+                else
+                {
+                    sdkLoadError = "未找到海康 MVS SDK 动态库（MvCameraControl.dll）。";
+                }
+            }
+            catch (Exception ex) { sdkLoadError = ex.Message; }
         }
 
-        return new
-        {
-            sdkLoaded,
-            sdkPath,
-            sdkLoadError,
-            enumerateDetail,
-            message
-        };
+        var message = deviceCount > 0
+            ? $"海康搜索成功，发现 {deviceCount} 台设备。"
+            : !sdkLoaded
+                ? $"海康 SDK 未加载成功：{sdkLoadError}"
+                : "海康 SDK 已加载，但未发现设备。请检查相机供电、网线与网卡网段。";
+
+        return new { sdkLoaded, sdkPath = (string?)null, sdkLoadError, enumerateDetail = (string?)null, message };
     }
 
     private static bool TryReadPngDimensions(byte[] pngBytes, out int width, out int height)
     {
         width = 0;
         height = 0;
-
-        if (pngBytes.Length < 24)
-            return false;
-
+        if (pngBytes.Length < 24) return false;
         ReadOnlySpan<byte> pngSignature = stackalloc byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };
         ReadOnlySpan<byte> ihdrChunkType = stackalloc byte[] { 73, 72, 68, 82 };
-
-        if (!pngBytes.AsSpan(0, 8).SequenceEqual(pngSignature))
-            return false;
-
-        if (!pngBytes.AsSpan(12, 4).SequenceEqual(ihdrChunkType))
+        if (!pngBytes.AsSpan(0, 8).SequenceEqual(pngSignature) || !pngBytes.AsSpan(12, 4).SequenceEqual(ihdrChunkType))
             return false;
 
         width = BinaryPrimitives.ReadInt32BigEndian(pngBytes.AsSpan(16, 4));
@@ -550,31 +568,20 @@ public static class CameraEndpoints
         return width > 0 && height > 0;
     }
 
-    private static DateTime? NormalizeUtc(DateTime? value)
-    {
-        if (!value.HasValue)
-            return null;
-
-        return value.Value.Kind == DateTimeKind.Unspecified
-            ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc)
-            : value.Value.ToUniversalTime();
-    }
+    private static DateTime? NormalizeUtc(DateTime? value) =>
+        !value.HasValue
+            ? null
+            : value.Value.Kind == DateTimeKind.Unspecified
+                ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc)
+                : value.Value.ToUniversalTime();
 }
 
 /// <summary>软触发抓图请求</summary>
 public class CameraSoftTriggerCaptureRequest
 {
     public string CameraBindingId { get; set; } = string.Empty;
-
     public DateTime? AcceptPendingEnterSignalAfterUtc { get; set; }
 }
 
-public class CameraContinuousPreviewStartRequest
-{
-    public string CameraBindingId { get; set; } = string.Empty;
-}
-
-public class CameraContinuousPreviewStopRequest
-{
-    public string SessionId { get; set; } = string.Empty;
-}
+public class CameraContinuousPreviewStartRequest { public string CameraBindingId { get; set; } = string.Empty; }
+public class CameraContinuousPreviewStopRequest { public string SessionId { get; set; } = string.Empty; }

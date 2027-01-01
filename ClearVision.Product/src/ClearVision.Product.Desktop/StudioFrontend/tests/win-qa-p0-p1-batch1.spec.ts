@@ -131,8 +131,7 @@ describe('Win QA P0/P1 batch-1 regressions (D-01, D-04, D-05, D-06, D-07)', () =
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const body = init?.body ? JSON.parse(String(init.body)) : {};
-      if (url.endsWith('/projects/p1') && init?.method === 'PUT') return jsonRes({ id: 'p1', name: 'P1', persistenceRevision: 2 });
-      if (url.endsWith('/projects/p1/flow') && init?.method === 'PUT') return jsonRes({ id: 'p1', persistenceRevision: 3, flow: body });
+      if (url.endsWith('/projects/p1/bundle') && init?.method === 'PUT') return jsonRes({ id: 'p1', name: 'P1', persistenceRevision: 3, flow: body.flow });
       if (url.endsWith('/flows/preview-node')) {
         previewRevisions.push(Number(body.expectedProjectRevision));
         return jsonRes({ success: true, targetNodeId: 'n1', executionTimeMs: 4 });

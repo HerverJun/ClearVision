@@ -3,16 +3,18 @@ import { translatePermissionErrorCode } from '@/lib/permissions';
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly details: unknown;
   readonly payload: Record<string, unknown> | null;
 
   constructor(
     message: string,
-    options: { status?: number; code?: string; payload?: Record<string, unknown> | null } = {}
+    options: { status?: number; code?: string; details?: unknown; payload?: Record<string, unknown> | null } = {}
   ) {
     super(message);
     this.name = 'ApiError';
     this.status = options.status ?? 0;
     this.code = options.code ?? '';
+    this.details = options.details ?? null;
     this.payload = options.payload ?? null;
   }
 }
@@ -57,30 +59,32 @@ export function describeApiError(
   options?: { notFoundMessage?: string }
 ): string {
   if (isPersistenceConflictError(error)) {
-    const code = error instanceof ApiError && error.code ? error.code : '409';
-    return `版本冲突（${code}）：工程已被更新，当前修改未覆盖服务端内容。`;
+    return '版本冲突：内容已被他人或后台更新，当前修改未覆盖服务端内容，请刷新后核对。';
   }
   if (isDuplicateProjectNameError(error)) {
     return '已存在同名工程，请更换名称后重试。';
   }
   if (isProjectRunningConflictError(error)) {
-    return '工程正在运行检测中，请先停止检测后再操作（GV031）。';
+    return '工程正在运行检测中，请先停止检测后再操作。';
   }
   if (error instanceof ApiError && error.status === 403) {
-    return '当前账号没有执行该操作的权限。';
+    const msg = error.message.trim();
+    return msg && !/^请求失败/.test(msg) && msg.toLowerCase() !== 'forbidden'
+      ? msg
+      : '当前账号没有执行该操作的权限。';
   }
   if (isNotFoundError(error)) {
     const msg = error instanceof ApiError ? error.message.trim() : '';
-    if (msg && !/^请求失败 \(HTTP 404\)$/.test(msg) && msg.toLowerCase() !== 'not found') {
+    if (msg && !/^请求失败/.test(msg) && msg.toLowerCase() !== 'not found') {
       return msg;
     }
-    return options?.notFoundMessage ?? '工程不存在或已被删除。';
+    return options?.notFoundMessage ?? '工程或目标资源不存在，可能已被删除。';
   }
   if (error instanceof ApiError && error.status === 0) {
     return '无法连接本地服务，请确认程序正在运行。';
   }
   if (error instanceof Error && error.message.trim()) {
-    return error.message;
+    return error.message.replace(/\s*[\(（]HTTP\s*\d+[\)）]/gi, '').trim() || fallback;
   }
   return fallback;
 }
@@ -306,16 +310,17 @@ async function executeRequest(
     }
 
     const code = String(parsed?.code ?? parsed?.Code ?? parsed?.errorCode ?? '');
+    const details = parsed?.details ?? parsed?.Details ?? null;
     const rawMessage = String(
+      parsed?.message ??
+      parsed?.Message ??
       parsed?.error ??
       parsed?.Error ??
       parsed?.detail ??
       parsed?.Detail ??
-      parsed?.message ??
-      parsed?.Message ??
       parsed?.publicMessage ??
       parsed?.PublicMessage ??
-      `请求失败 (HTTP ${response.status})`
+      `请求失败 (${response.status})`
     );
 
     if (response.status === 401 && isProtected && !options.suppressUnauthorizedHandler) {
@@ -334,6 +339,7 @@ async function executeRequest(
     throw new ApiError(displayMessage, {
       status: response.status,
       code,
+      details,
       payload: parsed,
     });
   }

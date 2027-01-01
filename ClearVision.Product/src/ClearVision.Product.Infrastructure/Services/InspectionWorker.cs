@@ -22,6 +22,7 @@ using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Infrastructure.Metrics;
 using ClearVision.Product.Infrastructure.Replay;
+using ClearVision.Product.Runtime.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -84,8 +85,6 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
         public TaskCompletionSource<bool> ExitCompletion { get; init; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
-
-    private sealed record RuntimeProtectionOptions(bool ApplyProtectionRules, int StopOnConsecutiveNg);
 
     private class ExceptionRecord
     {
@@ -387,7 +386,15 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
             // 第二层保护：Coordinator 级
             try
             {
-                _coordinator.MarkAsFaulted(projectId, sessionId, ex.Message);
+                _coordinator.MarkAsFaulted(
+                    projectId,
+                    sessionId,
+                    ex.Message,
+                    stopReasonCode: IsCameraStreamFaultException(ex)
+                        ? RuntimeStopReasonCodes.CameraStreamLost
+                        : RuntimeStopReasonCodes.ProtectionConsecutiveFailure,
+                    stopReasonMessage: ex.Message,
+                    recoveryAction: "排查异常原因并确认设备连接状态后重新启动。");
             }
             catch (Exception coordEx)
             {
@@ -447,6 +454,7 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
             var logger = scope.ServiceProvider.GetRequiredService<ILogger<InspectionWorker>>();
             var streamCoordinator = scope.ServiceProvider.GetService<ICameraFrameStreamCoordinator>();
             var configurationService = scope.ServiceProvider.GetService<IConfigurationService>();
+            var stopOutputWriter = scope.ServiceProvider.GetService<IProtectionStopOutputWriter>();
             var projectSaveCoordinator = scope.ServiceProvider.GetService<ProjectSaveCoordinator>();
             var projectVariableSessions = scope.ServiceProvider.GetService<ProjectVariableSessionRegistry>();
             var globalVariables = snapshot.CreateGlobalVariables();
@@ -498,6 +506,7 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                     imageAcquisition,
                     resultChannelWriter,
                     configurationService,
+                    stopOutputWriter,
                     projectSaveCoordinator,
                     projectVariableSessions,
                     projectVariableSession,
@@ -516,13 +525,21 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
             _logger.LogError(ex, "[InspectionWorker] Scope 级异常: {ProjectId}", projectId);
 
             // 发布故障事件
+            var stopReasonCode = IsCameraStreamFaultException(ex)
+                ? RuntimeStopReasonCodes.CameraStreamLost
+                : RuntimeStopReasonCodes.ProtectionConsecutiveFailure;
             await _eventBus.PublishAsync(new InspectionStateChangedEvent
             {
                 ProjectId = projectId,
                 SessionId = sessionId,
                 OldState = "Running",
                 NewState = "Faulted",
-                ErrorMessage = ex.Message
+                ErrorMessage = ex.Message,
+                StopReasonCode = stopReasonCode,
+                StopReasonMessage = ex.Message,
+                RecoveryAction = IsCameraStreamFaultException(ex)
+                    ? "检查相机网线、供电及连接状态后重新启动。"
+                    : "排查异常原因并确认设备连接状态后重新启动。"
             }, CancellationToken.None);
 
             throw; // 抛到外层，由第一层保护处理
@@ -603,6 +620,7 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
         IImageAcquisitionService imageAcquisition,
         IInspectionResultChannelWriter resultChannelWriter,
         IConfigurationService? configurationService,
+        IProtectionStopOutputWriter? stopOutputWriter,
         ProjectSaveCoordinator? projectSaveCoordinator,
         ProjectVariableSessionRegistry? projectVariableSessions,
         IProjectVariableSession? projectVariableSession,
@@ -644,7 +662,16 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                     projectSaveCoordinator,
                     resolveProjectVariableSession: projectVariableSession == null || projectVariableSessions == null
                         ? null
-                        : () => projectVariableSessions.GetOrCreate(projectId, snapshot.CreateGlobalVariables()));
+                        : () => projectVariableSessions.GetOrCreate(projectId, snapshot.CreateGlobalVariables()),
+                    configurationService: configurationService,
+                    protectionStopOutputWriter: stopOutputWriter,
+                    onProtectionStop: decision => HandleProtectionStopAsync(
+                        projectId,
+                        sessionId,
+                        decision,
+                        configurationService,
+                        stopOutputWriter,
+                        writeOutput: false));
                 return;
             }
         }
@@ -653,7 +680,7 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
         const int maxIntervalMs = 5000;
         int currentIntervalMs = 500;
         int cycleCount = 0;
-        int consecutiveNgCount = 0;
+        var protectionTracker = new RuntimeProtectionTracker();
 
         try
         {
@@ -675,6 +702,7 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                         imageAcquisition,
                         resultChannelWriter,
                         configurationService,
+                        stopOutputWriter,
                         projectSaveCoordinator,
                         projectVariableSessions,
                         projectVariableSession,
@@ -684,15 +712,18 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                 }
 
                 var startTime = DateTime.UtcNow;
+                var waitAttemptStartedAtUtc = DateTimeOffset.UtcNow;
                 cycleCount++;
                 var cycleSucceeded = false;
+                var protectionOptions = ResolveRuntimeProtectionOptions(configurationService);
+                var acquireWaitSlice = ComputeAcquireWaitSlice(protectionOptions, protectionTracker, waitAttemptStartedAtUtc);
 
                 try
                 {
                     _logger.LogDebug("[InspectionWorker] 开始第 {CycleCount} 轮检测", cycleCount);
 
                     // 执行单轮检测
-                    var result = await ExecuteCycleAsync(
+                    var result = await ExecuteCycleCoreAsync(
                         snapshot,
                         currentContinuousInspectionMode == ContinuousInspectionMode.Shadow
                             ? shadowCandidateSnapshot
@@ -703,18 +734,17 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                         streamCoordinator,
                         flowExecution,
                         imageAcquisition,
+                        configurationService,
                         projectSaveCoordinator,
                         projectVariableSessions,
                         projectVariableSession,
                         projectVariableBindingIndex,
+                        acquireWaitSlice,
                         ct);
 
-                    // 保存结果(异步非阻塞)
                     var canonicalOutcome = result.GetOutcome();
                     if (canonicalOutcome.Execution == ExecutionOutcome.Skipped)
                     {
-                        var skippedPolicy = ContinuousInspectionOutcomePolicy.Evaluate(consecutiveNgCount, canonicalOutcome);
-                        consecutiveNgCount = skippedPolicy.ConsecutiveNgCount;
                         currentIntervalMs = 500;
                         cycleSucceeded = true;
 
@@ -725,75 +755,98 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                             ProcessedCount = cycleCount
                         }, ct);
 
+                        protectionTracker.MissingMaterialWaitStartedAtUtc ??= waitAttemptStartedAtUtc;
+                        var waitDecision = RuntimeProtectionEvaluator.EvaluateMissingMaterialWait(
+                            protectionOptions,
+                            protectionTracker,
+                            DateTimeOffset.UtcNow);
+                        if (waitDecision.ShouldStop)
+                        {
+                            _logger.LogWarning(
+                                "[InspectionWorker] 缺料等待超时，触发保护停机: {ProjectId}, ElapsedSeconds={ElapsedSeconds:F1}, Threshold={Threshold}",
+                                projectId,
+                                waitDecision.MissingMaterialElapsedSeconds ?? 0d,
+                                protectionOptions.MissingMaterialTimeoutSeconds);
+                            await HandleProtectionStopAsync(
+                                projectId,
+                                sessionId,
+                                waitDecision,
+                                configurationService,
+                                stopOutputWriter);
+                            break;
+                        }
                     }
                     else
                     {
                         await resultChannelWriter.WriteAsync(result, ct);
 
-                    var outputPayload = EnsureTraceabilityPayload(
-                        AnalysisPayloadSerialization.DeserializeJsonDictionary(result.OutputDataJson),
-                        result);
-                    var analysisPayload = EnsureTraceabilityPayload(
-                        AnalysisPayloadSerialization.DeserializeJsonDictionary(result.AnalysisDataJson),
-                        result);
+                        var outputPayload = EnsureTraceabilityPayload(
+                            AnalysisPayloadSerialization.DeserializeJsonDictionary(result.OutputDataJson),
+                            result);
+                        var analysisPayload = EnsureTraceabilityPayload(
+                            AnalysisPayloadSerialization.DeserializeJsonDictionary(result.AnalysisDataJson),
+                            result);
 
-                    await _eventBus.PublishAsync(new InspectionResultEvent
-                    {
-                        ProjectId = projectId,
-                        SessionId = sessionId,
-                        ResultId = result.Id,
-                        ImageId = result.ImageId,
-                        Status = result.Status.ToString(),
-                        ExecutionOutcome = canonicalOutcome.Execution.ToString(),
-                        DecisionOutcome = canonicalOutcome.Decision.ToString(),
-                        DecisionSource = canonicalOutcome.DecisionSource,
-                        ReasonCode = canonicalOutcome.ReasonCode,
-                        HasJudgmentSignal = canonicalOutcome.HasJudgmentSignal,
-                        DefectCount = result.Defects.Count,
-                        ProcessingTimeMs = result.ProcessingTimeMs,
-                        ErrorMessage = result.ErrorMessage,
-                        OutputImageBase64 = BuildInlineOutputImageBase64(result),
-                        OutputData = outputPayload,
-                        AnalysisData = analysisPayload
-                    }, ct);
-                    _metrics.RecordDetectionLatency(result.ProcessingTimeMs, result.Status.ToString());
-                    _metrics.RecordInspectionCompleted(result.Status.ToString(), result.Defects.Count);
+                        await _eventBus.PublishAsync(new InspectionResultEvent
+                        {
+                            ProjectId = projectId,
+                            SessionId = sessionId,
+                            ResultId = result.Id,
+                            ImageId = result.ImageId,
+                            Status = result.Status.ToString(),
+                            ExecutionOutcome = canonicalOutcome.Execution.ToString(),
+                            DecisionOutcome = canonicalOutcome.Decision.ToString(),
+                            DecisionSource = canonicalOutcome.DecisionSource,
+                            ReasonCode = canonicalOutcome.ReasonCode,
+                            HasJudgmentSignal = canonicalOutcome.HasJudgmentSignal,
+                            DefectCount = result.Defects.Count,
+                            ProcessingTimeMs = result.ProcessingTimeMs,
+                            ErrorMessage = result.ErrorMessage,
+                            OutputImageBase64 = BuildInlineOutputImageBase64(result),
+                            OutputData = outputPayload,
+                            AnalysisData = analysisPayload
+                        }, ct);
+                        _metrics.RecordDetectionLatency(result.ProcessingTimeMs, result.Status.ToString());
+                        _metrics.RecordInspectionCompleted(result.Status.ToString(), result.Defects.Count);
 
-                    // 【架构修复 v2】发布进度事件
-                    await _eventBus.PublishAsync(new InspectionProgressEvent
-                    {
-                        ProjectId = projectId,
-                        SessionId = sessionId,
-                        ProcessedCount = cycleCount
-                    }, ct);
+                        // 【架构修复 v2】发布进度事件
+                        await _eventBus.PublishAsync(new InspectionProgressEvent
+                        {
+                            ProjectId = projectId,
+                            SessionId = sessionId,
+                            ProcessedCount = cycleCount
+                        }, ct);
 
-                    // 连续 NG 检查
-                    var outcomePolicy = ContinuousInspectionOutcomePolicy.Evaluate(consecutiveNgCount, canonicalOutcome);
-                    consecutiveNgCount = outcomePolicy.ConsecutiveNgCount;
-                    if (outcomePolicy.IsNgStopCandidate)
-                    {
-                        var protectionOptions = ResolveRuntimeProtectionOptions(configurationService);
-                        if (protectionOptions.ApplyProtectionRules &&
-                            protectionOptions.StopOnConsecutiveNg > 0 &&
-                            consecutiveNgCount >= protectionOptions.StopOnConsecutiveNg)
+                        var protectionDecision = RuntimeProtectionEvaluator.EvaluateOutcome(
+                            protectionOptions,
+                            protectionTracker,
+                            canonicalOutcome);
+                        if (protectionDecision.ShouldStop)
                         {
                             _logger.LogWarning(
-                                "连续 NG 达到运行保护阈值，停止检测: {ProjectId}, Threshold={Threshold}",
+                                "[InspectionWorker] 触发运行保护停机: {ProjectId}, Code={StopReasonCode}, Message={StopReasonMessage}",
                                 projectId,
-                                protectionOptions.StopOnConsecutiveNg);
+                                protectionDecision.StopReasonCode,
+                                protectionDecision.StopReasonMessage);
+                            await HandleProtectionStopAsync(
+                                projectId,
+                                sessionId,
+                                protectionDecision,
+                                configurationService,
+                                stopOutputWriter);
                             break;
                         }
-                    }
-                    if (outcomePolicy.IsExecutionFailure)
-                    {
-                        _metrics.RecordInspectionFailed(result.ErrorMessage ?? canonicalOutcome.Execution.ToString());
-                        currentIntervalMs = Math.Min(currentIntervalMs * 2, maxIntervalMs);
-                    }
-                    else
-                    {
-                        currentIntervalMs = 500;
-                        cycleSucceeded = true;
-                    }
+
+                        if (canonicalOutcome.Execution is ExecutionOutcome.Failed or ExecutionOutcome.TimedOut)
+                        {
+                            _metrics.RecordInspectionFailed(result.ErrorMessage ?? canonicalOutcome.Execution.ToString());
+                            currentIntervalMs = Math.Min(currentIntervalMs * 2, maxIntervalMs);
+                        }
+                        else
+                        {
+                            currentIntervalMs = 500;
+                            cycleSucceeded = true;
+                        }
                     }
                 }
                 catch (OperationCanceledException)
@@ -804,6 +857,34 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                 {
                     _logger.LogError(ex, "[InspectionWorker] 第 {CycleCount} 轮检测异常", cycleCount);
                     _metrics.RecordInspectionFailed(ex.GetType().Name);
+                    var isCameraStreamLost = IsCameraStreamFaultException(ex);
+                    var isReconnectLimit = IsCameraReconnectLimitException(ex);
+                    var failureDecision = RuntimeProtectionEvaluator.EvaluateFailure(
+                        protectionOptions,
+                        protectionTracker,
+                        ex.Message,
+                        isCameraStreamLost);
+                    if (isReconnectLimit || failureDecision.ShouldStop)
+                    {
+                        var stopDecision = failureDecision.ShouldStop
+                            ? failureDecision
+                            : new RuntimeProtectionDecision(
+                                ShouldStop: true,
+                                TargetStatus: RuntimeStatus.Faulted,
+                                StopReasonCode: RuntimeStopReasonCodes.CameraStreamLost,
+                                StopReasonMessage: $"相机采集流重连超限，已触发故障停机：{ex.Message}",
+                                RecoveryAction: "检查相机网线、供电及连接状态后重新启动。",
+                                ConsecutiveNgCount: protectionTracker.ConsecutiveNgCount,
+                                ConsecutiveFailureCount: protectionTracker.ConsecutiveFailureCount,
+                                MissingMaterialElapsedSeconds: protectionTracker.MissingMaterialElapsedSeconds);
+                        await HandleProtectionStopAsync(
+                            projectId,
+                            sessionId,
+                            stopDecision,
+                            configurationService,
+                            stopOutputWriter);
+                        break;
+                    }
                     currentIntervalMs = Math.Min(currentIntervalMs * 2, maxIntervalMs);
                 }
 
@@ -811,6 +892,12 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                 var elapsedMs = (int)(DateTime.UtcNow - startTime).TotalMilliseconds;
                 if ((frameDrivenExecution || blockingSoftwareTriggerExecution) && cycleSucceeded)
                 {
+                    if (ct.IsCancellationRequested)
+                    {
+                        break;
+                    }
+
+                    await Task.Yield();
                     continue;
                 }
 
@@ -858,15 +945,194 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
 
     private static RuntimeProtectionOptions ResolveRuntimeProtectionOptions(IConfigurationService? configurationService)
     {
-        var runtime = configurationService?.GetCurrent()?.Runtime;
-        if (runtime?.ApplyProtectionRules != true)
+        return RuntimeProtectionOptions.FromRuntimeConfig(configurationService?.GetCurrent()?.Runtime);
+    }
+
+    private static TimeSpan? ComputeAcquireWaitSlice(
+        RuntimeProtectionOptions options,
+        RuntimeProtectionTracker tracker,
+        DateTimeOffset nowUtc)
+    {
+        if (!options.ApplyProtectionRules || options.MissingMaterialTimeoutSeconds <= 0)
         {
-            return new RuntimeProtectionOptions(false, 0);
+            return null;
         }
 
-        return new RuntimeProtectionOptions(
-            true,
-            Math.Max(0, runtime.StopOnConsecutiveNg));
+        var waitStart = tracker.MissingMaterialWaitStartedAtUtc ?? nowUtc;
+        var remaining = TimeSpan.FromSeconds(options.MissingMaterialTimeoutSeconds) - (nowUtc - waitStart);
+        if (remaining <= TimeSpan.Zero)
+        {
+            return TimeSpan.FromMilliseconds(50);
+        }
+
+        var clampedMs = Math.Clamp(remaining.TotalMilliseconds, 50d, 1000d);
+        return TimeSpan.FromMilliseconds(clampedMs);
+    }
+
+    private static bool IsCameraStreamFaultException(Exception ex)
+    {
+        for (Exception? current = ex; current != null; current = current.InnerException)
+        {
+            if (current.Message.Contains("stopped producing frames", StringComparison.OrdinalIgnoreCase) ||
+                current.Message.Contains("lost connection", StringComparison.OrdinalIgnoreCase) ||
+                current.Message.Contains("exceeded maximum reconnect limit", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsCameraReconnectLimitException(Exception ex)
+    {
+        for (Exception? current = ex; current != null; current = current.InnerException)
+        {
+            if (current.Message.Contains("exceeded maximum reconnect limit", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async Task HandleProtectionStopAsync(
+        Guid projectId,
+        Guid sessionId,
+        RuntimeProtectionDecision decision,
+        IConfigurationService? configurationService,
+        IProtectionStopOutputWriter? stopOutputWriter,
+        bool writeOutput = true)
+    {
+        string outputStatus;
+        string? outputMessage;
+
+        if (!writeOutput)
+        {
+            outputStatus = !string.IsNullOrWhiteSpace(decision.ProtectionStopOutputStatus)
+                ? decision.ProtectionStopOutputStatus!
+                : ProtectionStopOutputStatuses.NotConfigured;
+            outputMessage = decision.ProtectionStopOutputMessage;
+        }
+        else
+        {
+            var runtime = configurationService?.GetCurrent()?.Runtime;
+            var hasPlcProfile = !string.IsNullOrWhiteSpace(runtime?.ProtectionStopPlcProfileId);
+            var hasPlcAddress = !string.IsNullOrWhiteSpace(runtime?.ProtectionStopPlcAddress);
+            if (!hasPlcProfile && !hasPlcAddress)
+            {
+                outputStatus = ProtectionStopOutputStatuses.NotConfigured;
+                outputMessage = "仅软件已停机，未配置保护停机 PLC 输出。";
+            }
+            else if (stopOutputWriter == null)
+            {
+                outputStatus = ProtectionStopOutputStatuses.Failed;
+                outputMessage = "已配置保护停机 PLC 输出，但当前运行宿主未注册 PLC 输出服务；仅软件已停机，实际设备停机状态未知，请立即现场确认。";
+                _logger.LogError(
+                    "[InspectionWorker] {Message} ProjectId={ProjectId}, Reason={Reason}",
+                    outputMessage,
+                    projectId,
+                    decision.StopReasonCode);
+            }
+            else
+            {
+                try
+                {
+                    var writeResult = await stopOutputWriter.TryWriteProtectionStopAsync(
+                        new ProtectionStopOutputRequest(
+                            runtime!.ProtectionStopPlcProfileId,
+                            runtime.ProtectionStopPlcAddress,
+                            runtime.ProtectionStopPlcValue,
+                            decision.StopReasonCode ?? RuntimeStopReasonCodes.ProtectionConsecutiveFailure,
+                            decision.StopReasonMessage,
+                            projectId),
+                        CancellationToken.None);
+                    outputStatus = writeResult.EffectiveStatus;
+                    outputMessage = writeResult.Message;
+                }
+                catch (Exception ex)
+                {
+                    outputStatus = ProtectionStopOutputStatuses.Unknown;
+                    outputMessage = $"保护停机 PLC 写入异常（实际设备停机状态未知，请立即现场确认）：{ex.Message}";
+                    _logger.LogError(
+                        ex,
+                        "[InspectionWorker] 保护停机 PLC 输出写入异常（实际设备停机状态未知，不阻塞软件停机）。ProjectId={ProjectId}",
+                        projectId);
+                }
+            }
+        }
+
+        var outputFailedOrUnknown = outputStatus is ProtectionStopOutputStatuses.Failed or ProtectionStopOutputStatuses.Unknown;
+        if (outputFailedOrUnknown)
+        {
+            _logger.LogError(
+                "[InspectionWorker] 保护停机 PLC 输出未确认成功: ProjectId={ProjectId}, OutputStatus={OutputStatus}, Detail={Detail}",
+                projectId,
+                outputStatus,
+                outputMessage);
+        }
+
+        var effectiveRecoveryAction = outputFailedOrUnknown
+            ? string.IsNullOrWhiteSpace(decision.RecoveryAction)
+                ? "请立即现场人工确认设备已安全停机，并检查 PLC 连接与保护停机点位写权限后再复位重启。"
+                : $"请立即现场人工确认设备停机状态，并排查 PLC 停机输出故障；{decision.RecoveryAction}"
+            : decision.RecoveryAction;
+
+        var currentState = _coordinator.GetState(projectId);
+        var oldStateName = currentState?.Status.ToString() ?? nameof(RuntimeStatus.Running);
+        var isFault = decision.TargetStatus == RuntimeStatus.Faulted;
+
+        try
+        {
+            await _eventBus.PublishAsync(new InspectionStateChangedEvent
+            {
+                ProjectId = projectId,
+                SessionId = sessionId,
+                OldState = oldStateName,
+                NewState = decision.TargetStatus.ToString(),
+                ErrorMessage = isFault ? decision.StopReasonMessage : null,
+                StopReasonCode = decision.StopReasonCode,
+                StopReasonMessage = decision.StopReasonMessage,
+                RecoveryAction = effectiveRecoveryAction,
+                ConsecutiveNgCount = decision.ConsecutiveNgCount,
+                MissingMaterialElapsedSeconds = decision.MissingMaterialElapsedSeconds,
+                ProtectionStopOutputStatus = outputStatus,
+                ProtectionStopOutputMessage = outputMessage
+            }, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[InspectionWorker] 发布保护停机状态事件失败: {ProjectId}", projectId);
+        }
+
+        if (isFault)
+        {
+            _coordinator.MarkAsFaulted(
+                projectId,
+                sessionId,
+                decision.StopReasonMessage ?? "运行保护触发故障停机",
+                decision.StopReasonCode,
+                decision.StopReasonMessage,
+                effectiveRecoveryAction,
+                decision.ConsecutiveNgCount,
+                decision.MissingMaterialElapsedSeconds,
+                outputStatus,
+                outputMessage);
+        }
+        else
+        {
+            _coordinator.MarkAsStopped(
+                projectId,
+                sessionId,
+                decision.StopReasonCode,
+                decision.StopReasonMessage,
+                effectiveRecoveryAction,
+                decision.ConsecutiveNgCount,
+                decision.MissingMaterialElapsedSeconds,
+                outputStatus,
+                outputMessage);
+        }
     }
 
     /// <summary>
@@ -1095,7 +1361,7 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                 : ProjectVariableCommitResult.Failure(error);
     }
 
-    private async Task<InspectionResult> ExecuteCycleAsync(
+    private Task<InspectionResult> ExecuteCycleAsync(
         ExecutionSnapshot executionSnapshot,
         ExecutionSnapshot? shadowCandidateSnapshot,
         Guid sessionId,
@@ -1104,10 +1370,44 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
         ICameraFrameStreamCoordinator? streamCoordinator,
         IFlowExecutionService flowExecution,
         IImageAcquisitionService imageAcquisition,
+        IConfigurationService? configurationService,
         ProjectSaveCoordinator? projectSaveCoordinator,
         ProjectVariableSessionRegistry? projectVariableSessions,
         IProjectVariableSession? projectVariableSession,
         ProjectVariableBindingIndex? projectVariableBindingIndex,
+        CancellationToken ct) =>
+        ExecuteCycleCoreAsync(
+            executionSnapshot,
+            shadowCandidateSnapshot,
+            sessionId,
+            cameraId,
+            continuousInspectionMode,
+            streamCoordinator,
+            flowExecution,
+            imageAcquisition,
+            configurationService,
+            projectSaveCoordinator,
+            projectVariableSessions,
+            projectVariableSession,
+            projectVariableBindingIndex,
+            acquireWaitSlice: null,
+            ct);
+
+    private async Task<InspectionResult> ExecuteCycleCoreAsync(
+        ExecutionSnapshot executionSnapshot,
+        ExecutionSnapshot? shadowCandidateSnapshot,
+        Guid sessionId,
+        string? cameraId,
+        ContinuousInspectionMode continuousInspectionMode,
+        ICameraFrameStreamCoordinator? streamCoordinator,
+        IFlowExecutionService flowExecution,
+        IImageAcquisitionService imageAcquisition,
+        IConfigurationService? configurationService,
+        ProjectSaveCoordinator? projectSaveCoordinator,
+        ProjectVariableSessionRegistry? projectVariableSessions,
+        IProjectVariableSession? projectVariableSession,
+        ProjectVariableBindingIndex? projectVariableBindingIndex,
+        TimeSpan? acquireWaitSlice,
         CancellationToken ct)
     {
         var projectId = executionSnapshot.ProjectId;
@@ -1155,10 +1455,33 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                     streamCoordinator != null &&
                     TryResolveCycleCameraId(flow, cameraId, out var envelopeCameraId))
                 {
+                    using var acquireSliceCts = acquireWaitSlice.HasValue
+                        ? CancellationTokenSource.CreateLinkedTokenSource(ct)
+                        : null;
+                    if (acquireSliceCts != null && acquireWaitSlice.HasValue)
+                    {
+                        acquireSliceCts.CancelAfter(acquireWaitSlice.Value);
+                    }
+
+                    var acquireCt = acquireSliceCts?.Token ?? ct;
                     try
                     {
-                        var envelope = await streamCoordinator.AcquireFrameEnvelopeAsync(envelopeCameraId, ct);
+                        var envelope = await streamCoordinator.AcquireFrameEnvelopeAsync(envelopeCameraId, acquireCt);
                         inputData["ProvidedFrameEnvelope"] = envelope;
+                    }
+                    catch (TimeoutException)
+                    {
+                        stopwatch.Stop();
+                        return CreateMissingMaterialWaitResult(projectId, executionSnapshot, sessionId, stopwatch.ElapsedMilliseconds);
+                    }
+                    catch (OperationCanceledException) when (acquireSliceCts != null && acquireSliceCts.IsCancellationRequested && !ct.IsCancellationRequested)
+                    {
+                        stopwatch.Stop();
+                        return CreateMissingMaterialWaitResult(projectId, executionSnapshot, sessionId, stopwatch.ElapsedMilliseconds);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
                     }
                     catch (Exception ex)
                     {
@@ -1170,9 +1493,18 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                 else if (shouldUseExternalCameraInput && !string.IsNullOrEmpty(cameraId))
                 {
                     ClearVision.Product.Application.DTOs.ImageDto? imageDto = null;
+                    using var acquireSliceCts = acquireWaitSlice.HasValue
+                        ? CancellationTokenSource.CreateLinkedTokenSource(ct)
+                        : null;
+                    if (acquireSliceCts != null && acquireWaitSlice.HasValue)
+                    {
+                        acquireSliceCts.CancelAfter(acquireWaitSlice.Value);
+                    }
+
+                    var acquireCt = acquireSliceCts?.Token ?? ct;
                     try
                     {
-                        imageDto = await imageAcquisition.AcquireFromCameraAsync(cameraId, ct);
+                        imageDto = await imageAcquisition.AcquireFromCameraAsync(cameraId, acquireCt);
                         if (!string.IsNullOrEmpty(imageDto.DataBase64))
                         {
                             var imageData = Convert.FromBase64String(imageDto.DataBase64);
@@ -1183,6 +1515,20 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                             throw new InvalidOperationException(
                                 "CAMERA_ACQUISITION_FAILED: Camera returned no image before flow dispatch.");
                         }
+                    }
+                    catch (TimeoutException)
+                    {
+                        stopwatch.Stop();
+                        return CreateMissingMaterialWaitResult(projectId, executionSnapshot, sessionId, stopwatch.ElapsedMilliseconds);
+                    }
+                    catch (OperationCanceledException) when (acquireSliceCts != null && acquireSliceCts.IsCancellationRequested && !ct.IsCancellationRequested)
+                    {
+                        stopwatch.Stop();
+                        return CreateMissingMaterialWaitResult(projectId, executionSnapshot, sessionId, stopwatch.ElapsedMilliseconds);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
                     }
                     catch (Exception ex)
                     {
@@ -1295,6 +1641,10 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
         {
             throw;
         }
+        catch (Exception ex) when (IsCameraStreamFaultException(ex))
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             stopwatch.Stop();
@@ -1317,6 +1667,26 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
 
             return result;
         }
+    }
+
+    private static InspectionResult CreateMissingMaterialWaitResult(
+        Guid projectId,
+        ExecutionSnapshot executionSnapshot,
+        Guid sessionId,
+        long processingTimeMs)
+    {
+        var result = new InspectionResult(projectId);
+        result.SetOutcome(
+            new InspectionOutcome(
+                ExecutionOutcome.Skipped,
+                DecisionOutcome.Undetermined,
+                "TriggerWait",
+                "TriggerWaitTimeout",
+                "等待触发信号超时，进入等料计时。",
+                HasJudgmentSignal: false),
+            processingTimeMs);
+        result.SetExecutionTraceability(executionSnapshot, null, sessionId);
+        return result;
     }
 
     private static void AppendCanonicalDefects(
@@ -1874,6 +2244,14 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
 
         if (state.Status is RuntimeStatus.Starting or RuntimeStatus.Running or RuntimeStatus.Stopping)
         {
+            var stopReasonCode = state.StopReasonCode
+                ?? (state.Status == RuntimeStatus.Stopping
+                    ? RuntimeStopReasonCodes.UserRequested
+                    : RuntimeStopReasonCodes.FlowCompleted);
+            var stopReasonMessage = state.StopReasonMessage
+                ?? (stopReasonCode == RuntimeStopReasonCodes.UserRequested
+                    ? "操作员已停止实时检测。"
+                    : "检测流程运行已结束。");
             try
             {
                 await _eventBus.PublishAsync(new InspectionStateChangedEvent
@@ -1881,7 +2259,12 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                     ProjectId = projectId,
                     SessionId = sessionId,
                     OldState = state.Status.ToString(),
-                    NewState = RuntimeStatus.Stopped.ToString()
+                    NewState = RuntimeStatus.Stopped.ToString(),
+                    StopReasonCode = stopReasonCode,
+                    StopReasonMessage = stopReasonMessage,
+                    RecoveryAction = state.RecoveryAction,
+                    ConsecutiveNgCount = state.ConsecutiveNgCount,
+                    MissingMaterialElapsedSeconds = state.MissingMaterialElapsedSeconds
                 }, CancellationToken.None);
             }
             catch (Exception ex)
@@ -1889,7 +2272,14 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                 _logger.LogWarning(ex, "[InspectionWorker] 发布停止状态事件失败，继续释放运行态: {ProjectId}", projectId);
             }
 
-            _coordinator.MarkAsStopped(projectId, sessionId);
+            _coordinator.MarkAsStopped(
+                projectId,
+                sessionId,
+                stopReasonCode,
+                stopReasonMessage,
+                state.RecoveryAction,
+                state.ConsecutiveNgCount,
+                state.MissingMaterialElapsedSeconds);
         }
     }
 

@@ -10,6 +10,19 @@ using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Infrastructure.Operators;
 
+/// <summary>
+/// ROI 位姿补偿算子（像素空间）。
+/// <para>
+/// 适用场景：专用于视觉流程内部，根据当前参考点与示教基准点的像素偏差，计算轴对齐 ROI 起点跟随补偿后的整数像素坐标
+/// （<c>CorrectedX/CorrectedY</c>）及 2x3 像素仿射变换矩阵，供下游裁剪、测量或缺陷检测节点跟随定位目标。
+/// </para>
+/// <para>
+/// 与相近算子的区别：
+/// - 本算子输出严格限定于像素空间，不应直接作为物理世界机械手补偿量下发；
+/// - 若需计算带旋转中心（Origin/DetectedPoint/ReferencePoint/Custom）及物理毫米换算的二维对位补偿量，请使用 <see cref="PointCorrectionOperator"/>；
+/// - 若需完整 3D 手眼坐标变换与机器人引导输出，请使用 <see cref="HandEyeTransformOperator"/> 与 <see cref="RobotPoseFormatOperator"/>。
+/// </para>
+/// </summary>
 [OperatorMeta(
     DisplayName = "ROI位姿补偿（像素）",
     Description = "根据参考点与基准点的像素偏差，对 ROI 坐标执行平移或平移旋转补偿并输出变换信息；作为物理世界补偿使用前需先完成标定。",

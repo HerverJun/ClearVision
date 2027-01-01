@@ -147,7 +147,7 @@ module.exports = async function verifyCanvas(page, api, token, catalog) {
   await button('redo').click();
   await expect(nodes).toHaveCount(5);
   await expect(edges).toHaveCount(4);
-  const saved = page.waitForResponse(r => r.url().endsWith('/projects/' + id + '/flow') && r.request().method() === 'PUT');
+  const saved = page.waitForResponse(r => r.url().endsWith('/projects/' + id + '/bundle') && r.request().method() === 'PUT');
   await page.keyboard.press('Control+s');
   ok((await saved).status() === 200, 'save canvas');
   await projects();
@@ -181,7 +181,7 @@ module.exports = async function verifyCanvas(page, api, token, catalog) {
     console.log(count * 5, 'nodes, layout + UI check (ms)', Date.now() - start);
     await button('undo').click();
     await expect.poll(async () => new Set(await positions()).size).toBe(5);
-    const restored = page.waitForResponse(r => r.url().endsWith('/projects/' + large.data.id + '/flow') && r.request().method() === 'PUT');
+    const restored = page.waitForResponse(r => r.url().endsWith('/projects/' + large.data.id + '/bundle') && r.request().method() === 'PUT');
     await page.keyboard.press('Control+s');
     ok((await restored).status() === 200, 'save restored large canvas');
     await projects();
@@ -370,7 +370,7 @@ async function verifyFilteringDropAndDiagnostics(page, api, token, catalog) {
     await expect(diagOut).toBeVisible();
 
     // Save, leave and reopen -> connected diagnostic port remains persisted and visible
-    const saved = page.waitForResponse(r => r.url().endsWith('/projects/' + pid + '/flow') && r.request().method() === 'PUT');
+    const saved = page.waitForResponse(r => r.url().endsWith('/projects/' + pid + '/bundle') && r.request().method() === 'PUT');
     await page.keyboard.press('Control+s');
     ok((await saved).status() === 200, 'save filtering project');
     await page.locator('nav[aria-label="主导航"] button', { hasText: '工程' }).click();

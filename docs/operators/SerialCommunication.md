@@ -91,7 +91,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`83CA346EF231691692339744C0AD64596AE1C33F97615510BD7D821573B074B3`
+- 组合指纹 (Generation Fingerprint)：`4BAEDD45F83B00253CB672D7059E391635E8E5F4AA09F0D2B4362ED11E111A7F`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
@@ -126,4 +126,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.0 | 2026-12-27 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

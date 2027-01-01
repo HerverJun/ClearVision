@@ -1,6 +1,9 @@
 // DatabaseMaintenanceEndpoints.cs
 // 数据库健康检查、备份、恢复、修复与历史数据清理端点
 
+using System;
+using System.IO;
+using System.Threading;
 using ClearVision.Product.Application.Services;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Desktop.Data;
@@ -60,6 +63,33 @@ public static class DatabaseMaintenanceEndpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
 
+        app.MapGet("/api/settings/database/backups", async (
+            [FromServices] VisionDatabaseMaintenanceService databaseMaintenance,
+            CancellationToken cancellationToken) =>
+        {
+            var backupRootDirectory = VisionDatabaseMaintenanceOptions.CreateDefault().BackupRootDirectory;
+            try
+            {
+                var status = await databaseMaintenance.GetStatusAsync(cancellationToken);
+                if (!string.IsNullOrWhiteSpace(status.BackupRootDirectory))
+                {
+                    backupRootDirectory = status.BackupRootDirectory;
+                }
+            }
+            catch (VisionDatabaseMaintenanceException)
+            {
+                // Allow listing existing backups even when the live database requires recovery.
+            }
+
+            var backups = VisionDatabaseBackupCatalog.ListBackups(backupRootDirectory);
+            return Results.Ok(new
+            {
+                backupRootDirectory,
+                backups
+            });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
+
         app.MapPost("/api/settings/database/backup", async (
             [FromServices] VisionDatabaseMaintenanceService databaseMaintenance,
             CancellationToken cancellationToken) =>
@@ -88,7 +118,7 @@ public static class DatabaseMaintenanceEndpoints
         {
             if (string.IsNullOrWhiteSpace(request.BackupPath))
             {
-                return Results.BadRequest(new { Error = "BackupPath is required." });
+                return ApiErrorResults.BadRequest("DATABASE_BACKUP_PATH_REQUIRED", "BackupPath is required.");
             }
 
             try
@@ -122,10 +152,9 @@ public static class DatabaseMaintenanceEndpoints
             if (request.RetentionDays.HasValue &&
                 request.RetentionDays.Value is < MinCleanupRetentionDays or > MaxCleanupRetentionDays)
             {
-                return Results.BadRequest(new
-                {
-                    Error = $"RetentionDays must be between {MinCleanupRetentionDays} and {MaxCleanupRetentionDays}."
-                });
+                return ApiErrorResults.BadRequest(
+                    "DATABASE_CLEANUP_RETENTION_INVALID",
+                    $"RetentionDays must be between {MinCleanupRetentionDays} and {MaxCleanupRetentionDays}.");
             }
 
             var retentionDays = request.RetentionDays
@@ -169,24 +198,26 @@ public static class DatabaseMaintenanceEndpoints
     {
         if (ex is FileNotFoundException fileNotFound)
         {
-            return Results.NotFound(new
-            {
-                Error = fileNotFound.Message,
-                FileName = fileNotFound.FileName
-            });
+            return ApiErrorResults.NotFound(
+                "DATABASE_BACKUP_NOT_FOUND",
+                fileNotFound.Message,
+                new { fileName = fileNotFound.FileName });
         }
 
-        return Results.BadRequest(new { Error = ex.Message });
+        return ApiErrorResults.BadRequest("DATABASE_MAINTENANCE_INVALID_REQUEST", ex.Message);
     }
 
     private static IResult BuildPersistenceError(VisionDatabaseMaintenanceException ex) =>
-        Results.Json(new
-        {
-            errorCode = ex.ErrorCode,
-            publicMessage = ex.PublicMessage,
-            retryable = ex.Retryable,
-            recoveryRequired = ex.RecoveryRequired,
-            stage = ex.Stage,
-            metadataOnly = true
-        }, statusCode: StatusCodes.Status503ServiceUnavailable);
+        ApiErrorResults.ServiceUnavailable(
+            ex.ErrorCode,
+            ex.PublicMessage,
+            new
+            {
+                errorCode = ex.ErrorCode,
+                publicMessage = ex.PublicMessage,
+                retryable = ex.Retryable,
+                recoveryRequired = ex.RecoveryRequired,
+                stage = ex.Stage,
+                metadataOnly = true
+            });
 }

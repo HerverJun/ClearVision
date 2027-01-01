@@ -24,6 +24,7 @@ public sealed class StationHubClient : IAsyncDisposable
     private Func<Exception?, Task>? _reconnectingHandler;
     private Func<string?, Task>? _reconnectedHandler;
     private Action<string?>? _commandAvailableHandler;
+    private Action<StationIdentitySyncDto>? _identityUpdatedHandler;
     private int _inFlightInvocations;
     private TaskCompletionSource _allInFlightCompleted = CreateCompletedTcs();
     private long _connectionEpoch;
@@ -74,6 +75,8 @@ public sealed class StationHubClient : IAsyncDisposable
     public long ConnectionEpoch => Interlocked.Read(ref _connectionEpoch);
 
     public event Action<string?>? CommandAvailableReceived;
+
+    public event Action<StationIdentitySyncDto>? IdentityUpdatedReceived;
 
     public async Task<bool> EnsureConnectedAsync(CancellationToken cancellationToken)
     {
@@ -160,6 +163,13 @@ public sealed class StationHubClient : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         return InvokeAsync<StationAckDto>(StationHubMethods.PushLog, payload, cancellationToken);
+    }
+
+    public Task<StationAckDto?> ReportAlarmAsync(
+        StationAlarmDto payload,
+        CancellationToken cancellationToken)
+    {
+        return InvokeAsync<StationAckDto>(StationHubMethods.ReportAlarm, payload, cancellationToken);
     }
 
     public Task<StationCommandDto?> PollCommandAsync(string stationId, CancellationToken cancellationToken)
@@ -427,10 +437,16 @@ public sealed class StationHubClient : IAsyncDisposable
             CommandAvailableReceived?.Invoke(commandId);
         };
 
+        _identityUpdatedHandler = identity =>
+        {
+            IdentityUpdatedReceived?.Invoke(identity);
+        };
+
         connection.Closed += _closedHandler;
         connection.Reconnecting += _reconnectingHandler;
         connection.Reconnected += _reconnectedHandler;
         connection.CommandAvailable += _commandAvailableHandler;
+        connection.IdentityUpdated += _identityUpdatedHandler;
     }
 
     private void DetachConnectionEvents(IStationHubConnection connection)
@@ -439,6 +455,12 @@ public sealed class StationHubClient : IAsyncDisposable
         {
             connection.CommandAvailable -= _commandAvailableHandler;
             _commandAvailableHandler = null;
+        }
+
+        if (_identityUpdatedHandler != null)
+        {
+            connection.IdentityUpdated -= _identityUpdatedHandler;
+            _identityUpdatedHandler = null;
         }
 
         if (_closedHandler != null)
@@ -652,6 +674,12 @@ internal interface IStationHubConnection : IAsyncDisposable
         remove { }
     }
 
+    event Action<StationIdentitySyncDto>? IdentityUpdated
+    {
+        add { }
+        remove { }
+    }
+
     Task StartAsync(CancellationToken cancellationToken);
 
     Task<T> InvokeAsync<T>(string methodName, object payload, CancellationToken cancellationToken);
@@ -663,6 +691,7 @@ internal sealed class SignalRStationHubConnection : IStationHubConnection
 {
     private readonly HubConnection _inner;
     private readonly IDisposable _commandAvailableSubscription;
+    private readonly IDisposable _identityUpdatedSubscription;
 
     public SignalRStationHubConnection(HubConnection inner)
     {
@@ -670,11 +699,16 @@ internal sealed class SignalRStationHubConnection : IStationHubConnection
         _commandAvailableSubscription = _inner.On<string?>(
             StationHubClientEvents.CommandAvailable,
             commandId => CommandAvailable?.Invoke(commandId));
+        _identityUpdatedSubscription = _inner.On<StationIdentitySyncDto>(
+            StationHubClientEvents.IdentityUpdated,
+            identity => IdentityUpdated?.Invoke(identity));
     }
 
     public HubConnectionState State => _inner.State;
 
     public event Action<string?>? CommandAvailable;
+
+    public event Action<StationIdentitySyncDto>? IdentityUpdated;
 
     public event Func<Exception?, Task>? Closed
     {
@@ -712,6 +746,7 @@ internal sealed class SignalRStationHubConnection : IStationHubConnection
     public ValueTask DisposeAsync()
     {
         _commandAvailableSubscription.Dispose();
+        _identityUpdatedSubscription.Dispose();
         return _inner.DisposeAsync();
     }
 }

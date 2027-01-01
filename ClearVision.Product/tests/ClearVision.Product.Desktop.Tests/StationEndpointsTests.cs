@@ -385,8 +385,8 @@ public sealed class StationEndpointsTests
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        document.RootElement.GetProperty("error").GetString().Should().Be(expectedError);
-        document.RootElement.GetProperty("maximumWindowDays").GetInt32()
+        document.RootElement.GetProperty("code").GetString().Should().Be(expectedError);
+        document.RootElement.GetProperty("details").GetProperty("maximumWindowDays").GetInt32()
             .Should().Be(StationResultQueryBudget.MaximumWindowDays);
     }
 
@@ -1063,6 +1063,74 @@ public sealed class StationEndpointsTests
             CompletedAtUtc = completedAtUtc,
             CreatedAtUtc = completedAtUtc
         };
+    }
+
+    [Fact]
+    public async Task AlarmsAndResultGapsEndpoints_ShouldSupportListAndAcknowledge()
+    {
+        await using var host = await StationEndpointTestHost.CreateWithCentralStoreAsync(role: "Admin", username: "engineer-1");
+        const string stationId = "station-alarm-gap-1";
+        host.Registry.UpsertRegistration("conn-alarm-1", BuildRegistration(stationId));
+
+        host.Registry.UpsertAlarm("conn-alarm-1", new StationAlarmDto
+        {
+            StationId = stationId,
+            AlarmId = "alarm-prot-1",
+            Severity = StationOnlineState.Critical,
+            Code = "CONSECUTIVE_NG_STOP",
+            Message = "连续 NG 停机",
+            IsActive = true
+        });
+        host.Registry.ReportResultGap("conn-alarm-1", new StationResultGapDto
+        {
+            GapId = "gap-101",
+            StationId = stationId,
+            DroppedFromSequenceId = 10,
+            DroppedThroughSequenceId = 25,
+            Reason = "station-spool-trim"
+        });
+
+        using var alarmsResp = await host.Client.GetAsync($"/api/stations/{stationId}/alarms?activeOnly=true");
+        alarmsResp.EnsureSuccessStatusCode();
+        var alarms = await alarmsResp.Content.ReadFromJsonAsync<List<StationAlarmDto>>();
+        alarms.Should().ContainSingle(a => a.AlarmId == "alarm-prot-1" && a.IsActive);
+
+        using var ackAlarmResp = await host.Client.PostAsJsonAsync(
+            $"/api/stations/{stationId}/alarms/alarm-prot-1/ack",
+            new StationAlarmAckDto { Note = "checked" });
+        ackAlarmResp.EnsureSuccessStatusCode();
+        var ackedAlarm = await ackAlarmResp.Content.ReadFromJsonAsync<StationAlarmDto>();
+        ackedAlarm!.IsActive.Should().BeFalse();
+        ackedAlarm.AcknowledgedBy.Should().Be("engineer-1");
+
+        using var gapsResp = await host.Client.GetAsync($"/api/stations/{stationId}/result-gaps");
+        gapsResp.EnsureSuccessStatusCode();
+        var gaps = await gapsResp.Content.ReadFromJsonAsync<List<StationResultGapDto>>();
+        gaps.Should().ContainSingle(g => g.GapId == "gap-101" && !g.IsAcknowledged);
+
+        using var ackGapResp = await host.Client.PostAsJsonAsync(
+            $"/api/stations/{stationId}/result-gaps/gap-101/ack",
+            new StationResultGapAckDto { Note = "verified" });
+        ackGapResp.EnsureSuccessStatusCode();
+        var ackedGap = await ackGapResp.Content.ReadFromJsonAsync<StationResultGapDto>();
+        ackedGap!.IsAcknowledged.Should().BeTrue();
+        ackedGap.AcknowledgedBy.Should().Be("engineer-1");
+    }
+
+    [Fact]
+    public async Task RollbackEndpoint_ShouldCreateRollbackPackageCommand()
+    {
+        await using var host = await StationEndpointTestHost.CreateWithCentralStoreAsync(role: "Admin", username: "admin-1");
+        const string stationId = "station-rollback-1";
+        host.Registry.UpsertRegistration("conn-rb-1", BuildRegistration(stationId));
+
+        using var response = await host.Client.PostAsync($"/api/stations/{stationId}/rollback", null);
+        response.EnsureSuccessStatusCode();
+
+        var command = await response.Content.ReadFromJsonAsync<StationCommandDto>();
+        command.Should().NotBeNull();
+        command!.CommandType.Should().Be(StationCommandType.RollbackPackage);
+        command.StationId.Should().Be(stationId);
     }
 
     private sealed class StationEndpointTestHost : IAsyncDisposable

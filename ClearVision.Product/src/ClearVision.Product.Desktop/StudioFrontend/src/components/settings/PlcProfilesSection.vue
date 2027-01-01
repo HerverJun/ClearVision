@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckCircle2, Cpu, FlaskConical, Loader2, PlugZap, Plus, Trash2, XCircle } from 'lucide-vue-next';
+import { AlertTriangle, CheckCircle2, Cpu, FlaskConical, Loader2, PlugZap, Plus, Trash2, XCircle } from 'lucide-vue-next';
 import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import { useCommunicationProfilesStore } from '@/stores/communicationProfiles';
@@ -8,6 +8,7 @@ import {
   defaultPortForPlcProtocol,
   isLoopbackHost,
   isModbusWriteFunction,
+  MC_ADDRESS_MODE_OPTIONS,
   MODBUS_FUNCTION_CODES,
   PLC_BYTE_ORDERS,
   PLC_DATA_TYPES,
@@ -24,6 +25,17 @@ const props = defineProps<{
 
 const store = useCommunicationProfilesStore();
 const KNOWN_DEFAULT_PORTS = new Set([502, 102, 5002, 9600]);
+const objectKeyMap = new WeakMap<object, string>();
+let objectKeySeq = 0;
+function getStableKey(obj: object): string {
+  let k = objectKeyMap.get(obj);
+  if (!k) {
+    objectKeySeq += 1;
+    k = `k-${objectKeySeq}`;
+    objectKeyMap.set(obj, k);
+  }
+  return k;
+}
 
 function handleProtocolChange(profile: PlcExecutionResourceProfile): void {
   if (KNOWN_DEFAULT_PORTS.has(profile.port)) {
@@ -74,8 +86,9 @@ function handleAddVirtualPresets(): void {
 async function handleTestConnection(profile: PlcExecutionResourceProfile): Promise<void> {
   if (!props.canTest || store.testingPlcId) return;
   try {
-    const res = await store.testPlcConnection(profile.id);
-    pushToast(res.message || (res.success ? 'PLC 连接测试成功' : 'PLC 连接测试失败'), res.success ? 'success' : 'error');
+    const res = await store.testPlcConnection(profile.id, profile);
+    const tone = !res.success ? 'error' : res.verifiedProtocol === false ? 'warning' : 'success';
+    pushToast(res.message || (res.success ? 'PLC 连接测试成功' : 'PLC 连接测试失败'), tone);
   } catch (err) {
     if (isStaleSessionError(err)) return;
     pushToast(describeApiError(err, 'PLC 连接测试失败'), 'error');
@@ -87,7 +100,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
   <section class="rounded-lg border border-border bg-surface p-5 cv-shadow-card" data-testid="plc-profiles-section">
     <div class="mb-4 flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
       <div class="min-w-0 flex-1 space-y-0.5">
-        <h3 class="text-[14px] font-semibold text-fg">PLC / Modbus TCP Profile</h3>
+        <h3 class="text-[14px] font-semibold text-fg">PLC / Modbus TCP 设备连接</h3>
         <p class="text-xs text-fg-muted">
           统一维护 S7 / MC / FINS / Modbus TCP 连接参数、心跳与地址白名单，供算子下拉引用。
         </p>
@@ -112,7 +125,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
           @click="store.addPlcProfile()"
         >
           <Plus class="size-3.5" />
-          <span>新增 PLC Profile</span>
+          <span>新增 PLC 连接</span>
         </UiButton>
       </div>
     </div>
@@ -125,14 +138,14 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
       <span class="mb-2.5 grid size-10 place-items-center rounded-full bg-toolbar text-fg-subtle">
         <Cpu class="size-5" />
       </span>
-      <p class="text-[13px] font-medium text-fg">暂无 PLC / Modbus Profile</p>
-      <p class="mt-1 text-xs text-fg-subtle">点击右上角「新增 PLC Profile」或加载虚拟联调预设开始配置。</p>
+      <p class="text-[13px] font-medium text-fg">暂无 PLC / Modbus 设备连接</p>
+      <p class="mt-1 text-xs text-fg-subtle">点击右上角「新增 PLC 连接」或加载虚拟联调预设开始配置。</p>
     </div>
 
     <div v-else class="flex flex-col gap-4">
       <article
         v-for="(profile, pIdx) in store.draft.plcProfiles"
-        :key="pIdx"
+        :key="getStableKey(profile)"
         class="rounded-xl bg-toolbar/45 p-4"
         :data-testid="`plc-profile-card-${pIdx}`"
       >
@@ -163,20 +176,15 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
               variant="secondary"
               size="xs"
               :data-testid="`btn-test-plc-${profile.id || pIdx}`"
-              :disabled="
-                !canTest ||
-                !profile.enabled ||
-                !store.isPlcProfileSavedUnchanged(profile) ||
-                store.testingPlcId !== null
-              "
+              :disabled="!canTest || !profile.enabled || store.testingPlcId !== null"
               :title="
                 !canTest
                   ? '需要硬件操作权限'
-                  : !store.isPlcProfileSavedUnchanged(profile)
-                    ? '当前 Profile 有未保存修改，请先点击顶部「保存配置」后再测试'
-                    : !profile.enabled
-                      ? '请先启用并保存该 Profile'
-                      : '向已保存的 PLC/Modbus 端点发起真实连通性探测'
+                  : !profile.enabled
+                    ? '请先启用该设备连接'
+                    : store.isPlcProfileSavedUnchanged(profile)
+                      ? '对已保存的 PLC 端点发起连通性探测'
+                      : '直接以当前草稿参数发起无状态连通性测试（无需先保存）'
               "
               @click="handleTestConnection(profile)"
             >
@@ -200,17 +208,23 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
         <!-- Inline Test Result -->
         <div
           v-if="profile.id && store.plcTestResultById[profile.id]"
-          class="mb-3 flex items-center gap-2 rounded-xl border border-transparent px-3.5 py-2 text-xs"
+          class="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-transparent px-3.5 py-2 text-xs"
           :class="
-            store.plcTestResultById[profile.id]!.success
-              ? 'bg-ok-soft text-ok-soft-fg'
-              : 'bg-ng-soft text-ng-soft-fg'
+            !store.plcTestResultById[profile.id]!.success
+              ? 'bg-ng-soft text-ng-soft-fg'
+              : store.plcTestResultById[profile.id]!.verifiedProtocol === false
+                ? 'bg-warn-soft text-warn-soft-fg'
+                : 'bg-ok-soft text-ok-soft-fg'
           "
           :data-testid="`plc-test-result-${profile.id}`"
         >
-          <CheckCircle2 v-if="store.plcTestResultById[profile.id]!.success" class="size-3.5 shrink-0" />
-          <XCircle v-else class="size-3.5 shrink-0" />
+          <XCircle v-if="!store.plcTestResultById[profile.id]!.success" class="size-3.5 shrink-0" />
+          <AlertTriangle v-else-if="store.plcTestResultById[profile.id]!.verifiedProtocol === false" class="size-3.5 shrink-0" />
+          <CheckCircle2 v-else class="size-3.5 shrink-0" />
           <span>{{ store.plcTestResultById[profile.id]!.message }}</span>
+          <span v-if="store.plcTestResultById[profile.id]!.verifiedProtocol === false" class="text-[11px] opacity-90">
+            （{{ store.plcTestResultById[profile.id]!.warning || '仅验证了网络端口连通，未校验协议握手' }}）
+          </span>
           <span class="ml-auto font-mono tabular-nums opacity-80">
             {{ store.plcTestResultById[profile.id]!.durationMs }} ms
           </span>
@@ -219,7 +233,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
         <!-- Connection & Protocol Fields -->
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label class="flex min-w-0 flex-col gap-1 text-xs">
-            <span class="text-fg-muted">ProfileId</span>
+            <span class="text-fg-muted">连接标识</span>
             <input
               v-model.trim="profile.id"
               type="text"
@@ -300,6 +314,20 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
               :disabled="!canEdit"
               @input="store.markChanged()"
             />
+          </label>
+
+          <!-- Mitsubishi MC Address Mode -->
+          <label v-if="profile.protocol === 'MC'" class="flex min-w-0 flex-col gap-1 text-xs">
+            <span class="text-fg-muted">三菱 X/Y 地址模式</span>
+            <select
+              :value="profile.mcAddressMode || 'Default'"
+              class="cv-native-select appearance-none h-9 w-full min-w-0 rounded-md border border-border bg-surface pl-2.5 pr-8 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+              :disabled="!canEdit"
+              :data-testid="`select-plc-mc-mode-${pIdx}`"
+              @change="(e) => { profile.mcAddressMode = (e.target as HTMLSelectElement).value as 'Default' | 'IqF_Octal'; store.markChanged(); }"
+            >
+              <option v-for="opt in MC_ADDRESS_MODE_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+            </select>
           </label>
 
           <!-- S7 Specific -->
@@ -404,8 +432,13 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
 
         <!-- Authorized Address Bindings -->
         <div class="mt-4 border-t border-[var(--cv-hairline)] pt-3.5">
-          <div class="mb-2.5 flex items-center justify-between">
-            <span class="text-xs font-medium text-fg-muted">授权地址白名单 ({{ profile.bindings.length }})</span>
+          <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-medium text-fg-muted">授权地址白名单 ({{ profile.bindings.length }})</span>
+              <span v-if="profile.protocol === 'MODBUS_TCP'" class="text-[11px] text-fg-subtle">
+                提示：Modbus 地址采用从 0 开始偏移（如常规手册 40001 对应输入 0）
+              </span>
+            </div>
             <UiButton
               variant="ghost"
               size="xs"
@@ -421,7 +454,7 @@ async function handleTestConnection(profile: PlcExecutionResourceProfile): Promi
           <div class="flex flex-col gap-2">
             <div
               v-for="(binding, bIdx) in profile.bindings"
-              :key="bIdx"
+              :key="getStableKey(binding)"
               class="flex flex-col gap-2 rounded-xl bg-surface/85 p-3 text-xs"
             >
               <div class="flex flex-wrap items-center gap-2">

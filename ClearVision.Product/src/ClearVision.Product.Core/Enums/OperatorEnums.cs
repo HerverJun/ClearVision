@@ -343,7 +343,14 @@ public enum OperatorType
     // Unsupervised Learning & Statistical Template Inspection
     VariationModel = 255,
 
-    ColorAnomaly = 256
+    ColorAnomaly = 256,
+
+    // Robot Visual Guidance & Spatial Pose Utilities
+    RobotPoseFormat = 257,
+
+    HandEyeTransform = 258,
+
+    PoseConvert = 259
 }
 
 public enum OperatorExecutionStatus

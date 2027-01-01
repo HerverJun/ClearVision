@@ -2,6 +2,8 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { apiClient, isStaleSessionError } from '@/lib/apiClient';
 import type {
+  VisionDatabaseBackupCatalog,
+  VisionDatabaseBackupCatalogItem,
   VisionDatabaseBackupResult,
   VisionDatabaseCleanupRequest,
   VisionDatabaseCleanupResult,
@@ -12,6 +14,8 @@ import type {
 
 export const useDatabaseMaintenanceStore = defineStore('databaseMaintenance', () => {
   const status = ref<VisionDatabaseStatus | null>(null);
+  const backups = ref<VisionDatabaseBackupCatalogItem[]>([]);
+  const loadingBackups = ref(false);
   const loading = ref(false);
   const backingUp = ref(false);
   const repairing = ref(false);
@@ -39,6 +43,20 @@ export const useDatabaseMaintenanceStore = defineStore('databaseMaintenance', ()
     }
   }
 
+  async function loadBackups(): Promise<VisionDatabaseBackupCatalogItem[]> {
+    loadingBackups.value = true;
+    try {
+      const catalog = await apiClient.get<VisionDatabaseBackupCatalog>('/settings/database/backups');
+      backups.value = Array.isArray(catalog?.backups) ? catalog.backups : [];
+      return backups.value;
+    } catch (err) {
+      if (isStaleSessionError(err)) throw err;
+      return backups.value;
+    } finally {
+      loadingBackups.value = false;
+    }
+  }
+
   async function tryRefreshStatusAfterMutation(): Promise<void> {
     try {
       await loadStatus();
@@ -58,6 +76,7 @@ export const useDatabaseMaintenanceStore = defineStore('databaseMaintenance', ()
       );
       lastBackupResult.value = result;
       await tryRefreshStatusAfterMutation();
+      void loadBackups().catch(() => {});
       return result;
     } finally {
       backingUp.value = false;
@@ -115,6 +134,8 @@ export const useDatabaseMaintenanceStore = defineStore('databaseMaintenance', ()
 
   function reset(): void {
     status.value = null;
+    backups.value = [];
+    loadingBackups.value = false;
     loading.value = false;
     backingUp.value = false;
     repairing.value = false;
@@ -128,6 +149,8 @@ export const useDatabaseMaintenanceStore = defineStore('databaseMaintenance', ()
 
   return {
     status,
+    backups,
+    loadingBackups,
     loading,
     backingUp,
     repairing,
@@ -139,6 +162,7 @@ export const useDatabaseMaintenanceStore = defineStore('databaseMaintenance', ()
     lastCleanupResult,
     statusRefreshError,
     loadStatus,
+    loadBackups,
     backup,
     repair,
     restore,

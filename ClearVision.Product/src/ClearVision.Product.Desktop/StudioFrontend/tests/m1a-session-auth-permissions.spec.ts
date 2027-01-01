@@ -206,13 +206,10 @@ describe('M1-A: Session epoch isolation, auth hydration, password revoke & readO
         if (method === 'GET' && url.endsWith('/projects/proj-save')) {
           return Promise.resolve(jsonResponse({ id: 'proj-save', name: 'SaveProj', persistenceRevision: 1, flow: sampleFlow() }));
         }
-        if (method === 'PUT' && url.endsWith('/projects/proj-save')) {
-          return midSave401 ? Promise.resolve(jsonResponse({ id: 'proj-save', name: 'SaveProj', persistenceRevision: 2 })) : step1A.promise;
-        }
-        if (method === 'PUT' && url.endsWith('/projects/proj-save/flow')) {
+        if (method === 'PUT' && url.endsWith('/projects/proj-save/bundle')) {
           if (midSave401) return Promise.resolve(jsonResponse({ error: 'Unauthorized' }, 401));
           flowTokens.push(authHeader);
-          return Promise.resolve(jsonResponse({ persistenceRevision: 3 }));
+          return step1A.promise;
         }
         return Promise.resolve(jsonResponse({}, 404));
       })
@@ -232,16 +229,16 @@ describe('M1-A: Session epoch isolation, auth hydration, password revoke & readO
     expect(auth.user?.username).toBe('userB');
     expect(projects.projects.map((p) => p.id)).toEqual(['proj-B']);
 
-    // Multi-step save started by userA must abort with StaleSessionError when userB logs in mid-flight
+    // Atomic bundle save started by userA must reject with StaleSessionError when userB logs in mid-flight
     await auth.login('userA', 'Pass#123');
     await workspace.openProject('proj-save');
     const saveA = workspace.saveProject();
     await auth.login('userB', 'Pass#123');
-    step1A.resolve(jsonResponse({ id: 'proj-save', name: 'SaveProj', persistenceRevision: 2 }));
+    step1A.resolve(jsonResponse({ id: 'proj-save', name: 'SaveProj', persistenceRevision: 2, flow: sampleFlow() }));
     await expect(saveA).rejects.toSatisfy(isStaleSessionError);
-    expect(flowTokens).toHaveLength(0);
+    expect(flowTokens).toEqual(['Bearer tok-userA']);
 
-    // Mid-save 401 (step 1 200, step 2 401) writes partial-save notice and revokes session
+    // Atomic bundle 401 revokes session and redirects to login
     midSave401 = true;
     await auth.login('userC', 'Pass#123');
     await router.push('/projects/proj-save/workspace');
@@ -249,7 +246,7 @@ describe('M1-A: Session epoch isolation, auth hydration, password revoke & readO
     await expect(workspace.saveProject()).rejects.toMatchObject({ status: 401 });
     await flushPromises();
     expect(router.currentRoute.value.name).toBe('login');
-    expect(consumeAuthNotice()?.message).toContain('保存中途登录状态失效');
+    expect(consumeAuthNotice()?.message).toContain('登录状态');
   });
 
   it('revokes session on changePassword without polluting un-checked remembered username', async () => {

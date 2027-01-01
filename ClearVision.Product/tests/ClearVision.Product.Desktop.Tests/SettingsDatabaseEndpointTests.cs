@@ -107,7 +107,7 @@ public sealed class SettingsDatabaseEndpointTests
         using var emptyPathResponse = await host.Client.PostAsJsonAsync("/api/settings/database/restore", new VisionDatabaseRestoreRequest());
         emptyPathResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var emptyPathPayload = await ReadJsonAsync(emptyPathResponse);
-        GetProperty(emptyPathPayload, "error").GetString().Should().Be("BackupPath is required.");
+        GetProperty(emptyPathPayload, "message").GetString().Should().Be("BackupPath is required.");
 
         var missingBackupPath = Path.Combine(host.RootDirectory, "missing.cvdbbak");
         using var missingFileResponse = await host.Client.PostAsJsonAsync("/api/settings/database/restore", new VisionDatabaseRestoreRequest
@@ -116,7 +116,7 @@ public sealed class SettingsDatabaseEndpointTests
         });
         missingFileResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
         var missingFilePayload = await ReadJsonAsync(missingFileResponse);
-        GetProperty(missingFilePayload, "error").GetString().Should().Contain("Database backup file was not found.");
+        GetProperty(missingFilePayload, "message").GetString().Should().Contain("Database backup file was not found.");
 
         using var liveDatabaseResponse = await host.Client.PostAsJsonAsync("/api/settings/database/restore", new VisionDatabaseRestoreRequest
         {
@@ -124,7 +124,7 @@ public sealed class SettingsDatabaseEndpointTests
         });
         liveDatabaseResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var liveDatabasePayload = await ReadJsonAsync(liveDatabaseResponse);
-        GetProperty(liveDatabasePayload, "error").GetString().Should().Contain("live database file");
+        GetProperty(liveDatabasePayload, "message").GetString().Should().Contain("live database file");
     }
 
     [Fact]

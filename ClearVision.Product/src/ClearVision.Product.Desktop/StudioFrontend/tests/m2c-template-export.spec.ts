@@ -172,42 +172,63 @@ describe('M2C-A: 流程模板转换、单次建工程与工站运行包导出', 
     wrapper.unmount();
   });
 
-  it('exports runtime package with exact request schema, renders success report and 400 validation issues', async () => {
+  it('exports runtime package with expectedPersistenceRevision without flow bypass, renders success report and 400 validation issues', async () => {
     let failValidation = false;
     const postedBodies: Record<string, unknown>[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      postedBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = parseReq(input, init);
+      if (req.method === 'GET' && req.url.endsWith('/projects/proj-1')) {
+        return jsonRes({ id: 'proj-1', name: '产线工程', persistenceRevision: 4, stationUiProfile: { preset: 'Engineer', toolbar: { allowHardwareSettings: true } } });
+      }
+      postedBodies.push(req.body ?? {});
       if (failValidation) return jsonRes({ error: '运行包校验未通过', validation: { issues: [{ severity: 2, code: 'RP001', message: '缺少模型文件', relativePath: 'models/a.onnx' }] } }, 400);
       return jsonRes({ packageRootPath: 'D:\\Exports\\pkg-01', packageId: 'cvpkg-001', packageName: '产线工程', flowHash: 'sha256:abcd', registeredForStationDeployment: true, stationPackageId: 'cvpkg-001', readmePath: 'D:\\Exports\\pkg-01\\README.runtime.md', validationReport: { isValid: true, notes: ['OperatorCount=3'] } });
     }));
 
-    const wrapper = mount(ExportRuntimePackageDialog, { attachTo: document.body, props: { open: true, projectId: 'proj-1', projectName: '产线工程', flowProvider: async () => CANVAS_FLOW } });
-    await nextTick();
+    const wrapper = mount(ExportRuntimePackageDialog, {
+      attachTo: document.body,
+      props: { open: true, projectId: 'proj-1', projectName: '产线工程', expectedPersistenceRevision: 4 },
+    });
+    await flushPromises();
     await setInput('runtime-target-root-input', 'D:\\Exports');
     await submitForm('export-runtime-package-form');
 
-    expect(postedBodies[0]).toEqual({ targetRootDirectory: 'D:\\Exports', flow: CANVAS_FLOW, registerForStationDeployment: true });
+    expect(postedBodies[0]).toEqual({
+      targetRootDirectory: 'D:\\Exports',
+      expectedPersistenceRevision: 4,
+      registerForStationDeployment: true,
+      stationUiProfile: { preset: 'Engineer', toolbar: { allowHardwareSettings: true } },
+    });
+    expect(postedBodies[0]?.flow).toBeUndefined();
     expect(byTestId('runtime-export-root-path')?.textContent).toContain('D:\\Exports\\pkg-01');
     expect(byTestId('runtime-export-flow-hash')?.textContent).toContain('sha256:abcd');
-    expect(byTestId('runtime-export-station-status')?.textContent).toContain('cvpkg-001');
+    expect(byTestId('runtime-export-station-status')?.textContent).toContain('已注册到工站部署库');
     expect(byTestId('runtime-export-validation-report')?.textContent).toContain('OperatorCount=3');
 
     failValidation = true;
     await wrapper.setProps({ open: false });
-    await wrapper.setProps({ open: true, flowProvider: undefined });
-    await nextTick();
+    await wrapper.setProps({ open: true });
+    await flushPromises();
     await submitForm('export-runtime-package-form');
 
-    expect(postedBodies[1]).toEqual({ registerForStationDeployment: true });
+    expect(postedBodies[1]).toEqual({
+      expectedPersistenceRevision: 4,
+      registerForStationDeployment: true,
+      stationUiProfile: { preset: 'Engineer', toolbar: { allowHardwareSettings: true } },
+    });
     expect(byTestId('runtime-export-validation-issues')?.textContent).toContain('[Error] RP001');
     expect(byTestId('runtime-export-validation-issues')?.textContent).toContain('models/a.onnx');
     wrapper.unmount();
   });
 
-  it('exports runtime package with custom Station UI preset, card overrides and highlighted outputs', async () => {
+  it('exports runtime package with saved Station UI preset, card overrides and highlighted outputs', async () => {
     const postedBodies: Record<string, unknown>[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      postedBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = parseReq(input, init);
+      if (req.method === 'GET' && req.url.endsWith('/projects/proj-1')) {
+        return jsonRes({ id: 'proj-1', name: '产线工程', persistenceRevision: 2 });
+      }
+      postedBodies.push(req.body ?? {});
       return jsonRes({
         packageRootPath: 'D:\\Exports\\pkg-ui',
         packageId: 'cvpkg-ui',
@@ -222,9 +243,9 @@ describe('M2C-A: 流程模板转换、单次建工程与工站运行包导出', 
 
     const wrapper = mount(ExportRuntimePackageDialog, {
       attachTo: document.body,
-      props: { open: true, projectId: 'proj-1', projectName: '产线工程' },
+      props: { open: true, projectId: 'proj-1', projectName: '产线工程', expectedPersistenceRevision: 2 },
     });
-    await nextTick();
+    await flushPromises();
 
     await clickId('station-ui-preset-operator');
     await clickId('station-ui-advanced-toggle');
@@ -242,6 +263,7 @@ describe('M2C-A: 流程模板转换、单次建工程与工站运行包导出', 
     await submitForm('export-runtime-package-form');
 
     expect(postedBodies[0]).toEqual({
+      expectedPersistenceRevision: 2,
       registerForStationDeployment: true,
       stationUiProfile: {
         preset: 'Operator',
@@ -250,7 +272,7 @@ describe('M2C-A: 流程模板转换、单次建工程与工站运行包导出', 
         highlightedOutputs: ['WidthMm', 'Barcode'],
       },
     });
-    expect(byTestId('runtime-export-station-ui-preset')?.textContent).toContain('Operator');
+    expect(byTestId('runtime-export-station-ui-preset')?.textContent).toContain('操作员');
     wrapper.unmount();
   });
 });

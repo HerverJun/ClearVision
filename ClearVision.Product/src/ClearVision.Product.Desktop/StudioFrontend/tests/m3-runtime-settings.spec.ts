@@ -10,9 +10,15 @@ const json = (body: unknown, status = 200) =>
 function makeRuntime(overrides?: Partial<RuntimeSettingsDto>): RuntimeSettingsDto {
   return {
     autoRun: false,
+    autoRunProjectId: null,
+    autoRunCameraId: null,
     stopOnConsecutiveNg: 3,
+    consecutiveFailureStopThreshold: 0,
     missingMaterialTimeoutSeconds: 120,
     applyProtectionRules: true,
+    protectionStopPlcProfileId: null,
+    protectionStopPlcAddress: null,
+    protectionStopPlcValue: null,
     ...overrides,
   };
 }
@@ -121,7 +127,12 @@ describe('runtimeSettings store state contracts', () => {
     expect(putBodies[0]).toEqual({
       saveScope: 'runtime',
       expectedRevision: 6,
-      runtime: { autoRun: true, stopOnConsecutiveNg: 8, missingMaterialTimeoutSeconds: 30, applyProtectionRules: false },
+      runtime: makeRuntime({
+        autoRun: true,
+        stopOnConsecutiveNg: 8,
+        missingMaterialTimeoutSeconds: 30,
+        applyProtectionRules: false,
+      }),
     });
     expect('runtimePreviewPilot' in (putBodies[0]!.runtime as Record<string, unknown>)).toBe(false);
     expect(saved.revision).toBe(7);
@@ -188,6 +199,6 @@ describe('runtimeSettings store state contracts', () => {
     expect(store.dirty).toBe(false);
     expect(store.conflictRevision).toBeNull();
     expect(store.validationErrors).toEqual([]);
-    expect(store.config).toEqual(makeRuntime({ stopOnConsecutiveNg: 0 }));
+    expect(store.config).toEqual(makeRuntime({ stopOnConsecutiveNg: 0, consecutiveFailureStopThreshold: 5 }));
   });
 });

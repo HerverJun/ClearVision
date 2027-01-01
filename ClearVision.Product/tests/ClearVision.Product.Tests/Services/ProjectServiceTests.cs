@@ -796,6 +796,400 @@ public class ProjectServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_ShouldPersistImportedAssetsAndStationUiProfile()
+    {
+        var repository = Substitute.For<IProjectRepository>();
+        var storage = new RecordingProjectFlowStorage();
+        var assetStorage = new RecordingProjectAssetStorage();
+        Project? persistedProject = null;
+        repository.AddAsync(Arg.Do<Project>(p => persistedProject = p))
+            .Returns(ci => Task.FromResult(ci.Arg<Project>()));
+
+        var sut = new ProjectService(repository, storage, new OperatorFactory(), null, null, projectAssetStorage: assetStorage);
+        var request = new CreateProjectRequest
+        {
+            Name = "imported-project-with-assets",
+            Description = "with calibration & ui profile",
+            Assets = new ProjectAssetsDto
+            {
+                CalibrationAssets =
+                [
+                    new ProjectCalibrationAssetDto
+                    {
+                        AssetId = "cal-1",
+                        Kind = "CalibrationBundleV2",
+                        Version = "1",
+                        Payload = CreateCalibrationPayload()
+                    }
+                ]
+            },
+            StationUiProfile = new StationUiProfile
+            {
+                Preset = StationUiPreset.Operator,
+                HighlightedOutputs = ["WidthMm"]
+            }
+        };
+
+        var created = await sut.CreateAsync(request);
+
+        created.Assets.CalibrationAssets.Should().ContainSingle(a => a.AssetId == "cal-1");
+        assetStorage.Assets.CalibrationAssets.Should().ContainSingle(a => a.AssetId == "cal-1");
+        created.StationUiProfile.Should().NotBeNull();
+        created.StationUiProfile!.Preset.Should().Be(StationUiPreset.Operator);
+        created.StationUiProfile.HighlightedOutputs.Should().Equal("WidthMm");
+        persistedProject.Should().NotBeNull();
+        persistedProject!.GetStationUiProfile()!.Preset.Should().Be(StationUiPreset.Operator);
+    }
+
+    [Fact]
+    public async Task CloneProjectAsync_ShouldDeepCopyFlowVariablesAssetsAndStationUiProfile()
+    {
+        var root = CreateTempPath();
+        try
+        {
+            var repository = Substitute.For<IProjectRepository>();
+            var storage = new JsonFileProjectFlowStorage(Path.Combine(root, "flows"));
+            var assetStorage = new JsonFileProjectAssetStorage(Path.Combine(root, "assets"));
+            var coordinator = new ProjectSaveCoordinator(
+                repository,
+                storage,
+                transactionRoot: Path.Combine(root, "tx"),
+                projectAssetStorage: assetStorage);
+            var sourceProject = new Project("source-project", "source-desc");
+            sourceProject.SetStationUiProfile(new StationUiProfile
+            {
+                Preset = StationUiPreset.Engineer,
+                HighlightedOutputs = ["Score"]
+            });
+            sourceProject.SetGlobalSetting("CustomKey", "CustomValue");
+            var sourceFlow = new OperatorFlowDto
+            {
+                Id = sourceProject.Id,
+                Name = "MainFlow",
+                Operators =
+                [
+                    new OperatorDto
+                    {
+                        Id = Guid.NewGuid(),
+                        Name = "Comment",
+                        Type = OperatorType.Comment
+                    }
+                ]
+            };
+            await storage.SaveFlowJsonAsync(sourceProject.Id, JsonSerializer.Serialize(sourceFlow), 0);
+            var initialAssets = new ProjectAssetsDto
+            {
+                CalibrationAssets =
+                [
+                    new ProjectCalibrationAssetDto
+                    {
+                        AssetId = "cal-clone",
+                        Kind = "CalibrationBundleV2",
+                        Version = "1",
+                        Payload = CreateCalibrationPayload()
+                    }
+                ]
+            };
+            await assetStorage.SaveAssetsAsync(
+                sourceProject.Id,
+                initialAssets,
+                0,
+                Guid.NewGuid(),
+                ProjectAssetJson.ComputeAssetsHash(initialAssets));
+
+            Project? clonedEntity = null;
+            repository.GetByIdAsync(sourceProject.Id).Returns(Task.FromResult<Project?>(sourceProject));
+            repository.GetByIdForUpdateAsync(Arg.Any<Guid>())
+                .Returns(ci => ci.Arg<Guid>() == sourceProject.Id ? sourceProject : clonedEntity);
+            repository.FindConflictingFlowIdentitiesAsync(
+                    Arg.Any<Guid>(),
+                    Arg.Any<IReadOnlyCollection<Guid>>(),
+                    Arg.Any<IReadOnlyCollection<Guid>>(),
+                    Arg.Any<IReadOnlyCollection<Guid>>(),
+                    Arg.Any<IReadOnlyCollection<Guid>>())
+                .Returns(ci => Task.FromResult(new FlowIdentityConflicts(
+                    sourceFlow.Operators.Select(o => o.Id).ToHashSet(),
+                    new HashSet<Guid>(),
+                    new HashSet<Guid>(),
+                    new HashSet<Guid>())));
+            repository.AddAsync(Arg.Do<Project>(p => clonedEntity = p))
+                .Returns(ci => Task.FromResult(ci.Arg<Project>()));
+            repository.UpdateAsync(Arg.Any<Project>()).Returns(Task.CompletedTask);
+
+            var sut = new ProjectService(repository, storage, new OperatorFactory(), null, null, coordinator, assetStorage);
+
+            var cloned = await sut.CloneProjectAsync(sourceProject.Id, new CloneProjectRequest
+            {
+                Name = "cloned-project"
+            });
+
+            cloned.Id.Should().NotBe(sourceProject.Id);
+            cloned.Name.Should().Be("cloned-project");
+            cloned.Flow!.Operators.Should().ContainSingle();
+            cloned.Flow.Operators[0].Id.Should().NotBe(sourceFlow.Operators[0].Id);
+            cloned.Assets.CalibrationAssets.Should().ContainSingle(a => a.AssetId == "cal-clone");
+            cloned.StationUiProfile.Should().NotBeNull();
+            cloned.StationUiProfile!.Preset.Should().Be(StationUiPreset.Engineer);
+            cloned.GlobalSettings.Should().ContainKey("CustomKey").WhoseValue.Should().Be("CustomValue");
+        }
+        finally
+        {
+            DeleteDirectoryIfExists(root);
+        }
+    }
+
+    [Fact]
+    public async Task SaveProjectBundleAsync_ShouldPersistStationUiProfileAndCheckRevision()
+    {
+        var repository = Substitute.For<IProjectRepository>();
+        var storage = new RecordingProjectFlowStorage();
+        var project = new Project("bundle-project");
+        project.SetPersistenceRevision(2);
+        repository.GetByIdAsync(project.Id).Returns(Task.FromResult<Project?>(project));
+        repository.GetByIdForUpdateAsync(project.Id).Returns(Task.FromResult<Project?>(project));
+        repository.UpdateAsync(Arg.Any<Project>()).Returns(Task.CompletedTask);
+
+        var sut = new ProjectService(repository, storage, new OperatorFactory());
+
+        var staleAct = () => sut.SaveProjectBundleAsync(project.Id, new SaveProjectBundleRequest
+        {
+            ExpectedPersistenceRevision = 1,
+            StationUiProfile = new StationUiProfile { Preset = StationUiPreset.Operator }
+        });
+        await staleAct.Should().ThrowAsync<InvalidOperationException>().WithMessage("*PSV011*");
+
+        var updated = await sut.SaveProjectBundleAsync(project.Id, new SaveProjectBundleRequest
+        {
+            ExpectedPersistenceRevision = 2,
+            Name = "bundle-renamed",
+            StationUiProfile = new StationUiProfile
+            {
+                Preset = StationUiPreset.Operator,
+                HighlightedOutputs = ["Diameter"]
+            }
+        });
+
+        updated.Name.Should().Be("bundle-renamed");
+        updated.PersistenceRevision.Should().Be(3);
+        updated.StationUiProfile.Should().NotBeNull();
+        updated.StationUiProfile!.Preset.Should().Be(StationUiPreset.Operator);
+        project.GetStationUiProfile()!.HighlightedOutputs.Should().Equal("Diameter");
+    }
+
+    [Fact]
+    public async Task SaveProjectBundleAsync_WhenProjectHasCalibrationAssetsAndOnlyStationUiProfileChanges_ShouldAdvanceAssetMetadataAndAllowSubsequentContentSave()
+    {
+        var root = CreateTempPath();
+        ProjectSaveCoordinator.ResetStaticStateForTests();
+        try
+        {
+            var repository = Substitute.For<IProjectRepository>();
+            var storage = new RecordingProjectFlowStorage();
+            var assetStorage = new RecordingProjectAssetStorage();
+            var coordinator = new ProjectSaveCoordinator(
+                repository,
+                storage,
+                transactionRoot: root,
+                projectAssetStorage: assetStorage);
+            Project? persisted = null;
+            repository.AddAsync(Arg.Do<Project>(p => persisted = p))
+                .Returns(ci => Task.FromResult(ci.Arg<Project>()));
+            repository.GetByIdAsync(Arg.Any<Guid>()).Returns(_ => Task.FromResult(persisted));
+            repository.GetByIdForUpdateAsync(Arg.Any<Guid>()).Returns(_ => Task.FromResult(persisted));
+            repository.UpdateAsync(Arg.Any<Project>()).Returns(Task.CompletedTask);
+            repository.FindConflictingFlowIdentitiesAsync(
+                    Arg.Any<Guid>(),
+                    Arg.Any<IReadOnlyCollection<Guid>>(),
+                    Arg.Any<IReadOnlyCollection<Guid>>(),
+                    Arg.Any<IReadOnlyCollection<Guid>>(),
+                    Arg.Any<IReadOnlyCollection<Guid>>())
+                .Returns(FlowIdentityConflicts.Empty);
+
+            var sut = new ProjectService(repository, storage, new OperatorFactory(), null, null, coordinator, assetStorage);
+            var created = await sut.CreateAsync(new CreateProjectRequest
+            {
+                Name = "bundle-assets-project",
+                Flow = new OperatorFlowDto
+                {
+                    Name = "MainFlow",
+                    Operators =
+                    [
+                        new OperatorDto
+                        {
+                            Id = Guid.NewGuid(),
+                            Name = "Comment",
+                            Type = OperatorType.Comment
+                        }
+                    ]
+                },
+                Assets = new ProjectAssetsDto
+                {
+                    CalibrationAssets =
+                    [
+                        new ProjectCalibrationAssetDto
+                        {
+                            AssetId = "cal-bundle-1",
+                            Kind = "CalibrationBundleV2",
+                            Version = "1",
+                            Payload = CreateCalibrationPayload()
+                        }
+                    ]
+                }
+            });
+
+            created.PersistenceRevision.Should().Be(0);
+            assetStorage.Metadata.Should().NotBeNull();
+            assetStorage.Metadata!.PersistenceRevision.Should().Be(0);
+
+            var afterUiSave = await sut.SaveProjectBundleAsync(created.Id, new SaveProjectBundleRequest
+            {
+                ExpectedPersistenceRevision = 0,
+                StationUiProfile = new StationUiProfile
+                {
+                    Preset = StationUiPreset.Operator,
+                    HighlightedOutputs = ["WidthMm"]
+                }
+            });
+
+            afterUiSave.PersistenceRevision.Should().Be(1);
+            afterUiSave.StationUiProfile.Should().NotBeNull();
+            afterUiSave.StationUiProfile!.Preset.Should().Be(StationUiPreset.Operator);
+            assetStorage.Metadata!.PersistenceRevision.Should().Be(1);
+            assetStorage.Assets.CalibrationAssets.Should().ContainSingle()
+                .Which.ProjectRevision.Should().Be(1);
+
+            var afterContentSave = await sut.UpdateAsync(created.Id, new UpdateProjectRequest
+            {
+                ExpectedPersistenceRevision = afterUiSave.PersistenceRevision,
+                Name = "bundle-assets-renamed",
+                Flow = new OperatorFlowDto
+                {
+                    Id = created.Id,
+                    Name = "UpdatedFlow",
+                    Operators =
+                    [
+                        new OperatorDto
+                        {
+                            Id = Guid.NewGuid(),
+                            Name = "ResultOutput",
+                            Type = OperatorType.ResultOutput
+                        }
+                    ]
+                }
+            });
+
+            afterContentSave.Name.Should().Be("bundle-assets-renamed");
+            afterContentSave.PersistenceRevision.Should().Be(2);
+            assetStorage.Metadata!.PersistenceRevision.Should().Be(2);
+            assetStorage.Assets.CalibrationAssets.Should().ContainSingle()
+                .Which.ProjectRevision.Should().Be(2);
+        }
+        finally
+        {
+            ProjectSaveCoordinator.ResetStaticStateForTests();
+            DeleteDirectoryIfExists(root);
+        }
+    }
+
+    [Fact]
+    public async Task SaveProjectBundleAsync_WhenStaleOrConcurrentRevisionWithContentAndProfile_ShouldReturnPsv011WithoutOverwriting()
+    {
+        var root = CreateTempPath();
+        ProjectSaveCoordinator.ResetStaticStateForTests();
+        try
+        {
+            var repository = Substitute.For<IProjectRepository>();
+            var storage = new RecordingProjectFlowStorage();
+            var coordinator = new ProjectSaveCoordinator(repository, storage, transactionRoot: root);
+            var project = new Project("bundle-concurrency");
+            project.SetPersistenceRevision(2);
+            project.SetStationUiProfile(new StationUiProfile
+            {
+                Preset = StationUiPreset.Engineer,
+                HighlightedOutputs = ["Initial"]
+            });
+
+            var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var getForUpdateCount = 0;
+
+            repository.GetByIdAsync(project.Id).Returns(Task.FromResult<Project?>(project));
+            repository.GetByIdForUpdateAsync(project.Id).Returns(async _ =>
+            {
+                if (Interlocked.Increment(ref getForUpdateCount) == 2)
+                {
+                    firstEntered.TrySetResult();
+                    await releaseFirst.Task;
+                }
+
+                return project;
+            });
+            repository.UpdateAsync(Arg.Any<Project>()).Returns(Task.CompletedTask);
+
+            var sut = new ProjectService(repository, storage, new OperatorFactory(), null, null, coordinator);
+
+            var staleAct = () => sut.SaveProjectBundleAsync(project.Id, new SaveProjectBundleRequest
+            {
+                ExpectedPersistenceRevision = 1,
+                Name = "stale-name",
+                StationUiProfile = new StationUiProfile
+                {
+                    Preset = StationUiPreset.Operator,
+                    HighlightedOutputs = ["Stale"]
+                }
+            });
+            await staleAct.Should().ThrowAsync<InvalidOperationException>().WithMessage("*PSV011*");
+            project.Name.Should().Be("bundle-concurrency");
+            project.PersistenceRevision.Should().Be(2);
+            project.GetStationUiProfile()!.Preset.Should().Be(StationUiPreset.Engineer);
+
+            var winnerTask = sut.SaveProjectBundleAsync(project.Id, new SaveProjectBundleRequest
+            {
+                ExpectedPersistenceRevision = 2,
+                Name = "winner-name",
+                StationUiProfile = new StationUiProfile
+                {
+                    Preset = StationUiPreset.Operator,
+                    HighlightedOutputs = ["Winner"]
+                }
+            });
+
+            await firstEntered.Task;
+
+            var loserTask = sut.SaveProjectBundleAsync(project.Id, new SaveProjectBundleRequest
+            {
+                ExpectedPersistenceRevision = 2,
+                Name = "loser-name",
+                StationUiProfile = new StationUiProfile
+                {
+                    Preset = StationUiPreset.Engineer,
+                    HighlightedOutputs = ["Loser"]
+                }
+            });
+
+            releaseFirst.TrySetResult();
+
+            var winner = await winnerTask;
+            winner.Name.Should().Be("winner-name");
+            winner.PersistenceRevision.Should().Be(3);
+            winner.StationUiProfile!.Preset.Should().Be(StationUiPreset.Operator);
+
+            Func<Task> loserAct = async () => await loserTask;
+            await loserAct.Should().ThrowAsync<InvalidOperationException>().WithMessage("*PSV011*");
+
+            project.Name.Should().Be("winner-name");
+            project.PersistenceRevision.Should().Be(3);
+            project.GetStationUiProfile()!.Preset.Should().Be(StationUiPreset.Operator);
+            project.GetStationUiProfile()!.HighlightedOutputs.Should().Equal("Winner");
+        }
+        finally
+        {
+            ProjectSaveCoordinator.ResetStaticStateForTests();
+            DeleteDirectoryIfExists(root);
+        }
+    }
+
+    [Fact]
     public async Task SaveCalibrationAssetAsync_WhenChecksumDoesNotMatch_ShouldFailWithoutChangingAuthority()
     {
         var repository = Substitute.For<IProjectRepository>();

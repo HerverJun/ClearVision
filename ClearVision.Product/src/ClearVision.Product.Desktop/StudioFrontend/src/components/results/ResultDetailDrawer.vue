@@ -63,6 +63,37 @@ const stationRaw = computed<StationResultItem | null>(() =>
   props.row?.source === 'station' ? (props.row.raw as StationResultItem) : null
 );
 
+const EXECUTION_OUTCOME_LABELS: Readonly<Record<string, string>> = {
+  succeeded: '执行成功',
+  ok: '执行成功',
+  failed: '执行失败',
+  error: '执行异常',
+  skipped: '已跳过',
+  cancelled: '已取消',
+  canceled: '已取消',
+};
+
+const DECISION_OUTCOME_LABELS: Readonly<Record<string, string>> = {
+  ok: '合格',
+  pass: '合格',
+  ng: '不合格',
+  fail: '不合格',
+  invalid: '无效',
+  unknown: '未知',
+};
+
+function formatExecutionOutcome(raw?: string | null): string {
+  const key = String(raw ?? '').trim().toLowerCase();
+  if (!key) return '--';
+  return EXECUTION_OUTCOME_LABELS[key] ?? String(raw);
+}
+
+function formatDecisionOutcome(raw?: string | null): string {
+  const key = String(raw ?? '').trim().toLowerCase();
+  if (!key) return '--';
+  return DECISION_OUTCOME_LABELS[key] ?? String(raw);
+}
+
 function formatTime(iso?: string | null): string {
   if (!iso) return '--';
   const d = new Date(iso);
@@ -122,9 +153,6 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
         <DialogTitle class="text-sm font-semibold text-fg">
           {{ isProject ? '工程检测详情' : '工站采集详情' }}
         </DialogTitle>
-        <span class="truncate font-mono text-xs text-fg-subtle" :title="row.id">
-          {{ row.id }}
-        </span>
       </div>
       <DialogDescription class="mt-1 text-xs text-fg-subtle tabular-nums">
         检测时间：{{ formatTime(row.timestamp) }} · 耗时：{{ row.processingTimeMs }} ms
@@ -158,7 +186,7 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div class="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-fg">
                 <ImageIcon class="size-3.5 shrink-0 text-info" />
-                <span class="truncate">检测图像预览（受鉴权 Blob）</span>
+                <span class="truncate">检测图像预览</span>
               </div>
               <div class="flex shrink-0 flex-wrap items-center gap-1">
                 <UiButton
@@ -231,8 +259,8 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
               <div>
                 <dt class="text-xs text-fg-subtle">执行 / 判定状态</dt>
                 <dd class="font-medium text-fg">
-                  {{ detail?.executionOutcome || row.executionOutcome || '--' }} /
-                  {{ detail?.decisionOutcome || row.decisionOutcome || '--' }}
+                  {{ formatExecutionOutcome(detail?.executionOutcome || row.executionOutcome) }} /
+                  {{ formatDecisionOutcome(detail?.decisionOutcome || row.decisionOutcome) }}
                 </dd>
               </div>
               <div>
@@ -321,7 +349,7 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
             <template v-if="isProject">
               <div v-if="detail?.outputDataPreview?.isPresent" class="mb-2.5">
                 <div class="mb-1 flex items-center justify-between text-xs text-fg-muted">
-                  <span>输出数据（OutputData）</span>
+                  <span>输出数据</span>
                   <span v-if="detail.outputDataPreview.wasTruncated || detail.outputDataPreview.wasRedacted" class="text-warn-soft-fg">
                     {{ detail.outputDataPreview.wasRedacted ? '已脱敏 ' : '' }}{{ detail.outputDataPreview.wasTruncated ? '已截断' : '' }}
                   </span>
@@ -330,7 +358,7 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
               </div>
               <div v-if="detail?.analysisDataPreview?.isPresent">
                 <div class="mb-1 flex items-center justify-between text-xs text-fg-muted">
-                  <span>分析数据（AnalysisData）</span>
+                  <span>分析数据</span>
                   <span v-if="detail.analysisDataPreview.wasTruncated || detail.analysisDataPreview.wasRedacted" class="text-warn-soft-fg">
                     {{ detail.analysisDataPreview.wasRedacted ? '已脱敏 ' : '' }}{{ detail.analysisDataPreview.wasTruncated ? '已截断' : '' }}
                   </span>
@@ -392,7 +420,15 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
             </div>
 
             <div class="mb-2 text-xs text-fg-muted">
-              状态：<strong class="text-fg">{{ detail?.evidenceStatus || evidenceManifest?.status || 'missing' }}</strong>
+              状态：<strong class="text-fg">{{
+                (detail?.evidenceStatus || evidenceManifest?.status || 'missing') === 'ready'
+                  ? '已归档'
+                  : (detail?.evidenceStatus || evidenceManifest?.status) === 'partial'
+                    ? '部分可用'
+                    : (detail?.evidenceStatus || evidenceManifest?.status) === 'expired'
+                      ? '已过期'
+                      : '暂无归档'
+              }}</strong>
               <span v-if="detail?.evidenceTotalBytes != null"> · 总大小 {{ formatBytes(detail.evidenceTotalBytes) }}</span>
               <span v-if="detail?.retentionExpiresAtUtc"> · 保留至 {{ formatTime(detail.retentionExpiresAtUtc) }}</span>
             </div>

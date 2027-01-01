@@ -32,7 +32,7 @@ const pendingDraftMeta = computed(() => {
     draft.basePersistenceRevision !== null &&
     props.persistenceRevision !== null &&
     draft.basePersistenceRevision !== props.persistenceRevision
-      ? `，基于 rev #${draft.basePersistenceRevision}，当前服务端 rev #${props.persistenceRevision}`
+      ? '（服务端版本已更新）'
       : '';
   return `${ts}，${draft.nodeCount} 个节点${revDiff}`;
 });

@@ -33,8 +33,10 @@ public sealed class InspectionEvidenceManifestService : IInspectionEvidenceManif
     private readonly ILogger<InspectionEvidenceManifestService> _logger;
     private readonly ProjectSaveCoordinator? _projectSaveCoordinator;
     private readonly IProjectRepository? _projectRepository;
+    private readonly IConfigurationService? _configurationService;
     private readonly StudioEvidenceRetentionOptions _options;
     private readonly string _rootPath;
+    private readonly bool _hasExplicitConfiguredRoot;
     private readonly TimeProvider _timeProvider;
 
     public InspectionEvidenceManifestService(
@@ -42,13 +44,16 @@ public sealed class InspectionEvidenceManifestService : IInspectionEvidenceManif
         ILogger<InspectionEvidenceManifestService> logger,
         IConfiguration? configuration = null,
         ProjectSaveCoordinator? projectSaveCoordinator = null,
-        IProjectRepository? projectRepository = null)
+        IProjectRepository? projectRepository = null,
+        IConfigurationService? configurationService = null)
     {
         _repository = repository;
         _logger = logger;
         _projectSaveCoordinator = projectSaveCoordinator;
         _projectRepository = projectRepository;
+        _configurationService = configurationService;
         _options = ResolveOptions(configuration);
+        _hasExplicitConfiguredRoot = !string.IsNullOrWhiteSpace(_options.RootPath);
         _rootPath = ResolveRootPath(_options.RootPath);
         _timeProvider = TimeProvider.System;
     }
@@ -60,13 +65,16 @@ public sealed class InspectionEvidenceManifestService : IInspectionEvidenceManif
         string rootPath,
         TimeProvider? timeProvider = null,
         ProjectSaveCoordinator? projectSaveCoordinator = null,
-        IProjectRepository? projectRepository = null)
+        IProjectRepository? projectRepository = null,
+        IConfigurationService? configurationService = null)
     {
         _repository = repository;
         _logger = logger;
         _projectSaveCoordinator = projectSaveCoordinator;
         _projectRepository = projectRepository;
+        _configurationService = configurationService;
         _options = options;
+        _hasExplicitConfiguredRoot = !string.IsNullOrWhiteSpace(rootPath);
         _rootPath = ResolveRootPath(rootPath);
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -81,11 +89,25 @@ public sealed class InspectionEvidenceManifestService : IInspectionEvidenceManif
             return;
         }
 
+        var storage = _configurationService?.GetCurrent()?.Storage;
+        if (storage != null &&
+            string.Equals(storage.SavePolicy?.Trim(), "None", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         var policy = InspectionEvidenceRetentionPolicy.ForStatus(_options, result.Status);
         if (!policy.Enabled)
         {
             return;
         }
+
+        var captureOutputImage = storage != null
+            ? InspectionImagePersistencePolicy.ShouldPersistImage(storage.SavePolicy, result.Status)
+            : policy.CaptureOutputImage;
+        var retentionDays = storage is { RetentionDays: > 0 }
+            ? storage.RetentionDays
+            : policy.RetentionDays;
 
         try
         {
@@ -140,7 +162,7 @@ public sealed class InspectionEvidenceManifestService : IInspectionEvidenceManif
                     cancellationToken);
             }
 
-            if (policy.CaptureOutputImage && result.OutputImage is { Length: > 0 } outputImage)
+            if (captureOutputImage && result.OutputImage is { Length: > 0 } outputImage)
             {
                 await TryWriteBinaryItemAsync(
                     items,
@@ -174,7 +196,7 @@ public sealed class InspectionEvidenceManifestService : IInspectionEvidenceManif
                 SessionId = result.SessionId,
                 RunId = result.SessionId,
                 RetentionClass = policy.RetentionClass,
-                RetentionExpiresAtUtc = policy.RetentionDays > 0 ? now.AddDays(policy.RetentionDays) : null,
+                RetentionExpiresAtUtc = retentionDays > 0 ? now.AddDays(retentionDays) : null,
                 TotalBytes = items.Where(item => item.Available).Sum(item => item.SizeBytes),
                 Items = items.Take(Math.Max(1, policy.MaxItemsPerResult)).ToList(),
                 Redaction = redaction
@@ -357,17 +379,18 @@ public sealed class InspectionEvidenceManifestService : IInspectionEvidenceManif
     {
         cancellationToken.ThrowIfCancellationRequested();
         var cleanup = new InspectionEvidenceRetentionCleanupResult();
-        if (!_options.Enabled || !Directory.Exists(_rootPath))
+        var effectiveRoot = ResolveEffectiveRootPath();
+        if (!_options.Enabled || !Directory.Exists(effectiveRoot))
         {
             return cleanup;
         }
 
         var candidates = new List<RetentionCandidate>();
-        foreach (var manifestPath in Directory.EnumerateFiles(_rootPath, InspectionEvidenceSchema.ManifestFileName, SearchOption.AllDirectories))
+        foreach (var manifestPath in Directory.EnumerateFiles(effectiveRoot, InspectionEvidenceSchema.ManifestFileName, SearchOption.AllDirectories))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var resultRoot = Path.GetDirectoryName(manifestPath);
-            if (string.IsNullOrWhiteSpace(resultRoot) || !IsSubPath(_rootPath, resultRoot))
+            if (string.IsNullOrWhiteSpace(resultRoot) || !IsSubPath(effectiveRoot, resultRoot))
             {
                 continue;
             }
@@ -387,7 +410,7 @@ public sealed class InspectionEvidenceManifestService : IInspectionEvidenceManif
 
         foreach (var candidate in expired)
         {
-            DeleteCandidate(candidate, cleanup);
+            DeleteCandidate(candidate, cleanup, effectiveRoot);
             candidates.Remove(candidate);
         }
 
@@ -408,7 +431,7 @@ public sealed class InspectionEvidenceManifestService : IInspectionEvidenceManif
                 break;
             }
 
-            DeleteCandidate(candidate, cleanup);
+            DeleteCandidate(candidate, cleanup, effectiveRoot);
             totalBytes = Math.Max(0, totalBytes - candidate.TotalBytes);
         }
 
@@ -783,9 +806,9 @@ public sealed class InspectionEvidenceManifestService : IInspectionEvidenceManif
             Path.GetFileName(resultRoot));
     }
 
-    private void DeleteCandidate(RetentionCandidate candidate, InspectionEvidenceRetentionCleanupResult cleanup)
+    private void DeleteCandidate(RetentionCandidate candidate, InspectionEvidenceRetentionCleanupResult cleanup, string effectiveRoot)
     {
-        if (!IsSubPath(_rootPath, candidate.ResultRoot))
+        if (!IsSubPath(effectiveRoot, candidate.ResultRoot))
         {
             return;
         }
@@ -907,7 +930,34 @@ public sealed class InspectionEvidenceManifestService : IInspectionEvidenceManif
 
     private string GetResultRoot(Guid projectId, Guid resultId)
     {
-        return Path.GetFullPath(Path.Combine(_rootPath, projectId.ToString("N"), resultId.ToString("N")));
+        return Path.GetFullPath(Path.Combine(ResolveEffectiveRootPath(), projectId.ToString("N"), resultId.ToString("N")));
+    }
+
+    private string ResolveEffectiveRootPath()
+    {
+        if (_hasExplicitConfiguredRoot)
+        {
+            return _rootPath;
+        }
+
+        var configuredImagePath = _configurationService?.GetCurrent()?.Storage?.ImageSavePath;
+        if (!string.IsNullOrWhiteSpace(configuredImagePath))
+        {
+            foreach (var root in InspectionImagePersistencePaths.ResolveImageSaveRoots(configuredImagePath))
+            {
+                try
+                {
+                    var candidateEvidenceRoot = Path.GetFullPath(Path.Combine(root, ".evidence"));
+                    Directory.CreateDirectory(candidateEvidenceRoot);
+                    return candidateEvidenceRoot;
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        return _rootPath;
     }
 
     private async Task<bool> IsActiveProjectAsync(Guid projectId)

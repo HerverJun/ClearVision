@@ -32,7 +32,7 @@
 - 核心实现策略：仅引用服务端预配置的权威 TCP Profile，不做裸 IP/Port 连接与复杂内嵌协议解析；支持发送并接收、仅发送与仅接收三种操作模式，支持文本（UTF-8/ASCII/GBK 或跟随 Profile）与 HEX 数据格式，支持 Raw、按行、自定义分隔符与固定字节长度四种断帧方式及可选结束符剥离。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Data`。
-- 参数解析覆盖 10 个当前元数据字段，默认值、范围和枚举项以参数表为准。
+- 参数解析覆盖 12 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
@@ -58,6 +58,8 @@
 | `FixedLength` | 固定接收长度 | `int` | 0 | [0, 1048576] | No | 固定字节长度模式下需接收的字节数（1~1048576）。 |
 | `StripDelimiter` | 移除结束符 | `bool` | true | - | No | 启用后自动移除按行或自定义分隔符响应末尾的结束符。 |
 | `TimeoutMs` | 超时时间(ms) | `int` | 0 | [0, 600000] | No | 单次操作超时时间（毫秒）；0 表示跟随所选 TCP Profile 超时配置。 |
+| `DrainBeforeReceive` | 接收前清残留 | `bool` | false | - | No | 启用后在 ReceiveOnly 接收前清空旧缓冲，防止上一周期残留帧污染本次接收结果。 |
+| `TargetClientEndpoint` | 目标客户端(Server) | `string` | "" | - | No | 仅 TCP Server 模式有效；可指定目标客户端 IP:Port 或 IP，留空时默认投递至最新连接的客户端。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -77,6 +79,7 @@
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
 | `Delimiter` | metadata; ALL(Operation != SendOnly && ReceiveEndMode == Delimiter) | visible: -; hidden: - | enabled: ALL(Operation != SendOnly && ReceiveEndMode == Delimiter); disabled: - | - | - | - | `TCP_DELIMITER_REQUIRED_FOR_DELIMITER_MODE` |
+| `DrainBeforeReceive` | metadata; - | visible: -; hidden: - | enabled: -; disabled: ALL(Operation == SendOnly) | - | - | - | `TCP_DRAIN_DISABLED_FOR_SEND_ONLY` |
 | `Encoding` | metadata; - | visible: -; hidden: - | enabled: -; disabled: ALL(DataFormat == Hex) | - | - | - | `TCP_ENCODING_DISABLED_FOR_HEX` |
 | `FixedLength` | metadata; ALL(Operation != SendOnly && ReceiveEndMode == FixedLength) | visible: -; hidden: - | enabled: ALL(Operation != SendOnly && ReceiveEndMode == FixedLength); disabled: - | - | - | - | `TCP_FIXED_LENGTH_REQUIRED_FOR_FIXED_LENGTH_MODE` |
 | `ProfileId` | required; - | visible: -; hidden: - | enabled: -; disabled: - | - | tcp_profile | - | `TCP_PROFILE_REQUIRED` |
@@ -90,7 +93,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`6F2365AB9A9CB1BB494A457DC219C9205ECBD25F0FAFDFAD1350E5EC94FAF5F3`
+- 组合指纹 (Generation Fingerprint)：`F88C63F4C605E4FBE77B72BF4DD3010B7413A2D231884BA540A58A8E460ACED6`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 - `type:ClearVision.Product.Infrastructure.Services.TcpDeviceManager`
 
@@ -118,10 +121,10 @@
 
 ## 已知限制 / Known Limitations
 1. 单帧最大接收长度为 1MB（1048576 字节），超限或半包提前断连会明确失败并断开连接。
-2. 复杂响应字段提取与判定应交由下游字符串/JSON/比较算子完成，本算子仅负责可靠收发。
+2. 复杂响应字段提取与判定应交由下游字符串/JSON/比较算子完成，本算子仅负责可靠收发；TCP Server 模式下留空 TargetClientEndpoint 时默认投递至最新连接的客户端，多客户端场景建议显式指定 TargetClientEndpoint（IP:Port 或 IP）。
 3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.0 | 2026-12-30 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

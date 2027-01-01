@@ -15,13 +15,13 @@ export const STATION_AUTH_MODE_META: Readonly<
     id: 'TrustedLan',
     label: '局域网免密直连',
     badge: '推荐内网',
-    description: '内网工站免 Token 直接连接（支持自动扫描发现），远端浏览器和管理接口仍保持隔离。',
+    description: '内网工站无需口令直接连接（支持自动扫描发现），远端浏览器和管理接口仍保持隔离。',
   },
   SharedToken: {
     id: 'SharedToken',
-    label: '共享口令 / Token 校验',
+    label: '工站连接口令校验',
     badge: '口令保护',
-    description: '工站接入须提供与 Studio 一致的连接口令（支持自定义短口令或 32 位随机 Token）。',
+    description: '工站接入须提供与 Studio 一致的工站连接口令（支持自定义短口令或随机生成口令）。',
   },
 };
 

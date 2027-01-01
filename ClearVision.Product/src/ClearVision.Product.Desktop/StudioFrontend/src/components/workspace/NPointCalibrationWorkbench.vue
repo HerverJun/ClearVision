@@ -252,7 +252,7 @@ onBeforeUnmount(() => { solveAbort?.abort(); solveAbort = null; });
       <div v-if="draft.lastSolveResult" class="text-xs text-fg-muted">
         Mean {{ formatNPointNumber(draft.lastSolveResult.meanError, 3) }}px · Max {{ formatNPointNumber(draft.lastSolveResult.maxError, 3) }}px · 内点 {{ draft.lastSolveResult.inlierCount }}/{{ draft.lastSolveResult.totalSampleCount }}
       </div>
-      <div v-if="draft.savedAssetInfo" class="text-xs text-ok-soft-fg">资产 {{ draft.savedAssetInfo.assetId }} (rev #{{ draft.savedAssetInfo.revision }})</div>
+      <div v-if="draft.savedAssetInfo" class="text-xs text-ok-soft-fg">已保存资产 {{ draft.savedAssetInfo.assetId }}</div>
     </div>
 
     <p class="text-xs leading-snug text-fg-subtle">草稿求解验证后可正式保存为工程资产，不会自动覆盖算子参数。</p>
@@ -350,7 +350,6 @@ onBeforeUnmount(() => { solveAbort?.abort(); solveAbort = null; });
               <div class="rounded-lg border border-border bg-toolbar/50 p-2.5 space-y-2" data-testid="npoint-formal-save-card">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-xs font-semibold text-fg">正式保存工程标定资产</span>
-                  <span class="font-mono text-xs tabular-nums text-fg-muted">rev #{{ effectiveRevision ?? '-' }}</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                   <input v-model="draft.assetIdInput" type="text" :disabled="readOnly || draft.savingAsset" placeholder="资产 ID（可选，如 calib-station-1）" class="min-w-[180px] flex-1 rounded border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-fg focus:border-action focus:outline-none disabled:opacity-60" data-testid="npoint-asset-id-input" />
@@ -366,7 +365,7 @@ onBeforeUnmount(() => { solveAbort?.abort(); solveAbort = null; });
                 </div>
                 <div v-if="draft.savedAssetInfo" class="flex items-start gap-1.5 rounded border border-ok/35 bg-ok-soft px-2.5 py-1.5 text-xs text-ok-soft-fg" data-testid="npoint-save-success">
                   <CheckCircle2 class="mt-0.5 size-3.5 shrink-0 text-ok" />
-                  <span>已保存资产 {{ draft.savedAssetInfo.assetId }}（工程修订 rev #{{ draft.savedAssetInfo.revision }}），未改动算子参数。</span>
+                  <span>已保存资产 {{ draft.savedAssetInfo.assetId }}，未改动算子参数。</span>
                 </div>
               </div>
             </div>

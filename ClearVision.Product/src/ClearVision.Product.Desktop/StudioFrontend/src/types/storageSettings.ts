@@ -23,7 +23,6 @@ export interface StorageSettingsDto {
   imageSavePath: string;
   savePolicy: StorageSavePolicy;
   retentionDays: number;
-  /** 历史配置兼容字段，仅只读展示，保存时不提交。 */
   minFreeSpaceGb: number;
 }
 
@@ -31,6 +30,7 @@ export interface StorageSettingsUpdateSection {
   imageSavePath: string;
   savePolicy: StorageSavePolicy;
   retentionDays: number;
+  minFreeSpaceGb: number;
 }
 
 export interface StorageSettingsUpdatePayload {

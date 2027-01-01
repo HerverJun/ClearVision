@@ -191,7 +191,10 @@ public class ImageAcquisitionService : IImageAcquisitionService, IDisposable
             var frameData = await camera.AcquireSingleFrameAsync();
             return await CreateCameraImageDtoAsync(binding.Id, frameData, null, null, cancellationToken);
         }
-        catch (Exception ex) when (ex is not CameraException and not ImageProcessingException)
+        catch (Exception ex) when (ex is not CameraException
+            and not ImageProcessingException
+            and not TimeoutException
+            and not OperationCanceledException)
         {
             throw new CameraException($"采集图像失败: {ex.Message}", cameraId);
         }

@@ -72,7 +72,7 @@ public sealed class StationSyncSettingsStore : IDisposable
             saved = NormalizeForSave(settings);
             var root = ReadDocumentCore();
             root.Remove("GenerationId");
-            root["StationOverride"] = true;
+            root.Remove("StationOverride");
             var stationSync = GetOrCreateStationSyncObject(root);
             stationSync["Enabled"] = saved.Enabled;
             stationSync["StudioBaseUrl"] = saved.StudioBaseUrl;
@@ -81,7 +81,6 @@ public sealed class StationSyncSettingsStore : IDisposable
 
             WriteDocumentCore(root);
             ApplyToLiveOptions(saved);
-            MarkSettingsAppliedCore();
         }
 
         ConnectionSettingsChanged?.Invoke(this, saved);
@@ -175,14 +174,10 @@ public sealed class StationSyncSettingsStore : IDisposable
                     !string.Equals(next.SharedToken, _options.SharedToken, StringComparison.Ordinal);
                 if (!changed)
                 {
-                    // File timestamp advanced (e.g. Studio saved LanHost change), while effective local Station
-                    // settings are unchanged: refresh applied marker so Studio clears any false restart banner.
-                    MarkSettingsAppliedCore();
                     return;
                 }
 
                 ApplyToLiveOptions(next);
-                MarkSettingsAppliedCore();
                 reloaded = next;
             }
             catch
@@ -220,7 +215,6 @@ public sealed class StationSyncSettingsStore : IDisposable
         {
             settings = LoadConnectionSettingsCore();
             ApplyToLiveOptions(settings);
-            MarkSettingsAppliedCore();
         }
 
         ConnectionSettingsChanged?.Invoke(this, settings);
@@ -319,17 +313,6 @@ public sealed class StationSyncSettingsStore : IDisposable
 
             throw;
         }
-    }
-
-    private void MarkSettingsAppliedCore()
-    {
-        var directory = Path.GetDirectoryName(_appliedMarkerPath);
-        if (!string.IsNullOrWhiteSpace(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        File.WriteAllText(_appliedMarkerPath, DateTimeOffset.UtcNow.ToString("O"), Encoding.UTF8);
     }
 
     private void ApplyToLiveOptions(StationSyncConnectionSettings settings)

@@ -40,11 +40,13 @@ public sealed class StationPackageStore
         }
     };
 
+    private const int MaxRetainedTestPackages = 5;
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<StationPackageStore> _logger;
     private readonly IWorkflowArtifactAdmissionGate? _workflowArtifactAdmissionGate;
     private readonly string _rootDirectory;
-    private readonly string _smokeRootDirectory;
+    private readonly string _testPackagesDirectory;
 
     public StationPackageStore(
         IServiceScopeFactory scopeFactory,
@@ -54,19 +56,17 @@ public sealed class StationPackageStore
         _scopeFactory = scopeFactory;
         _logger = logger;
         _workflowArtifactAdmissionGate = workflowArtifactAdmissionGate;
-        _rootDirectory = Path.Combine(
+        var appDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ClearVisionStudio",
-            "packages");
-        _smokeRootDirectory = Path.Combine(
-            Path.GetTempPath(),
-            "ClearVisionStudio",
-            "smoke-packages");
+            "ClearVisionStudio");
+        _rootDirectory = Path.Combine(appDataRoot, "packages");
+        _testPackagesDirectory = Path.Combine(appDataRoot, "station-packages", "test");
         Directory.CreateDirectory(FilesDirectory);
+        Directory.CreateDirectory(_testPackagesDirectory);
     }
 
     private string FilesDirectory => Path.Combine(_rootDirectory, "files");
-    private string SmokeFilesDirectory => Path.Combine(_smokeRootDirectory, "files");
+    private string TestFilesDirectory => Path.Combine(_testPackagesDirectory, "files");
 
     public IReadOnlyList<StationPackageManifestDto> GetPackages()
     {
@@ -132,8 +132,8 @@ public sealed class StationPackageStore
     {
         var packageId = $"pkg_{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}"[..32];
         var packageName = "ClearVision Test Package";
-        var packageVersion = "0.1.0";
-        var packageDirectory = Path.Combine(SmokeFilesDirectory, packageId);
+        var packageVersion = ResolveNextTestPackageVersion();
+        var packageDirectory = Path.Combine(TestFilesDirectory, packageId);
         Directory.CreateDirectory(packageDirectory);
 
         var staging = Path.Combine(packageDirectory, "staging");
@@ -250,6 +250,7 @@ public sealed class StationPackageStore
         manifest.SizeBytes = new FileInfo(targetFile).Length;
         manifest.Sha256 = await ComputeSha256Async(targetFile, cancellationToken);
         Persist(manifest, targetFile);
+        CleanupExcessTestPackages(MaxRetainedTestPackages);
         return manifest;
     }
 
@@ -334,22 +335,23 @@ public sealed class StationPackageStore
                 Path.Combine(stagedRuntimeRoot, "flow.json"),
                 admittedFlowJson,
                 cancellationToken);
-            await RewriteHashBoundMetadataAsync(
+            await StationPackageStoreHelpers.RewriteHashBoundMetadataAsync(
                 stagedRuntimeRoot,
                 admittedFlowHash!,
                 admittedDecisionConfigurationHash!,
+                StablePackageJsonOptions,
                 cancellationToken);
         }
 
+        var packageName = string.IsNullOrWhiteSpace(runtimeManifest.PackageName)
+            ? packageId
+            : runtimeManifest.PackageName.Trim();
+        var packageVersion = ResolveNextProductionPackageVersion(packageName, runtimeManifest);
         var manifest = new StationPackageManifestDto
         {
             PackageId = packageId,
-            PackageName = string.IsNullOrWhiteSpace(runtimeManifest.PackageName)
-                ? packageId
-                : runtimeManifest.PackageName.Trim(),
-            PackageVersion = string.IsNullOrWhiteSpace(runtimeManifest.RuntimeApiVersion)
-                ? "1.0"
-                : runtimeManifest.RuntimeApiVersion.Trim(),
+            PackageName = packageName,
+            PackageVersion = packageVersion,
             PackageKind = StationPackageKind.Production,
             FlowHash = admittedFlowHash ?? runtimeManifest.FlowHash,
             CreatedBy = string.IsNullOrWhiteSpace(createdBy)
@@ -379,129 +381,18 @@ public sealed class StationPackageStore
         manifest.SizeBytes = new FileInfo(targetFile).Length;
         manifest.Sha256 = await ComputeSha256Async(targetFile, cancellationToken);
         Persist(manifest, targetFile);
+        CleanupExcessTestPackages(MaxRetainedTestPackages);
         return manifest;
     }
 
-    private static async Task RewriteHashBoundMetadataAsync(
-        string packageRoot,
-        string flowHash,
-        string decisionConfigurationHash,
-        CancellationToken cancellationToken)
-    {
-        var files = new[]
-        {
-            Path.Combine(packageRoot, "package.json"),
-            Path.Combine(packageRoot, "quality", "validation-report.json"),
-            Path.Combine(packageRoot, "field", "runtime-parameters.json"),
-            Path.Combine(packageRoot, "field", "station-profile.default.json"),
-            Path.Combine(packageRoot, "field", "station-profile.json"),
-            Path.Combine(packageRoot, "field", "result-mapping-profile.json")
-        };
+    private static Task<string> ComputeSha256Async(string path, CancellationToken cancellationToken) =>
+        StationPackageStoreHelpers.ComputeSha256Async(path, cancellationToken);
 
-        foreach (var file in files.Where(File.Exists))
-        {
-            JsonNode? root;
-            try
-            {
-                root = JsonNode.Parse(await File.ReadAllTextAsync(file, cancellationToken));
-            }
-            catch (JsonException)
-            {
-                continue;
-            }
+    private static OperatorFlowDto CreateSmokeFlow(string packageId) =>
+        StationPackageStoreHelpers.CreateSmokeFlow(packageId);
 
-            if (root == null)
-            {
-                continue;
-            }
-
-            RewriteHashProperties(root, flowHash, decisionConfigurationHash);
-            await File.WriteAllTextAsync(file, root.ToJsonString(StablePackageJsonOptions), cancellationToken);
-        }
-    }
-
-    private static void RewriteHashProperties(
-        JsonNode node,
-        string flowHash,
-        string decisionConfigurationHash)
-    {
-        if (node is JsonObject obj)
-        {
-            foreach (var property in obj.ToList())
-            {
-                if (property.Key.Equals("flowHash", StringComparison.OrdinalIgnoreCase) ||
-                    property.Key.Equals("packageFlowHash", StringComparison.OrdinalIgnoreCase) ||
-                    property.Key.Equals("executionFlowHash", StringComparison.OrdinalIgnoreCase))
-                {
-                    obj[property.Key] = flowHash;
-                }
-                else if (property.Key.Equals("decisionConfigurationHash", StringComparison.OrdinalIgnoreCase))
-                {
-                    obj[property.Key] = decisionConfigurationHash;
-                }
-                else if (property.Value != null)
-                {
-                    RewriteHashProperties(property.Value, flowHash, decisionConfigurationHash);
-                }
-            }
-        }
-        else if (node is JsonArray array)
-        {
-            foreach (var item in array)
-            {
-                if (item != null)
-                {
-                    RewriteHashProperties(item, flowHash, decisionConfigurationHash);
-                }
-            }
-        }
-    }
-
-    private static OperatorFlowDto CreateSmokeFlow(string packageId)
-    {
-        var judgmentId = Guid.NewGuid();
-        var decisionPortId = Guid.NewGuid();
-        return new OperatorFlowDto
-        {
-            Id = Guid.NewGuid(),
-            Name = $"Station deploy smoke {packageId}",
-            DecisionConfiguration = new DecisionConfiguration
-            {
-                FinalDecisionBinding = new FinalDecisionBinding
-                {
-                    SourceOperatorId = judgmentId,
-                    SourceOutputPortId = decisionPortId,
-                    SourceOutputName = "JudgmentResult",
-                    DataType = DecisionValueType.String,
-                    Rule = DecisionInterpretationRule.StringMap,
-                    OkValue = "OK",
-                    NgValue = "NG"
-                }
-            },
-            Operators =
-            [
-                new OperatorDto
-                {
-                    Id = judgmentId,
-                    Name = "DeploymentSmokeJudgment",
-                    Type = OperatorType.ResultJudgment,
-                    X = 0,
-                    Y = 0,
-                    OutputPorts =
-                    [
-                        new PortDto
-                        {
-                            Id = decisionPortId,
-                            Name = "JudgmentResult",
-                            Direction = PortDirection.Output,
-                            DataType = PortDataType.String
-                        }
-                    ]
-                }
-            ],
-            Connections = []
-        };
-    }
+    private static void CopyDirectory(string sourceDirectory, string targetDirectory) =>
+        StationPackageStoreHelpers.CopyDirectory(sourceDirectory, targetDirectory);
 
     private void Persist(StationPackageManifestDto manifest, string path)
     {
@@ -530,6 +421,99 @@ public sealed class StationPackageStore
         db.SaveChanges();
 
         _logger.LogInformation("Stored Station package {PackageId} at {PackagePath}", manifest.PackageId, path);
+    }
+
+    private string ResolveNextTestPackageVersion()
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<VisionDbContext>();
+        var testVersions = db.StationPackageRecords
+            .Where(item => item.PackageKind == StationPackageKind.Test.ToString())
+            .OrderByDescending(item => item.Id)
+            .Select(item => item.PackageVersion)
+            .ToList();
+        var maxPatch = -1;
+        foreach (var v in testVersions)
+        {
+            if (Version.TryParse(v, out var parsed)) maxPatch = Math.Max(maxPatch, Math.Max(0, parsed.Build));
+        }
+
+        return $"0.1.{maxPatch + 1}";
+    }
+
+    private string ResolveNextProductionPackageVersion(string packageName, RuntimePackageManifest runtimeManifest)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<VisionDbContext>();
+        var existingVersions = db.StationPackageRecords
+            .Where(item => item.PackageKind == StationPackageKind.Production.ToString() && item.PackageName == packageName)
+            .OrderByDescending(item => item.Id)
+            .Select(item => item.PackageVersion)
+            .ToList();
+
+        var candidate = !string.IsNullOrWhiteSpace(runtimeManifest.PackageVersion)
+            ? runtimeManifest.PackageVersion.Trim()
+            : $"1.0.{Math.Max(0, runtimeManifest.SourceProjectRevision)}";
+        if (existingVersions.Count == 0) return candidate;
+
+        var maxVersion = existingVersions
+            .Select(v => Version.TryParse(v, out var parsed)
+                ? new Version(Math.Max(0, parsed.Major), Math.Max(0, parsed.Minor), Math.Max(0, parsed.Build))
+                : new Version(1, 0, 0))
+            .DefaultIfEmpty(new Version(1, 0, 0))
+            .Max()!;
+        if (Version.TryParse(candidate, out var candidateVer))
+        {
+            var normalizedCandidate = new Version(
+                Math.Max(0, candidateVer.Major),
+                Math.Max(0, candidateVer.Minor),
+                Math.Max(0, candidateVer.Build));
+            if (normalizedCandidate > maxVersion)
+            {
+                return candidate;
+            }
+        }
+
+        return $"{maxVersion.Major}.{maxVersion.Minor}.{maxVersion.Build + 1}";
+    }
+
+    private void CleanupExcessTestPackages(int maxRetained)
+    {
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<VisionDbContext>();
+            var excess = db.StationPackageRecords
+                .Where(item => item.PackageKind == StationPackageKind.Test.ToString())
+                .OrderByDescending(item => item.Id)
+                .Skip(Math.Max(1, maxRetained))
+                .ToList();
+            if (excess.Count == 0) return;
+
+            foreach (var record in excess)
+            {
+                db.StationPackageRecords.Remove(record);
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(record.FilePath) && File.Exists(record.FilePath))
+                    {
+                        var dir = Path.GetDirectoryName(record.FilePath);
+                        if (!string.IsNullOrWhiteSpace(dir) && TryNormalizeAllowedPackagePath(record.FilePath, out _))
+                            Directory.Delete(dir, recursive: true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to delete expired test package file {FilePath}.", record.FilePath);
+                }
+            }
+
+            db.SaveChanges();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to cleanup expired test packages.");
+        }
     }
 
     private static StationPackageManifestDto ToManifest(StationPackageRecordEntity entity)
@@ -563,9 +547,9 @@ public sealed class StationPackageStore
         {
             var fullPath = Path.GetFullPath(storedPath);
             var filesRoot = EnsureTrailingSeparator(Path.GetFullPath(FilesDirectory));
-            var smokeFilesRoot = EnsureTrailingSeparator(Path.GetFullPath(SmokeFilesDirectory));
+            var testFilesRoot = EnsureTrailingSeparator(Path.GetFullPath(TestFilesDirectory));
             if (!fullPath.StartsWith(filesRoot, StringComparison.OrdinalIgnoreCase) &&
-                !fullPath.StartsWith(smokeFilesRoot, StringComparison.OrdinalIgnoreCase))
+                !fullPath.StartsWith(testFilesRoot, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -600,30 +584,5 @@ public sealed class StationPackageStore
         return string.IsNullOrWhiteSpace(safe) || safe is "." or ".."
             ? $"pkg_{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}"[..32]
             : safe;
-    }
-
-    private static void CopyDirectory(string sourceDirectory, string targetDirectory)
-    {
-        Directory.CreateDirectory(targetDirectory);
-        foreach (var directory in Directory.EnumerateDirectories(sourceDirectory, "*", SearchOption.AllDirectories))
-        {
-            var relativePath = Path.GetRelativePath(sourceDirectory, directory);
-            Directory.CreateDirectory(Path.Combine(targetDirectory, relativePath));
-        }
-
-        foreach (var file in Directory.EnumerateFiles(sourceDirectory, "*", SearchOption.AllDirectories))
-        {
-            var relativePath = Path.GetRelativePath(sourceDirectory, file);
-            var targetPath = Path.Combine(targetDirectory, relativePath);
-            Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
-            File.Copy(file, targetPath, overwrite: true);
-        }
-    }
-
-    private static async Task<string> ComputeSha256Async(string path, CancellationToken cancellationToken)
-    {
-        await using var stream = File.OpenRead(path);
-        var hash = await SHA256.HashDataAsync(stream, cancellationToken);
-        return Convert.ToHexString(hash).ToLowerInvariant();
     }
 }

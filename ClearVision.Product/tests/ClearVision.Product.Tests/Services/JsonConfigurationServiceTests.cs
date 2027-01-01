@@ -316,7 +316,7 @@ public sealed class JsonConfigurationServiceTests
     }
 
     [Fact]
-    public async Task LoadAsync_ShouldMigrateLegacyMissingMaterialTimeoutDefault()
+    public async Task LoadAsync_ShouldPreserveConfiguredMissingMaterialTimeout()
     {
         await WithTempServiceAsync(async (service, path, _) =>
         {
@@ -330,7 +330,7 @@ public sealed class JsonConfigurationServiceTests
 
             var config = await service.LoadAsync();
 
-            config.Runtime.MissingMaterialTimeoutSeconds.Should().Be(RuntimeConfig.DefaultMissingMaterialTimeoutSeconds);
+            config.Runtime.MissingMaterialTimeoutSeconds.Should().Be(30);
         });
     }
 

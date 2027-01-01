@@ -168,11 +168,6 @@ function handleApplyTemplateFlow(payload: { template: FlowTemplateDto; flow: Pro
   );
 }
 
-async function provideRuntimePackageFlow(): Promise<ProjectFlowData | undefined> {
-  if (workspace.dirty) await workspace.saveProject();
-  return captureDialogFlowSnapshot() ?? undefined;
-}
-
 function notifySaveError(err: unknown): void {
   pushToast(describeApiError(err, '保存工程失败'), 'error', isPersistenceConflictError(err) ? 6000 : 4000);
 }
@@ -339,11 +334,11 @@ async function handleSave(): Promise<void> {
     await nextTick();
   }
   try {
-    const { revision } = await workspace.saveProject();
+    await workspace.saveProject();
     pushToast(
       workspace.dirty
-        ? `工程已保存（rev #${revision ?? '--'}），期间产生的新修改待再次保存`
-        : `工程已保存（rev #${revision ?? '--'}）`,
+        ? '工程已保存，期间产生的新修改待再次保存'
+        : '工程已保存',
       workspace.dirty ? 'warning' : 'success'
     );
   } catch (err) {
@@ -415,6 +410,7 @@ onUnmounted(() => {
       :dirty="workspace.dirty" :saving="workspace.saving" :loading-project="loadingProject"
       :exporting-draft="exportingDraft" :preview-loading="workspace.previewLoading"
       :can-preview="canPreview" :is-read-only="isReadOnly" :is-admin="auth.isAdmin"
+      :can-export-runtime="!isReadOnly || auth.isAdmin"
       :inspector-collapsed="inspectorCollapsed" :preview-collapsed="previewCollapsed"
       :focus-mode="isFocusMode" :can-toggle-focus-mode="canToggleFocusMode"
       :global-variable-count="globalVariableCount"
@@ -423,7 +419,6 @@ onUnmounted(() => {
       @open-final-decision="openSnapshotDialog('finalDecision')"
       @fit-canvas="canvasHostRef?.fitToView()" @export-json="handleExportCurrent"
       @open-runtime-package-export="runtimePackageDialogOpen = true"
-      @go-inspection="activeProjectId && router.push({ name: 'inspection', query: { projectId: activeProjectId } })"
       @toggle-inspector="toggleInspectorPanel" @toggle-preview="togglePreviewPanel"
       @toggle-focus-mode="toggleFocusMode"
       @reload="requestReloadProject" @preview="handlePreviewNode()" @save="handleSave"
@@ -570,7 +565,9 @@ onUnmounted(() => {
 
     <ExportRuntimePackageDialog
       v-model:open="runtimePackageDialogOpen" :project-id="activeProjectId"
-      :project-name="workspace.currentProject?.name ?? ''" :flow-provider="provideRuntimePackageFlow"
+      :project-name="workspace.currentProject?.name ?? ''"
+      :expected-persistence-revision="workspace.persistenceRevision"
+      :has-unsaved-changes="workspace.dirty"
     />
   </div>
 </template>

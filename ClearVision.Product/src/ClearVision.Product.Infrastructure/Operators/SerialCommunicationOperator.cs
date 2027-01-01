@@ -1371,7 +1371,10 @@ public class SerialCommunicationOperator : OperatorBase
         public bool IsAlive => Volatile.Read(ref _disposed) == 0 && !IsFaulted && Inner.IsOpen;
 
         public bool MatchesSettings(SerialPortConnectionSettings other) =>
-            string.Equals(Settings.PortName, other.PortName, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(
+                Settings.PortName,
+                other.PortName,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
             Settings.BaudRate == other.BaudRate &&
             Settings.Parity == other.Parity &&
             Settings.DataBits == other.DataBits &&

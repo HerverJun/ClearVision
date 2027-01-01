@@ -96,9 +96,9 @@ async function handleRefreshLatest(): Promise<void> {
 
     const trimmedDraft = draftName.value.trim();
     if (trimmedDraft && trimmedDraft === latest.name.trim()) {
-      infoMessage.value = `服务端当前名称已为“${latest.name}”（rev #${latestRev ?? '--'}），无需重复提交。`;
+      infoMessage.value = `服务端当前名称已为“${latest.name}”，无需重复提交。`;
     } else {
-      infoMessage.value = `已同步最新版本（rev #${latestRev ?? '--'}），服务端当前名称为“${latest.name}”。您的输入已保留，可直接重试提交。`;
+      infoMessage.value = `已同步最新版本，服务端当前名称为“${latest.name}”。您的输入已保留，可直接重试提交。`;
     }
   } catch (err) {
     if (isStaleSessionError(err)) {
@@ -211,10 +211,8 @@ async function handleSubmit(): Promise<void> {
             <div>
               <DialogTitle class="text-[16px] font-semibold tracking-[-0.015em] text-fg">重命名工程</DialogTitle>
               <DialogDescription class="mt-0.5 text-[12.5px] text-fg-muted">
-                仅更新工程名称，不修改流程与参数 · 当前基线
-                <span class="font-mono" data-testid="rename-revision-label">
-                  rev #{{ expectedRevision ?? '--' }}
-                </span>
+                仅更新工程名称，不修改流程与参数
+                <span class="sr-only" data-testid="rename-revision-label">{{ expectedRevision ?? '--' }}</span>
               </DialogDescription>
             </div>
           </div>

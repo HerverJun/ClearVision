@@ -7,7 +7,7 @@ export type StationOnlineState = 'Unknown' | 'Online' | 'Warning' | 'Degraded' |
 export type StationRuntimeState = 'Unknown' | 'Idle' | 'Running' | 'Paused' | 'LoadingPackage' | 'Faulted' | 'Stopping';
 export type StationCommandType =
   | 'Ping' | 'StartRuntime' | 'StopRuntime' | 'ReloadPackage'
-  | 'DeployPackage' | 'ApplySiteProfile' | 'CollectLogs';
+  | 'DeployPackage' | 'ApplySiteProfile' | 'CollectLogs' | 'RollbackPackage';
 export type StationCommandStatus =
   | 'Created' | 'Delivered' | 'Accepted' | 'Rejected'
   | 'Running' | 'Succeeded' | 'Failed' | 'TimedOut' | 'Cancelled';
@@ -15,7 +15,7 @@ export type StationPackageKind = 'Production' | 'Test';
 export type StationStreamStatus = 'idle' | 'connecting' | 'streaming' | 'reconnecting' | 'error';
 export type StationFleetFilter = 'all' | 'online' | 'offline';
 export type StationCardSeverity = 'offline' | 'critical' | 'warning' | 'running' | 'idle';
-export type HighRiskStationActionKind = 'StopRuntime' | 'DeployProduction' | 'DeployTest' | 'CreateAndDeployTest';
+export type HighRiskStationActionKind = 'StopRuntime' | 'DeployProduction' | 'DeployTest' | 'CreateAndDeployTest' | 'RollbackPackage';
 
 export interface StationSummary {
   totalStations: number; onlineStations: number; offlineStations: number;
@@ -166,6 +166,33 @@ export interface StationPackageManifest {
   createdAtUtc: string | null;
 }
 
+export interface StationAlarmRecord {
+  stationId: string;
+  alarmId: string;
+  severity: StationOnlineState | string;
+  code: string;
+  message: string;
+  isActive: boolean;
+  createdAtUtc: string | null;
+  updatedAtUtc: string | null;
+  source?: string | null;
+  recoveryAction?: string | null;
+  acknowledgedAtUtc?: string | null;
+  acknowledgedBy?: string | null;
+}
+
+export interface StationResultGapRecord {
+  stationId: string;
+  gapId: string;
+  droppedFromSequenceId: number;
+  droppedThroughSequenceId: number;
+  reason: string;
+  createdAtUtc: string | null;
+  isAcknowledged: boolean;
+  acknowledgedAtUtc?: string | null;
+  acknowledgedBy?: string | null;
+}
+
 export interface StationDetail extends StationStatus {
   recentResults: StationResultRecord[]; recentHealth: StationHealthRecord[];
   recentLogs: StationLogRecord[]; recentCommands: StationCommandRecord[];
@@ -237,6 +264,7 @@ const COMMAND_TYPE_LABELS: Readonly<Record<string, string>> = {
   stopruntime: '停止运行',
   reloadpackage: '重载运行包',
   deploypackage: '部署运行包',
+  rollbackpackage: '回滚运行包',
   applysiteprofile: '下发站点配置',
   collectlogs: '采集诊断日志',
 };

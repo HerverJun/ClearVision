@@ -188,7 +188,10 @@ public static class OperatorExposureCatalog
         Public(OperatorType.InverseFFT1D),
         Public(OperatorType.PhaseClosure),
         Public(OperatorType.VariationModel),
-        Public(OperatorType.ColorAnomaly)
+        Public(OperatorType.ColorAnomaly),
+        Public(OperatorType.RobotPoseFormat),
+        Public(OperatorType.HandEyeTransform),
+        Public(OperatorType.PoseConvert)
     ];
 
     private static readonly IReadOnlyDictionary<OperatorType, OperatorExposureEntry> ByType;

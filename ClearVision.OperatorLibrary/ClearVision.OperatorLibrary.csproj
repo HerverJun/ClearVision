@@ -91,6 +91,8 @@
              Link="AI\Unsupervised\ColorAnomalyCore.cs" />
     <Compile Include="..\ClearVision.Product\src\ClearVision.Product.Infrastructure\AI\Runtime\ModelCatalog.cs"
              Link="AI\Runtime\ModelCatalog.cs" />
+    <Compile Include="..\ClearVision.Product\src\ClearVision.Product.Infrastructure\AI\Runtime\OnnxSessionProviderHelper.cs"
+             Link="AI\Runtime\OnnxSessionProviderHelper.cs" />
     <Compile Include="..\ClearVision.Product\src\ClearVision.Product.Infrastructure\Memory\MatPool.cs"
              Link="Memory\MatPool.cs" />
     <Compile Include="..\ClearVision.Product\src\ClearVision.Product.Infrastructure\Memory\RefCountedResourceCache.cs"

@@ -253,21 +253,23 @@ async function handleSubmit(): Promise<void> {
               </div>
             </div>
 
-            <!-- Asset / GlobalSettings Boundary Notice -->
+            <!-- Asset / Station UI / GlobalSettings Notice -->
             <div
-              v-if="parsedImport.hasAssets || parsedImport.hasGlobalSettings"
-              class="flex items-start gap-2 rounded-xl border border-transparent bg-warn-soft px-3.5 py-2.5 text-xs leading-relaxed text-warn-soft-fg"
+              v-if="parsedImport.hasAssets || parsedImport.hasStationUiProfile || parsedImport.hasGlobalSettings"
+              class="flex items-start gap-2 rounded-xl border border-transparent bg-info-soft px-3.5 py-2.5 text-xs leading-relaxed text-info-soft-fg"
               data-testid="import-boundary-warning"
             >
-              <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
+              <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-info" />
               <span>
                 检测到源文件含
                 <template v-if="parsedImport.hasAssets">
                   标定/空间资产（{{ parsedImport.calibrationAssetCount + parsedImport.spatialAssetCount }} 项）
                 </template>
-                <template v-if="parsedImport.hasAssets && parsedImport.hasGlobalSettings">与</template>
-                <template v-if="parsedImport.hasGlobalSettings">全局设置</template>
-                。JSON 导入将完整保留流程与全局变量，但不会自动重建后端资产文件，需在新工程中重新保存标定资产。
+                <template v-if="parsedImport.hasAssets && parsedImport.hasStationUiProfile">、</template>
+                <template v-if="parsedImport.hasStationUiProfile">工站界面配置</template>
+                <template v-if="(parsedImport.hasAssets || parsedImport.hasStationUiProfile) && parsedImport.hasGlobalSettings">以及</template>
+                <template v-if="parsedImport.hasGlobalSettings">旧版全局设置</template>
+                。导入时将一并迁移流程、全局变量、标定/空间资产与工站界面配置；旧版全局设置不会覆盖当前系统设置。
               </span>
             </div>
 

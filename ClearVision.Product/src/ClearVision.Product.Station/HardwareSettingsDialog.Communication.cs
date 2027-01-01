@@ -20,7 +20,7 @@ public sealed partial class HardwareSettingsDialog
             "删除", AntdUI.TTypeMini.Error, (_, _) => RemoveProfile(_plcProfiles, ref _selectedPlcIndex, RefreshPlcList), height: 30, ghost: true);
         var leftCard = CreateListCard("PLC / Modbus 列表", _plcList, out _plcCountLabel, addBtn, removeBtn);
 
-        _testPlcButton = StationTheme.CreateButton("测试已保存连接", AntdUI.TTypeMini.Default, async (_, _) => await TestSelectedPlcProfileAsync(), height: 30);
+        _testPlcButton = StationTheme.CreateButton("测试连接", AntdUI.TTypeMini.Default, async (_, _) => await TestSelectedPlcProfileAsync(), height: 30);
 
         var body = CreateGrid(1, 3, StationTheme.Surface);
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -42,10 +42,12 @@ public sealed partial class HardwareSettingsDialog
         whitelistTitle.Anchor = AnchorStyles.Left;
         var addRowBtn = StationTheme.CreateButton("添加白名单地址", AntdUI.TTypeMini.Default, (_, _) => AddPlcBindingRow(), height: 28);
         addRowBtn.Margin = new Padding(0, 0, 6, 0);
+        var presetBtn = StationTheme.CreateButton("Modbus预设", AntdUI.TTypeMini.Default, (_, _) => ShowModbusPresetMenu(), height: 28);
+        presetBtn.Margin = new Padding(0, 0, 6, 0);
         var delRowBtn = StationTheme.CreateButton("删除选中地址", AntdUI.TTypeMini.Error, (_, _) => DeleteSelectedPlcBindingRow(), height: 28, ghost: true);
         delRowBtn.Margin = new Padding(0);
         whitelistBar.Controls.Add(whitelistTitle, 0, 0);
-        whitelistBar.Controls.Add(CreateActionFlow(wrapContents: false, addRowBtn, delRowBtn), 1, 0);
+        whitelistBar.Controls.Add(CreateActionFlow(wrapContents: false, addRowBtn, presetBtn, delRowBtn), 1, 0);
 
         ConfigurePlcBindingsGrid();
         body.Controls.Add(form, 0, 0);
@@ -72,11 +74,12 @@ public sealed partial class HardwareSettingsDialog
         dataTypeCol.Items.AddRange(PlcDataTypes);
 
         _plcBindingsGrid.Columns.AddRange(
-            new DataGridViewTextBoxColumn { DataPropertyName = nameof(PlcBindingRow.Address), HeaderText = "地址", Width = 110 },
+            new DataGridViewTextBoxColumn { DataPropertyName = nameof(PlcBindingRow.Address), HeaderText = "地址", Width = 100 },
             dataTypeCol,
-            new DataGridViewCheckBoxColumn { DataPropertyName = nameof(PlcBindingRow.CanRead), HeaderText = "可读", Width = 52 },
-            new DataGridViewCheckBoxColumn { DataPropertyName = nameof(PlcBindingRow.CanWrite), HeaderText = "可写", Width = 52 },
-            new DataGridViewTextBoxColumn { DataPropertyName = nameof(PlcBindingRow.MaxElementCount), HeaderText = "最大数量", Width = 72 },
+            new DataGridViewCheckBoxColumn { DataPropertyName = nameof(PlcBindingRow.CanRead), HeaderText = "可读", Width = 48 },
+            new DataGridViewCheckBoxColumn { DataPropertyName = nameof(PlcBindingRow.CanWrite), HeaderText = "可写", Width = 48 },
+            new DataGridViewTextBoxColumn { DataPropertyName = nameof(PlcBindingRow.MaxElementCount), HeaderText = "最大数量", Width = 68 },
+            new DataGridViewTextBoxColumn { DataPropertyName = nameof(PlcBindingRow.Description), HeaderText = "说明", Width = 110 },
             new DataGridViewTextBoxColumn
             {
                 DataPropertyName = nameof(PlcBindingRow.AllowedFunctionCodesText),
@@ -237,11 +240,63 @@ public sealed partial class HardwareSettingsDialog
     {
         CommitPlcForm(_selectedPlcIndex);
         if (_selectedPlcIndex < 0 || _selectedPlcIndex >= _plcProfiles.Count) return;
+        var draftProfile = _plcProfiles[_selectedPlcIndex];
+        SetCommStatus($"正在测试 PLC '{draftProfile.Id}' ({draftProfile.Host}:{draftProfile.Port})...", StationTheme.Info);
+        var result = await _settingsService.TestPlcConnectionAsync(draftProfile, CancellationToken.None);
+        var message = result.Message;
+        if (!string.IsNullOrWhiteSpace(result.Warning) &&
+            !message.Contains(result.Warning, StringComparison.Ordinal))
+        {
+            message = $"{message}（{result.Warning}）";
+        }
 
-        var profileId = _plcProfiles[_selectedPlcIndex].Id;
-        SetCommStatus($"正在测试已保存的 PLC Profile '{profileId}'...", StationTheme.Info);
-        var result = await _settingsService.TestPlcConnectionAsync(profileId, CancellationToken.None);
+        var statusColor = !result.Success
+            ? StationTheme.Ng
+            : (!result.VerifiedProtocol || !string.IsNullOrWhiteSpace(result.Warning))
+                ? StationTheme.Warn
+                : StationTheme.Ok;
+        SetCommStatus(message, statusColor);
+    }
+
+    private async Task TestSelectedTcpProfileAsync()
+    {
+        CommitTcpForm(_selectedTcpIndex);
+        if (_selectedTcpIndex < 0 || _selectedTcpIndex >= _tcpProfiles.Count) return;
+        var draftProfile = _tcpProfiles[_selectedTcpIndex];
+        SetCommStatus($"正在探测 TCP '{draftProfile.Id}'...", StationTheme.Info);
+        var result = await _settingsService.TestTcpConnectionAsync(draftProfile, CancellationToken.None);
         SetCommStatus(result.Message, result.Success ? StationTheme.Ok : StationTheme.Ng);
+    }
+
+    private void ShowModbusPresetMenu()
+    {
+        if (_plcBindingsGrid.CurrentRow?.DataBoundItem is not PlcBindingRow row) return;
+        var menu = new ContextMenuStrip();
+        foreach (var (label, codes) in StationCommunicationSkeletonBuilder.ModbusFunctionCodePresets)
+        {
+            var captured = codes;
+            menu.Items.Add(label, null, (_, _) => { row.AllowedFunctionCodesText = captured; _plcBindingsGrid.Refresh(); });
+        }
+        menu.Show(Cursor.Position);
+    }
+
+    private void GenerateSkeletonFromLoadedPackage()
+    {
+        var requirements = _settingsService.GetLoadedPackageRequirements();
+        if (requirements == null) { SetCommStatus("当前尚未加载运行包，无法生成通讯骨架。", StationTheme.Ng); return; }
+        CommitCameraForm(_selectedCameraIndex);
+        CommitPlcForm(_selectedPlcIndex);
+        CommitTcpForm(_selectedTcpIndex);
+        CommitSerialForm(_selectedSerialIndex);
+        var summary = StationCommunicationSkeletonBuilder.MergeMissingSkeleton(
+            requirements, _cameraBindings, _plcProfiles, _tcpProfiles, _serialProfiles);
+        RefreshCameraList();
+        RefreshPlcList();
+        RefreshTcpList();
+        RefreshSerialList();
+        var msg = summary.ToSummaryMessage();
+        SetCameraStatus(msg, StationTheme.Ok);
+        SetCommStatus(msg, StationTheme.Ok);
     }
 
     // ─── TCP Page & Handlers ───────────────────────────────────────
@@ -257,6 +312,7 @@ public sealed partial class HardwareSettingsDialog
         var removeBtn = StationTheme.CreateButton(
             "删除", AntdUI.TTypeMini.Error, (_, _) => RemoveProfile(_tcpProfiles, ref _selectedTcpIndex, RefreshTcpList), height: 30, ghost: true);
         var leftCard = CreateListCard("TCP 通道列表", _tcpList, out _tcpCountLabel, addBtn, removeBtn);
+        _testTcpButton = StationTheme.CreateButton("探测连接", AntdUI.TTypeMini.Default, async (_, _) => await TestSelectedTcpProfileAsync(), height: 30);
 
         var (formHost, form) = CreateScrollableFourColumnForm();
         AddSectionHeader(form, "基础配置", isFirst: true);
@@ -277,7 +333,7 @@ public sealed partial class HardwareSettingsDialog
         AddFourColumnPair(form, "保活选项", _tcpKeepAliveCheckBox, "重连选项", _tcpReconnectCheckBox);
         AddFourColumnPair(form, "启动选项", _tcpConnectOnStartupCheckBox, "备注", _tcpDescriptionTextBox);
 
-        return CreateMasterDetailLayout(256, leftCard, CreateEditorCard("TCP 通讯参数", formHost));
+        return CreateMasterDetailLayout(256, leftCard, CreateEditorCard("TCP 通讯参数", formHost, _testTcpButton));
     }
 
     private void RefreshTcpList() => RefreshListCore(
@@ -379,11 +435,12 @@ public sealed partial class HardwareSettingsDialog
         _tcpLocalPortInput.Enabled = isServer;
 
         var frameMode = StationTheme.GetSelectText(_tcpFrameModeCombo);
-        _tcpLineEndingCombo.Enabled = string.Equals(frameMode, TcpCommunicationProfile.FrameModeLine, StringComparison.OrdinalIgnoreCase);
+        var isLine = string.Equals(frameMode, TcpCommunicationProfile.FrameModeLine, StringComparison.OrdinalIgnoreCase);
+        _tcpLineEndingCombo.Enabled = isLine;
         _tcpFixedLengthInput.Enabled = string.Equals(frameMode, TcpCommunicationProfile.FrameModeFixedLength, StringComparison.OrdinalIgnoreCase);
         var isDelimiter = string.Equals(frameMode, TcpCommunicationProfile.FrameModeDelimiter, StringComparison.OrdinalIgnoreCase);
         _tcpDelimiterTextBox.Enabled = isDelimiter;
-        _tcpStripDelimiterCheckBox.Enabled = isDelimiter;
+        _tcpStripDelimiterCheckBox.Enabled = isLine || isDelimiter;
     }
 
     private void AddTcpProfile()
@@ -532,51 +589,4 @@ public sealed partial class HardwareSettingsDialog
             ExecutionPlcProtocols.OmronFins => 9600,
             _ => 502
         };
-
-    private sealed class PlcBindingRow
-    {
-        public string Address { get; set; } = string.Empty;
-        [Browsable(false)]
-        public string Name { get; set; } = string.Empty;
-        [Browsable(false)]
-        public string Description { get; set; } = string.Empty;
-        public string DataType { get; set; } = "Word";
-        public bool CanRead { get; set; } = true;
-        public bool CanWrite { get; set; }
-        public int MaxElementCount { get; set; } = 1;
-        public string AllowedFunctionCodesText { get; set; } = string.Empty;
-
-        public static PlcBindingRow FromEntity(PlcExecutionResourceBinding binding)
-        {
-            var normalizedType = PlcExecutionResourceBinding.NormalizeDataType(binding.DataType);
-            if (!PlcDataTypes.Contains(normalizedType, StringComparer.OrdinalIgnoreCase)) normalizedType = "Word";
-
-            return new PlcBindingRow
-            {
-                Address = binding.Address,
-                Name = binding.Name ?? string.Empty,
-                Description = binding.Description ?? string.Empty,
-                DataType = PlcDataTypes.First(t => t.Equals(normalizedType, StringComparison.OrdinalIgnoreCase)),
-                CanRead = binding.CanRead,
-                CanWrite = binding.CanWrite,
-                MaxElementCount = Math.Max(1, binding.MaxElementCount),
-                AllowedFunctionCodesText = string.Join(", ", binding.AllowedFunctionCodes ?? [])
-            };
-        }
-
-        public PlcExecutionResourceBinding ToEntity() => new()
-        {
-            Address = (Address ?? string.Empty).Trim(),
-            Name = (Name ?? string.Empty).Trim(),
-            Description = (Description ?? string.Empty).Trim(),
-            DataType = PlcExecutionResourceBinding.NormalizeDataType(DataType),
-            CanRead = CanRead,
-            CanWrite = CanWrite,
-            MaxElementCount = Math.Max(1, MaxElementCount),
-            AllowedFunctionCodes = (AllowedFunctionCodesText ?? string.Empty)
-                .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList()
-        };
-    }
 }

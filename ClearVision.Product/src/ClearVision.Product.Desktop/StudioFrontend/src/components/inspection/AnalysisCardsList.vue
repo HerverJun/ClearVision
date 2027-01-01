@@ -14,7 +14,12 @@ import {
 } from '@/engine/features/results/portDataTypeRenderer.mjs';
 import { formatDurationMs } from '@/lib/utils';
 import UiTabs, { type UiTabItem } from '@/components/ui/UiTabs.vue';
-import type { InspectionEventLogItem, InspectionResultRecord } from '@/types/inspection';
+import {
+  resolveProtectionStopOutputMeta,
+  translateInspectionStatus,
+  type InspectionEventLogItem,
+  type InspectionResultRecord,
+} from '@/types/inspection';
 
 const props = defineProps<{
   result: InspectionResultRecord | null;
@@ -91,6 +96,10 @@ function formatConfidence(score: number | null | undefined): string {
   if (typeof score !== 'number' || !Number.isFinite(score)) return '--';
   const pct = score <= 1 ? score * 100 : score;
   return `${pct.toFixed(1)}%`;
+}
+
+function getStopOutputMeta(evt: InspectionEventLogItem) {
+  return resolveProtectionStopOutputMeta(evt.protectionStopOutputStatus, evt.protectionStopOutputMessage);
 }
 </script>
 
@@ -273,12 +282,11 @@ function formatConfidence(score: number | null | undefined): string {
                 </div>
               </div>
             </div>
-            <span v-if="item.id" class="shrink-0 font-mono text-xs text-fg-subtle">{{ item.id.slice(0, 8) }}</span>
           </button>
         </div>
       </template>
 
-      <!-- Tab 3: Verbatim SSE stateChanged / faulted Event Log (No Stop-Reason Inference) -->
+      <!-- Tab 3: Chinese Translated Runtime State & Fault Event Log -->
       <template v-else>
         <div v-if="eventLogs.length === 0" class="py-8 text-center text-xs text-fg-subtle">
           暂无状态或故障事件记录
@@ -292,13 +300,25 @@ function formatConfidence(score: number | null | undefined): string {
             data-testid="sse-event-log-item"
           >
             <div class="flex items-center justify-between gap-2">
-              <span class="font-mono font-semibold text-fg">
-                {{ evt.eventType }}
-                <template v-if="evt.newState"> · {{ evt.oldState ? `${evt.oldState} -> ${evt.newState}` : evt.newState }}</template>
+              <span class="font-medium text-fg">
+                {{ evt.eventType === 'faulted' ? '运行故障' : '状态变更' }}
+                <template v-if="evt.newState">
+                  · {{ evt.oldState ? `${translateInspectionStatus(evt.oldState)} → ${translateInspectionStatus(evt.newState)}` : translateInspectionStatus(evt.newState) }}
+                </template>
               </span>
               <span class="shrink-0 font-mono text-xs tabular-nums text-fg-subtle">{{ formatTime(evt.timestamp) }}</span>
             </div>
-            <div v-if="evt.errorMessage" class="text-ng-soft-fg break-all">{{ evt.errorMessage }}</div>
+            <div v-if="evt.stopReasonMessage || evt.errorMessage" class="text-ng-soft-fg break-all">
+              {{ evt.stopReasonMessage || evt.errorMessage }}
+            </div>
+            <div
+              v-if="getStopOutputMeta(evt)"
+              class="text-[11px] break-all"
+              :class="getStopOutputMeta(evt)?.tone === 'danger' ? 'font-semibold text-ng' : 'text-fg-muted'"
+              data-testid="sse-event-stop-output"
+            >
+              {{ getStopOutputMeta(evt)?.label }}：{{ getStopOutputMeta(evt)?.detail }}
+            </div>
             <div v-if="evt.isSnapshot" class="text-xs text-fg-subtle">连接初始快照</div>
           </div>
         </div>

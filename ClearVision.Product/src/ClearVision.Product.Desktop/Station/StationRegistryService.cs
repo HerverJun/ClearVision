@@ -10,6 +10,8 @@ public sealed class StationRegistryService
 {
     private readonly object _syncRoot = new();
     private readonly Dictionary<string, StationRegistryEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<StationAlarmDto> _alarmBuffer = [];
+    private readonly List<StationResultGapDto> _gapBuffer = [];
     private readonly List<StoredStationRegistryEvent> _eventBuffer = [];
     private readonly List<Action<StoredStationRegistryEvent>> _subscribers = [];
     private readonly ILogger<StationRegistryService> _logger;
@@ -40,14 +42,15 @@ public sealed class StationRegistryService
         {
             var entry = GetOrCreateEntryLocked(registration.StationId);
             entry.StationId = registration.StationId;
-            entry.LineName = registration.LineName;
-            entry.StationName = registration.StationName;
-            entry.AreaName = registration.AreaName;
-            entry.WorkcellName = registration.WorkcellName;
-            entry.InspectionNodeName = registration.InspectionNodeName;
-            entry.CameraAlias = registration.CameraAlias;
-            entry.StationRole = registration.StationRole;
-            entry.Owner = registration.Owner;
+            // Studio 为工站身份 SSOT：仅当 Studio 尚未配置时才采纳工站注册默认值
+            entry.LineName = ChooseNullable(entry.LineName, registration.LineName);
+            entry.StationName = Choose(entry.StationName, registration.StationName);
+            entry.AreaName = ChooseNullable(entry.AreaName, registration.AreaName);
+            entry.WorkcellName = ChooseNullable(entry.WorkcellName, registration.WorkcellName);
+            entry.InspectionNodeName = ChooseNullable(entry.InspectionNodeName, registration.InspectionNodeName);
+            entry.CameraAlias = ChooseNullable(entry.CameraAlias, registration.CameraAlias);
+            entry.StationRole = Choose(entry.StationRole, registration.StationRole);
+            entry.Owner = ChooseNullable(entry.Owner, registration.Owner);
             entry.MachineName = registration.MachineName;
             entry.ClientVersion = registration.ClientVersion;
             entry.StartedAtUtc = registration.StartedAtUtc == default ? now : registration.StartedAtUtc;
@@ -175,9 +178,9 @@ public sealed class StationRegistryService
         {
             var entry = GetOrCreateEntryLocked(result.StationId);
             TouchConnectionLocked(entry, connectionId, now);
-            if (!string.IsNullOrWhiteSpace(result.LineName))
+            if (string.IsNullOrWhiteSpace(entry.LineName) && !string.IsNullOrWhiteSpace(result.LineName))
             {
-                entry.LineName = result.LineName;
+                entry.LineName = result.LineName.Trim();
             }
 
             var ack = _centralStore?.UpsertResultSummary(result);
@@ -270,6 +273,22 @@ public sealed class StationRegistryService
                     CreatedAtUtc = now
                 };
 
+            if (_centralStore == null && !ack.Duplicate && gap.DroppedThroughSequenceId > 0)
+            {
+                var gapId = string.IsNullOrWhiteSpace(gap.GapId) ? $"gap_{Guid.NewGuid():N}"[..24] : gap.GapId.Trim();
+                _gapBuffer.Insert(0, new StationResultGapDto
+                {
+                    SchemaVersion = gap.SchemaVersion,
+                    GapId = gapId,
+                    StationId = gap.StationId,
+                    DroppedFromSequenceId = gap.DroppedFromSequenceId,
+                    DroppedThroughSequenceId = gap.DroppedThroughSequenceId,
+                    Reason = gap.Reason,
+                    CreatedAtUtc = gap.CreatedAtUtc == default ? now : gap.CreatedAtUtc
+                });
+                while (_gapBuffer.Count > 200) _gapBuffer.RemoveAt(_gapBuffer.Count - 1);
+            }
+
             entry.LastAcceptedSequenceId = Math.Max(entry.LastAcceptedSequenceId, ack.LastPersistedSequenceId);
             entry.AcceptedResultSequences.RemoveWhere(sequenceId => sequenceId <= entry.LastAcceptedSequenceId);
             events =
@@ -281,6 +300,189 @@ public sealed class StationRegistryService
 
         PublishEvents(events);
         return ack;
+    }
+
+    public StationAckDto UpsertAlarm(string connectionId, StationAlarmDto alarm)
+    {
+        ArgumentNullException.ThrowIfNull(alarm);
+        List<StoredStationRegistryEvent> events;
+        StationAckDto ack;
+        var now = DateTimeOffset.UtcNow;
+        var alarmId = string.IsNullOrWhiteSpace(alarm.AlarmId) ? $"alarm-{Guid.NewGuid():N}"[..24] : alarm.AlarmId.Trim();
+        var normalizedAlarm = new StationAlarmDto
+        {
+            SchemaVersion = alarm.SchemaVersion,
+            StationId = alarm.StationId,
+            AlarmId = alarmId,
+            Severity = alarm.Severity,
+            Code = alarm.Code,
+            Message = alarm.Message,
+            IsActive = alarm.IsActive,
+            CreatedAtUtc = alarm.CreatedAtUtc == default ? now : alarm.CreatedAtUtc,
+            UpdatedAtUtc = alarm.UpdatedAtUtc == default ? now : alarm.UpdatedAtUtc,
+            Source = alarm.Source,
+            RecoveryAction = alarm.RecoveryAction
+        };
+
+        lock (_syncRoot)
+        {
+            var entry = GetOrCreateEntryLocked(normalizedAlarm.StationId);
+            TouchConnectionLocked(entry, connectionId, now);
+            ack = _centralStore?.UpsertAlarm(normalizedAlarm) ?? new StationAckDto
+            {
+                StationId = normalizedAlarm.StationId,
+                Message = "Alarm recorded.",
+                ServerTimeUtc = now,
+                CreatedAtUtc = now
+            };
+
+            var existingIndex = _alarmBuffer.FindIndex(item =>
+                string.Equals(item.AlarmId, alarmId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(item.StationId, normalizedAlarm.StationId, StringComparison.OrdinalIgnoreCase));
+            if (existingIndex >= 0) _alarmBuffer[existingIndex] = normalizedAlarm;
+            else _alarmBuffer.Insert(0, normalizedAlarm);
+            while (_alarmBuffer.Count > 500) _alarmBuffer.RemoveAt(_alarmBuffer.Count - 1);
+
+            events =
+            [
+                CreateEventLocked("stationAlarm", normalizedAlarm),
+                CreateEventLocked("stationUpserted", ToStatusViewModelLocked(entry, now)),
+                CreateEventLocked("summaryUpdated", BuildSummaryLocked(now))
+            ];
+        }
+
+        PublishEvents(events);
+        return ack;
+    }
+
+    public IReadOnlyList<StationAlarmDto> GetAlarms(string? stationId, bool? activeOnly, int take)
+    {
+        if (_centralStore != null)
+        {
+            return _centralStore.GetAlarms(stationId, activeOnly, take);
+        }
+
+        lock (_syncRoot)
+        {
+            return _alarmBuffer
+                .Where(item => string.IsNullOrWhiteSpace(stationId) || string.Equals(item.StationId, stationId.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Where(item => !activeOnly.HasValue || item.IsActive == activeOnly.Value)
+                .OrderByDescending(item => item.UpdatedAtUtc)
+                .Take(Math.Clamp(take, 1, 500))
+                .ToList();
+        }
+    }
+
+    public StationAlarmDto? AcknowledgeAlarm(string stationId, string alarmId, string acknowledgedBy, string? note)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var updated = _centralStore?.AcknowledgeAlarm(stationId, alarmId, acknowledgedBy, note);
+        StoredStationRegistryEvent? alarmEvent = null;
+        lock (_syncRoot)
+        {
+            var index = _alarmBuffer.FindIndex(item =>
+                string.Equals(item.StationId, stationId.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(item.AlarmId, alarmId.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (updated == null && index >= 0)
+            {
+                var existing = _alarmBuffer[index];
+                existing.IsActive = false;
+                existing.UpdatedAtUtc = now;
+                existing.AcknowledgedAtUtc = now;
+                existing.AcknowledgedBy = string.IsNullOrWhiteSpace(acknowledgedBy) ? "Studio" : acknowledgedBy.Trim();
+                updated = existing;
+            }
+            else if (updated != null && index >= 0)
+            {
+                _alarmBuffer[index] = updated;
+            }
+
+            if (updated != null)
+            {
+                alarmEvent = CreateEventLocked("stationAlarm", updated);
+            }
+        }
+
+        if (alarmEvent != null)
+        {
+            PublishEvents([alarmEvent]);
+        }
+
+        return updated;
+    }
+
+    public IReadOnlyList<StationResultGapDto> GetResultGaps(string? stationId, int take)
+    {
+        if (_centralStore != null)
+        {
+            return _centralStore.GetResultGaps(stationId, take);
+        }
+
+        lock (_syncRoot)
+        {
+            return _gapBuffer
+                .Where(item => string.IsNullOrWhiteSpace(stationId) || string.Equals(item.StationId, stationId.Trim(), StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(item => item.CreatedAtUtc)
+                .Take(Math.Clamp(take, 1, 500))
+                .ToList();
+        }
+    }
+
+    public StationResultGapDto? AcknowledgeResultGap(string stationId, string gapId, string acknowledgedBy, string? note)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var updated = _centralStore?.AcknowledgeResultGap(stationId, gapId, acknowledgedBy, note);
+        lock (_syncRoot)
+        {
+            var match = _gapBuffer.FirstOrDefault(item =>
+                string.Equals(item.StationId, stationId.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(item.GapId, gapId.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (updated == null && match != null)
+            {
+                match.IsAcknowledged = true;
+                match.AcknowledgedAtUtc = now;
+                match.AcknowledgedBy = string.IsNullOrWhiteSpace(acknowledgedBy) ? "Studio" : acknowledgedBy.Trim();
+                updated = match;
+            }
+            else if (updated != null && match != null)
+            {
+                match.IsAcknowledged = updated.IsAcknowledged;
+                match.AcknowledgedAtUtc = updated.AcknowledgedAtUtc;
+                match.AcknowledgedBy = updated.AcknowledgedBy;
+            }
+        }
+
+        return updated;
+    }
+
+    public StationIdentitySyncDto? GetAuthoritativeIdentity(string stationId)
+    {
+        if (string.IsNullOrWhiteSpace(stationId))
+        {
+            return null;
+        }
+
+        lock (_syncRoot)
+        {
+            if (!_entries.TryGetValue(stationId.Trim(), out var entry))
+            {
+                return null;
+            }
+
+            return new StationIdentitySyncDto
+            {
+                StationId = entry.StationId,
+                StationName = entry.StationName,
+                LineName = entry.LineName,
+                AreaName = entry.AreaName,
+                WorkcellName = entry.WorkcellName,
+                InspectionNodeName = entry.InspectionNodeName,
+                CameraAlias = entry.CameraAlias,
+                StationRole = entry.StationRole,
+                Owner = entry.Owner,
+                UpdatedAtUtc = DateTimeOffset.UtcNow
+            };
+        }
     }
 
     public StationAckDto UpsertHealthSnapshot(string connectionId, StationHealthSnapshotDto snapshot)
@@ -943,9 +1145,9 @@ public sealed class StationRegistryService
         string connectionId,
         DateTimeOffset now)
     {
-        if (!string.IsNullOrWhiteSpace(lineName))
+        if (string.IsNullOrWhiteSpace(entry.LineName) && !string.IsNullOrWhiteSpace(lineName))
         {
-            entry.LineName = lineName;
+            entry.LineName = lineName.Trim();
         }
 
         entry.State = state;
@@ -1028,9 +1230,10 @@ public sealed class StationRegistryService
             entry.MachineName = status.MachineName;
             entry.IsEnabled = status.IsEnabled;
             entry.Remark = status.Remark;
-            entry.OnlineState = status.OnlineState;
+            entry.ConnectionId = null;
+            entry.OnlineState = StationOnlineState.Offline;
             entry.State = status.State;
-            entry.RuntimeState = status.RuntimeState;
+            entry.RuntimeState = StationRuntimeState.Unknown;
             entry.StartedAtUtc = status.StartedAtUtc;
             entry.LastSeenAtUtc = status.LastSeenAtUtc;
             entry.PackageId = status.PackageId;

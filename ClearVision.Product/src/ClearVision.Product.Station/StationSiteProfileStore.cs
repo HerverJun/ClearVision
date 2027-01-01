@@ -40,6 +40,19 @@ public sealed class StationSiteProfileStore
     {
         ArgumentNullException.ThrowIfNull(package);
 
+        var projectId = ResolveProjectId(package);
+        if (projectId != Guid.Empty)
+        {
+            return Path.Combine(_rootPath, "profiles", $"project-{projectId:N}", "site-profile.json");
+        }
+
+        return GetLegacyProfilePath(package);
+    }
+
+    public string GetLegacyProfilePath(RuntimePackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+
         var profileDirectoryName =
             $"{SanitizePathSegment(package.Manifest.PackageId, "package")}_{SanitizeFlowHash(package.Manifest.FlowHash)}";
         return Path.Combine(_rootPath, "profiles", profileDirectoryName, "site-profile.json");
@@ -49,26 +62,25 @@ public sealed class StationSiteProfileStore
     {
         ArgumentNullException.ThrowIfNull(package);
 
+        var legacyPath = GetLegacyProfilePath(package);
         var profilePath = GetProfilePath(package);
-        if (File.Exists(profilePath))
+        if (TryLoadValidatedProfile(legacyPath, package, out var exactProfile))
         {
-            try
+            if (!string.Equals(legacyPath, profilePath, StringComparison.OrdinalIgnoreCase) &&
+                !File.Exists(profilePath))
             {
-                var json = File.ReadAllText(profilePath);
-                var profile = JsonSerializer.Deserialize<RuntimeSiteProfile>(json, _jsonOptions);
-                if (profile != null && MatchesPackage(profile, package))
-                {
-                    var validation = RuntimeParameterValidator.Validate(package.ParameterSchema, profile);
-                    if (validation.IsValid)
-                    {
-                        return RuntimeParameterOverrideApplier.CloneProfile(profile);
-                    }
-                }
+                var normalizedMigrated = PrepareProfileMetadata(package, exactProfile!, exactProfile!.Revision);
+                WriteProfileFile(profilePath, JsonSerializer.Serialize(normalizedMigrated, _jsonOptions));
+                return RuntimeParameterOverrideApplier.CloneProfile(normalizedMigrated);
             }
-            catch
-            {
-                // Invalid local profiles are ignored so the package default remains runnable.
-            }
+
+            return exactProfile!;
+        }
+
+        if (!string.Equals(legacyPath, profilePath, StringComparison.OrdinalIgnoreCase) &&
+            TryLoadValidatedProfile(profilePath, package, out var inheritedProfile))
+        {
+            return inheritedProfile!;
         }
 
         return CreateLocalProfileFromPackageDefault(package);
@@ -139,9 +151,10 @@ public sealed class StationSiteProfileStore
             throw new InvalidOperationException("导入的 Profile 与当前运行包不匹配。");
         }
 
-        RuntimeParameterValidator.ThrowIfInvalid(package.ParameterSchema, importedProfile);
+        var rebound = RebindProfileToPackage(importedProfile, package);
+        RuntimeParameterValidator.ThrowIfInvalid(package.ParameterSchema, rebound);
         var currentRevision = LoadOrCreate(package).Revision;
-        var nextProfile = PrepareProfileForWrite(package, importedProfile, currentRevision + 1);
+        var nextProfile = PrepareProfileForWrite(package, rebound, currentRevision + 1);
         WriteProfile(package, nextProfile);
         return RuntimeParameterOverrideApplier.CloneProfile(nextProfile);
     }
@@ -154,7 +167,9 @@ public sealed class StationSiteProfileStore
         var profile = new RuntimeSiteProfile
         {
             ProfileId = LocalProfileId,
+            ProjectId = ResolveProjectId(package),
             PackageId = package.Manifest.PackageId,
+            PackageVersion = package.Manifest.PackageVersion,
             FlowHash = package.Manifest.FlowHash,
             Revision = revision + 1,
             UpdatedAtUtc = DateTimeOffset.UtcNow,
@@ -171,7 +186,9 @@ public sealed class StationSiteProfileStore
     {
         var profile = RuntimeParameterOverrideApplier.CloneProfile(package.DefaultSiteProfile);
         profile.ProfileId = LocalProfileId;
+        profile.ProjectId = ResolveProjectId(package);
         profile.PackageId = package.Manifest.PackageId;
+        profile.PackageVersion = package.Manifest.PackageVersion;
         profile.FlowHash = package.Manifest.FlowHash;
         profile.UpdatedBy = LocalUpdatedBy;
         return profile;
@@ -185,7 +202,9 @@ public sealed class StationSiteProfileStore
         exportProfile.ProfileId = string.IsNullOrWhiteSpace(exportProfile.ProfileId)
             ? LocalProfileId
             : exportProfile.ProfileId;
+        exportProfile.ProjectId = ResolveProjectId(package);
         exportProfile.PackageId = package.Manifest.PackageId;
+        exportProfile.PackageVersion = package.Manifest.PackageVersion;
         exportProfile.FlowHash = package.Manifest.FlowHash;
         exportProfile.UpdatedAtUtc = exportProfile.UpdatedAtUtc == default
             ? DateTimeOffset.UtcNow
@@ -200,33 +219,124 @@ public sealed class StationSiteProfileStore
 
     private RuntimeSiteProfile PrepareProfileForWrite(RuntimePackage package, RuntimeSiteProfile sourceProfile, int revision)
     {
-        var nextProfile = RuntimeParameterOverrideApplier.CloneProfile(sourceProfile);
-        nextProfile.ProfileId = LocalProfileId;
-        nextProfile.PackageId = package.Manifest.PackageId;
-        nextProfile.FlowHash = package.Manifest.FlowHash;
-        nextProfile.Revision = revision;
-        nextProfile.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        nextProfile.UpdatedBy = LocalUpdatedBy;
-
+        var nextProfile = PrepareProfileMetadata(package, sourceProfile, revision);
         RuntimeParameterValidator.ThrowIfInvalid(package.ParameterSchema, nextProfile);
         return nextProfile;
     }
 
+    private static RuntimeSiteProfile PrepareProfileMetadata(RuntimePackage package, RuntimeSiteProfile sourceProfile, int revision)
+    {
+        var nextProfile = RuntimeParameterOverrideApplier.CloneProfile(sourceProfile);
+        nextProfile.ProfileId = LocalProfileId;
+        nextProfile.ProjectId = ResolveProjectId(package);
+        nextProfile.PackageId = package.Manifest.PackageId;
+        nextProfile.PackageVersion = package.Manifest.PackageVersion;
+        nextProfile.FlowHash = package.Manifest.FlowHash;
+        nextProfile.Revision = revision;
+        nextProfile.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        nextProfile.UpdatedBy = LocalUpdatedBy;
+        return nextProfile;
+    }
+
+    private bool TryLoadValidatedProfile(string profilePath, RuntimePackage package, out RuntimeSiteProfile? loadedProfile)
+    {
+        loadedProfile = null;
+        if (!File.Exists(profilePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var json = File.ReadAllText(profilePath);
+            var profile = JsonSerializer.Deserialize<RuntimeSiteProfile>(json, _jsonOptions);
+            if (profile == null || !MatchesPackage(profile, package))
+            {
+                return false;
+            }
+
+            var rebound = RebindProfileToPackage(profile, package);
+            var validation = RuntimeParameterValidator.Validate(package.ParameterSchema, rebound);
+            if (validation.IsValid)
+            {
+                loadedProfile = rebound;
+                return true;
+            }
+
+            // 包升级删改了部分参数定义时，保留仍匹配的现场调参覆盖项，不丢失历史调参
+            var schemaIds = package.ParameterSchema.Parameters
+                .Select(p => p.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            var filtered = RuntimeParameterOverrideApplier.CloneProfile(rebound);
+            filtered.Overrides = filtered.Overrides
+                .Where(item => schemaIds.Contains(item.ParameterId))
+                .ToList();
+            if (RuntimeParameterValidator.Validate(package.ParameterSchema, filtered).IsValid)
+            {
+                loadedProfile = filtered;
+                return true;
+            }
+        }
+        catch
+        {
+            // Invalid local profiles are ignored so the package default remains runnable.
+        }
+
+        return false;
+    }
+
+    private static RuntimeSiteProfile RebindProfileToPackage(RuntimeSiteProfile profile, RuntimePackage package)
+    {
+        var rebound = RuntimeParameterOverrideApplier.CloneProfile(profile);
+        rebound.ProjectId = ResolveProjectId(package);
+        rebound.PackageId = package.Manifest.PackageId;
+        rebound.PackageVersion = package.Manifest.PackageVersion;
+        rebound.FlowHash = package.Manifest.FlowHash;
+        return rebound;
+    }
+
+    private static Guid ResolveProjectId(RuntimePackage package)
+    {
+        if (package.Manifest.ProjectId != Guid.Empty)
+        {
+            return package.Manifest.ProjectId;
+        }
+
+        return package.Manifest.SourceProjectId;
+    }
+
     private void WriteProfile(RuntimePackage package, RuntimeSiteProfile profile)
     {
+        var json = JsonSerializer.Serialize(profile, _jsonOptions);
         var profilePath = GetProfilePath(package);
+        WriteProfileFile(profilePath, json);
+
+        var legacyPath = GetLegacyProfilePath(package);
+        if (!string.Equals(legacyPath, profilePath, StringComparison.OrdinalIgnoreCase))
+        {
+            WriteProfileFile(legacyPath, json);
+        }
+    }
+
+    private static void WriteProfileFile(string profilePath, string json)
+    {
         var directory = Path.GetDirectoryName(profilePath);
         if (!string.IsNullOrWhiteSpace(directory))
         {
             Directory.CreateDirectory(directory);
         }
 
-        var json = JsonSerializer.Serialize(profile, _jsonOptions);
         File.WriteAllText(profilePath, json);
     }
 
     private static bool MatchesPackage(RuntimeSiteProfile profile, RuntimePackage package)
     {
+        var projectId = ResolveProjectId(package);
+        if (projectId != Guid.Empty && profile.ProjectId != Guid.Empty)
+        {
+            return profile.ProjectId == projectId;
+        }
+
         return string.Equals(profile.PackageId, package.Manifest.PackageId, StringComparison.Ordinal) &&
                string.Equals(profile.FlowHash, package.Manifest.FlowHash, StringComparison.OrdinalIgnoreCase);
     }

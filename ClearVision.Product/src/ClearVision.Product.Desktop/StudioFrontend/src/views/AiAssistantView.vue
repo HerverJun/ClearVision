@@ -53,7 +53,7 @@ const isWelcomeStage = computed(() => aiStore.turns.length === 0);
 const projectBadgeText = computed(() => {
   const project = workspaceStore.currentProject;
   if (!project) return '未打开工程（应用时自动创建）';
-  return workspaceStore.persistenceRevision !== null ? `${project.name} · rev #${workspaceStore.persistenceRevision}` : project.name;
+  return project.name;
 });
 const isForbidden = computed(() => aiStore.availabilityState === 'forbidden');
 const unavailabilityBanner = computed(() => resolveUnavailabilityBanner(aiStore.availabilityState, aiStore.modelsError));
@@ -322,10 +322,9 @@ async function handleApplyFlow(turnId: string): Promise<void> {
       turnId,
       preserveCamera && currentProject ? { preserveCameraFromFlow: currentProject.flow } : {}
     );
-    const revText = rec.appliedRevision !== null ? `（rev #${rec.appliedRevision}）` : '';
     const cameraHint = preserveCamera ? '，已保留原相机绑定' : '';
     const sampleHint = rec.boundSamplePath ? '，已自动绑定参考样本图' : '';
-    pushToast(`流程已应用到工程${revText}${cameraHint}${sampleHint}，支持一次撤销`, 'success');
+    pushToast(`流程已应用到工程${cameraHint}${sampleHint}，支持一次撤销`, 'success');
   } catch (error) {
     const msg = describeApiError(error, '应用流程失败');
     const cleanMsg = msg.replace(/[。！!，,]+$/, '');

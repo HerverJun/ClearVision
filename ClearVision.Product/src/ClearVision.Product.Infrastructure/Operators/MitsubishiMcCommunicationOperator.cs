@@ -7,7 +7,10 @@ using ClearVision.PlcComm.Core;
 using ClearVision.PlcComm.Interfaces;
 using ClearVision.PlcComm.Mitsubishi;
 using ClearVision.Product.Core.Attributes;
+using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Interfaces;
+using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.Services;
 using Microsoft.Extensions.Logging;
 
@@ -69,26 +72,35 @@ namespace ClearVision.Product.Infrastructure.Operators;
 public sealed class MitsubishiMcCommunicationOperator : PlcCommunicationOperatorBase
 {
     private static readonly McAddressParser AddressParser = new();
-    private readonly Func<string, int, IPlcClient> _clientFactory;
+    private readonly Func<string, int, McAddressMode, IPlcClient> _clientFactory;
+    private readonly IConfigurationService? _configurationService;
 
     public override OperatorType OperatorType => OperatorType.MitsubishiMcCommunication;
 
     public MitsubishiMcCommunicationOperator(ILogger<MitsubishiMcCommunicationOperator> logger)
-        : this(logger, DenyAllExecutionResourceProfileResolver.Instance, CreateClient)
+        : this(logger, DenyAllExecutionResourceProfileResolver.Instance, null, CreateClient)
     {
     }
 
     public MitsubishiMcCommunicationOperator(
         ILogger<MitsubishiMcCommunicationOperator> logger,
         IExecutionResourceProfileResolver executionResourceProfileResolver)
-        : this(logger, executionResourceProfileResolver, CreateClient)
+        : this(logger, executionResourceProfileResolver, null, CreateClient)
+    {
+    }
+
+    public MitsubishiMcCommunicationOperator(
+        ILogger<MitsubishiMcCommunicationOperator> logger,
+        IExecutionResourceProfileResolver executionResourceProfileResolver,
+        IConfigurationService? configurationService)
+        : this(logger, executionResourceProfileResolver, configurationService, CreateClient)
     {
     }
 
     internal MitsubishiMcCommunicationOperator(
         ILogger<MitsubishiMcCommunicationOperator> logger,
         Func<string, int, IPlcClient> clientFactory)
-        : this(logger, DenyAllExecutionResourceProfileResolver.Instance, clientFactory)
+        : this(logger, DenyAllExecutionResourceProfileResolver.Instance, null, (ip, port, _) => clientFactory(ip, port))
     {
     }
 
@@ -96,8 +108,18 @@ public sealed class MitsubishiMcCommunicationOperator : PlcCommunicationOperator
         ILogger<MitsubishiMcCommunicationOperator> logger,
         IExecutionResourceProfileResolver executionResourceProfileResolver,
         Func<string, int, IPlcClient> clientFactory)
+        : this(logger, executionResourceProfileResolver, null, (ip, port, _) => clientFactory(ip, port))
+    {
+    }
+
+    internal MitsubishiMcCommunicationOperator(
+        ILogger<MitsubishiMcCommunicationOperator> logger,
+        IExecutionResourceProfileResolver executionResourceProfileResolver,
+        IConfigurationService? configurationService,
+        Func<string, int, McAddressMode, IPlcClient> clientFactory)
         : base(logger, executionResourceProfileResolver)
     {
+        _configurationService = configurationService;
         _clientFactory = clientFactory ?? throw new ArgumentNullException(nameof(clientFactory));
     }
 
@@ -107,11 +129,40 @@ public sealed class MitsubishiMcCommunicationOperator : PlcCommunicationOperator
 
     protected override IByteTransform GetDefaultByteTransform() => LittleEndianTransform.Instance;
 
-    protected override string BuildConnectionKey(ResolvedPlcExecutionResource resource) =>
-        $"MC:{resource.Host}:{resource.Port}";
+    public override ValidationResult ValidateParameters(Operator @operator)
+    {
+        var baseValidation = base.ValidateParameters(@operator);
+        if (!baseValidation.IsValid)
+            return baseValidation;
 
-    protected override IPlcClient CreateProtocolClient(ResolvedPlcExecutionResource resource) =>
-        _clientFactory(resource.Host, resource.Port);
+        var profileParam = @operator.Parameters.FirstOrDefault(p =>
+            p?.Name != null && string.Equals(p.Name, "ProfileId", StringComparison.OrdinalIgnoreCase));
+        var addressParam = @operator.Parameters.FirstOrDefault(p =>
+            p?.Name != null && string.Equals(p.Name, "Address", StringComparison.OrdinalIgnoreCase));
+        var profileId = OperatorScalarInputHelper.UnwrapJsonScalar(profileParam?.Value)?.ToString()?.Trim() ?? string.Empty;
+        var address = OperatorScalarInputHelper.UnwrapJsonScalar(addressParam?.Value)?.ToString()?.Trim() ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(profileId) && !string.IsNullOrWhiteSpace(address))
+        {
+            var mode = ResolveMcAddressMode(profileId);
+            var parsed = AddressParser.Parse(address, mode);
+            if (!parsed.IsSuccess)
+                return ValidationResult.Invalid($"PLC_ADDRESS_INVALID: {parsed.Message}");
+        }
+
+        return ValidationResult.Valid();
+    }
+
+    protected override string BuildConnectionKey(ResolvedPlcExecutionResource resource)
+    {
+        var mode = ResolveMcAddressMode(resource.ProfileId);
+        return $"MC:{resource.Host}:{resource.Port}:{mode}";
+    }
+
+    protected override IPlcClient CreateProtocolClient(ResolvedPlcExecutionResource resource)
+    {
+        var mode = ResolveMcAddressMode(resource.ProfileId);
+        return _clientFactory(resource.Host, resource.Port, mode);
+    }
 
     protected override bool IsBitAddress(string address) =>
         AddressParser.Parse(address) is { IsSuccess: true, Content.DataType: PlcDataType.Bit };
@@ -125,9 +176,29 @@ public sealed class MitsubishiMcCommunicationOperator : PlcCommunicationOperator
         return checked((ushort)(count * GetMinimumWordCountForDataType(normalizedDataType)));
     }
 
-    private static IPlcClient CreateClient(string ipAddress, int port)
+    private McAddressMode ResolveMcAddressMode(string profileId)
     {
-        var client = PlcClientFactory.CreateMitsubishiMc(ipAddress);
+        if (_configurationService == null || string.IsNullOrWhiteSpace(profileId))
+            return McAddressMode.Default;
+
+        try
+        {
+            var config = _configurationService.GetCurrent();
+            var matched = config?.ExecutionResources?.PlcProfiles?.FirstOrDefault(p =>
+                p != null && string.Equals(p.Id?.Trim(), profileId.Trim(), StringComparison.OrdinalIgnoreCase));
+            return matched != null && McAddressParser.TryParseAddressMode(matched.McAddressMode, out var mode)
+                ? mode
+                : McAddressMode.Default;
+        }
+        catch
+        {
+            return McAddressMode.Default;
+        }
+    }
+
+    private static IPlcClient CreateClient(string ipAddress, int port, McAddressMode addressMode)
+    {
+        var client = PlcClientFactory.CreateMitsubishiMc(ipAddress, null, null, addressMode);
         if (client is MitsubishiMcClient typedClient)
             typedClient.Port = port;
         return client;

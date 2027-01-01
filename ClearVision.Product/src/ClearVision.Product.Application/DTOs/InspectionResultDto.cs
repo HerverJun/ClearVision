@@ -52,6 +52,11 @@ public class InspectionResultDto
     public Guid? ImageId { get; set; }
 
     /// <summary>
+    /// 磁盘保存图像路径
+    /// </summary>
+    public string? SavedImagePath { get; set; }
+
+    /// <summary>
     /// 置信度分数（0-1）
     /// </summary>
     public double? ConfidenceScore { get; set; }

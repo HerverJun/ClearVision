@@ -417,7 +417,7 @@ function handlePickTarget(key: string | null): void {
           <span class="shrink-0">{{ OP_REF_META[refItem.operatorType].label }}</span>
           <span class="min-w-0 truncate font-normal text-fg" :title="refItem.operatorName">{{ refItem.operatorName }}</span>
           <span v-if="refItem.isNestedSubGraph" class="shrink-0 rounded bg-surface/80 px-1 text-[10px] text-fg-muted">
-            ForEach 子图{{ refItem.operatorType !== 'VariableRead' ? '（禁写 GV042）' : '' }}
+            ForEach 子图{{ refItem.operatorType !== 'VariableRead' ? '（子图内只读，禁写）' : '' }}
           </span>
         </span>
       </div>

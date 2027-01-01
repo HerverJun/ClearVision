@@ -32,7 +32,7 @@ public class TcpCommunicationOperatorTests
     }
 
     [Fact]
-    public void Metadata_ShouldExposeExactTenCoreParametersAndThreeOutputPorts()
+    public void Metadata_ShouldExposeCoreParametersAndThreeOutputPorts()
     {
         var metadata = new OperatorFactory().GetMetadata(OperatorType.TcpCommunication)!;
 
@@ -49,7 +49,9 @@ public class TcpCommunicationOperatorTests
             "Delimiter",
             "FixedLength",
             "StripDelimiter",
-            "TimeoutMs"
+            "TimeoutMs",
+            "DrainBeforeReceive",
+            "TargetClientEndpoint"
         ]);
         metadata.Parameters.Single(p => p.Name == "ProfileId").IsRequired.Should().BeTrue();
 
@@ -422,6 +424,334 @@ public class TcpCommunicationOperatorTests
             cts.Cancel();
             listener.Stop();
         }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LineModeOverrideOnRawProfile_AndSendOnly_ShouldNotDropOrDuplicateLineEnding()
+    {
+        var receivedChunks = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var serverTask = Task.Run(async () =>
+        {
+            var clientTasks = new List<Task>();
+            while (!cts.IsCancellationRequested)
+            {
+                TcpClient client;
+                try
+                {
+                    client = await listener.AcceptTcpClientAsync(cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (ObjectDisposedException)
+                {
+                    break;
+                }
+
+                clientTasks.Add(Task.Run(async () =>
+                {
+                    using (client)
+                    await using (var stream = client.GetStream())
+                    {
+                        var buf = new byte[256];
+                        while (!cts.IsCancellationRequested)
+                        {
+                            var read = await stream.ReadAsync(buf, cts.Token);
+                            if (read <= 0) break;
+                            var text = Encoding.UTF8.GetString(buf, 0, read);
+                            receivedChunks.Enqueue(text);
+                            if (text.Contains("PING_OVERRIDE"))
+                            {
+                                await stream.WriteAsync(Encoding.UTF8.GetBytes("PONG_OVERRIDE\r\n"), cts.Token);
+                                await stream.FlushAsync(cts.Token);
+                            }
+                        }
+                    }
+                }, CancellationToken.None));
+            }
+
+            try { await Task.WhenAll(clientTasks); } catch { }
+        }, CancellationToken.None);
+
+        var config = new AppConfig();
+        config.ExecutionResources.TcpProfiles.Add(new TcpCommunicationProfile
+        {
+            Id = "raw-crlf",
+            Name = "Raw CRLF",
+            Enabled = true,
+            Mode = TcpCommunicationProfile.ModeClient,
+            RemoteHost = "127.0.0.1",
+            RemotePort = port,
+            FrameMode = TcpCommunicationProfile.FrameModeRaw,
+            LineEnding = TcpCommunicationProfile.LineEndingCrlf,
+            TimeoutMs = 3000,
+            Reconnect = true
+        });
+        config.ExecutionResources.TcpProfiles.Add(new TcpCommunicationProfile
+        {
+            Id = "line-crlf",
+            Name = "Line CRLF",
+            Enabled = true,
+            Mode = TcpCommunicationProfile.ModeClient,
+            RemoteHost = "127.0.0.1",
+            RemotePort = port,
+            FrameMode = TcpCommunicationProfile.FrameModeLine,
+            LineEnding = TcpCommunicationProfile.LineEndingCrlf,
+            TimeoutMs = 3000,
+            Reconnect = true
+        });
+
+        var configService = Substitute.For<IConfigurationService>();
+        configService.LoadAsync().Returns(Task.FromResult(config));
+        configService.GetCurrent().Returns(config);
+        await using var realManager = new TcpDeviceManager(configService, Substitute.For<ILogger<TcpDeviceManager>>());
+        var sut = new TcpCommunicationOperator(Substitute.For<ILogger<TcpCommunicationOperator>>(), realManager);
+
+        try
+        {
+            // 1. Raw Profile + ReceiveEndMode="Line" 覆盖时发包须自动附加 CRLF
+            var overrideOp = CreateOp("raw-crlf");
+            overrideOp.AddParameter(TestHelpers.CreateParameter("SendData", "PING_OVERRIDE", "string"));
+            overrideOp.AddParameter(TestHelpers.CreateParameter("ReceiveEndMode", "Line", "enum"));
+            overrideOp.AddParameter(TestHelpers.CreateParameter("StripDelimiter", true, "bool"));
+
+            var overrideRes = await sut.ExecuteAsync(overrideOp, null, cts.Token);
+            overrideRes.IsSuccess.Should().BeTrue(overrideRes.ErrorMessage);
+            overrideRes.OutputData!["Response"].Should().Be("PONG_OVERRIDE");
+
+            // 2. Line Profile + SendOnly 已带 \r\n 不重复追加
+            var sendOnlyOp = CreateOp("line-crlf");
+            sendOnlyOp.AddParameter(TestHelpers.CreateParameter("Operation", "SendOnly", "enum"));
+            sendOnlyOp.AddParameter(TestHelpers.CreateParameter("SendData", "CMD_ONCE\\r\\n", "string"));
+
+            var sendRes = await sut.ExecuteAsync(sendOnlyOp, null, cts.Token);
+            sendRes.IsSuccess.Should().BeTrue(sendRes.ErrorMessage);
+
+            var deadline = DateTime.UtcNow.AddSeconds(2);
+            while (DateTime.UtcNow < deadline && !string.Concat(receivedChunks).Contains("CMD_ONCE\r\n", StringComparison.Ordinal))
+            {
+                await Task.Delay(20, cts.Token);
+            }
+
+            var joined = string.Concat(receivedChunks);
+            joined.Should().Contain("PING_OVERRIDE\r\n");
+            joined.Should().Contain("CMD_ONCE\r\n");
+            joined.Should().NotContain("CMD_ONCE\r\n\r\n");
+        }
+        finally
+        {
+            cts.Cancel();
+            listener.Stop();
+            try { await serverTask; } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ReceiveOnlyWithDrainBeforeReceive_ShouldDiscardStaleClientFrame()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var serverTask = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync(cts.Token);
+            await using var stream = client.GetStream();
+            await stream.WriteAsync(Encoding.UTF8.GetBytes("STALE_OLD\r\n"), cts.Token);
+            await stream.FlushAsync(cts.Token);
+            await Task.Delay(120, cts.Token);
+            await stream.WriteAsync(Encoding.UTF8.GetBytes("FRESH_NEW\r\n"), cts.Token);
+            await stream.FlushAsync(cts.Token);
+        }, CancellationToken.None);
+
+        var config = new AppConfig();
+        config.ExecutionResources.TcpProfiles.Add(new TcpCommunicationProfile
+        {
+            Id = "drain-client",
+            Name = "Drain Client",
+            Enabled = true,
+            Mode = TcpCommunicationProfile.ModeClient,
+            RemoteHost = "127.0.0.1",
+            RemotePort = port,
+            FrameMode = TcpCommunicationProfile.FrameModeLine,
+            LineEnding = TcpCommunicationProfile.LineEndingCrlf,
+            StripDelimiter = true,
+            TimeoutMs = 3000,
+            Reconnect = true
+        });
+        var configService = Substitute.For<IConfigurationService>();
+        configService.LoadAsync().Returns(Task.FromResult(config));
+        configService.GetCurrent().Returns(config);
+        await using var realManager = new TcpDeviceManager(configService, Substitute.For<ILogger<TcpDeviceManager>>());
+        var sut = new TcpCommunicationOperator(Substitute.For<ILogger<TcpCommunicationOperator>>(), realManager);
+
+        try
+        {
+            (await realManager.ConnectAsync("drain-client", cts.Token)).Success.Should().BeTrue();
+            await Task.Delay(60, cts.Token); // Ensure STALE_OLD arrives in socket receive buffer
+
+            var recvOp = CreateOp("drain-client");
+            recvOp.AddParameter(TestHelpers.CreateParameter("Operation", "ReceiveOnly", "enum"));
+            recvOp.AddParameter(TestHelpers.CreateParameter("DrainBeforeReceive", true, "bool"));
+
+            var res = await sut.ExecuteAsync(recvOp, null, cts.Token);
+            res.IsSuccess.Should().BeTrue(res.ErrorMessage);
+            res.OutputData!["Response"].Should().Be("FRESH_NEW");
+            await serverTask;
+        }
+        finally
+        {
+            cts.Cancel();
+            listener.Stop();
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ServerModeWithTargetClientEndpoint_ShouldRouteToTargetedClientAndFailOnUnknown()
+    {
+        using var probeListener = new TcpListener(IPAddress.Loopback, 0);
+        probeListener.Start();
+        var port = ((IPEndPoint)probeListener.LocalEndpoint).Port;
+        probeListener.Stop();
+
+        var config = new AppConfig();
+        config.ExecutionResources.TcpProfiles.Add(new TcpCommunicationProfile
+        {
+            Id = "srv-target",
+            Name = "Server Target",
+            Enabled = true,
+            Mode = TcpCommunicationProfile.ModeServer,
+            LocalHost = "127.0.0.1",
+            LocalPort = port,
+            FrameMode = TcpCommunicationProfile.FrameModeLine,
+            LineEnding = TcpCommunicationProfile.LineEndingLf,
+            StripDelimiter = true,
+            TimeoutMs = 3000
+        });
+        var configService = Substitute.For<IConfigurationService>();
+        configService.LoadAsync().Returns(Task.FromResult(config));
+        configService.GetCurrent().Returns(config);
+        await using var realManager = new TcpDeviceManager(configService, Substitute.For<ILogger<TcpDeviceManager>>());
+        var sut = new TcpCommunicationOperator(Substitute.For<ILogger<TcpCommunicationOperator>>(), realManager);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        (await realManager.StartServerAsync("srv-target", cts.Token)).Success.Should().BeTrue();
+
+        using var clientA = new TcpClient();
+        await clientA.ConnectAsync(IPAddress.Loopback, port, cts.Token);
+        await using var streamA = clientA.GetStream();
+        var clientAEndpoint = clientA.Client.LocalEndPoint!.ToString()!;
+        await Task.Delay(40, cts.Token);
+
+        using var clientB = new TcpClient();
+        await clientB.ConnectAsync(IPAddress.Loopback, port, cts.Token);
+        await using var streamB = clientB.GetStream();
+        await Task.Delay(40, cts.Token);
+
+        // Even though clientB connected latest, TargetClientEndpoint routes specifically to clientA
+        var clientAReply = Task.Run(async () =>
+        {
+            var buf = new byte[64];
+            var n = await streamA.ReadAsync(buf, cts.Token);
+            Encoding.UTF8.GetString(buf, 0, n).Should().Be("TO_A\n");
+            await streamA.WriteAsync(Encoding.UTF8.GetBytes("FROM_A\n"), cts.Token);
+        }, cts.Token);
+
+        var op = CreateOp("srv-target");
+        op.AddParameter(TestHelpers.CreateParameter("SendData", "TO_A", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("TargetClientEndpoint", clientAEndpoint, "string"));
+
+        var routed = await sut.ExecuteAsync(op, null, cts.Token);
+        routed.IsSuccess.Should().BeTrue(routed.ErrorMessage);
+        await clientAReply;
+        routed.OutputData!["Response"].Should().Be("FROM_A");
+
+        // Unknown endpoint fails clearly instead of silently misrouting
+        var badOp = CreateOp("srv-target");
+        badOp.AddParameter(TestHelpers.CreateParameter("SendData", "TO_NONE", "string"));
+        badOp.AddParameter(TestHelpers.CreateParameter("TargetClientEndpoint", "127.0.0.1:65432", "string"));
+        var badRes = await sut.ExecuteAsync(badOp, null, cts.Token);
+        badRes.IsSuccess.Should().BeFalse();
+        badRes.ErrorMessage.Should().Contain("未找到匹配目标");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ServerModeReceiveOnlyWithTargetClientEndpoint_ShouldFilterAndNotMisreadOtherClient()
+    {
+        using var probeListener = new TcpListener(IPAddress.Loopback, 0);
+        probeListener.Start();
+        var port = ((IPEndPoint)probeListener.LocalEndpoint).Port;
+        probeListener.Stop();
+
+        var config = new AppConfig();
+        config.ExecutionResources.TcpProfiles.Add(new TcpCommunicationProfile
+        {
+            Id = "srv-rx-target",
+            Name = "Server Rx Target",
+            Enabled = true,
+            Mode = TcpCommunicationProfile.ModeServer,
+            LocalHost = "127.0.0.1",
+            LocalPort = port,
+            FrameMode = TcpCommunicationProfile.FrameModeLine,
+            LineEnding = TcpCommunicationProfile.LineEndingLf,
+            StripDelimiter = true,
+            TimeoutMs = 250
+        });
+        var configService = Substitute.For<IConfigurationService>();
+        configService.LoadAsync().Returns(Task.FromResult(config));
+        configService.GetCurrent().Returns(config);
+        await using var realManager = new TcpDeviceManager(configService, Substitute.For<ILogger<TcpDeviceManager>>());
+        var sut = new TcpCommunicationOperator(Substitute.For<ILogger<TcpCommunicationOperator>>(), realManager);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        (await realManager.StartServerAsync("srv-rx-target", cts.Token)).Success.Should().BeTrue();
+
+        using var clientA = new TcpClient();
+        await clientA.ConnectAsync(IPAddress.Loopback, port, cts.Token);
+        await using var streamA = clientA.GetStream();
+        var clientAEndpoint = clientA.Client.LocalEndPoint!.ToString()!;
+        await Task.Delay(40, cts.Token);
+
+        using var clientB = new TcpClient();
+        await clientB.ConnectAsync(IPAddress.Loopback, port, cts.Token);
+        await using var streamB = clientB.GetStream();
+        var clientBEndpoint = clientB.Client.LocalEndPoint!.ToString()!;
+        await Task.Delay(40, cts.Token);
+
+        // Client A sends first, but ReceiveOnly targeting Client B must timeout instead of misreading Client A.
+        await streamA.WriteAsync(Encoding.UTF8.GetBytes("FROM_A\n"), cts.Token);
+        await Task.Delay(60, cts.Token);
+
+        var opWaitB = CreateOp("srv-rx-target");
+        opWaitB.AddParameter(TestHelpers.CreateParameter("Operation", "ReceiveOnly", "enum"));
+        opWaitB.AddParameter(TestHelpers.CreateParameter("TargetClientEndpoint", clientBEndpoint, "string"));
+        var missB = await sut.ExecuteAsync(opWaitB, null, cts.Token);
+        missB.IsSuccess.Should().BeFalse();
+        missB.ErrorMessage.Should().Contain("超时");
+
+        // Now Client B sends; ReceiveOnly targeting Client B must succeed with FROM_B.
+        await streamB.WriteAsync(Encoding.UTF8.GetBytes("FROM_B\n"), cts.Token);
+        var opReadB = CreateOp("srv-rx-target");
+        opReadB.AddParameter(TestHelpers.CreateParameter("Operation", "ReceiveOnly", "enum"));
+        opReadB.AddParameter(TestHelpers.CreateParameter("TargetClientEndpoint", clientBEndpoint, "string"));
+        var hitB = await sut.ExecuteAsync(opReadB, null, cts.Token);
+        hitB.IsSuccess.Should().BeTrue(hitB.ErrorMessage);
+        hitB.OutputData!["Response"].Should().Be("FROM_B");
+
+        // Client A's buffered frame must remain intact when subsequently targeting Client A.
+        var opReadA = CreateOp("srv-rx-target");
+        opReadA.AddParameter(TestHelpers.CreateParameter("Operation", "ReceiveOnly", "enum"));
+        opReadA.AddParameter(TestHelpers.CreateParameter("TargetClientEndpoint", clientAEndpoint, "string"));
+        var hitA = await sut.ExecuteAsync(opReadA, null, cts.Token);
+        hitA.IsSuccess.Should().BeTrue(hitA.ErrorMessage);
+        hitA.OutputData!["Response"].Should().Be("FROM_A");
     }
 
     private static Operator CreateOp(string profileId)

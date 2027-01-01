@@ -384,7 +384,6 @@ onBeforeUnmount(() => {
         v-if="stats"
         type="button"
         class="cv-glass-popover pointer-events-auto absolute top-4 right-4 z-20 flex items-center gap-3.5 rounded-[12px] px-3.5 py-2 text-left transition-colors hover:border-[var(--cv-border-strong)] cursor-pointer"
-        :class="analysisOpen && 'right-[356px]'"
         data-testid="inspection-telemetry-hud"
         @click="emit('toggle-analysis')"
       >

@@ -100,6 +100,8 @@ public static class ApiEndpoints
         public bool RegisterForStationDeployment { get; set; } = true;
 
         public StationUiProfile? StationUiProfile { get; set; }
+
+        public long? ExpectedPersistenceRevision { get; set; }
     }
 
     public sealed class ProjectVariableValueWriteRequest
@@ -122,42 +124,44 @@ public static class ApiEndpoints
     private static void MapProjectEndpoints(IEndpointRouteBuilder app)
     {
         // 获取工程列表
-        app.MapGet("/api/projects", async (ProjectService service) =>
+        app.MapGet("/api/projects", async ([FromServices] ProjectService service) =>
         {
             var projects = await service.GetAllAsync();
             return Results.Ok(projects);
         });
 
         // 获取最近打开的工程
-        app.MapGet("/api/projects/recent", async (ProjectService service, int count = 10) =>
+        app.MapGet("/api/projects/recent", async ([FromServices] ProjectService service, int count = 10) =>
         {
             var projects = await service.GetRecentlyOpenedAsync(count);
             return Results.Ok(projects);
         });
 
         // 搜索工程
-        app.MapGet("/api/projects/search", async (ProjectService service, string keyword) =>
+        app.MapGet("/api/projects/search", async ([FromServices] ProjectService service, string keyword) =>
         {
             var projects = await service.SearchAsync(keyword);
             return Results.Ok(projects);
         });
 
         // 获取工程详情
-        app.MapGet("/api/projects/{id:guid}", async (Guid id, ProjectService service) =>
+        app.MapGet("/api/projects/{id:guid}", async (Guid id, [FromServices] ProjectService service) =>
         {
             try
             {
                 var project = await service.GetByIdAsync(id);
-                return project != null ? Results.Ok(project) : Results.NotFound();
+                return project != null ? Results.Ok(project) : ApiErrorResults.NotFound("ProjectNotFound", "未找到指定工程。");
             }
             catch (Exception ex)
             {
-                return ex is ProjectNotFoundException ? Results.NotFound() : ToBadRequest(ex);
+                return ex is ProjectNotFoundException
+                    ? ApiErrorResults.NotFound("ProjectNotFound", "未找到指定工程。")
+                    : ToBadRequest(ex);
             }
         });
 
         // 创建工程
-        app.MapPost("/api/projects", async (CreateProjectRequest request, ProjectService service) =>
+        app.MapPost("/api/projects", async (CreateProjectRequest request, [FromServices] ProjectService service) =>
         {
             try
             {
@@ -170,17 +174,17 @@ public static class ApiEndpoints
                 {
                     if (string.Equals(code, "PSV027", StringComparison.Ordinal))
                     {
-                        return Results.Conflict(new { Code = code, Error = message });
+                        return ApiErrorResults.Conflict(code, message);
                     }
 
                     if (code.StartsWith("GV", StringComparison.Ordinal) ||
                         code.StartsWith("PMU", StringComparison.Ordinal))
                     {
-                        return Results.UnprocessableEntity(new { Code = code, Error = message });
+                        return ApiErrorResults.Unprocessable(code, message);
                     }
                 }
 
-                return Results.Problem(statusCode: StatusCodes.Status500InternalServerError);
+                return ApiErrorResults.InternalServerError("ProjectCreateFailed", "创建工程失败。");
             }
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
@@ -189,7 +193,7 @@ public static class ApiEndpoints
         app.MapPut("/api/projects/{id:guid}", async (
             Guid id,
             UpdateProjectRequest request,
-            ProjectService service) =>
+            [FromServices] ProjectService service) =>
         {
             try
             {
@@ -203,16 +207,54 @@ public static class ApiEndpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
+        // 组合原子保存工程（含名称/描述/流程/全局变量/工站界面配置）
+        app.MapPut("/api/projects/{id:guid}/bundle", async (
+            Guid id,
+            SaveProjectBundleRequest request,
+            [FromServices] ProjectService service,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var project = await service.SaveProjectBundleAsync(id, request, cancellationToken);
+                return Results.Ok(project);
+            }
+            catch (Exception ex)
+            {
+                return ToProjectMutationFailure(ex);
+            }
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
+
+        // 克隆工程
+        app.MapPost("/api/projects/{id:guid}/clone", async (
+            Guid id,
+            CloneProjectRequest request,
+            [FromServices] ProjectService service,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var cloned = await service.CloneProjectAsync(id, request, cancellationToken);
+                return Results.Created($"/api/projects/{cloned.Id}", cloned);
+            }
+            catch (Exception ex)
+            {
+                return ToProjectMutationFailure(ex);
+            }
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
+
         // 删除工程
         app.MapDelete("/api/projects/{id:guid}", async (
             Guid id,
-            ProjectService service,
-            IInspectionRuntimeCoordinator runtimeCoordinator) =>
+            [FromServices] ProjectService service,
+            [FromServices] IInspectionRuntimeCoordinator runtimeCoordinator) =>
         {
             await using var mutationLease = await runtimeCoordinator.TryAcquireMutationLeaseAsync(id, "project-delete", CancellationToken.None);
             if (mutationLease == null)
             {
-                return Results.Conflict(new { Code = "GV031", Error = "Project is currently running." });
+                return ApiErrorResults.Conflict("GV031", "Project is currently running.");
             }
 
             try
@@ -222,7 +264,9 @@ public static class ApiEndpoints
             }
             catch (Exception ex)
             {
-                return ex is ProjectNotFoundException ? Results.NotFound() : ToBadRequest(ex);
+                return ex is ProjectNotFoundException
+                    ? ApiErrorResults.NotFound("ProjectNotFound", "未找到指定工程。")
+                    : ToBadRequest(ex);
             }
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
@@ -231,7 +275,7 @@ public static class ApiEndpoints
         app.MapPut("/api/projects/{id:guid}/flow", async (
             Guid id,
             UpdateFlowRequest request,
-            ProjectService service) =>
+            [FromServices] ProjectService service) =>
         {
             try
             {
@@ -260,7 +304,7 @@ public static class ApiEndpoints
 
         app.MapGet("/api/projects/{id:guid}/global-variables", async (
             Guid id,
-            ProjectService service,
+            [FromServices] ProjectService service,
             IServiceProvider serviceProvider) =>
         {
             try
@@ -278,7 +322,7 @@ public static class ApiEndpoints
         app.MapPut("/api/projects/{id:guid}/global-variables", async (
             Guid id,
             UpdateProjectGlobalVariablesRequest request,
-            ProjectService service) =>
+            [FromServices] ProjectService service) =>
         {
             try
             {
@@ -294,8 +338,8 @@ public static class ApiEndpoints
 
         app.MapGet("/api/projects/{id:guid}/global-variable-values", async (
             Guid id,
-            ProjectService service,
-            ProjectVariableSessionRegistry sessions,
+            [FromServices] ProjectService service,
+            [FromServices] ProjectVariableSessionRegistry sessions,
             IServiceProvider serviceProvider) =>
         {
             try
@@ -320,9 +364,9 @@ public static class ApiEndpoints
             Guid id,
             Guid variableId,
             ProjectVariableValueWriteRequest request,
-            ProjectService service,
-            ProjectVariableSessionRegistry sessions,
-            IInspectionRuntimeCoordinator runtimeCoordinator,
+            [FromServices] ProjectService service,
+            [FromServices] ProjectVariableSessionRegistry sessions,
+            [FromServices] IInspectionRuntimeCoordinator runtimeCoordinator,
             IServiceProvider serviceProvider) =>
         {
             await using var mutationLease = await runtimeCoordinator.TryAcquireMutationLeaseAsync(id, "global-variable-manual-write", CancellationToken.None);
@@ -375,9 +419,9 @@ public static class ApiEndpoints
 
         app.MapPost("/api/projects/{id:guid}/global-variable-values/reset", async (
             Guid id,
-            ProjectService service,
-            ProjectVariableSessionRegistry sessions,
-            IInspectionRuntimeCoordinator runtimeCoordinator,
+            [FromServices] ProjectService service,
+            [FromServices] ProjectVariableSessionRegistry sessions,
+            [FromServices] IInspectionRuntimeCoordinator runtimeCoordinator,
             IServiceProvider serviceProvider,
             HttpContext context) =>
         {
@@ -432,9 +476,9 @@ public static class ApiEndpoints
         app.MapPost("/api/projects/{id:guid}/global-variable-values/{variableId:guid}/reset", async (
             Guid id,
             Guid variableId,
-            ProjectService service,
-            ProjectVariableSessionRegistry sessions,
-            IInspectionRuntimeCoordinator runtimeCoordinator,
+            [FromServices] ProjectService service,
+            [FromServices] ProjectVariableSessionRegistry sessions,
+            [FromServices] IInspectionRuntimeCoordinator runtimeCoordinator,
             IServiceProvider serviceProvider,
             HttpContext context) =>
         {
@@ -490,19 +534,33 @@ public static class ApiEndpoints
         app.MapPost("/api/projects/{id:guid}/runtime-package/export", async (
             Guid id,
             ExportRuntimePackageRequest? request,
-            ProjectService service,
-            RuntimePackageExporter exporter,
-            StationPackageStore packageStore,
-            IInspectionRuntimeCoordinator runtimeCoordinator,
+            [FromServices] ProjectService service,
+            [FromServices] RuntimePackageExporter exporter,
+            [FromServices] StationPackageStore packageStore,
+            [FromServices] IInspectionRuntimeCoordinator runtimeCoordinator,
             IServiceProvider serviceProvider,
             CancellationToken cancellationToken) =>
         {
             try
             {
+                if (request?.Flow != null)
+                {
+                    return ApiErrorResults.BadRequest(
+                        "UnsavedFlowExportNotAllowed",
+                        "导出运行包必须基于已保存工程，不允许通过未保存流程草稿旁路覆盖。");
+                }
+
+                if (request?.ExpectedPersistenceRevision == null || request.ExpectedPersistenceRevision.Value < 0)
+                {
+                    return ApiErrorResults.BadRequest(
+                        "ExpectedPersistenceRevisionRequired",
+                        "导出运行包必须提供 expectedPersistenceRevision。");
+                }
+
                 await using var mutationLease = await runtimeCoordinator.TryAcquireMutationLeaseAsync(id, "runtime-package-export", cancellationToken);
                 if (mutationLease == null)
                 {
-                    return Results.Conflict(new { Code = "GV031", Error = "Project is currently running." });
+                    return ApiErrorResults.Conflict("GV031", "Project is currently running.");
                 }
 
                 await using var projectAccess = await AcquireProjectAccessAsync(serviceProvider, id, cancellationToken);
@@ -511,27 +569,47 @@ public static class ApiEndpoints
                     : await service.GetByIdUnderProjectAccessAsync(id);
                 if (project == null)
                 {
-                    return Results.NotFound(new { Error = "Project not found." });
+                    return ApiErrorResults.NotFound("ProjectNotFound", "未找到指定工程。");
                 }
 
-                if (request?.Flow != null)
+                if (request.ExpectedPersistenceRevision.Value != project.PersistenceRevision)
                 {
-                    project.Flow = request.Flow;
+                    return ApiErrorResults.Conflict(
+                        "PSV011",
+                        "Project was updated by another save. Refresh and retry.",
+                        new
+                        {
+                            expectedPersistenceRevision = request.ExpectedPersistenceRevision.Value,
+                            currentPersistenceRevision = project.PersistenceRevision
+                        });
                 }
 
+                var configService = serviceProvider.GetService<IConfigurationService>();
+                RuntimeConfig? runtimeConfig = null;
+                StorageConfig? storageConfig = null;
+                if (configService != null)
+                {
+                    var configRead = await configService.ReadAsync(cancellationToken);
+                    runtimeConfig = configRead.Config?.Runtime;
+                    storageConfig = configRead.Config?.Storage;
+                }
+
+                var effectiveUiProfile = request.StationUiProfile ?? project.StationUiProfile;
                 var assetStorageMetadata = await service.GetProjectAssetStorageMetadataUnderProjectAccessAsync(id);
                 var exportResult = await exporter.ExportAsync(
                     new RuntimePackageExportRequest
                     {
                         Project = project,
-                        TargetRootDirectory = request?.TargetRootDirectory,
+                        TargetRootDirectory = request.TargetRootDirectory,
                         ProjectAssetStorageMetadata = assetStorageMetadata,
                         RequireProjectAssetStorageMetadata = ProjectAssetJson.HasAssets(project.Assets),
-                        StationUiProfile = request?.StationUiProfile
+                        StationUiProfile = effectiveUiProfile,
+                        RuntimeConfig = runtimeConfig,
+                        StorageConfig = storageConfig
                     },
                     cancellationToken);
                 StationPackageManifestDto? stationPackage = null;
-                if (request?.RegisterForStationDeployment != false)
+                if (request.RegisterForStationDeployment)
                 {
                     stationPackage = await packageStore.ImportRuntimePackageAsync(
                         exportResult.PackageRootPath,
@@ -544,12 +622,13 @@ public static class ApiEndpoints
                     exportResult.PackageRootPath,
                     PackageId = exportResult.Manifest.PackageId,
                     PackageName = exportResult.Manifest.PackageName,
+                    PackageVersion = exportResult.Manifest.PackageVersion,
                     FlowHash = exportResult.Manifest.FlowHash,
                     RegisteredForStationDeployment = stationPackage != null,
                     StationPackageId = stationPackage?.PackageId,
                     StationPackage = stationPackage,
-                    StationUiPreset = request?.StationUiProfile?.HasCustomConfiguration() == true
-                        ? request.StationUiProfile.Normalize().Preset.ToString()
+                    StationUiPreset = effectiveUiProfile?.HasCustomConfiguration() == true
+                        ? effectiveUiProfile.Normalize().Preset.ToString()
                         : null,
                     exportResult.ValidationReport,
                     exportResult.ReadmePath
@@ -557,18 +636,17 @@ public static class ApiEndpoints
             }
             catch (RuntimePackageException ex)
             {
-                return Results.BadRequest(new
-                {
-                    Error = ex.Message,
-                    Validation = ex.ValidationResult
-                });
+                return ApiErrorResults.BadRequest(
+                    "RuntimePackageExportFailed",
+                    ex.Message,
+                    new { validation = ex.ValidationResult });
             }
             catch (Exception ex)
             {
                 return ToBadRequest(ex);
             }
         })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
     }
 
     internal static void MapDecisionConfigurationEndpoints(IEndpointRouteBuilder app)
@@ -874,15 +952,15 @@ public static class ApiEndpoints
     private static IResult ToBadRequest(Exception ex)
     {
         return TryParseStableError(ex.Message, out var code, out var message)
-            ? Results.BadRequest(new { Code = code, Error = message })
-            : Results.BadRequest(new { Error = ex.Message });
+            ? ApiErrorResults.BadRequest(code, message)
+            : ApiErrorResults.BadRequest("BadRequest", ex.Message);
     }
 
     private static IResult ToProjectMutationFailure(Exception ex)
     {
         if (ex is ProjectNotFoundException)
         {
-            return Results.NotFound();
+            return ApiErrorResults.NotFound("ProjectNotFound", "未找到指定工程。");
         }
 
         if (TryParseStableError(ex.Message, out var code, out var message))
@@ -890,26 +968,24 @@ public static class ApiEndpoints
             if (string.Equals(code, "PSV011", StringComparison.Ordinal) ||
                 string.Equals(code, "PMU001", StringComparison.Ordinal))
             {
-                return Results.Conflict(new
-                {
-                    Code = string.Equals(code, "PMU001", StringComparison.Ordinal) ? "GV031" : code,
-                    Error = string.Equals(code, "PSV011", StringComparison.Ordinal)
+                return ApiErrorResults.Conflict(
+                    string.Equals(code, "PMU001", StringComparison.Ordinal) ? "GV031" : code,
+                    string.Equals(code, "PSV011", StringComparison.Ordinal)
                         ? "Project was updated by another save. Refresh and retry."
                         : "Project is currently running.",
-                    Detail = message
-                });
+                    new { detail = message });
             }
 
             if (code.StartsWith("GV", StringComparison.Ordinal) ||
                 code.StartsWith("PMU", StringComparison.Ordinal))
             {
-                return Results.UnprocessableEntity(new { Code = code, Error = message });
+                return ApiErrorResults.Unprocessable(code, message);
             }
 
-            return Results.BadRequest(new { Code = code, Error = message });
+            return ApiErrorResults.BadRequest(code, message);
         }
 
-        return Results.BadRequest(new { Error = ex.Message });
+        return ApiErrorResults.BadRequest("ProjectMutationFailed", ex.Message);
     }
 
     private static IResult ToProjectVariableMutationFailure(string? error)
@@ -917,11 +993,11 @@ public static class ApiEndpoints
         if (TryParseStableError(error, out var code, out var message))
         {
             return code == "GV025"
-                ? Results.Conflict(new { Code = code, Error = message })
-                : Results.BadRequest(new { Code = code, Error = message });
+                ? ApiErrorResults.Conflict(code, message)
+                : ApiErrorResults.BadRequest(code, message);
         }
 
-        return Results.BadRequest(new { Code = "GV032", Error = error });
+        return ApiErrorResults.BadRequest("GV032", error ?? "Project variable mutation failed.");
     }
 
     private static async ValueTask<ProjectAccessLease?> AcquireProjectAccessAsync(
@@ -1688,7 +1764,7 @@ public static class ApiEndpoints
     private static void MapImageEndpoints(IEndpointRouteBuilder app)
     {
         // 上传图像
-        app.MapPost("/api/images/upload", async (UploadImageRequest request, IImageCacheRepository cache) =>
+        app.MapPost("/api/images/upload", async (UploadImageRequest request, [FromServices] IImageCacheRepository cache) =>
         {
             try
             {
@@ -1702,67 +1778,20 @@ public static class ApiEndpoints
             }
             catch (ArgumentException ex)
             {
-                return Results.Json(new { Error = ex.Message }, statusCode: StatusCodes.Status413PayloadTooLarge);
+                return Results.Json(
+                    ApiErrorResults.BuildPayload("ImagePayloadTooLarge", ex.Message),
+                    statusCode: StatusCodes.Status413PayloadTooLarge);
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { Error = ex.Message });
+                return ApiErrorResults.BadRequest("ImageUploadFailed", ex.Message);
             }
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
-        app.MapGet("/api/projects/{projectId:guid}/inspection-results/{resultId:guid}/image", async (
-            Guid projectId,
-            Guid resultId,
-            HttpContext httpContext,
-            IProjectRepository projectRepository,
-            IInspectionResultRepository resultRepository,
-            IImageCacheRepository cache) =>
-        {
-            var pendingResultWriter = httpContext.RequestServices.GetService<IInspectionResultChannelWriter>();
-            var project = await projectRepository.GetByIdAsync(projectId);
-            if (project is null || project.IsDeleted)
-            {
-                return Results.NotFound();
-            }
-
-            Guid? imageId = null;
-            var result = await resultRepository.GetHistoryDetailAsync(projectId, resultId);
-            if (result is not null &&
-                result.ProjectId == projectId &&
-                result.Id == resultId &&
-                result.ImageId.HasValue)
-            {
-                imageId = result.ImageId.Value;
-            }
-            else if (result is null &&
-                     pendingResultWriter is not null &&
-                     pendingResultWriter.TryGetPendingImageId(projectId, resultId, out var pendingImageId))
-            {
-                imageId = pendingImageId;
-            }
-
-            if (!imageId.HasValue)
-            {
-                return Results.NotFound();
-            }
-
-            var cachedImage = await cache.GetEntryAsync(imageId.Value);
-            if (cachedImage is null ||
-                cachedImage.Authority is null ||
-                cachedImage.Authority.ProjectId != projectId ||
-                cachedImage.Authority.ResultId != resultId)
-            {
-                return Results.NotFound();
-            }
-
-            return Results.File(cachedImage.Data, GetImageResponseContentType(cachedImage.Data));
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
-
         // Legacy cache GUID reads are deliberately retired. Authentication and the result-read
         // capability are still evaluated so the status matrix remains 401/403/opaque 404.
-        app.MapGet("/api/images/{id:guid}", (Guid id) => Results.NotFound())
+        app.MapGet("/api/images/{id:guid}", (Guid id) => ApiErrorResults.NotFound("ImageNotFound", "图像不存在。"))
             .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
     }
 

@@ -157,6 +157,31 @@ public sealed class StationLocalSettingsStore
         }
     }
 
+    public void ApplyAuthoritativeIdentity(StationIdentitySyncDto identity)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        lock (_syncRoot)
+        {
+            if (!string.IsNullOrWhiteSpace(identity.StationId))
+            {
+                _settings.StationId = identity.StationId.Trim();
+            }
+
+            _settings.StationName = NormalizeOptional(identity.StationName);
+            _settings.LineName = NormalizeOptional(identity.LineName);
+            _settings.AreaName = NormalizeOptional(identity.AreaName);
+            _settings.WorkcellName = NormalizeOptional(identity.WorkcellName);
+            _settings.InspectionNodeName = NormalizeOptional(identity.InspectionNodeName);
+            _settings.CameraAlias = NormalizeOptional(identity.CameraAlias);
+            _settings.StationRole = NormalizeOptional(identity.StationRole);
+            _settings.Owner = NormalizeOptional(identity.Owner);
+            SaveLocked();
+        }
+    }
+
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
     public static string NormalizeTheme(string? theme)
     {
         return string.Equals(theme?.Trim(), "dark", StringComparison.OrdinalIgnoreCase)

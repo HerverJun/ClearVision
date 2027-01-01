@@ -31,6 +31,9 @@ public sealed class OperatorExposureCatalogTests
         OperatorTypeAliasResolver.Resolve(OperatorType.ModbusRtuCommunication).Should().Be(OperatorType.ModbusRtuCommunication);
         OperatorExposureCatalog.GetExposure(OperatorType.FrameChangeTrigger).Should().Be(OperatorExposure.PackageInternal);
         OperatorExposureCatalog.GetExposure(OperatorType.Preprocessing).Should().Be(OperatorExposure.LegacyAlias);
+        OperatorExposureCatalog.GetExposure(OperatorType.RobotPoseFormat).Should().Be(OperatorExposure.PackagePublic);
+        OperatorExposureCatalog.GetExposure(OperatorType.HandEyeTransform).Should().Be(OperatorExposure.PackagePublic);
+        OperatorExposureCatalog.GetExposure(OperatorType.PoseConvert).Should().Be(OperatorExposure.PackagePublic);
 
         var visible = new OperatorFactory().GetAllMetadata().Select(metadata => metadata.Type).ToArray();
         visible.Should().NotContain(OperatorType.MqttPublish);

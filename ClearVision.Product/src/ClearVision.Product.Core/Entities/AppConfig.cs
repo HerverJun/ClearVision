@@ -757,6 +757,8 @@ public sealed class PlcExecutionResourceProfile
 
     public string ByteOrder { get; set; } = "Default";
 
+    public string McAddressMode { get; set; } = "Default";
+
     public string HeartbeatAddress { get; set; } = string.Empty;
 
     public int HeartbeatIntervalMs { get; set; }
@@ -775,6 +777,7 @@ public sealed class PlcExecutionResourceProfile
         Host = (Host ?? string.Empty).Trim();
         CpuType = (CpuType ?? string.Empty).Trim();
         ByteOrder = NormalizeByteOrder(ByteOrder);
+        McAddressMode = NormalizeMcAddressMode(McAddressMode);
         HeartbeatAddress = (HeartbeatAddress ?? string.Empty).Trim();
         Description = Description?.Trim() ?? string.Empty;
         if (HeartbeatIntervalMs < 0)
@@ -802,6 +805,16 @@ public sealed class PlcExecutionResourceProfile
             "CDAB" => "CDAB",
             "DCBA" or "LITTLEENDIAN" => "DCBA",
             _ => trimmed
+        };
+    }
+
+    public static string NormalizeMcAddressMode(string? value)
+    {
+        var trimmed = (value ?? string.Empty).Trim().ToUpperInvariant();
+        return trimmed switch
+        {
+            "IQF_OCTAL" or "IQF-OCTAL" or "IQFOCTAL" or "OCTAL" => "IqF_Octal",
+            _ => "Default"
         };
     }
 }
@@ -878,9 +891,13 @@ public class StorageConfig
 public class RuntimeConfig
 {
     public const int DefaultMissingMaterialTimeoutSeconds = 120;
-    private const int LegacyMissingMaterialTimeoutSeconds = 30;
+    public const int DefaultConsecutiveFailureStopThreshold = 5;
 
     public bool AutoRun { get; set; }
+
+    public Guid? AutoRunProjectId { get; set; }
+
+    public string? AutoRunCameraId { get; set; }
 
     public int StopOnConsecutiveNg { get; set; }
 
@@ -888,23 +905,39 @@ public class RuntimeConfig
 
     public bool ApplyProtectionRules { get; set; } = true;
 
+    public int ConsecutiveFailureStopThreshold { get; set; } = DefaultConsecutiveFailureStopThreshold;
+
+    public string? ProtectionStopPlcProfileId { get; set; }
+
+    public string? ProtectionStopPlcAddress { get; set; }
+
+    public string? ProtectionStopPlcValue { get; set; }
+
     public RuntimePreviewPilotConfig RuntimePreviewPilot { get; set; } = new();
 
     public void Normalize()
     {
-        if (MissingMaterialTimeoutSeconds == LegacyMissingMaterialTimeoutSeconds)
-        {
-            MissingMaterialTimeoutSeconds = DefaultMissingMaterialTimeoutSeconds;
-        }
-
         if (MissingMaterialTimeoutSeconds < 0)
         {
             MissingMaterialTimeoutSeconds = DefaultMissingMaterialTimeoutSeconds;
         }
 
+        if (AutoRunProjectId == Guid.Empty)
+        {
+            AutoRunProjectId = null;
+        }
+
+        AutoRunCameraId = NormalizeOptional(AutoRunCameraId);
+        ProtectionStopPlcProfileId = NormalizeOptional(ProtectionStopPlcProfileId);
+        ProtectionStopPlcAddress = NormalizeOptional(ProtectionStopPlcAddress);
+        ProtectionStopPlcValue = NormalizeOptional(ProtectionStopPlcValue);
+
         RuntimePreviewPilot ??= new RuntimePreviewPilotConfig();
         RuntimePreviewPilot.Normalize();
     }
+
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
 
 public sealed class RuntimePreviewPilotConfig

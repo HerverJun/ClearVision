@@ -53,13 +53,13 @@ export function useWorkspaceUnsavedGuard(options: UseWorkspaceUnsavedGuardOption
     if (unsavedGuardSaving.value) return;
     unsavedGuardSaving.value = true;
     try {
-      const { revision } = await options.saveProject();
+      await options.saveProject();
       if (isDirty()) {
-        pushToast(`工程已保存（rev #${revision ?? '--'}），期间产生的新修改待再次保存`, 'warning');
+        pushToast('工程已保存，期间产生的新修改待再次保存', 'warning');
         resolveUnsavedGuard(false);
         return;
       }
-      pushToast(`工程已保存（rev #${revision ?? '--'}）`, 'success');
+      pushToast('工程已保存', 'success');
       resolveUnsavedGuard(true);
     } catch (err) {
       if (isStaleSessionError(err)) {
@@ -78,7 +78,16 @@ export function useWorkspaceUnsavedGuard(options: UseWorkspaceUnsavedGuardOption
     resolveUnsavedGuard(true);
   }
 
-  onBeforeRouteLeave(() => requestUnsavedDecision('leave'));
+  onBeforeRouteLeave((to, from) => {
+    const currentId = String(from.params.id ?? '');
+    if (to.name === 'inspection') {
+      const targetId = typeof to.query.projectId === 'string' ? to.query.projectId : '';
+      if (!targetId || targetId === currentId) {
+        return true;
+      }
+    }
+    return requestUnsavedDecision('leave');
+  });
   onBeforeRouteUpdate((to, from) =>
     String(to.params.id ?? '') === String(from.params.id ?? '') ? true : requestUnsavedDecision('switch')
   );

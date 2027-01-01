@@ -58,8 +58,6 @@ internal static class Program
         try
         {
             host.StartAsync().GetAwaiter().GetResult();
-            host.Services.GetRequiredService<Sync.StationSyncSettingsStore>().StartWatchingExternalChanges();
-            MarkStationSyncSettingsApplied();
             System.Windows.Forms.Application.Run(host.Services.GetRequiredService<MainForm>());
             settingsStore.MarkCleanExit();
         }
@@ -112,6 +110,7 @@ internal static class Program
             .ConfigureServices((context, services) =>
             {
                 services.AddVisionRuntimeCoreServices();
+                services.AddCommunicationProtectionOutputWriter();
                 services.Configure<HttpResourceBrokerOptions>(
                     context.Configuration.GetSection(HttpResourceBrokerOptions.ConfigurationSection));
                 services.AddSingleton<RuntimePackageValidator>();
@@ -241,17 +240,5 @@ internal static class Program
             var ex = e.ExceptionObject as Exception;
             logger.LogCritical(ex, "Unhandled non-UI exception in ClearVision Station. IsTerminating={IsTerminating}", e.IsTerminating);
         };
-    }
-
-    private static void MarkStationSyncSettingsApplied()
-    {
-        var markerPath = StationSettingsPaths.GetStationSyncSettingsAppliedMarkerPath();
-        var directory = Path.GetDirectoryName(markerPath);
-        if (!string.IsNullOrWhiteSpace(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        File.WriteAllText(markerPath, DateTimeOffset.UtcNow.ToString("O"));
     }
 }

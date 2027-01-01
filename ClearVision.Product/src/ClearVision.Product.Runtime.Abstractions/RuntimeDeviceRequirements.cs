@@ -23,6 +23,8 @@ public sealed class RuntimeStationProfileRequirements
     public List<RuntimeRequiredPlcProfile> RequiredPlcProfiles { get; set; } = [];
 
     public List<RuntimeRequiredTcpProfile> RequiredTcpProfiles { get; set; } = [];
+
+    public List<RuntimeRequiredSerialProfile> RequiredSerialProfiles { get; set; } = [];
 }
 
 public sealed class RuntimeRequiredCamera
@@ -65,6 +67,15 @@ public sealed class RuntimeRequiredTcpProfile
     public string ProfileId { get; set; } = string.Empty;
 
     public List<string> RequiredOperations { get; set; } = [];
+}
+
+public sealed class RuntimeRequiredSerialProfile
+{
+    public string ProfileId { get; set; } = string.Empty;
+
+    public List<string> NodeNames { get; set; } = [];
+
+    public int? BaudRate { get; set; }
 }
 
 public sealed record RuntimeDevicePreflightIssue(

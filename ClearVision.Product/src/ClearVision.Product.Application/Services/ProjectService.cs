@@ -28,6 +28,7 @@ public class ProjectService
     private readonly ProjectSaveCoordinator _saveCoordinator;
     private readonly IProjectAssetStorage? _projectAssetStorage;
     private readonly IWorkflowArtifactAdmissionGate? _workflowArtifactAdmissionGate;
+    private readonly IInspectionRuntimeCoordinator? _runtimeCoordinator;
     private readonly ProjectMutationAuthority _mutationAuthority;
 
     private static readonly JsonSerializerOptions _jsonOptions = new()
@@ -71,6 +72,7 @@ public class ProjectService
         _projectVariableSessions = projectVariableSessions;
         _projectAssetStorage = projectAssetStorage;
         _workflowArtifactAdmissionGate = workflowArtifactAdmissionGate;
+        _runtimeCoordinator = runtimeCoordinator;
         _saveCoordinator = saveCoordinator ?? new ProjectSaveCoordinator(
             projectRepository,
             flowStorage,
@@ -96,7 +98,13 @@ public class ProjectService
         }
 
         var project = new Project(request.Name, request.Description);
-        var globalVariables = request.GlobalVariables ?? new ProjectGlobalVariableSchema();
+        project.SetStationUiProfile(request.StationUiProfile);
+        var globalVariables = request.GlobalVariables != null
+            ? CloneSchema(request.GlobalVariables)
+            : new ProjectGlobalVariableSchema();
+        var importedAssets = request.Assets != null
+            ? ProjectAssetJson.Clone(request.Assets)
+            : null;
         OperatorFlow? createdFlowEntity = null;
         if (request.Flow != null)
         {
@@ -110,11 +118,13 @@ public class ProjectService
             request.Flow = AdmitFlowForPersistence(request.Flow, "project.create.input");
 
             EnrichFlowDtoWithMetadata(request.Flow);
+            var originalOperatorIds = request.Flow.Operators.Select(op => op.Id).ToList();
             await ProjectFlowIdentityRemapper.RemapConflictingIdentitiesAsync(
                 _projectRepository,
                 project.Id,
                 request.Flow,
                 globalVariables);
+            RemapCalibrationAssetTargetNodeIds(importedAssets, originalOperatorIds, request.Flow.Operators);
             request.Flow = AdmitFlowForPersistence(request.Flow, "project.create");
             createdFlowEntity = request.Flow.ToEntity();
             project.SyncFlowContent(createdFlowEntity);
@@ -125,17 +135,279 @@ public class ProjectService
         var flowJson = request.Flow == null
             ? null
             : JsonSerializer.Serialize(request.Flow, _jsonOptions);
+        if (importedAssets != null && ProjectAssetJson.HasAssets(importedAssets) && _projectAssetStorage == null)
+        {
+            throw new InvalidOperationException("PSV017: project asset persistence is unavailable.");
+        }
+
+        var initialAssets = _projectAssetStorage == null
+            ? null
+            : (importedAssets != null
+                ? ProjectAssetJson.WithProjectRevision(importedAssets, 0)
+                : new ProjectAssetsDto());
         var saved = await _saveCoordinator.CreateProjectAsync(new ProjectCreateSaveRequest(
             project,
             request.Flow,
             flowJson,
-            _projectAssetStorage == null ? null : new ProjectAssetsDto()));
+            initialAssets));
         var dto = MapToDto(saved.Project);
         dto.Flow = request.Flow ?? dto.Flow;
         dto.Assets = _projectAssetStorage == null
-            ? new ProjectAssetsDto()
+            ? (importedAssets ?? new ProjectAssetsDto())
             : await _projectAssetStorage.LoadAssetsAsync(project.Id);
         return dto;
+    }
+
+    public async Task<ProjectDto> CloneProjectAsync(
+        Guid sourceProjectId,
+        CloneProjectRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            throw new InvalidOperationException("PMU004: project name cannot be empty.");
+        }
+
+        var source = await GetByIdAsync(sourceProjectId)
+            ?? throw new ProjectNotFoundException(sourceProjectId);
+
+        var clonedFlow = source.Flow != null
+            ? JsonSerializer.Deserialize<OperatorFlowDto>(JsonSerializer.Serialize(source.Flow, _jsonOptions), _jsonOptions)
+            : null;
+        var clonedAssets = ProjectAssetJson.Clone(source.Assets ?? new ProjectAssetsDto());
+        var clonedVariables = CloneSchema(source.GlobalVariables ?? new ProjectGlobalVariableSchema());
+        var clonedUiProfile = CloneStationUiProfile(source.StationUiProfile);
+
+        var created = await CreateAsync(new CreateProjectRequest
+        {
+            Name = request.Name.Trim(),
+            Description = request.Description ?? source.Description,
+            Flow = clonedFlow,
+            GlobalVariables = clonedVariables,
+            Assets = clonedAssets,
+            StationUiProfile = clonedUiProfile
+        });
+
+        // Copy any additional non-StationUiProfile GlobalSettings keys cleanly.
+        var extraSettings = source.GlobalSettings
+            .Where(kvp => !string.Equals(kvp.Key, Project.StationUiProfileSettingsKey, StringComparison.Ordinal))
+            .ToList();
+        if (extraSettings.Count > 0)
+        {
+            await using var access = await _saveCoordinator.AcquireProjectAccessAsync(created.Id, cancellationToken);
+            var persisted = await _projectRepository.GetByIdForUpdateAsync(created.Id);
+            if (persisted != null)
+            {
+                foreach (var (key, value) in extraSettings)
+                {
+                    persisted.SetGlobalSetting(key, value);
+                }
+
+                await _projectRepository.UpdateAsync(persisted);
+                created.GlobalSettings = new Dictionary<string, string>(persisted.GlobalSettings);
+            }
+        }
+
+        return created;
+    }
+
+    public async Task<ProjectDto> SaveProjectBundleAsync(
+        Guid id,
+        SaveProjectBundleRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!request.HasName &&
+            !request.HasDescription &&
+            !request.HasFlow &&
+            !request.HasGlobalVariables &&
+            !request.HasStationUiProfile)
+        {
+            throw new InvalidOperationException("PMU002: at least one project patch field is required.");
+        }
+
+        var expectedRevision = RequireExpectedPersistenceRevision(request.ExpectedPersistenceRevision);
+
+        await using var projectAccess = await _saveCoordinator.AcquireProjectAccessAsync(id, cancellationToken);
+        var project = await _projectRepository.GetByIdForUpdateAsync(id)
+            ?? throw new ProjectNotFoundException(id);
+        if (project.PersistenceRevision != expectedRevision)
+        {
+            throw new InvalidOperationException(
+                $"PSV011: stale project save request. Expected={expectedRevision}, Current={project.PersistenceRevision}.");
+        }
+
+        var authoritativeFlowJson = await _flowStorage.LoadFlowJsonAsync(id);
+        var authoritativeFlow = DeserializeFlow(authoritativeFlowJson);
+        var authoritativeSchema = CloneSchema(project.GlobalVariables);
+        var authoritativeAssets = await LoadProjectAssetsAsync(id);
+        var authoritativeAssetMetadata = await GetProjectAssetStorageMetadataUnderProjectAccessAsync(id);
+
+        var nextName = request.HasName ? request.Name : project.Name;
+        var nextDescription = request.HasDescription ? request.Description : project.Description;
+        if (string.IsNullOrWhiteSpace(nextName))
+        {
+            throw new InvalidOperationException("PMU004: project name cannot be empty.");
+        }
+
+        var nextSchema = request.HasGlobalVariables
+            ? CloneSchema(request.GlobalVariables ?? throw new InvalidOperationException("PMU005: global-variable schema is required."))
+            : authoritativeSchema;
+
+        OperatorFlowDto? nextFlow = authoritativeFlow;
+        string? nextFlowJson = null;
+        var flowChanged = false;
+        if (request.HasFlow)
+        {
+            var incomingFlow = request.Flow ?? throw new InvalidOperationException("PMU006: flow patch cannot be null.");
+            var hasExplicitDecisionConfiguration = incomingFlow.HasDecisionConfiguration;
+            var explicitFlow = CloneFlow(incomingFlow);
+            explicitFlow.Id = project.Id;
+            if (string.IsNullOrWhiteSpace(explicitFlow.Name))
+            {
+                explicitFlow.Name = !string.IsNullOrWhiteSpace(authoritativeFlow?.Name)
+                    ? authoritativeFlow.Name
+                    : (!string.IsNullOrWhiteSpace(project.Flow?.Name) ? project.Flow.Name : "MainFlow");
+            }
+
+            if (!hasExplicitDecisionConfiguration && explicitFlow.DecisionConfiguration == null)
+            {
+                explicitFlow.DecisionConfiguration =
+                    authoritativeFlow?.DecisionConfiguration ?? project.Flow?.DecisionConfiguration;
+            }
+
+            nextFlow = PrepareExplicitFlowForPersistence(explicitFlow, nextSchema);
+            await ProjectFlowIdentityRemapper.RemapConflictingIdentitiesAsync(
+                _projectRepository,
+                project.Id,
+                nextFlow,
+                nextSchema);
+            nextFlowJson = JsonSerializer.Serialize(nextFlow, _jsonOptions);
+            flowChanged = !FlowsEqual(authoritativeFlow, nextFlow);
+            if (!flowChanged)
+            {
+                nextFlowJson = null;
+            }
+        }
+
+        if (request.HasFlow || request.HasGlobalVariables)
+        {
+            ProjectGlobalVariableSchemaValidator.ThrowIfInvalid(nextSchema, nextFlow?.ToEntity());
+        }
+
+        var schemaChanged = !string.Equals(
+            ProjectGlobalVariableSchemaValidator.ComputeSchemaHash(authoritativeSchema),
+            ProjectGlobalVariableSchemaValidator.ComputeSchemaHash(nextSchema),
+            StringComparison.Ordinal);
+        var metadataChanged =
+            !string.Equals(project.Name, nextName, StringComparison.Ordinal) ||
+            !string.Equals(project.Description, nextDescription, StringComparison.Ordinal);
+
+        var currentProfile = project.GetStationUiProfile();
+        var nextProfile = currentProfile;
+        var profileChanged = false;
+        if (request.HasStationUiProfile)
+        {
+            nextProfile = request.StationUiProfile?.Normalize();
+            if (nextProfile != null && !nextProfile.HasCustomConfiguration())
+            {
+                nextProfile = null;
+            }
+
+            profileChanged = !StationUiProfilesEqual(currentProfile, nextProfile);
+        }
+
+        var projectContentChanged = metadataChanged || flowChanged || schemaChanged;
+        ProjectMutationLease? runtimeLease = null;
+        try
+        {
+            if ((flowChanged || schemaChanged) && _runtimeCoordinator != null)
+            {
+                runtimeLease = await _runtimeCoordinator.TryAcquireMutationLeaseAsync(
+                    id,
+                    "project-bundle-save",
+                    cancellationToken);
+                if (runtimeLease == null)
+                {
+                    throw new InvalidOperationException("PMU001: project is currently running.");
+                }
+            }
+
+            if (projectContentChanged || profileChanged)
+            {
+                var hasAssets = ProjectAssetJson.HasAssets(authoritativeAssets);
+                var shouldAdvanceAssetStorage = _projectAssetStorage != null &&
+                    !projectContentChanged &&
+                    profileChanged &&
+                    (hasAssets || (authoritativeAssetMetadata != null &&
+                                   authoritativeAssetMetadata.PersistenceRevision == expectedRevision));
+                var assetCandidate = shouldAdvanceAssetStorage
+                    ? ProjectAssetSaveCandidate.Create(
+                        ProjectAssetJson.WithProjectRevision(authoritativeAssets, expectedRevision + 1),
+                        expectedRevision,
+                        expectedRevision + 1,
+                        "station-ui-profile-update")
+                    : null;
+
+                if (profileChanged)
+                {
+                    project.SetStationUiProfile(nextProfile);
+                }
+
+                try
+                {
+                    if (projectContentChanged || assetCandidate != null)
+                    {
+                        await _saveCoordinator.SaveExistingProjectUnderProjectAccessAsync(
+                            projectAccess,
+                            new ProjectSaveRequest(
+                                project,
+                                expectedRevision,
+                                nextName!,
+                                nextDescription,
+                                authoritativeSchema,
+                                nextSchema,
+                                authoritativeFlowJson,
+                                nextFlow,
+                                nextFlowJson,
+                                assetCandidate));
+                    }
+                    else
+                    {
+                        project.SetPersistenceRevision(expectedRevision + 1);
+                        await _projectRepository.UpdateAsync(project);
+                    }
+                }
+                catch
+                {
+                    if (profileChanged && project.PersistenceRevision == expectedRevision)
+                    {
+                        project.SetStationUiProfile(currentProfile);
+                    }
+
+                    throw;
+                }
+            }
+
+            var updatedDto = await GetByIdUnderProjectAccessAsync(id);
+            if (updatedDto != null)
+            {
+                return updatedDto;
+            }
+
+            var fallback = MapToDto(project);
+            fallback.Flow = nextFlow ?? fallback.Flow;
+            fallback.Assets = await LoadProjectAssetsAsync(id);
+            return fallback;
+        }
+        finally
+        {
+            if (runtimeLease != null)
+            {
+                await runtimeLease.DisposeAsync();
+            }
+        }
     }
 
     /// <summary>
@@ -506,6 +778,114 @@ public class ProjectService
         return JsonSerializer.Deserialize<ProjectGlobalVariableSchema>(bytes, _jsonOptions) ?? new ProjectGlobalVariableSchema();
     }
 
+    private static OperatorFlowDto? DeserializeFlow(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<OperatorFlowDto>(json, _jsonOptions)
+            ?? throw new InvalidDataException("PMU007: authoritative project flow could not be deserialized.");
+    }
+
+    private static OperatorFlowDto CloneFlow(OperatorFlowDto flow)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(flow, _jsonOptions);
+        return JsonSerializer.Deserialize<OperatorFlowDto>(bytes, _jsonOptions)
+            ?? throw new InvalidOperationException("PMU007: flow patch could not be cloned.");
+    }
+
+    private static bool FlowsEqual(OperatorFlowDto? left, OperatorFlowDto? right)
+    {
+        if (left == null || right == null)
+        {
+            return left == null && right == null;
+        }
+
+        var normalizedLeft = CloneFlow(left);
+        var normalizedRight = CloneFlow(right);
+        normalizedLeft.Id = Guid.Empty;
+        normalizedRight.Id = Guid.Empty;
+
+        return string.Equals(
+            JsonSerializer.Serialize(normalizedLeft, _jsonOptions),
+            JsonSerializer.Serialize(normalizedRight, _jsonOptions),
+            StringComparison.Ordinal);
+    }
+
+    private static StationUiProfile? CloneStationUiProfile(StationUiProfile? profile)
+    {
+        if (profile == null)
+        {
+            return null;
+        }
+
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(profile.Normalize(), _jsonOptions);
+        return JsonSerializer.Deserialize<StationUiProfile>(bytes, _jsonOptions);
+    }
+
+    private static bool StationUiProfilesEqual(StationUiProfile? left, StationUiProfile? right)
+    {
+        var normalizedLeft = left?.Normalize();
+        if (normalizedLeft != null && !normalizedLeft.HasCustomConfiguration())
+        {
+            normalizedLeft = null;
+        }
+
+        var normalizedRight = right?.Normalize();
+        if (normalizedRight != null && !normalizedRight.HasCustomConfiguration())
+        {
+            normalizedRight = null;
+        }
+
+        if (normalizedLeft == null || normalizedRight == null)
+        {
+            return normalizedLeft == null && normalizedRight == null;
+        }
+
+        return string.Equals(
+            JsonSerializer.Serialize(normalizedLeft, _jsonOptions),
+            JsonSerializer.Serialize(normalizedRight, _jsonOptions),
+            StringComparison.Ordinal);
+    }
+
+    private static void RemapCalibrationAssetTargetNodeIds(
+        ProjectAssetsDto? assets,
+        IReadOnlyList<Guid> originalOperatorIds,
+        IReadOnlyList<OperatorDto> remappedOperators)
+    {
+        if (assets == null || assets.CalibrationAssets.Count == 0 || originalOperatorIds.Count != remappedOperators.Count)
+        {
+            return;
+        }
+
+        var operatorIdMap = new Dictionary<Guid, Guid>();
+        for (var i = 0; i < originalOperatorIds.Count; i++)
+        {
+            var oldId = originalOperatorIds[i];
+            var newId = remappedOperators[i].Id;
+            if (oldId != Guid.Empty && oldId != newId)
+            {
+                operatorIdMap[oldId] = newId;
+            }
+        }
+
+        if (operatorIdMap.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var calibrationAsset in assets.CalibrationAssets)
+        {
+            if (calibrationAsset.TargetNodeId is { } targetId &&
+                operatorIdMap.TryGetValue(targetId, out var remappedTargetId))
+            {
+                calibrationAsset.TargetNodeId = remappedTargetId;
+            }
+        }
+    }
+
     private async Task<ProjectAssetsDto> LoadProjectAssetsAsync(Guid projectId) =>
         _projectAssetStorage == null
             ? new ProjectAssetsDto()
@@ -670,8 +1050,9 @@ public class ProjectService
             CreatedAt = project.CreatedAt,
             ModifiedAt = project.ModifiedAt,
             LastOpenedAt = project.LastOpenedAt,
-            GlobalSettings = project.GlobalSettings,
+            GlobalSettings = new Dictionary<string, string>(project.GlobalSettings),
             GlobalVariables = project.GlobalVariables,
+            StationUiProfile = project.GetStationUiProfile(),
             // 修复：添加 Flow 字段映射
             Flow = project.Flow != null ? MapFlowToDto(project.Flow) : null
         };

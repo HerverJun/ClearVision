@@ -38,7 +38,7 @@ describe('Apple HIG Slice 1: Shell slimming, workspace responsive collapse & set
     document.body.innerHTML = '';
   });
 
-  it('removes redundant footer while surfacing readonly badge in titlebar and revision in project context bar', async () => {
+  it('removes redundant footer while surfacing readonly badge in titlebar and project name without rev # in context bar', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -67,7 +67,8 @@ describe('Apple HIG Slice 1: Shell slimming, workspace responsive collapse & set
 
     expect(wrapper.find('footer').exists()).toBe(false);
     expect(wrapper.find('header [data-testid="footer-readonly-badge"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="topbar-project-context"] [data-testid="workspace-revision-badge"]').text()).toContain('rev #7');
+    expect(wrapper.get('[data-testid="topbar-project-context"]').text()).toContain('焊点检测');
+    expect(wrapper.get('[data-testid="topbar-project-context"]').text()).not.toContain('rev #');
     wrapper.unmount();
   });
 

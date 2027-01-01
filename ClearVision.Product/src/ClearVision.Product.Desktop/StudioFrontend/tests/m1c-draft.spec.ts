@@ -67,12 +67,10 @@ describe('M1-C: save revision guard, debounced local draft & dirty reload confir
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input), method = init?.method ?? 'GET';
       if (method === 'GET' && url.endsWith('/projects/p1')) return jsonRes({ id: 'p1', name: 'Proj1', persistenceRevision: rev, flow: makeFlow(100) });
-      if (method === 'PUT' && url.endsWith('/projects/p1')) {
+      if (method === 'PUT' && url.endsWith('/projects/p1/bundle')) {
         if (firstPut) { firstPut = false; return new Promise<Response>((r) => { resolveFirstPut = r; }); }
-        return jsonRes({ id: 'p1', name: 'Proj1', persistenceRevision: ++rev });
+        return jsonRes({ id: 'p1', name: 'Proj1', persistenceRevision: ++rev, flow: (JSON.parse(String(init?.body)) as Record<string, unknown>).flow });
       }
-      if (method === 'PUT' && url.endsWith('/projects/p1/flow'))
-        return jsonRes({ projectId: 'p1', persistenceRevision: ++rev, flow: JSON.parse(String(init?.body)) });
       return jsonRes({}, 404);
     }));
     const store = useWorkspaceStore();
@@ -86,10 +84,10 @@ describe('M1-C: save revision guard, debounced local draft & dirty reload confir
     liveFlow = makeFlow(180, ['op-1', 'op-2']);
     store.markDirty();
     await vi.advanceTimersByTimeAsync(LOCAL_DRAFT_DEBOUNCE_MS);
-    resolveFirstPut(jsonRes({ id: 'p1', name: 'Proj1', persistenceRevision: ++rev }));
+    resolveFirstPut(jsonRes({ id: 'p1', name: 'Proj1', persistenceRevision: ++rev, flow: makeFlow(120) }));
     await save1;
     expect(store.dirty).toBe(true);
-    expect(store.persistenceRevision).toBe(5);
+    expect(store.persistenceRevision).toBe(4);
     expect(JSON.parse(window.localStorage.getItem(key)!).flow.operators).toHaveLength(2);
     await store.saveProject();
     expect(store.dirty).toBe(false);

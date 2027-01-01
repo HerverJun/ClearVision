@@ -244,4 +244,14 @@ export const CONTROL_COMM_OUTPUT_ICONS: OperatorIconMap = {
     { tag: 'path', role: 'primary', d: 'M12 14.6v6.2m-2.2-2.2L12 20.8l2.2-2.2' },
     { tag: 'circle', role: 'accent', cx: 8.2, cy: 6.4, r: 0.95 },
   ],
+
+  // 21. 机器人位姿格式化：左侧三维坐标轴 + 右侧多字段格式化报文卡（微填充）
+  RobotPoseFormat: [
+    { tag: 'rect', role: 'tint', x: 10.6, y: 4.4, width: 10, height: 15.2, rx: 2 },
+    { tag: 'rect', role: 'primary', x: 10.6, y: 4.4, width: 10, height: 15.2, rx: 2 },
+    { tag: 'path', role: 'secondary', d: 'M13 8.4h5.2M13 12h5.2M13 15.6h3.4' },
+    { tag: 'path', role: 'primary', d: 'M4.4 6.8v7.6h5.4m-6.6-6.4 1.2-1.2 1.2 1.2' },
+    { tag: 'circle', role: 'accent', cx: 4.4, cy: 14.4, r: 1.35 },
+    { tag: 'circle', role: 'accent', cx: 17.8, cy: 15.6, r: 1.05 },
+  ],
 };

@@ -112,6 +112,7 @@ gap|GapMeasurement
 geometric-tolerance|GeometricTolerance
 geometry|GeoMeasurement
 hand-eye-calibration|HandEyeCalibration
+hand-eye-transform|HandEyeTransform
 hand-eye-validation|HandEyeCalibrationValidator
 histogram|HistogramAnalysis
 http|HttpRequest
@@ -142,6 +143,7 @@ plane|RansacPlaneSegmentation
 point-correction|PointCorrection
 point-set|PointSetTool
 polar|PolarUnwrap
+pose-convert|PoseConvert
 position|PositionCorrection
 ppf|PPFEstimation
 quadrilateral|QuadrilateralFind
@@ -158,6 +160,7 @@ region-skeleton|RegionSkeleton
 region-union|RegionUnion
 resize|ImageResize
 result-judgment|ResultJudgment
+robot-pose-format|RobotPoseFormat
 roi|RoiManager
 roi-track|RoiTransform
 rotate|ImageRotate
@@ -260,6 +263,7 @@ GeometricTolerance|M3 3h18v6H3V3zm2 2v2h14V5H5zm-2 6h8v10H3V11zm2 2v6h4v-6H5zm10
 GlcmTexture|M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6z M10 7h4 M12 10v4 M7 10v4 M14 12h6
 GradientShapeMatch|M12 2L2 12l10 10 10-10L12 2zm0 3.5L18.5 12 12 18.5 5.5 12 12 5.5z M12 7v4H8L12 7z M12 17v-4h4L12 17z M16 11h-4V7l4 4z M8 13h4v4l-4-4z
 HandEyeCalibration|M12 5c-4 0-7.27 2.11-9 5 1.73 2.89 5 5 9 5s7.27-2.11 9-5c-1.73-2.89-5-5-9-5zm0 8c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm0 4v5M9 20h6
+HandEyeTransform|M12 5c-4 0-7.27 2.11-9 5 1.73 2.89 5 5 9 5s7.27-2.11 9-5c-1.73-2.89-5-5-9-5zm0 8c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3z M4 20h16 M12 15v5 M8 19l4 3 4-3
 HandEyeCalibrationValidator|M12 2l7 4v5c0 5-3.4 9.74-7 11-3.6-1.26-7-6-7-11V6l7-4zm0 6c-2.4 0-4.73 1.2-6 3 1.27 1.8 3.6 3 6 3s4.73-1.2 6-3c-1.27-1.8-3.6-3-6-3zm0 4c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z
 HistogramAnalysis|M5 19h14V5h2v16H3V5h2v14zM7 11h2v6H7v-6zm4-3h2v9h-2V8zm4-4h2v13h-2V4zm-8-3L8 3v4L4 4v4l4-3 5 5 6-6 1.4 1.4-7.4 7.4L8 6.8z
 HistogramEqualization|M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z M3 21h18v-2H3v2z M2 3h2v16H2z
@@ -313,6 +317,7 @@ PointCorrection|M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 
 PointLineDistance|M4 4h16v2H4V4zm8 5c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2z M11 13v6h2v-6h-2zM9 17l3 3 3-3V14h-2v3h-2v-3H9v3z
 PointSetTool|M2 2h4v4H2V2zm6 0h4v4H8V2zm6 0h4v4h-4V2zm6 0h4v4h-4V2zM2 8h4v4H2V8zm18 0h4v4h-4V8zM2 14h4v4H2v-4zm18 0h4v4h-4v-4z M11 12l2-2 2 2-2 2-2-2z
 PolarUnwrap|M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z M12 6c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6z M3 21h18v-2H3v2z M7 21l3-4v4H7zm6 0l3-4v4h-3z
+PoseConvert|M12 4l-4 4h3v8H8l4 4 4-4h-3V8h3l-4-4z M4 10h3v4H4v-4zm13 0h3v4h-3v-4z
 PositionCorrection|M12 2L2 12l3 3 7-7 7 7 3-3-10-10z M12 22l-4-4h3v-4h2v4h3l-4 4z M8 12c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4z
 PPFEstimation|M6 6a1.5 1.5 0 1 0 .001 0zm6 2a1.5 1.5 0 1 0 .001 0zm4 7a1.5 1.5 0 1 0 .001 0zM8 18a1.5 1.5 0 1 0 .001 0zm-1-11l4 1M12 9l3 5M9 17l6-1 M14 4h6v2h-6V4zm4 0v6h-2V4h2
 PPFMatch|M6 6a1.5 1.5 0 1 0 .001 0zm8 3a1.5 1.5 0 1 0 .001 0zm-4 8a1.5 1.5 0 1 0 .001 0z M7 7l6 2M13 10l-3 6 M17 7l2 2 4-4 1.5 1.5L19 12 15.5 8.5 17 7z
@@ -335,6 +340,7 @@ ResultJudgment|M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2zM9 11l-4.2-4.2L
     ,
     `
 ResultOutput|M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z
+RobotPoseFormat|M5 5h14v2H5V5zm0 12h14v2H5v-2zm0-6h8v2H5v-2zm10 0h4v2h-4v-2zm-2-3l3-2v4l-3-2z
 RoiManager|M3 5v4h2V5h4V3H5c-1.1 0-2 .9-2 2zm2 10H3v4c0 1.1.9 2 2 2h4v-2H5v-4zm14 4h-4v2h4c1.1 0 2-.9 2-2v-4h-2v4zm0-16h-4v2h4v4h2V5c0-1.1-.9-2-2-2z
 RoiTransform|M3 5v4h2V5h4V3H5c-1.1 0-2 .9-2 2zm14-2v2h4v4h2V5c0-1.1-.9-2-2-2h-4zM5 15H3v4c0 1.1.9 2 2 2h4v-2H5v-4zm16 0v4h-4v2h4c1.1 0 2-.9 2-2v-4h-2z M10 10l4 4 M14 10l-4 4
 ScriptOperator|M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z M12 5l-2 14h2l2-14z
@@ -433,11 +439,14 @@ EdgeDetection|#722ed1
 Filtering|#1890ff
 GeometricFitting|#eb2f96
 HistogramEqualization|#2f54eb
+HandEyeTransform|#1890ff
 ImageAcquisition|#52c41a
 Measurement|#2f54eb
 ModbusCommunication|#13c2c2
 Morphology|#fa8c16
+PoseConvert|#1890ff
 ResultOutput|#595959
+RobotPoseFormat|#13c2c2
 RectangleRegion|#14b8a6
 RoiManager|#1890ff
 SerialCommunication|#13c2c2

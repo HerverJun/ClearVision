@@ -94,7 +94,7 @@ describe('storageSettings store contracts', () => {
     expect(calledUrls.some((u) => u.includes('/settings/disk-usage'))).toBe(false);
   });
 
-  it('does NOT block saveSettings when diskUsage.canWrite is false, omits minFreeSpaceGb, and refreshes disk usage', async () => {
+  it('does NOT block saveSettings when diskUsage.canWrite is false, submits minFreeSpaceGb, and refreshes disk usage', async () => {
     let diskChecks = 0;
     const putBodies: Record<string, unknown>[] = [];
     vi.stubGlobal(
@@ -134,9 +134,9 @@ describe('storageSettings store contracts', () => {
     expect(putBodies[0]).toEqual({
       saveScope: 'storage',
       expectedRevision: 4,
-      storage: { imageSavePath: 'E:\\ReadOnly\\Images', savePolicy: 'All', retentionDays: 90 },
+      storage: { imageSavePath: 'E:\\ReadOnly\\Images', savePolicy: 'All', retentionDays: 90, minFreeSpaceGb: 10 },
     });
-    expect('minFreeSpaceGb' in (putBodies[0]!.storage as Record<string, unknown>)).toBe(false);
+    expect((putBodies[0]!.storage as Record<string, unknown>).minFreeSpaceGb).toBe(10);
     expect(saved.revision).toBe(5);
     expect(store.revision).toBe(5);
     expect(store.dirty).toBe(false);

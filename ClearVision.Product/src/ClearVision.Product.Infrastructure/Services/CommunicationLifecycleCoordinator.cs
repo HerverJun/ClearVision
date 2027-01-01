@@ -67,6 +67,7 @@ public sealed class CommunicationLifecycleCoordinator : ICommunicationLifecycleC
         {
             PlcCommunicationOperatorBase.StopHeartbeat();
             PlcCommunicationOperatorBase.InvalidateConnectionPool();
+            ModbusCommunicationOperator.StopHeartbeat();
             ModbusCommunicationOperator.ClearConnectionPool();
             SerialCommunicationOperator.ClearSharedPortPool();
             await _tcpDeviceManager.DisposeAsync();
@@ -115,6 +116,7 @@ public sealed class TcpStartupHostedService : IHostedService
     {
         PlcCommunicationOperatorBase.StopHeartbeat();
         PlcCommunicationOperatorBase.InvalidateConnectionPool();
+        ModbusCommunicationOperator.StopHeartbeat();
         ModbusCommunicationOperator.ClearConnectionPool();
         SerialCommunicationOperator.ClearSharedPortPool();
         return Task.CompletedTask;

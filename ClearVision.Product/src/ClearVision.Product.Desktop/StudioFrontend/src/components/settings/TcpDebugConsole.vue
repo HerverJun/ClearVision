@@ -57,8 +57,8 @@ const canStopOrDisconnect = computed(() => {
 
 const sendDisabledReason = computed(() => {
   if (!props.canOperate) return '需要硬件操作权限';
-  if (props.hasUnsavedChanges) return '当前 Profile 存在未保存修改，请先保存后再调试发送';
-  if (!props.profile.enabled) return '当前 Profile 已禁用';
+  if (props.hasUnsavedChanges) return '当前设备连接存在未保存修改，请先保存后再调试发送';
+  if (!props.profile.enabled) return '当前设备连接已禁用';
   if (isServer.value) {
     if (!isListening.value) return '服务端尚未启动监听';
     if (connectedClients.value <= 0) return '当前没有客户端接入，无法向对端下发报文';
@@ -370,7 +370,7 @@ onBeforeUnmount(() => {
           </div>
 
           <p v-if="isHexEncoding" class="text-[11px] text-fg-subtle" data-testid="tcp-hex-encoding-hint">
-            当前 Profile 编码为 HEX，发送与接收均按十六进制字节流编解码。
+            当前设备连接编码为 HEX，发送与接收均按十六进制字节流编解码。
           </p>
 
           <textarea
@@ -383,7 +383,7 @@ onBeforeUnmount(() => {
 
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs text-fg-subtle">
-              {{ sendDisabledReason || '超时时间采用服务端已保存的 Profile 配置' }}
+              {{ sendDisabledReason || '超时时间采用服务端已保存的设备连接配置' }}
             </span>
             <UiButton
               variant="primary"

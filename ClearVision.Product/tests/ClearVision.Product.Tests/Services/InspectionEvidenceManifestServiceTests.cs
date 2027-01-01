@@ -286,11 +286,85 @@ public sealed class InspectionEvidenceManifestServiceTests
         }
     }
 
+    [Fact]
+    public async Task CaptureAsync_WhenStorageSavePolicyIsNone_ShouldNotWriteManifestOrArtifacts()
+    {
+        var root = CreateTempDirectory();
+        var projectId = Guid.NewGuid();
+        var result = CreateResult(projectId, InspectionStatus.NG);
+        result.SetOutputImage([1, 2, 3]);
+        var configService = CreateStorageConfigService(root, savePolicy: "None", retentionDays: 7);
+
+        try
+        {
+            var service = CreateService(root, configurationService: configService);
+            await service.CaptureAsync(result);
+
+            Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Should().BeEmpty();
+        }
+        finally
+        {
+            DeleteTempDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task CaptureAsync_WhenStorageSavePolicyIsNgOnly_ShouldOmitOkOutputImage()
+    {
+        var root = CreateTempDirectory();
+        var projectId = Guid.NewGuid();
+        var ok = CreateResult(projectId, InspectionStatus.OK);
+        ok.SetOutputImage([1, 2, 3]);
+        var configService = CreateStorageConfigService(root, savePolicy: "NgOnly", retentionDays: 7);
+
+        try
+        {
+            var service = CreateService(root, configurationService: configService);
+            await service.CaptureAsync(ok);
+
+            var manifest = await ReadManifestAsync(root, projectId, ok.Id);
+            manifest.Items.Should().NotContain(item => item.Role == "output-image");
+        }
+        finally
+        {
+            DeleteTempDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task CaptureAsync_WhenStorageImageSavePathAndRetentionConfigured_ShouldHonorBoth()
+    {
+        var root = CreateTempDirectory();
+        var projectId = Guid.NewGuid();
+        var result = CreateResult(projectId, InspectionStatus.NG);
+        result.SetOutputImage([4, 5, 6]);
+        var configService = CreateStorageConfigService(root, savePolicy: "All", retentionDays: 14);
+        var service = new InspectionEvidenceManifestService(
+            Substitute.For<IInspectionResultRepository>(),
+            NullLogger<InspectionEvidenceManifestService>.Instance,
+            new ConfigurationBuilder().Build(),
+            configurationService: configService);
+
+        try
+        {
+            await service.CaptureAsync(result);
+
+            var evidenceRoot = Path.Combine(root, ".evidence");
+            var manifest = await ReadManifestAsync(evidenceRoot, projectId, result.Id);
+            manifest.RetentionExpiresAtUtc.Should().BeCloseTo(manifest.CreatedAtUtc.AddDays(14), TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            DeleteTempDirectory(root);
+        }
+    }
+
     private static InspectionEvidenceManifestService CreateService(
         string root,
         IInspectionResultRepository? repository = null,
         Dictionary<string, string?>? additionalConfiguration = null,
-        IProjectRepository? projectRepository = null)
+        IProjectRepository? projectRepository = null,
+        IConfigurationService? configurationService = null)
     {
         var configuration = new Dictionary<string, string?>
         {
@@ -308,7 +382,23 @@ public sealed class InspectionEvidenceManifestServiceTests
             repository ?? Substitute.For<IInspectionResultRepository>(),
             NullLogger<InspectionEvidenceManifestService>.Instance,
             new ConfigurationBuilder().AddInMemoryCollection(configuration).Build(),
-            projectRepository: projectRepository);
+            projectRepository: projectRepository,
+            configurationService: configurationService);
+    }
+
+    private static IConfigurationService CreateStorageConfigService(string imageSavePath, string savePolicy, int retentionDays)
+    {
+        var configService = Substitute.For<IConfigurationService>();
+        configService.GetCurrent().Returns(new AppConfig
+        {
+            Storage = new StorageConfig
+            {
+                ImageSavePath = imageSavePath,
+                SavePolicy = savePolicy,
+                RetentionDays = retentionDays
+            }
+        });
+        return configService;
     }
 
     private static IInspectionResultRepository CreateRepository(Guid projectId, Guid resultId)

@@ -14,12 +14,15 @@ namespace ClearVision.Product.Infrastructure.Services;
 /// 实时检测运行时协调器实现
 /// 线程安全：使用 ConcurrentDictionary + 单一状态锁串行化状态迁移和清理。
 /// </summary>
-public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisposable
+public partial class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisposable
 {
     private readonly ILogger<InspectionRuntimeCoordinator> _logger;
 
     // 会话状态存储
     private readonly ConcurrentDictionary<Guid, RuntimeSession> _sessions = new();
+
+    // 已结束会话终态快照（在活跃会话清理后供 REST/SSE 查询展示停机原因与 PLC 输出状态，新会话启动时清除）
+    private readonly ConcurrentDictionary<Guid, RuntimeState> _lastTerminalStates = new();
 
     // 取消令牌源存储（用于 Worker 取消）
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _ctsMap = new();
@@ -28,6 +31,9 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
     private readonly SemaphoreSlim _stateLock = new(1, 1);
     private readonly ConcurrentDictionary<(Guid ProjectId, Guid SessionId), Task> _cleanupTasks = new();
     private readonly HashSet<Guid> _mutationLeases = [];
+
+    private readonly object _autoRunLock = new();
+    private RuntimeState? _autoRunStatus;
 
     // 关机标志
     private volatile bool _isShuttingDown = false;
@@ -198,27 +204,6 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
         return true;
     }
 
-    public RuntimeState? GetState(Guid projectId)
-    {
-        if (!_sessions.TryGetValue(projectId, out var session))
-            return null;
-
-        return new RuntimeState
-        {
-            ProjectId = session.ProjectId,
-            SessionId = session.SessionId,
-            Status = session.Status,
-            StartedAt = session.StartedAt,
-            StoppedAt = session.StoppedAt,
-            ErrorMessage = session.ErrorMessage,
-            ExecutionSnapshotId = session.ExecutionSnapshot?.SnapshotId,
-            FlowHash = session.ExecutionSnapshot?.FlowHash,
-            ProjectRevision = session.ExecutionSnapshot?.PersistenceRevision,
-            DecisionConfigurationHash = session.ExecutionSnapshot?.DecisionConfigurationHash,
-            ExecutionSource = session.ExecutionSnapshot?.Source.ToString()
-        };
-    }
-
     public CancellationToken GetCancellationToken(Guid projectId)
     {
         return _ctsMap.TryGetValue(projectId, out var cts)
@@ -226,7 +211,26 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
             : CancellationToken.None;
     }
 
-    public void MarkAsFaulted(Guid projectId, Guid sessionId, string errorMessage)
+    public void MarkAsFaulted(Guid projectId, Guid sessionId, string errorMessage) =>
+        MarkAsFaulted(
+            projectId,
+            sessionId,
+            errorMessage,
+            stopReasonCode: null,
+            stopReasonMessage: errorMessage,
+            recoveryAction: null);
+
+    public void MarkAsFaulted(
+        Guid projectId,
+        Guid sessionId,
+        string errorMessage,
+        string? stopReasonCode,
+        string? stopReasonMessage,
+        string? recoveryAction,
+        int consecutiveNgCount = 0,
+        double? missingMaterialElapsedSeconds = null,
+        string? protectionStopOutputStatus = null,
+        string? protectionStopOutputMessage = null)
     {
         RuntimeSession? session;
         RuntimeStatus oldStatus;
@@ -246,21 +250,53 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
 
             session.Status = RuntimeStatus.Faulted;
             session.ErrorMessage = errorMessage;
+            session.StopReasonCode = stopReasonCode ?? session.StopReasonCode;
+            session.StopReasonMessage = stopReasonMessage ?? session.StopReasonMessage ?? errorMessage;
+            session.RecoveryAction = recoveryAction ?? session.RecoveryAction;
+            session.ConsecutiveNgCount = consecutiveNgCount;
+            session.MissingMaterialElapsedSeconds = missingMaterialElapsedSeconds;
+            session.ProtectionStopOutputStatus = protectionStopOutputStatus ?? session.ProtectionStopOutputStatus;
+            session.ProtectionStopOutputMessage = protectionStopOutputMessage ?? session.ProtectionStopOutputMessage;
             session.StoppedAt = DateTime.UtcNow;
+            _lastTerminalStates[projectId] = CreateRuntimeStateSnapshot(session);
         }
         finally
         {
             _stateLock.Release();
         }
 
-        _logger.LogError("[Coordinator] 会话故障: {ProjectId}, Error: {Error}",
-            projectId, errorMessage);
+        _logger.LogError("[Coordinator] 会话故障: {ProjectId}, Code: {Code}, Error: {Error}",
+            projectId, session!.StopReasonCode, errorMessage);
 
-        RaiseStateChanged(CreateStateChangedEventArgs(projectId, session!.SessionId, RuntimeStatus.Faulted, oldStatus, errorMessage));
+        RaiseStateChanged(CreateStateChangedEventArgs(
+            projectId,
+            session.SessionId,
+            RuntimeStatus.Faulted,
+            oldStatus,
+            errorMessage,
+            session.StopReasonCode,
+            session.StopReasonMessage,
+            session.RecoveryAction,
+            session.ConsecutiveNgCount,
+            session.MissingMaterialElapsedSeconds,
+            session.ProtectionStopOutputStatus,
+            session.ProtectionStopOutputMessage));
         ScheduleCleanup(projectId, sessionId);
     }
 
-    public void MarkAsStopped(Guid projectId, Guid sessionId)
+    public void MarkAsStopped(Guid projectId, Guid sessionId) =>
+        MarkAsStopped(projectId, sessionId, stopReasonCode: null);
+
+    public void MarkAsStopped(
+        Guid projectId,
+        Guid sessionId,
+        string? stopReasonCode,
+        string? stopReasonMessage = null,
+        string? recoveryAction = null,
+        int consecutiveNgCount = 0,
+        double? missingMaterialElapsedSeconds = null,
+        string? protectionStopOutputStatus = null,
+        string? protectionStopOutputMessage = null)
     {
         RuntimeSession? session;
         RuntimeStatus oldStatus;
@@ -279,16 +315,41 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
             }
 
             session.Status = RuntimeStatus.Stopped;
+            session.StopReasonCode = stopReasonCode
+                ?? session.StopReasonCode
+                ?? (oldStatus == RuntimeStatus.Stopping
+                    ? RuntimeStopReasonCodes.UserRequested
+                    : RuntimeStopReasonCodes.FlowCompleted);
+            session.StopReasonMessage = stopReasonMessage ?? session.StopReasonMessage;
+            session.RecoveryAction = recoveryAction ?? session.RecoveryAction;
+            session.ConsecutiveNgCount = consecutiveNgCount;
+            session.MissingMaterialElapsedSeconds = missingMaterialElapsedSeconds;
+            session.ProtectionStopOutputStatus = protectionStopOutputStatus ?? session.ProtectionStopOutputStatus;
+            session.ProtectionStopOutputMessage = protectionStopOutputMessage ?? session.ProtectionStopOutputMessage;
             session.StoppedAt = DateTime.UtcNow;
+            _lastTerminalStates[projectId] = CreateRuntimeStateSnapshot(session);
         }
         finally
         {
             _stateLock.Release();
         }
 
-        _logger.LogInformation("[Coordinator] 会话已停止: {ProjectId}", projectId);
+        _logger.LogInformation("[Coordinator] 会话已停止: {ProjectId}, Code: {Code}",
+            projectId, session!.StopReasonCode);
 
-        RaiseStateChanged(CreateStateChangedEventArgs(projectId, session!.SessionId, RuntimeStatus.Stopped, oldStatus));
+        RaiseStateChanged(CreateStateChangedEventArgs(
+            projectId,
+            session.SessionId,
+            RuntimeStatus.Stopped,
+            oldStatus,
+            errorMessage: null,
+            session.StopReasonCode,
+            session.StopReasonMessage,
+            session.RecoveryAction,
+            session.ConsecutiveNgCount,
+            session.MissingMaterialElapsedSeconds,
+            session.ProtectionStopOutputStatus,
+            session.ProtectionStopOutputMessage));
         ScheduleCleanup(projectId, sessionId);
     }
 
@@ -345,178 +406,6 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
         return _sessions.Values.Where(s => s.Status == RuntimeStatus.Running || s.Status == RuntimeStatus.Starting);
     }
 
-    private StartResult TryCreateSessionLocked(
-        Guid projectId,
-        Guid sessionId,
-        ExecutionSnapshot? snapshot,
-        out StateChangedEventArgs? stateChanged)
-    {
-        stateChanged = null;
-        if (_mutationLeases.Contains(projectId))
-        {
-            _logger.LogWarning("[Coordinator] 项目 {ProjectId} 正在配置变更中，拒绝启动运行。", projectId);
-            return StartResult.MutationInProgress;
-        }
-
-        // 创建新的取消令牌源（与 HTTP 请求 token 无关）
-        var cts = new CancellationTokenSource();
-        _ctsMap[projectId] = cts;
-
-        // 创建新会话
-        var session = new RuntimeSession
-        {
-            ProjectId = projectId,
-            SessionId = sessionId,
-            Status = RuntimeStatus.Starting,
-            StartedAt = DateTime.UtcNow,
-            CancellationTokenSource = cts,
-            ExecutionSnapshot = snapshot
-        };
-
-        _sessions[projectId] = session;
-
-        _logger.LogInformation("[Coordinator] 会话已启动: {ProjectId}, Session: {SessionId}",
-            projectId, sessionId);
-
-        stateChanged = CreateStateChangedEventArgs(projectId, sessionId, RuntimeStatus.Starting, RuntimeStatus.Stopped);
-        return StartResult.Success;
-    }
-
-    private static StateChangedEventArgs CreateStateChangedEventArgs(
-        Guid projectId,
-        Guid sessionId,
-        RuntimeStatus newStatus,
-        RuntimeStatus oldStatus,
-        string? errorMessage = null)
-    {
-        return new StateChangedEventArgs
-        {
-            ProjectId = projectId,
-            SessionId = sessionId,
-            NewStatus = newStatus,
-            OldStatus = oldStatus,
-            ErrorMessage = errorMessage
-        };
-    }
-
-    private void RaiseStateChanged(StateChangedEventArgs? args)
-    {
-        if (args == null)
-        {
-            return;
-        }
-
-        var handlers = StateChanged;
-        if (handlers == null)
-        {
-            return;
-        }
-
-        foreach (var handler in handlers.GetInvocationList())
-        {
-            try
-            {
-                ((EventHandler<StateChangedEventArgs>)handler).Invoke(this, args);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(
-                    ex,
-                    "[Coordinator] StateChanged 订阅者异常，已继续通知其它订阅者: {ProjectId}, {OldStatus} -> {NewStatus}",
-                    args.ProjectId,
-                    args.OldStatus,
-                    args.NewStatus);
-            }
-        }
-    }
-
-    private void ScheduleCleanup(Guid projectId, Guid sessionId)
-    {
-        var cleanupKey = (projectId, sessionId);
-        if (!_cleanupTasks.TryAdd(cleanupKey, Task.CompletedTask))
-        {
-            return;
-        }
-
-        var cleanupTask = CleanupSessionAsync(projectId, sessionId);
-        _cleanupTasks.TryUpdate(cleanupKey, cleanupTask, Task.CompletedTask);
-    }
-
-    private async Task CleanupSessionAsync(Guid projectId, Guid sessionId)
-    {
-        try
-        {
-            // 延迟清理，确保 Worker 有机会处理取消
-            await Task.Delay(100);
-            await _stateLock.WaitAsync();
-            try
-            {
-                CleanupSessionCore(projectId, sessionId);
-            }
-            finally
-            {
-                _stateLock.Release();
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "[Coordinator] CleanupSessionAsync 失败: {ProjectId}", projectId);
-        }
-        finally
-        {
-            _cleanupTasks.TryRemove((projectId, sessionId), out _);
-        }
-    }
-
-    private bool TryGetMatchingSessionUnsafe(
-        Guid projectId,
-        Guid expectedSessionId,
-        [NotNullWhen(true)] out RuntimeSession? session)
-    {
-        if (!_sessions.TryGetValue(projectId, out session))
-        {
-            _logger.LogWarning("[Coordinator] 尝试操作不存在的会话: {ProjectId}, Session: {SessionId}",
-                projectId, expectedSessionId);
-            return false;
-        }
-
-        if (session.SessionId != expectedSessionId)
-        {
-            _logger.LogDebug("[Coordinator] 忽略过期会话操作: {ProjectId}, ExpectedSession: {ExpectedSessionId}, CurrentSession: {CurrentSessionId}",
-                projectId, expectedSessionId, session.SessionId);
-            session = null;
-            return false;
-        }
-
-        return true;
-    }
-
-    private void CleanupSessionCore(Guid projectId, Guid expectedSessionId)
-    {
-        if (!TryGetMatchingSessionUnsafe(projectId, expectedSessionId, out var session))
-        {
-            return;
-        }
-
-        if (_ctsMap.TryGetValue(projectId, out var currentCts) &&
-            ReferenceEquals(currentCts, session!.CancellationTokenSource) &&
-            _ctsMap.TryRemove(projectId, out var removedCts))
-        {
-            try
-            {
-                removedCts.Cancel();
-                removedCts.Dispose();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "[Coordinator] 清理 CTS 时异常: {ProjectId}, Session: {SessionId}",
-                    projectId, expectedSessionId);
-            }
-        }
-
-        _sessions.TryRemove(projectId, out _);
-    }
-
     public void Dispose()
     {
         _isShuttingDown = true;
@@ -540,6 +429,7 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
 
             _ctsMap.Clear();
             _sessions.Clear();
+            _lastTerminalStates.Clear();
             _mutationLeases.Clear();
         }
         finally
@@ -555,34 +445,5 @@ public class InspectionRuntimeCoordinator : IInspectionRuntimeCoordinator, IDisp
         {
             _logger.LogDebug(ex, "[Coordinator] 等待清理任务结束时异常");
         }
-
     }
-
-    private async ValueTask ReleaseMutationLeaseAsync(Guid projectId)
-    {
-        await _stateLock.WaitAsync();
-        try
-        {
-            _mutationLeases.Remove(projectId);
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
-    }
-}
-
-/// <summary>
-/// 内部会话状态（包含 CTS 引用）
-/// </summary>
-public class RuntimeSession
-{
-    public required Guid ProjectId { get; init; }
-    public required Guid SessionId { get; init; }
-    public required RuntimeStatus Status { get; set; }
-    public required DateTime StartedAt { get; init; }
-    public DateTime? StoppedAt { get; set; }
-    public string? ErrorMessage { get; set; }
-    public CancellationTokenSource? CancellationTokenSource { get; set; }
-    public ExecutionSnapshot? ExecutionSnapshot { get; init; }
 }

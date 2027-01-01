@@ -68,7 +68,7 @@ describe('Win QA P2 polish batch-2 regressions (B1, D-11~D-18)', () => {
       filters: { source: 'project', projectId: 'p1', stationId: '', status: 'all', defectType: '', flowVersionHash: '', diagnosticCode: '', timePreset: '24h', startTime: '', endTime: '', pageIndex: 0, pageSize: 20 },
       projects: [{ id: 'p1', name: 'Demo' } as never], stations: [], loading: false, hasItems: false, currentPageCount: 0, totalCount: 0,
     } });
-    expect(filterW.get('[data-testid="filter-project-select"]').classes()).toContain('appearance-none');
+    expect(filterW.get('[data-testid="filter-project-select"]').classes()).toContain('cv-select-trigger');
     filterW.unmount();
 
     const row = { key: 'project:r1', source: 'project', id: 'r1', projectId: 'p1', timestamp: '2026-12-25T10:00:00Z', status: 'OK', outcomeLabel: 'OK', outcomeTone: 'ok', processingTimeMs: 12, defectCount: 0, hasImage: true, raw: {} } as never;

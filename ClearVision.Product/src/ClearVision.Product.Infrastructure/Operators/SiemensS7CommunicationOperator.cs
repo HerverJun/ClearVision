@@ -30,7 +30,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     TimeComplexity = "单次读写 O(N)，N 为读取元素个数；轮询等待模式 O(K * N)，K 为超时内轮询次数",
     TypicalLatency = "局域网连接复用后单次读写通常 2~12 ms",
     SpaceComplexity = "O(N) 报文缓冲，共享基类上限 32 的长连接池",
-    SuitableUseCases = new[] { "与西门子 S7-1200/1500/300/400/200Smart PLC 读写非优化 DB 块（如 DB1.DBW100、DB1.DBD0、DB1.DBX0.0、S7 STRING）及 M/I/Q 区。", "配合 WaitForValue 轮询等待 PLC 握手标志位就绪后触发检测并回写 OK/NG 与坐标补偿。" },
+    SuitableUseCases = new[] { "与西门子 S7-1200/1500/300/400/200Smart PLC 读写非优化 DB 块（如 DB1.DBW100、DB1.DBD0、DB1.DBX0.0、S7 STRING）、S7-200/Smart V 区（V0.0、VB10、VW100、VD200）及 M/I/Q 区。", "配合 WaitForValue 轮询等待 PLC 握手标志位就绪后触发检测并回写 OK/NG 与坐标补偿。" },
     UnsuitableUseCases = new[] { "未在 TIA Portal 中关闭“优化的块访问”或未勾选“允许来自远程对象的 PUT/GET 通信访问”的 S7-1200/1500 DB 块。", "未在服务端注册 PLC Profile 授权的大块任意原始字节数组批量转储。" },
     KnownLimitations = new[] { "S7-1200/1500 目标 DB 块必须取消“优化的块访问”并在 CPU 防护与安全中开启 PUT/GET 访问权限。", "节点严禁直接传入 IpAddress、Port、CpuType、Rack、Slot、DataType 等裸连接参数，否则触发 PLC_RAW_TARGET_FORBIDDEN。" }
 )]
@@ -55,7 +55,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("Status", "状态", PortDataType.Boolean, Description = "本次西门子 S7 读写或轮询条件等待操作是否成功完成。")]
 [OutputPort("Value", "解析值", PortDataType.Any, Description = "读取操作解码后的强类型标量/数组/字符串，或写入操作回显的值。")]
 [OperatorParam("ProfileId", "PLC Profile", "string", DefaultValue = "", Description = "服务端预授权的西门子 S7 PLC Profile 标识（必填，统一管控 IP、CPU 型号、机架槽号与地址权限）。")]
-[OperatorParam("Address", "PLC地址", "string", DefaultValue = "DB1.DBW100", Description = "西门子 S7 软元件或 DB 块地址（如 DB1.DBW100、DB1.DBD104、DB1.DBX0.0、M10.0），须在白名单内。")]
+[OperatorParam("Address", "PLC地址", "string", DefaultValue = "DB1.DBW100", Description = "西门子 S7 软元件或 DB/V 区地址（如 DB1.DBW100、DB1.DBD104、DB1.DBX0.0、VW100、V0.0、M10.0），须在白名单内。")]
 [OperatorParam("Length", "读取长度", "int", DefaultValue = 1, Min = 1, Max = 999, Description = "Read 模式下连续读取的元素个数或 S7 STRING 最大字符数（范围 1~999，String 上限 254，不得超过服务端 Profile 授权上限）。")]
 [OperatorParam("Operation", "操作", "enum", DefaultValue = "Read", Options = new[] { "Read|读取", "Write|写入" }, Description = "S7 通信操作模式：Read 读取指定地址，Write 向指定地址写入数据。")]
 [OperatorParam("WriteValue", "写入值", "string", DefaultValue = "", Description = "Write 模式下当上游未提供非空动态数据时写入 PLC 的静态值文本。")]

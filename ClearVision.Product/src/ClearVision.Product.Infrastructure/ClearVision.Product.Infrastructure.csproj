@@ -81,6 +81,7 @@
     <ProjectReference Include="..\ClearVision.Product.Application\ClearVision.Product.Application.csproj" />
     <ProjectReference Include="..\ClearVision.Product.Contracts\ClearVision.Product.Contracts.csproj" />
     <ProjectReference Include="..\ClearVision.PlcComm\ClearVision.PlcComm.csproj" />
+    <ProjectReference Include="..\ClearVision.Product.Runtime.Abstractions\ClearVision.Product.Runtime.Abstractions.csproj" />
   </ItemGroup>
 
   <!-- Huaray camera SDK -->

@@ -1,8 +1,11 @@
+using System.Diagnostics;
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Interfaces;
+using ClearVision.Product.Infrastructure.Services;
 using ClearVision.Product.Runtime;
 using ClearVision.Product.Runtime.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -22,6 +25,7 @@ public sealed class StationHardwareSettingsService
     private readonly IConfigurationService _configurationService;
     private readonly ICameraManager _cameraManager;
     private readonly ICommunicationProfileService _communicationProfileService;
+    private readonly RuntimeHost? _runtimeHost;
     private readonly ILogger<StationHardwareSettingsService> _logger;
     private readonly SemaphoreSlim _cameraOperationGate = new(1, 1);
 
@@ -29,12 +33,24 @@ public sealed class StationHardwareSettingsService
         IConfigurationService configurationService,
         ICameraManager cameraManager,
         ICommunicationProfileService communicationProfileService,
-        ILogger<StationHardwareSettingsService> logger)
+        ILogger<StationHardwareSettingsService> logger,
+        RuntimeHost? runtimeHost = null)
     {
         _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
         _cameraManager = cameraManager ?? throw new ArgumentNullException(nameof(cameraManager));
         _communicationProfileService = communicationProfileService ?? throw new ArgumentNullException(nameof(communicationProfileService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _runtimeHost = runtimeHost;
+    }
+
+    public bool HasLoadedPackage => _runtimeHost?.LoadedPackage != null;
+
+    public RuntimeStationProfileRequirements? GetLoadedPackageRequirements()
+    {
+        var package = _runtimeHost?.LoadedPackage;
+        return package == null
+            ? null
+            : RuntimeDevicePreflightEvaluator.GetOrExtractRequirements(package, _runtimeHost?.ActiveSiteProfile);
     }
 
     public AppConfig GetCurrentConfig() => _configurationService.GetCurrent();
@@ -242,10 +258,102 @@ public sealed class StationHardwareSettingsService
         string profileId,
         CancellationToken cancellationToken = default)
     {
+        if (_communicationProfileService is CommunicationProfileService concreteService)
+        {
+            var detailed = await concreteService.TestPlcDetailedAsync(profileId, draftProfile: null, cancellationToken);
+            return new StationHardwareTestResult(
+                detailed.Success,
+                detailed.Message,
+                detailed.VerifiedProtocol,
+                detailed.Warning);
+        }
+
         var result = await _communicationProfileService.TestPlcConnectionAsync(profileId, cancellationToken);
         return result.Success
             ? StationHardwareTestResult.Ok(result.Message)
             : StationHardwareTestResult.Fail(result.Message);
+    }
+
+    public async Task<StationHardwareTestResult> TestPlcConnectionAsync(
+        PlcExecutionResourceProfile draftProfile,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(draftProfile);
+        draftProfile.Normalize();
+
+        if (_communicationProfileService is CommunicationProfileService concreteService)
+        {
+            var detailed = await concreteService.TestPlcDraftAsync(draftProfile, cancellationToken);
+            return new StationHardwareTestResult(
+                detailed.Success,
+                detailed.Message,
+                detailed.VerifiedProtocol,
+                detailed.Warning);
+        }
+
+        if (string.IsNullOrWhiteSpace(draftProfile.Id))
+        {
+            return StationHardwareTestResult.Fail("当前通讯服务不支持无状态 PLC 草稿测试，请先保存配置后再测试。");
+        }
+
+        return await TestPlcConnectionAsync(draftProfile.Id, cancellationToken);
+    }
+
+    public async Task<StationHardwareTestResult> TestTcpConnectionAsync(
+        TcpCommunicationProfile draftProfile,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(draftProfile);
+        draftProfile.Normalize();
+
+        if (string.Equals(draftProfile.Mode, TcpCommunicationProfile.ModeServer, StringComparison.OrdinalIgnoreCase))
+        {
+            if (draftProfile.LocalPort <= 0 || draftProfile.LocalPort > 65535)
+            {
+                return StationHardwareTestResult.Fail("TCP Server 模式本地监听端口必须在 1-65535 之间。");
+            }
+
+            return StationHardwareTestResult.Ok(
+                $"TCP 服务端监听配置合法：{draftProfile.LocalHost}:{draftProfile.LocalPort}（保存后由运行态监听）。");
+        }
+
+        if (string.IsNullOrWhiteSpace(draftProfile.RemoteHost) || draftProfile.RemotePort <= 0 || draftProfile.RemotePort > 65535)
+        {
+            return StationHardwareTestResult.Fail("请先填写有效的远端目标 IP 与端口 (1-65535)。");
+        }
+
+        return await ProbeTcpEndpointAsync(
+            draftProfile.RemoteHost,
+            draftProfile.RemotePort,
+            "TCP",
+            cancellationToken);
+    }
+
+    private static async Task<StationHardwareTestResult> ProbeTcpEndpointAsync(
+        string host,
+        int port,
+        string label,
+        CancellationToken cancellationToken)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(3));
+        var sw = Stopwatch.StartNew();
+
+        try
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync(host.Trim(), port, timeoutCts.Token);
+            sw.Stop();
+            return StationHardwareTestResult.Ok($"{label} 连通成功：{host}:{port}（{sw.ElapsedMilliseconds} ms）");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return StationHardwareTestResult.Fail($"{label} 连接超时（3s）：{host}:{port}");
+        }
+        catch (Exception ex)
+        {
+            return StationHardwareTestResult.Fail($"{label} 连接失败（{host}:{port}）：{ex.Message}");
+        }
     }
 
     private static IEnumerable<CameraBindingConfig> NormalizeCameraBindings(IEnumerable<CameraBindingConfig>? cameraBindings)
@@ -377,9 +485,17 @@ public sealed record StationHardwareSettingsSnapshot(
     List<SerialExecutionResourceProfile> SerialProfiles,
     long Revision);
 
-public sealed record StationHardwareTestResult(bool Success, string Message)
+public sealed record StationHardwareTestResult(
+    bool Success,
+    string Message,
+    bool VerifiedProtocol = true,
+    string? Warning = null)
 {
-    public static StationHardwareTestResult Ok(string message) => new(true, message);
+    public static StationHardwareTestResult Ok(
+        string message,
+        bool verifiedProtocol = true,
+        string? warning = null) => new(true, message, verifiedProtocol, warning);
 
-    public static StationHardwareTestResult Fail(string message) => new(false, message);
+    public static StationHardwareTestResult Fail(string message) =>
+        new(false, message, VerifiedProtocol: false, Warning: null);
 }

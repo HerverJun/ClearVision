@@ -29,7 +29,7 @@
 源码中包含外部资源访问逻辑，执行结果会受文件系统、网络、PLC、串口或外部服务状态影响。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：拦截裸 IpAddress/Port/SlaveId 与退役 RTU 参数，通过服务端 ProfileId 解析端点、UnitId、DataType 与 ByteOrder；依托大小写不敏感池键 MODBUS:{host}:{port} 的 KeyedConnectionPool 串行复用连接，单次链接超时令牌覆盖等锁/建连/异步收发并传播外部取消，从站 SlaveException 保留健康连接不退池。
+- 核心实现策略：拦截裸 IpAddress/Port/SlaveId 与退役 RTU 参数，通过服务端 ProfileId 解析端点、UnitId、DataType 与 ByteOrder；依托大小写不敏感池键 MODBUS:{host}:{port} 的 KeyedConnectionPool 串行复用连接，对超过单帧协议上限（读 125 寄存器 / 2000 线圈，写 123 寄存器 / 1968 线圈）的批量请求自动分帧拆包收发并按完整数据体统一解码，单次链接超时令牌覆盖等锁/建连/异步收发并传播外部取消，从站 SlaveException 保留健康连接不退池。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Data`。
 - 参数解析覆盖 6 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -50,8 +50,8 @@
 |--------|------|------|--------|------|------|------|
 | `ProfileId` | PLC Profile | `string` | "" | - | Yes | 服务端预授权的 Modbus TCP 设备 Profile 标识（必填，绑定目标 IP、端口、从站号、字节序及寄存器权限）。 |
 | `RegisterAddress` | Register Address | `int` | 0 | [0, 65535] | Yes | 零基起始线圈或寄存器地址（0~65535），须在所选 Profile 授权范围内。 |
-| `RegisterCount` | Register Count | `int` | 1 | [1, 2000] | Yes | 读功能码连续读取的元素数量（线圈/离散输入 1~2000；寄存器总字数 1~125）。 |
-| `FunctionCode` | Function Code | `enum` | ReadHolding | ReadHolding/读取保持寄存器(03)；ReadInputRegisters/读取输入寄存器(04)；ReadCoils/读取线圈(01)；ReadDiscreteInputs/读取离散输入(02)；WriteSingle/写单个寄存器(06)；WriteMultiple/写多个寄存器(16) | Yes | Modbus TCP 功能码操作类型：支持 01/02/03/04 读取及 06/16 写入。 |
+| `RegisterCount` | Register Count | `int` | 1 | [1, 65535] | Yes | 读功能码连续读取的元素数量（1~65535，超过单帧 2000 线圈 / 125 寄存器时自动分帧读取，且受 Profile MaxElementCount 与 65535 地址边界限制）。 |
+| `FunctionCode` | Function Code | `enum` | ReadHolding | ReadHolding/读取保持寄存器(03)；ReadInputRegisters/读取输入寄存器(04)；ReadCoils/读取线圈(01)；ReadDiscreteInputs/读取离散输入(02)；WriteSingle/写单个值(线圈05/寄存器06)；WriteMultiple/写多个值(线圈15/寄存器16) | Yes | Modbus TCP 功能码操作类型：支持 01/02/03/04 读取及 05/06/15/16 写入。 |
 | `WriteValue` | Write Value | `string` | "" | - | Yes | 写操作静态值；多值以英文逗号分隔，按绑定 DataType 与 Profile ByteOrder 编码。 |
 | `TimeoutMs` | 超时（ms） | `int` | 5000 | [100, 60000] | Yes | 等锁、建连与单次 Modbus 事务的总超时时间（毫秒，范围 100~60000）。 |
 
@@ -84,7 +84,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`E2FDC9984B63254F46EAF569B681D5E2539F8AC83D929E7302BF200E39E8391D`
+- 组合指纹 (Generation Fingerprint)：`631245AE2E36FDD1316AA543F551443927BED4C2BC9CE01EE5DC1DA287EAB635`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/KeyedConnectionPool.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
@@ -94,7 +94,7 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(N)，N 为读写线圈（1~2000）或寄存器（读 1~125 / 写 1~123）数量 |
+| 时间复杂度 (Time Complexity) | O(N)，N 为读写线圈或寄存器数量（超单帧自动分片） |
 | 典型耗时 (Typical Latency) | 局域网连接复用后通常 1~10 ms |
 | 内存特征 (Memory Profile) | O(N) 帧载荷，共享上限 32 条连接并按 10 分钟空闲自动回收 |
 
@@ -102,7 +102,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：与支持标准 Modbus TCP 的 PLC、IO 模块、温控器或智能仪表读写线圈、离散输入与 16/32/64 位寄存器。
@@ -110,7 +110,7 @@
 - 不适合 (Not Suitable)：串口 RS-485 Modbus RTU 通信（显式拒绝 RTU 并返回 MODBUS_RTU_UNSUPPORTED）。
 
 ## 已知限制 / Known Limitations
-1. 单次读上限为 2000 线圈或 125 寄存器；WriteMultiple (FC16) 上限 123 寄存器（线圈 1968）；WriteSingle 不支持多寄存器类型。
+1. 单帧协议请求上限为读 2000 线圈 / 125 寄存器、写 1968 线圈 / 123 寄存器（超限时算子自动分帧拆包，总体受 Profile MaxElementCount 与 0..65535 地址边界约束）；WriteSingle 不支持多寄存器类型。
 2. 网络 IO/Socket/超时故障自动退役连接，从站业务异常码 (SlaveException) 复用现有连接。
 3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 4. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
@@ -119,4 +119,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.0 | 2026-12-30 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.0 | 2026-12-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

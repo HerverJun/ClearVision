@@ -4,7 +4,7 @@ import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRo
 import { AlertCircle, AlertTriangle, Aperture, Camera, CheckCircle2, Crosshair, Loader2, Play, Save, Trash2, X } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
 import {
-  NON_WEBVIEW2_PLANAR_MESSAGE, describePlanarSaveFailure,
+  describePlanarSaveFailure,
   evaluatePlanarAcceptance, isPlanarConflictCodeOrMessage, isPlanarHostAvailable,
   savePlanarCalibration, solvePlanarCalibration,
 } from '@/lib/planarCalibrationBridge';
@@ -285,14 +285,6 @@ async function runFormalSave(): Promise<void> {
         </div>
 
         <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
-          <div
-            v-if="!hostAvailable" role="status" data-testid="planar-host-unavailable-banner"
-            class="flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg"
-          >
-            <AlertTriangle class="mt-0.5 size-4 shrink-0" />
-            <span>{{ NON_WEBVIEW2_PLANAR_MESSAGE }}</span>
-          </div>
-
           <div class="grid grid-cols-3 gap-2 text-xs">
             <div
               v-for="item in STEPS" :key="item.num" class="rounded-md border px-3 py-1.5 text-center font-medium"
@@ -411,7 +403,7 @@ async function runFormalSave(): Promise<void> {
               </div>
             </div>
             <div class="rounded-md border px-3 py-2 text-xs" :class="formalSaveBlockReason ? 'border-warn/30 bg-warn-soft text-warn-soft-fg' : 'border-ok/30 bg-ok-soft/60 text-ok-soft-fg'" data-testid="planar-save-context-hint">
-              {{ formalSaveBlockReason || `将正式保存至工程「${projectName || projectId}」（修订号 #${persistenceRevision}），仅写入工程标定资产，不修改算子参数、不导出磁盘文件。` }}
+              {{ formalSaveBlockReason || `将正式保存至工程「${projectName || projectId}」，仅写入工程标定资产，不修改算子参数、不导出磁盘文件。` }}
             </div>
             <div v-if="saveError" role="alert" data-testid="planar-save-error" class="flex items-start gap-2 rounded-md border px-3 py-2 text-xs" :class="saveConflict ? 'border-warn/40 bg-warn-soft text-warn-soft-fg' : 'border-ng/30 bg-ng-soft text-ng-soft-fg'">
               <AlertTriangle v-if="saveConflict" class="mt-0.5 size-3.5 shrink-0" /><AlertCircle v-else class="mt-0.5 size-3.5 shrink-0" />

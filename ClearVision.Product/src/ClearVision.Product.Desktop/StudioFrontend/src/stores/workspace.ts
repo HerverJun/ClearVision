@@ -316,7 +316,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const startProjectDescription = project.description ?? '';
     const liveFlow = getLiveFlow();
     const expectedRevision = options.expectedRevisionOverride !== undefined ? options.expectedRevisionOverride : persistenceRevision.value;
-    let completedSteps = 0;
     const syncRevision = (rev: number) => {
       const cur = currentProject.value;
       if (!cur || cur.id !== project.id || !Number.isFinite(rev)) return;
@@ -325,65 +324,48 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     };
 
     try {
-      const projectPayload: Record<string, unknown> = {
+      const currentGvSig = project.globalVariables ? JSON.stringify(project.globalVariables) : '';
+      const hasGvChange = Boolean(project.globalVariables && currentGvSig !== savedGlobalVariablesSignature.value);
+      const bundlePayload: Record<string, unknown> = {
         name: project.name,
         description: project.description ?? '',
         ...(expectedRevision !== null && Number.isFinite(expectedRevision) ? { expectedPersistenceRevision: expectedRevision } : {}),
+        ...(liveFlow ? { flow: toUpdateFlowRequest(liveFlow) } : {}),
+        ...(hasGvChange && project.globalVariables ? { globalVariables: project.globalVariables } : {}),
+        ...(project.stationUiProfile ? { stationUiProfile: project.stationUiProfile } : {}),
       };
-      const savedMeta = await apiClient.put<Record<string, unknown>>(`/projects/${project.id}`, projectPayload, stepOpts);
-      completedSteps = 1;
+
+      const savedDto = await apiClient.put<Record<string, unknown>>(
+        `/projects/${project.id}/bundle`,
+        bundlePayload,
+        stepOpts
+      );
       let nextRevision = expectedRevision;
-      const metaRev = readPersistenceRevision(savedMeta);
-      if (metaRev !== null) { nextRevision = metaRev; syncRevision(metaRev); }
+      const bundleRev = readPersistenceRevision(savedDto);
+      if (bundleRev !== null) {
+        nextRevision = bundleRev;
+        syncRevision(bundleRev);
+      }
 
-      let savedFlowResponse: Record<string, unknown> | null = null;
-      const currentGvSig = project.globalVariables ? JSON.stringify(project.globalVariables) : '';
-      const hasGvChange = Boolean(project.globalVariables && currentGvSig !== savedGlobalVariablesSignature.value);
+      const responseGv =
+        (savedDto?.globalVariables as Record<string, unknown> | undefined) ??
+        (savedDto?.GlobalVariables as Record<string, unknown> | undefined);
       let savedGlobalVariables: Record<string, unknown> | undefined;
-
-      if (liveFlow) {
-        savedFlowResponse = await apiClient.put<Record<string, unknown>>(
-          `/projects/${project.id}/flow`,
-          toUpdateFlowRequest(liveFlow, nextRevision, hasGvChange ? project.globalVariables : null),
-          stepOpts
-        );
-        completedSteps = 2;
-        const flowRev = readPersistenceRevision(savedFlowResponse);
-        if (flowRev !== null) { nextRevision = flowRev; syncRevision(flowRev); }
-        const responseGv =
-          (savedFlowResponse?.globalVariables as Record<string, unknown> | undefined) ??
-          (savedFlowResponse?.GlobalVariables as Record<string, unknown> | undefined);
-        if (responseGv && typeof responseGv === 'object') {
-          savedGlobalVariables = responseGv;
-          if (currentProject.value?.id === project.id) {
-            savedGlobalVariablesSignature.value = JSON.stringify(responseGv);
-          }
-        } else if (hasGvChange) {
-          savedGlobalVariables = project.globalVariables;
-          if (currentProject.value?.id === project.id) {
-            savedGlobalVariablesSignature.value = currentGvSig;
-          }
+      if (responseGv && typeof responseGv === 'object') {
+        savedGlobalVariables = responseGv;
+        if (currentProject.value?.id === project.id) {
+          savedGlobalVariablesSignature.value = JSON.stringify(responseGv);
         }
-      } else if (hasGvChange && project.globalVariables) {
-        const gvPayload: Record<string, unknown> = {
-          schema: project.globalVariables,
-          ...(nextRevision !== null && Number.isFinite(nextRevision) ? { expectedPersistenceRevision: nextRevision } : {}),
-        };
-        const savedGv = await apiClient.put<Record<string, unknown>>(`/projects/${project.id}/global-variables`, gvPayload, stepOpts);
-        completedSteps = 3;
-        const gvRev = readPersistenceRevision(savedGv);
-        if (gvRev !== null) { nextRevision = gvRev; syncRevision(gvRev); }
-        savedGlobalVariables =
-          (savedGv?.globalVariables as Record<string, unknown> | undefined) ??
-          (savedGv?.GlobalVariables as Record<string, unknown> | undefined) ??
-          (savedGv?.schema as Record<string, unknown> | undefined) ??
-          project.globalVariables;
-        if (currentProject.value?.id === project.id) savedGlobalVariablesSignature.value = currentGvSig;
+      } else if (hasGvChange) {
+        savedGlobalVariables = project.globalVariables;
+        if (currentProject.value?.id === project.id) {
+          savedGlobalVariablesSignature.value = currentGvSig;
+        }
       }
 
       const mergedFlow =
-        (savedFlowResponse?.flow as ProjectFlowData | undefined) ??
-        (savedFlowResponse?.Flow as ProjectFlowData | undefined) ??
+        (savedDto?.flow as ProjectFlowData | undefined) ??
+        (savedDto?.Flow as ProjectFlowData | undefined) ??
         liveFlow ??
         project.flow;
       const isSameProject = currentProject.value?.id === project.id;
@@ -391,14 +373,19 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       const hasConcurrentEdit = isSameProject && flowRevision.value !== startFlowRevision;
       const hasConcurrentRename = isSameProject && baseProject.name !== startProjectName;
       const hasConcurrentDescEdit = isSameProject && (baseProject.description ?? '') !== startProjectDescription;
+      const savedStationUi =
+        (savedDto?.stationUiProfile as ProjectDetail['stationUiProfile'] | undefined) ??
+        (savedDto?.StationUiProfile as ProjectDetail['stationUiProfile'] | undefined) ??
+        baseProject.stationUiProfile;
       const savedProject: ProjectDetail = {
         ...baseProject,
-        name: hasConcurrentRename ? baseProject.name : String(savedMeta?.name ?? savedMeta?.Name ?? baseProject.name),
-        description: hasConcurrentDescEdit ? (baseProject.description ?? '') : String(savedMeta?.description ?? savedMeta?.Description ?? baseProject.description ?? ''),
-        modifiedAt: String(savedMeta?.modifiedAt ?? savedMeta?.ModifiedAt ?? new Date().toISOString()),
+        name: hasConcurrentRename ? baseProject.name : String(savedDto?.name ?? savedDto?.Name ?? baseProject.name),
+        description: hasConcurrentDescEdit ? (baseProject.description ?? '') : String(savedDto?.description ?? savedDto?.Description ?? baseProject.description ?? ''),
+        modifiedAt: String(savedDto?.modifiedAt ?? savedDto?.ModifiedAt ?? new Date().toISOString()),
         persistenceRevision: nextRevision ?? undefined,
         flow: hasConcurrentEdit ? baseProject.flow : mergedFlow,
         ...(savedGlobalVariables && !hasConcurrentEdit ? { globalVariables: savedGlobalVariables } : {}),
+        ...(savedStationUi !== undefined ? { stationUiProfile: savedStationUi } : {}),
       };
       if (isSameProject) {
         const flowRemapped =
@@ -435,8 +422,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     } catch (error) {
       if (isStaleSessionError(error)) throw error;
       if (error instanceof ApiError && error.status === 401) {
-        const notice = completedSteps > 0 ? '保存中途登录状态失效，部分修改可能已写入，请重新登录后打开工程核对保存结果。' : undefined;
-        auth.handleUnauthorized({ sessionEpoch: saveSnap.sessionEpoch, notice });
+        auth.handleUnauthorized({ sessionEpoch: saveSnap.sessionEpoch });
         throw error;
       }
       const message = describeApiError(error, '保存工程失败');

@@ -100,9 +100,20 @@ const filteredProfileList = computed(() =>
 const selectedPlcProfileId = computed(() =>
   isPlcAddress.value ? getNodePlcProfileId(props.node, props.allParams) : ''
 );
+const selectedPlcFunctionCode = computed(() => {
+  if (!isPlcAddress.value) return '';
+  const paramMatch = props.allParams?.find((p) => p.name.trim().toLowerCase() === 'functioncode');
+  return paramMatch ? String(paramMatch.value ?? '') : '';
+});
 const plcAddressOptions = computed(() =>
   isPlcAddress.value
-    ? buildPlcAddressSelectOptions(props.node.type, selectedPlcProfileId.value, rawProfileSnapshot.value, props.param.value)
+    ? buildPlcAddressSelectOptions(
+        props.node.type,
+        selectedPlcProfileId.value,
+        rawProfileSnapshot.value,
+        props.param.value,
+        selectedPlcFunctionCode.value
+      )
     : []
 );
 const usePlcAddressSelect = computed(() => isPlcAddress.value && plcAddressOptions.value.length > 0);
@@ -135,7 +146,7 @@ const selectedOptionLabel = computed(() => {
 });
 const selectPlaceholder = computed(() => {
   if (isCameraBinding.value) return cameraLoading.value ? '正在加载已绑定相机...' : '请选择已绑定相机...';
-  if (isCommunicationProfile.value) return profileLoading.value ? '正在加载通讯 Profile...' : '请选择通讯 Profile...';
+  if (isCommunicationProfile.value) return profileLoading.value ? '正在加载设备连接...' : '请选择设备连接...';
   if (usePlcAddressSelect.value) return '请选择 PLC 点位...';
   return '请选择...';
 });
@@ -248,7 +259,7 @@ async function loadCommunicationProfileOptions(): Promise<void> {
   } catch (err) {
     if (seq !== profileLoadSeq || isStaleSessionError(err)) return;
     localProfileOptions.value = EMPTY_PROFILE_OPTIONS;
-    profileError.value = describeApiError(err, '加载通讯 Profile 列表失败');
+    profileError.value = describeApiError(err, '加载设备连接列表失败');
   } finally {
     if (seq === profileLoadSeq) profileLoading.value = false;
   }
@@ -431,14 +442,14 @@ watch(
                       : '暂无可用相机绑定'
                     : isCommunicationProfile
                       ? profileLoading
-                        ? '正在加载通讯 Profile...'
-                        : '暂无可用通讯 Profile'
+                        ? '正在加载设备连接...'
+                        : '暂无可用设备连接'
                       : '暂无可选项'
                 }}
               </div>
               <SelectItem
-                v-for="opt in selectOptions"
-                :key="opt.value"
+                v-for="(opt, idx) in selectOptions"
+                :key="`${opt.value}-${idx}`"
                 :value="opt.value"
                 class="relative flex h-8 cursor-pointer select-none items-center rounded-lg px-2.5 pr-8 text-[13px] text-fg outline-none data-[highlighted]:bg-action-soft data-[highlighted]:text-action-soft-fg"
               >
@@ -455,7 +466,7 @@ watch(
       </p>
       <p v-if="isCommunicationProfile && profileError" :data-testid="`param-profile-error-${param.name}`" class="text-xs leading-snug text-ng">{{ profileError }}</p>
       <p v-else-if="showNoProfileHint" :data-testid="`param-profile-empty-hint-${param.name}`" class="text-xs leading-snug text-warn">
-        暂无可用通讯 Profile，请前往「系统设置 → 设备通讯」配置。
+        暂无可用设备连接，请前往「系统设置 → 设备通讯」配置。
       </p>
     </div>
 

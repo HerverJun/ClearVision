@@ -132,9 +132,15 @@ export const useRuntimeSettingsStore = defineStore('runtimeSettings', () => {
         expectedRevision: revision.value,
         runtime: {
           autoRun: Boolean(config.value.autoRun),
+          autoRunProjectId: config.value.autoRunProjectId?.trim() || null,
+          autoRunCameraId: config.value.autoRunCameraId?.trim() || null,
           stopOnConsecutiveNg: config.value.stopOnConsecutiveNg,
           missingMaterialTimeoutSeconds: config.value.missingMaterialTimeoutSeconds,
           applyProtectionRules: Boolean(config.value.applyProtectionRules),
+          consecutiveFailureStopThreshold: config.value.consecutiveFailureStopThreshold,
+          protectionStopPlcProfileId: config.value.protectionStopPlcProfileId?.trim() || null,
+          protectionStopPlcAddress: config.value.protectionStopPlcAddress?.trim() || null,
+          protectionStopPlcValue: config.value.protectionStopPlcValue?.trim() || null,
         },
       };
       const response = await apiClient.put<RuntimeSettingsUpdateResponse>('/settings', payload);

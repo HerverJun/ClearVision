@@ -111,9 +111,29 @@ internal static class StationStatusEvaluator
 
         var requirements = RuntimeDevicePreflightEvaluator.GetOrExtractRequirements(package, activeSiteProfile);
         var plcOperators = StationUiCapabilityResolver.EnumerateEnabledPlcOperators(package.Flow);
-        if (requirements.RequiredPlcProfiles.Count == 0 && plcOperators.Count == 0)
+        var hasProtectionStopPlc = RuntimeDevicePreflightEvaluator.HasConfiguredProtectionStopPlc(package.RuntimeProfile, localConfig);
+        if (requirements.RequiredPlcProfiles.Count == 0 && plcOperators.Count == 0 && !hasProtectionStopPlc)
         {
             return new("未使用", AntdUI.TState.Default, "当前流程未包含启用的 PLC 算子");
+        }
+
+        if (localConfig != null && hasProtectionStopPlc)
+        {
+            var protectionPreflight = RuntimeDevicePreflightEvaluator.EvaluateProtectionStopPlc(package.RuntimeProfile, localConfig);
+            if (!protectionPreflight.IsReady)
+            {
+                return new(
+                    "停机点位不可写",
+                    AntdUI.TState.Warn,
+                    RuntimeDevicePreflightEvaluator.FormatCompactSummary(protectionPreflight));
+            }
+        }
+
+        if (requirements.RequiredPlcProfiles.Count == 0 && plcOperators.Count == 0 && hasProtectionStopPlc)
+        {
+            return localConfig != null
+                ? new("保护输出就绪", AntdUI.TState.Success, "已配置保护停机 PLC 联动输出，预检通过")
+                : new("未评估", AntdUI.TState.Warn, "本地设备配置未加载，无法预检保护停机 PLC 输出");
         }
 
         if (requirements.RequiredPlcProfiles.Count > 0)
@@ -220,7 +240,9 @@ internal static class StationStatusEvaluator
         var requirements = RuntimeDevicePreflightEvaluator.GetOrExtractRequirements(package, activeSiteProfile);
         if (requirements.RequiredCameras.Count > 0 ||
             requirements.RequiredPlcProfiles.Count > 0 ||
-            requirements.RequiredTcpProfiles.Count > 0)
+            requirements.RequiredTcpProfiles.Count > 0 ||
+            requirements.RequiredSerialProfiles.Count > 0 ||
+            RuntimeDevicePreflightEvaluator.HasConfiguredProtectionStopPlc(package.RuntimeProfile, localConfig))
         {
             return true;
         }

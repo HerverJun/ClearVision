@@ -169,8 +169,9 @@ describe('M3-1 stations store contract', () => {
 
     const store = useStationsStore();
     await store.selectStation('stn-1', { canReadSensitive: false });
-    expect(urls.some((u) => /\/(logs|commands|audit)(\?|$)/.test(u))).toBe(false);
-    expect(urls.filter((u) => u.includes('/stations/stn-1'))).toHaveLength(3);
+    expect(urls.some((u) => /\/(logs|commands|audit|result-gaps)(\?|$)/.test(u))).toBe(false);
+    expect(urls.filter((u) => u.includes('/stations/stn-1'))).toHaveLength(4);
+    expect(urls.some((u) => u.includes('/stations/stn-1/alarms'))).toBe(true);
 
     store.connectEvents({ canReadSensitive: false });
     await flush();

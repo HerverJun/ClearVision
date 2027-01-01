@@ -41,19 +41,24 @@ public sealed class StationHub : Hub
     public Task<StationReplayCursorDto> RegisterStationAsync(StationRegistrationDto registration)
     {
         EnsureAuthorizedForRegistration(registration);
-        return Task.FromResult(_registryService.UpsertRegistration(Context.ConnectionId, registration));
+        var cursor = _registryService.UpsertRegistration(Context.ConnectionId, registration);
+        PushAuthoritativeIdentityAsync(Context.ConnectionId, registration.StationId);
+        return Task.FromResult(cursor);
     }
 
     public Task<StationRegisterAckDto> RegisterStation(StationRegistrationDto registration)
     {
         EnsureAuthorizedForRegistration(registration);
         var cursor = _registryService.UpsertRegistration(Context.ConnectionId, registration);
+        var authoritative = _registryService.GetAuthoritativeIdentity(registration.StationId);
+        PushAuthoritativeIdentityAsync(Context.ConnectionId, registration.StationId);
         return Task.FromResult(new StationRegisterAckDto
         {
             StationId = cursor.StationId,
             Accepted = true,
             LastPersistedSequenceId = cursor.AckedSequenceId,
             Message = "Registered",
+            AuthoritativeIdentity = authoritative,
             ServerTimeUtc = cursor.ServerTimeUtc,
             CreatedAtUtc = cursor.CreatedAtUtc
         });
@@ -121,6 +126,17 @@ public sealed class StationHub : Hub
     {
         EnsureAuthorizedForStation(log.StationId);
         return Task.FromResult(_registryService.UpsertLogSummary(Context.ConnectionId, log));
+    }
+
+    public Task<StationAckDto> ReportAlarm(StationAlarmDto alarm)
+    {
+        if (alarm == null)
+        {
+            throw new HubException("Alarm payload is required.");
+        }
+
+        alarm.StationId = EnsureAuthorizedForStation(alarm.StationId);
+        return Task.FromResult(_registryService.UpsertAlarm(Context.ConnectionId, alarm));
     }
 
     public Task<StationReplayCursorDto> GetReplayCursor(string stationId)
@@ -199,5 +215,26 @@ public sealed class StationHub : Hub
         }
 
         return stationId.Trim();
+    }
+
+    private void PushAuthoritativeIdentityAsync(string connectionId, string stationId)
+    {
+        var authoritative = _registryService.GetAuthoritativeIdentity(stationId);
+        if (authoritative == null)
+        {
+            return;
+        }
+
+        var client = Clients.Client(connectionId);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await client.SendAsync(StationHubClientEvents.IdentityUpdated, authoritative, CancellationToken.None);
+            }
+            catch
+            {
+            }
+        });
     }
 }

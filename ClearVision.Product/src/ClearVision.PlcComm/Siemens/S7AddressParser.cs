@@ -19,11 +19,11 @@ public class S7AddressParser : IAddressParser
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex SimpleAddressRegex = new(
-        @"^(?<prefix>[MIQEATC])(?<offset>\d+)(?:\.(?<bit>\d+))?$",
+        @"^(?<prefix>[MIQEATCV])(?<offset>\d+)(?:\.(?<bit>\d+))?$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex TypedSimpleAddressRegex = new(
-        @"^(?<prefix>[MIQEA])(?<type>[BWD])(?<offset>\d+)$",
+        @"^(?<prefix>[MIQEAV])(?<type>[BWD])(?<offset>\d+)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public OperateResult<PlcAddress> Parse(string address)
@@ -91,7 +91,7 @@ public class S7AddressParser : IAddressParser
                 : $"DB{address.DbNumber}.{suffix}{address.StartAddress}";
         }
 
-        if (area is "M" or "I" or "Q" or "E" or "A")
+        if (area is "M" or "I" or "Q" or "E" or "A" or "V")
         {
             if (address.BitOffset >= 0 || address.DataType == PlcDataType.Bit)
             {
@@ -204,6 +204,12 @@ public class S7AddressParser : IAddressParser
             return OperateResult<PlcAddress>.Failure($"Address offset must be between 0 and {MaxByteOffset}.");
         }
 
+        if (prefix == "V" && !match.Groups["bit"].Success)
+        {
+            return OperateResult<PlcAddress>.Failure(
+                "S7 V memory address must specify a bit offset (e.g. V0.0) or data width prefix (VB/VW/VD, e.g. VW100).");
+        }
+
         var bitOffset = -1;
         if (match.Groups["bit"].Success)
         {
@@ -220,16 +226,18 @@ public class S7AddressParser : IAddressParser
         var address = new PlcAddress
         {
             AreaType = prefix,
+            DbNumber = prefix == "V" ? 1 : 0,
             StartAddress = offset,
             BitOffset = bitOffset
         };
 
-        // S7 协议规范区域码：I=0x81, Q=0x82, M=0x83, DB=0x84, Counter(C)=0x1C, Timer(T)=0x1D
+        // S7 协议规范区域码：I=0x81, Q=0x82, M=0x83, DB=0x84 (含 S7-200/Smart V 区映射到 DB1), Counter(C)=0x1C, Timer(T)=0x1D
         (address.DeviceCode, address.DataType) = prefix switch
         {
             "M" => ((byte)0x83, bitOffset >= 0 ? PlcDataType.Bit : PlcDataType.Word),
             "I" or "E" => ((byte)0x81, bitOffset >= 0 ? PlcDataType.Bit : PlcDataType.Word),
             "Q" or "A" => ((byte)0x82, bitOffset >= 0 ? PlcDataType.Bit : PlcDataType.Word),
+            "V" => ((byte)0x84, PlcDataType.Bit),
             "T" => ((byte)0x1D, PlcDataType.Word),
             "C" => ((byte)0x1C, PlcDataType.Word),
             _ => ((byte)0x00, PlcDataType.Word)
@@ -251,6 +259,7 @@ public class S7AddressParser : IAddressParser
         var address = new PlcAddress
         {
             AreaType = prefix,
+            DbNumber = prefix == "V" ? 1 : 0,
             StartAddress = offset,
             BitOffset = -1
         };
@@ -260,6 +269,7 @@ public class S7AddressParser : IAddressParser
             "M" => ((byte)0x83, ToSimpleDataType(typeCode)),
             "I" or "E" => ((byte)0x81, ToSimpleDataType(typeCode)),
             "Q" or "A" => ((byte)0x82, ToSimpleDataType(typeCode)),
+            "V" => ((byte)0x84, ToSimpleDataType(typeCode)),
             _ => ((byte)0x00, PlcDataType.Word)
         };
 

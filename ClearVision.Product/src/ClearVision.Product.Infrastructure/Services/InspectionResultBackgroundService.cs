@@ -65,6 +65,7 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
     private readonly string _deadLetterFilePath;
     private readonly string _spoolBlobDirectory;
     private readonly Func<DateTimeOffset> _utcNow;
+    private readonly TimeSpan _evidenceRetentionInterval;
     private readonly object _queuedImageBytesLock = new();
     private readonly object _spoolRetentionLock = new();
     // Every JSONL reader, writer, replay and trim shares this gate.  The
@@ -177,6 +178,14 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
             min: 1,
             max: 3650));
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
+        _evidenceRetentionInterval = TimeSpan.FromSeconds(ResolveConfiguredInt(
+            configuration,
+            "Performance:Persistence:EvidenceRetentionIntervalSeconds",
+            "Performance__Persistence__EvidenceRetentionIntervalSeconds",
+            "CV_PERSISTENCE_EVIDENCE_RETENTION_INTERVAL_SECONDS",
+            fallback: 3600,
+            min: 1,
+            max: 86_400));
 
         var spoolDirectory = ResolveConfiguredPath(
             configuration?["Performance:Persistence:SpoolDirectory"],
@@ -266,53 +275,109 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
     {
         _logger.LogInformation("Inspection result background persistence service started.");
         await ReplaySpooledResultsAsync(stoppingToken);
+        await TryApplyEvidenceRetentionAsync(stoppingToken);
 
+        var retentionLoopTask = RunEvidenceRetentionLoopAsync(stoppingToken);
         var batch = new List<InspectionResult>(_batchSize);
 
+        try
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    if (await _channel.Reader.WaitToReadAsync(stoppingToken))
+                    {
+                        while (batch.Count < _batchSize && _channel.Reader.TryRead(out var result))
+                        {
+                            batch.Add(result);
+                        }
+
+                        if (batch.Count > 0 && await SaveBatchWithRetryOrSpoolAsync(batch, stoppingToken))
+                        {
+                            ClearBatchAndReleaseQueuedImageBytes(batch);
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    if (batch.Count > 0)
+                    {
+                        await SaveBatchWithRetryOrSpoolAsync(batch, CancellationToken.None);
+                        ClearBatchAndReleaseQueuedImageBytes(batch);
+                    }
+
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Unexpected failure in inspection result persistence loop.");
+                }
+            }
+
+            while (_channel.Reader.TryRead(out var lastResult))
+            {
+                ClearBatchAndReleaseQueuedImageBytes(batch);
+                batch.Add(lastResult);
+                while (batch.Count < _batchSize && _channel.Reader.TryRead(out var result))
+                {
+                    batch.Add(result);
+                }
+
+                await SaveBatchWithRetryOrSpoolAsync(batch, CancellationToken.None);
+                ClearBatchAndReleaseQueuedImageBytes(batch);
+            }
+        }
+        finally
+        {
+            try
+            {
+                await retentionLoopTask;
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+            }
+        }
+    }
+
+    private async Task RunEvidenceRetentionLoopAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(_evidenceRetentionInterval);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                if (await _channel.Reader.WaitToReadAsync(stoppingToken))
+                if (!await timer.WaitForNextTickAsync(stoppingToken))
                 {
-                    while (batch.Count < _batchSize && _channel.Reader.TryRead(out var result))
-                    {
-                        batch.Add(result);
-                    }
-
-                    if (batch.Count > 0 && await SaveBatchWithRetryOrSpoolAsync(batch, stoppingToken))
-                    {
-                        ClearBatchAndReleaseQueuedImageBytes(batch);
-                    }
+                    break;
                 }
+
+                await TryApplyEvidenceRetentionAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
-                if (batch.Count > 0)
-                {
-                    await SaveBatchWithRetryOrSpoolAsync(batch, CancellationToken.None);
-                    ClearBatchAndReleaseQueuedImageBytes(batch);
-                }
-
                 break;
             }
-            catch (Exception ex)
+        }
+    }
+
+    private async Task TryApplyEvidenceRetentionAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = _serviceProvider.CreateScope();
+            var evidenceService = scope.ServiceProvider.GetService<IInspectionEvidenceManifestService>();
+            if (evidenceService != null)
             {
-                _logger.LogError(ex, "Unexpected failure in inspection result persistence loop.");
+                await evidenceService.ApplyRetentionAsync(cancellationToken);
             }
         }
-
-        while (_channel.Reader.TryRead(out var lastResult))
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            ClearBatchAndReleaseQueuedImageBytes(batch);
-            batch.Add(lastResult);
-            while (batch.Count < _batchSize && _channel.Reader.TryRead(out var result))
-            {
-                batch.Add(result);
-            }
-
-            await SaveBatchWithRetryOrSpoolAsync(batch, CancellationToken.None);
-            ClearBatchAndReleaseQueuedImageBytes(batch);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Periodic inspection evidence retention cleanup failed.");
         }
     }
 
@@ -397,7 +462,16 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
             using var scope = _serviceProvider.CreateScope();
             var repo = scope.ServiceProvider.GetRequiredService<IInspectionResultRepository>();
             var persistenceResults = results
-                .Select(InspectionResultPersistenceSnapshot.WithoutOutputImage)
+                .Select(item =>
+                {
+                    var snapshot = InspectionResultPersistenceSnapshot.WithoutOutputImage(item);
+                    if (!string.IsNullOrWhiteSpace(item.SavedImagePath))
+                    {
+                        snapshot.SetSavedImagePath(item.SavedImagePath);
+                    }
+
+                    return snapshot;
+                })
                 .ToList();
             await repo.AddRangeAsync(persistenceResults);
             var evidenceService = scope.ServiceProvider.GetService<IInspectionEvidenceManifestService>();
@@ -1094,6 +1168,7 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
         public long ProcessingTimeMs { get; set; }
         public double? ConfidenceScore { get; set; }
         public string? ErrorMessage { get; set; }
+        public string? SavedImagePath { get; set; }
         public string? OutputImageBlobId { get; set; }
 
         // Read-only migration support for old spool rows. New rows never serialize image bytes in JSONL.
@@ -1134,6 +1209,7 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
                 ProcessingTimeMs = result.ProcessingTimeMs,
                 ConfidenceScore = result.ConfidenceScore,
                 ErrorMessage = result.ErrorMessage,
+                SavedImagePath = result.SavedImagePath,
                 OutputImageBlobId = outputImageBlobId,
                 SpooledAtUtc = spooledAtUtc,
                 InspectionTime = result.InspectionTime,
@@ -1167,6 +1243,7 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
 
             var result = new InspectionResult(ProjectId, ImageId);
             result.SetResult(Status, ProcessingTimeMs, ConfidenceScore, ErrorMessage);
+            result.SetSavedImagePath(SavedImagePath);
             if (!string.IsNullOrWhiteSpace(OutputImageBlobId))
             {
                 result.SetOutputImage(readOutputImageBlob(OutputImageBlobId));

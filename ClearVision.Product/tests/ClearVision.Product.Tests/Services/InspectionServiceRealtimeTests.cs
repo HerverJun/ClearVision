@@ -1,10 +1,12 @@
 using ClearVision.Product.Application.Analysis;
 using ClearVision.Product.Application.Services;
+using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Events;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Services;
+using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Events;
 using ClearVision.Product.Infrastructure.Metrics;
 using ClearVision.Product.Infrastructure.Services;
@@ -274,6 +276,155 @@ public class InspectionServiceRealtimeTests
         return new TestContext(provider, service, worker, coordinator, flowExecution);
     }
 
+    [Fact]
+    public async Task StartRealtimeInspectionAsync_WhenCameraNodeHasEmptyCameraId_ShouldRejectBeforeStartingWorker()
+    {
+        var coordinator = new InspectionRuntimeCoordinator(NullLogger<InspectionRuntimeCoordinator>.Instance);
+        var worker = Substitute.For<IInspectionWorker>();
+        var flow = CreateImageAcquisitionFlow("Camera", cameraId: null);
+        var (service, projectId) = CreateReadinessService(coordinator, worker, new AppConfig(), flow);
+
+        var act = async () => await service.StartRealtimeInspectionAsync(
+            projectId,
+            cameraId: null,
+            authority: CreateStoredOperatorAuthority(),
+            cancellationToken: CancellationToken.None);
+
+        var ex = await act.Should().ThrowAsync<ExecutionAdmissionService.ExecutionAdmissionRejectedException>();
+        ex.Which.Admission.Code.Should().Be("ADMISSION_CAMERA_BINDING_REQUIRED");
+        await worker.DidNotReceiveWithAnyArgs().TryStartRunAsync(default, null!, null, null);
+    }
+
+    [Fact]
+    public async Task StartRealtimeInspectionAsync_WhenFileSourcePathMissing_ShouldRejectDeviceNotReady()
+    {
+        var coordinator = new InspectionRuntimeCoordinator(NullLogger<InspectionRuntimeCoordinator>.Instance);
+        var worker = Substitute.For<IInspectionWorker>();
+        var missingPath = Path.Combine(Path.GetTempPath(), $"cv-missing-{Guid.NewGuid():N}.png");
+        var flow = CreateImageAcquisitionFlow("File", filePath: missingPath);
+        var (service, projectId) = CreateReadinessService(coordinator, worker, new AppConfig(), flow);
+
+        var act = async () => await service.StartRealtimeInspectionAsync(
+            projectId,
+            cameraId: null,
+            authority: CreateStoredOperatorAuthority(),
+            cancellationToken: CancellationToken.None);
+
+        var ex = await act.Should().ThrowAsync<ExecutionAdmissionService.ExecutionAdmissionRejectedException>();
+        ex.Which.Admission.Code.Should().Be("ADMISSION_DEVICE_NOT_READY");
+        await worker.DidNotReceiveWithAnyArgs().TryStartRunAsync(default, null!, null, null);
+    }
+
+    [Fact]
+    public async Task StartRealtimeInspectionAsync_WhenFileCameraPathMissing_ShouldRejectDeviceNotReady()
+    {
+        var coordinator = new InspectionRuntimeCoordinator(NullLogger<InspectionRuntimeCoordinator>.Instance);
+        var worker = Substitute.For<IInspectionWorker>();
+        var missingPath = Path.Combine(Path.GetTempPath(), $"cv-missing-filecam-{Guid.NewGuid():N}");
+        var config = new AppConfig
+        {
+            Cameras =
+            [
+                new CameraBindingConfig
+                {
+                    Id = "cam-file",
+                    DisplayName = "FileCam",
+                    InterfaceType = "FileCamera",
+                    SerialNumber = missingPath,
+                    IsEnabled = true
+                }
+            ]
+        };
+        var flow = CreateImageAcquisitionFlow("Camera", cameraId: "cam-file");
+        var (service, projectId) = CreateReadinessService(coordinator, worker, config, flow);
+
+        var act = async () => await service.StartRealtimeInspectionAsync(
+            projectId,
+            cameraId: "cam-file",
+            authority: CreateStoredOperatorAuthority(),
+            cancellationToken: CancellationToken.None);
+
+        var ex = await act.Should().ThrowAsync<ExecutionAdmissionService.ExecutionAdmissionRejectedException>();
+        ex.Which.Admission.Code.Should().Be("ADMISSION_DEVICE_NOT_READY");
+        await worker.DidNotReceiveWithAnyArgs().TryStartRunAsync(default, null!, null, null);
+    }
+
+    [Fact]
+    public async Task StartRealtimeInspectionAsync_WhenPhysicalCameraDisconnected_ShouldRejectDeviceNotReady()
+    {
+        var coordinator = new InspectionRuntimeCoordinator(NullLogger<InspectionRuntimeCoordinator>.Instance);
+        var worker = Substitute.For<IInspectionWorker>();
+        var camera = Substitute.For<ICamera>();
+        camera.IsConnected.Returns(false);
+        var cameraManager = Substitute.For<ICameraManager>();
+        cameraManager.GetCamera("SN-001").Returns(camera);
+        var config = new AppConfig
+        {
+            Cameras =
+            [
+                new CameraBindingConfig
+                {
+                    Id = "cam-phy",
+                    DisplayName = "PhysicalCam",
+                    InterfaceType = "GigE",
+                    Manufacturer = "Hikvision",
+                    SerialNumber = "SN-001",
+                    IsEnabled = true
+                }
+            ]
+        };
+        var flow = CreateImageAcquisitionFlow("Camera", cameraId: "cam-phy");
+        var (service, projectId) = CreateReadinessService(coordinator, worker, config, flow, cameraManager: cameraManager);
+
+        var act = async () => await service.StartRealtimeInspectionAsync(
+            projectId,
+            cameraId: "cam-phy",
+            authority: CreateStoredOperatorAuthority(),
+            cancellationToken: CancellationToken.None);
+
+        var ex = await act.Should().ThrowAsync<ExecutionAdmissionService.ExecutionAdmissionRejectedException>();
+        ex.Which.Admission.Code.Should().Be("ADMISSION_DEVICE_NOT_READY");
+        await camera.Received(1).ConnectAsync();
+        await worker.DidNotReceiveWithAnyArgs().TryStartRunAsync(default, null!, null, null);
+    }
+
+    [Fact]
+    public async Task StartRealtimeInspectionAsync_WhenPhotoelectricTriggerUnavailable_ShouldRejectDeviceNotReady()
+    {
+        var coordinator = new InspectionRuntimeCoordinator(NullLogger<InspectionRuntimeCoordinator>.Instance);
+        var worker = Substitute.For<IInspectionWorker>();
+        var triggerService = Substitute.For<ITriggerInputService>();
+        triggerService.IsAvailable.Returns(false);
+        var config = new AppConfig
+        {
+            Cameras =
+            [
+                new CameraBindingConfig
+                {
+                    Id = "cam-trig",
+                    DisplayName = "TrigCam",
+                    InterfaceType = "VirtualCamera",
+                    SerialNumber = "VIRTUAL-001",
+                    TriggerMode = CameraTriggerMode.Software.ToConfigValue(),
+                    SoftwareTriggerSource = CameraSoftwareTriggerSource.EnterPhotoelectric.ToConfigValue(),
+                    IsEnabled = true
+                }
+            ]
+        };
+        var flow = CreateImageAcquisitionFlow("Camera", cameraId: "cam-trig");
+        var (service, projectId) = CreateReadinessService(coordinator, worker, config, flow, triggerInputService: triggerService);
+
+        var act = async () => await service.StartRealtimeInspectionAsync(
+            projectId,
+            cameraId: "cam-trig",
+            authority: CreateStoredOperatorAuthority(),
+            cancellationToken: CancellationToken.None);
+
+        var ex = await act.Should().ThrowAsync<ExecutionAdmissionService.ExecutionAdmissionRejectedException>();
+        ex.Which.Admission.Code.Should().Be("ADMISSION_DEVICE_NOT_READY");
+        await worker.DidNotReceiveWithAnyArgs().TryStartRunAsync(default, null!, null, null);
+    }
+
     private static InspectionService CreateService(
         IInspectionRuntimeCoordinator coordinator,
         IInspectionWorker worker,
@@ -299,6 +450,68 @@ public class InspectionServiceRealtimeTests
             worker,
             new AnalysisDataBuilder(),
             NullLogger<InspectionService>.Instance);
+    }
+
+    private static (InspectionService Service, Guid ProjectId) CreateReadinessService(
+        IInspectionRuntimeCoordinator coordinator,
+        IInspectionWorker worker,
+        AppConfig config,
+        OperatorFlow flow,
+        ICameraManager? cameraManager = null,
+        ITriggerInputService? triggerInputService = null,
+        ISerialPhotoelectricTriggerInputService? serialTriggerService = null)
+    {
+        var flowExecution = Substitute.For<IFlowExecutionService>();
+        flowExecution.ValidateSnapshot(Arg.Any<ExecutionSnapshot>()).Returns(new FlowValidationResult { IsValid = true });
+        flowExecution.ValidateSnapshotAsync(Arg.Any<ExecutionSnapshot>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new FlowValidationResult { IsValid = true }));
+        var imageAcquisition = Substitute.For<IImageAcquisitionService>();
+        var resultRepository = Substitute.For<IInspectionResultRepository>();
+        var projectRepository = Substitute.For<IProjectRepository>();
+        var project = new Project("readiness-project");
+        project.UpdateFlow(flow);
+        projectRepository.GetByIdFreshAsync(project.Id).Returns(project);
+        projectRepository.GetWithFlowAsync(project.Id).Returns(project);
+        var configurationService = Substitute.For<IConfigurationService>();
+        configurationService.GetCurrent().Returns(config);
+
+        var service = new InspectionService(
+            resultRepository,
+            projectRepository,
+            flowExecution,
+            imageAcquisition,
+            configurationService,
+            coordinator,
+            worker,
+            Substitute.For<IImageCacheRepository>(),
+            new AnalysisDataBuilder(),
+            Substitute.For<IProjectFlowStorage>(),
+            NullLogger<InspectionService>.Instance,
+            cameraManager: cameraManager,
+            triggerInputService: triggerInputService,
+            serialPhotoelectricTriggerInputService: serialTriggerService);
+        return (service, project.Id);
+    }
+
+    private static OperatorFlow CreateImageAcquisitionFlow(string sourceType, string? cameraId = null, string? filePath = null)
+    {
+        var flow = new OperatorFlow("acq-readiness-flow");
+        var acq = new Operator(Guid.NewGuid(), "ImageAcquisition", OperatorType.ImageAcquisition, 0, 0);
+        acq.AddParameter(new Parameter(Guid.NewGuid(), "SourceType", "SourceType", string.Empty, "string", sourceType));
+        if (cameraId != null)
+        {
+            acq.AddParameter(new Parameter(Guid.NewGuid(), "CameraId", "CameraId", string.Empty, "string", cameraId));
+        }
+
+        if (filePath != null)
+        {
+            acq.AddParameter(new Parameter(Guid.NewGuid(), "FilePath", "FilePath", string.Empty, "string", filePath));
+        }
+
+        var judgment = new Operator(Guid.NewGuid(), "ResultJudgment", OperatorType.ResultJudgment, 100, 0);
+        flow.AddOperator(acq);
+        flow.AddOperator(judgment);
+        return flow.BindStringDecision(judgment);
     }
 
     private static async Task<FlowExecutionResult> WaitForCancellationAsync(CancellationToken cancellationToken)

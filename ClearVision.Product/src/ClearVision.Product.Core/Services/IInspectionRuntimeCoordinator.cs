@@ -45,6 +45,11 @@ public interface IInspectionRuntimeCoordinator
     RuntimeState? GetState(Guid projectId);
 
     /// <summary>
+    /// 获取项目最近一次已结束会话的终态快照（在活跃会话清理后仍保留停机原因与保护停机输出反馈，直至新会话启动）。
+    /// </summary>
+    RuntimeState? GetLastTerminalState(Guid projectId) => null;
+
+    /// <summary>
     /// 获取会话的取消令牌（用于 Worker 内部取消）
     /// </summary>
     /// <param name="projectId">项目ID</param>
@@ -59,12 +64,47 @@ public interface IInspectionRuntimeCoordinator
     /// <param name="errorMessage">错误信息</param>
     void MarkAsFaulted(Guid projectId, Guid sessionId, string errorMessage);
 
+    void MarkAsFaulted(
+        Guid projectId,
+        Guid sessionId,
+        string errorMessage,
+        string? stopReasonCode,
+        string? stopReasonMessage,
+        string? recoveryAction,
+        int consecutiveNgCount = 0,
+        double? missingMaterialElapsedSeconds = null,
+        string? protectionStopOutputStatus = null,
+        string? protectionStopOutputMessage = null) =>
+        MarkAsFaulted(projectId, sessionId, errorMessage);
+
     /// <summary>
     /// 标记会话为已停止
     /// </summary>
     /// <param name="projectId">项目ID</param>
     /// <param name="sessionId">会话ID</param>
     void MarkAsStopped(Guid projectId, Guid sessionId);
+
+    void MarkAsStopped(
+        Guid projectId,
+        Guid sessionId,
+        string? stopReasonCode,
+        string? stopReasonMessage = null,
+        string? recoveryAction = null,
+        int consecutiveNgCount = 0,
+        double? missingMaterialElapsedSeconds = null,
+        string? protectionStopOutputStatus = null,
+        string? protectionStopOutputMessage = null) =>
+        MarkAsStopped(projectId, sessionId);
+
+    void RecordAutoRunStatus(
+        Guid? projectId,
+        string? stopReasonCode,
+        string? message,
+        string? recoveryAction = null)
+    {
+    }
+
+    RuntimeState? GetAutoRunStatus() => null;
 
     /// <summary>
     /// 更新会话状态
@@ -122,6 +162,21 @@ public sealed class ProjectMutationLease : IAsyncDisposable
 }
 
 /// <summary>
+/// 运行时停机原因标准码
+/// </summary>
+public static class RuntimeStopReasonCodes
+{
+    public const string UserRequested = "UserRequested";
+    public const string FlowCompleted = "FlowCompleted";
+    public const string ProtectionConsecutiveNg = "ProtectionConsecutiveNg";
+    public const string ProtectionMissingMaterial = "ProtectionMissingMaterial";
+    public const string ProtectionConsecutiveFailure = "ProtectionConsecutiveFailure";
+    public const string DeviceNotReady = "DeviceNotReady";
+    public const string CameraStreamLost = "CameraStreamLost";
+    public const string AutoRunBlocked = "AutoRunBlocked";
+}
+
+/// <summary>
 /// 运行时状态
 /// </summary>
 public class RuntimeState
@@ -132,6 +187,14 @@ public class RuntimeState
     public required DateTime StartedAt { get; init; }
     public DateTime? StoppedAt { get; set; }
     public string? ErrorMessage { get; set; }
+    public string? StopReasonCode { get; set; }
+    public string? StopReasonMessage { get; set; }
+    public string? RecoveryAction { get; set; }
+    public int ConsecutiveNgCount { get; set; }
+    public double? MissingMaterialElapsedSeconds { get; set; }
+    public string? ProtectionStopOutputStatus { get; set; }
+    public string? ProtectionStopOutputMessage { get; set; }
+    public string? AutoRunLastMessage { get; set; }
     public Guid? ExecutionSnapshotId { get; init; }
     public string? FlowHash { get; init; }
     public long? ProjectRevision { get; init; }
@@ -161,5 +224,12 @@ public class StateChangedEventArgs : EventArgs
     public required RuntimeStatus NewStatus { get; init; }
     public required RuntimeStatus OldStatus { get; init; }
     public string? ErrorMessage { get; init; }
+    public string? StopReasonCode { get; init; }
+    public string? StopReasonMessage { get; init; }
+    public string? RecoveryAction { get; init; }
+    public int ConsecutiveNgCount { get; init; }
+    public double? MissingMaterialElapsedSeconds { get; init; }
+    public string? ProtectionStopOutputStatus { get; init; }
+    public string? ProtectionStopOutputMessage { get; init; }
     public DateTimeOffset Timestamp { get; } = DateTimeOffset.UtcNow;
 }

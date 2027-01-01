@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ClearVision.Product.Application.DTOs;
+using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.RuntimeAssets;
@@ -52,6 +53,7 @@ public sealed class RuntimePackageLoader
 
             var manifest = await ReadJsonAsync<RuntimePackageManifest>(packageFile, cancellationToken)
                 ?? throw new RuntimePackageException("无法解析 package.json。");
+            NormalizeManifestCompatibility(manifest);
 
             var flowFile = RuntimePathGuard.ResolveChildPath(normalizedRoot, manifest.EntryFlow);
             var flowBytes = await File.ReadAllBytesAsync(flowFile, cancellationToken);
@@ -152,8 +154,35 @@ public sealed class RuntimePackageLoader
         }
     }
 
+    private static void NormalizeManifestCompatibility(RuntimePackageManifest manifest)
+    {
+        if (manifest.ProjectId == Guid.Empty && manifest.SourceProjectId != Guid.Empty)
+        {
+            manifest.ProjectId = manifest.SourceProjectId;
+        }
+
+        if (manifest.SourceProjectId == Guid.Empty && manifest.ProjectId != Guid.Empty)
+        {
+            manifest.SourceProjectId = manifest.ProjectId;
+        }
+
+        if (string.IsNullOrWhiteSpace(manifest.PackageVersion))
+        {
+            manifest.PackageVersion = $"1.0.{Math.Max(0, manifest.SourceProjectRevision)}";
+        }
+        else
+        {
+            manifest.PackageVersion = manifest.PackageVersion.Trim();
+        }
+    }
+
     private static Guid ResolveSnapshotProjectId(RuntimePackageManifest manifest)
     {
+        if (manifest.ProjectId != Guid.Empty)
+        {
+            return manifest.ProjectId;
+        }
+
         if (manifest.SourceProjectId != Guid.Empty)
         {
             return manifest.SourceProjectId;
@@ -222,7 +251,8 @@ public sealed class RuntimePackageLoader
             if (property.Name.Equals("schemaVersion", StringComparison.OrdinalIgnoreCase) ||
                 property.Name.Equals("requiredCameras", StringComparison.OrdinalIgnoreCase) ||
                 property.Name.Equals("requiredPlcProfiles", StringComparison.OrdinalIgnoreCase) ||
-                property.Name.Equals("requiredTcpProfiles", StringComparison.OrdinalIgnoreCase))
+                property.Name.Equals("requiredTcpProfiles", StringComparison.OrdinalIgnoreCase) ||
+                property.Name.Equals("requiredSerialProfiles", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
@@ -249,6 +279,7 @@ public sealed class RuntimePackageLoader
         requirements.RequiredCameras ??= [];
         requirements.RequiredPlcProfiles ??= [];
         requirements.RequiredTcpProfiles ??= [];
+        requirements.RequiredSerialProfiles ??= [];
         foreach (var camera in requirements.RequiredCameras)
         {
             camera.NodeNames ??= [];
@@ -262,6 +293,11 @@ public sealed class RuntimePackageLoader
         foreach (var tcp in requirements.RequiredTcpProfiles)
         {
             tcp.RequiredOperations ??= [];
+        }
+
+        foreach (var serial in requirements.RequiredSerialProfiles)
+        {
+            serial.NodeNames ??= [];
         }
 
         return requirements;
@@ -412,6 +448,16 @@ public sealed class RuntimePackageLoader
         if (string.IsNullOrWhiteSpace(profile.PackageId))
         {
             profile.PackageId = manifest.PackageId;
+        }
+
+        if (profile.ProjectId == Guid.Empty)
+        {
+            profile.ProjectId = manifest.ProjectId != Guid.Empty ? manifest.ProjectId : manifest.SourceProjectId;
+        }
+
+        if (string.IsNullOrWhiteSpace(profile.PackageVersion))
+        {
+            profile.PackageVersion = manifest.PackageVersion;
         }
 
         if (string.IsNullOrWhiteSpace(profile.FlowHash))

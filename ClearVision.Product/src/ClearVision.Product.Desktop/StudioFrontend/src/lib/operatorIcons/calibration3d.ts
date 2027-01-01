@@ -387,4 +387,24 @@ export const CALIBRATION_3D_ICONS: OperatorIconMap = {
     { tag: 'circle', role: 'accent', cx: 20.2, cy: 18.4, r: 1.35 },
     { tag: 'circle', role: 'accent', cx: 3.8, cy: 18.4, r: 1.35 },
   ],
+
+  // 19. 手眼坐标变换：光学像素坐标方框（微填充）经映射弧指向机械臂基座坐标系
+  HandEyeTransform: [
+    { tag: 'rect', role: 'tint', x: 3.2, y: 4.2, width: 7.4, height: 7.4, rx: 1.8 },
+    { tag: 'path', role: 'secondary', d: 'M6.9 4.2v7.4M3.2 7.9h7.4', strokeDasharray: '1.6 1.6' },
+    { tag: 'path', role: 'primary', d: 'M12.4 7.2c3.2 0 5.4 1.6 6.2 4.6m-2.1-.6 2.1.8.8-2.1' },
+    { tag: 'path', role: 'primary', d: 'M14 14.2v6.6h6.6m-7.9-5.3 1.3-1.3 1.3 1.3m4 4 1.3 1.3-1.3 1.3' },
+    { tag: 'circle', role: 'accent', cx: 6.9, cy: 7.9, r: 1.35 },
+    { tag: 'circle', role: 'accent', cx: 14, cy: 20.8, r: 1.25 },
+  ],
+
+  // 20. 姿态表示转换：正交双旋转球面轨道（中心微填充）与三轴矢量化转换指示
+  PoseConvert: [
+    { tag: 'circle', role: 'tint', cx: 12, cy: 12, r: 6.4, fillOpacity: 0.16 },
+    { tag: 'ellipse', role: 'secondary', cx: 12, cy: 12, rx: 8.6, ry: 3.2 },
+    { tag: 'ellipse', role: 'primary', cx: 12, cy: 12, rx: 3.2, ry: 8.6 },
+    { tag: 'path', role: 'primary', d: 'M12 12V6.2m-1.4 1.6L12 6.2l1.4 1.6M12 12l4.8 2.8m-2.2.2 2.2-.2-.6-2.1' },
+    { tag: 'circle', role: 'accent', cx: 12, cy: 12, r: 1.45 },
+    { tag: 'circle', role: 'accent', cx: 18.2, cy: 7.2, r: 1.15 },
+  ],
 };

@@ -92,4 +92,40 @@ public class StringFormatOperatorBatch13Tests
             CultureInfo.CurrentCulture = originalCulture;
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_FourArgsAndNumericFormatSpecifiers_FormatsCorrectlyAndRejectsInvalidSpecifier()
+    {
+        var op = new Operator("fmt", OperatorType.StringFormat, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Mode", "Template", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Template", "{0:F3},{1:0.00},{2},{Arg4:F1}", "string"));
+
+        var ok = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Arg1"] = 12.3456,
+            ["Arg2"] = 7.5,
+            ["Arg3"] = "OK",
+            ["Arg4"] = 99.94
+        });
+
+        Assert.True(ok.IsSuccess, ok.ErrorMessage);
+        Assert.Equal("12.346,7.50,OK,99.9", ok.OutputData!["Result"]);
+
+        op.Parameters.Single(p => p.Name == "Template").SetValue("{0:Z}");
+        var badFmt = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Arg1"] = 1.5 });
+        Assert.False(badFmt.IsSuccess);
+        Assert.Contains("Z", badFmt.ErrorMessage!, StringComparison.Ordinal);
+
+        op.Parameters.Single(p => p.Name == "Mode").SetValue("Join");
+        op.AddParameter(TestHelpers.CreateParameter("Separator", "|", "string"));
+        var join = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Arg1"] = "A",
+            ["Arg2"] = "B",
+            ["Arg3"] = "C",
+            ["Arg4"] = "D"
+        });
+        Assert.True(join.IsSuccess, join.ErrorMessage);
+        Assert.Equal("A|B|C|D", join.OutputData!["Result"]);
+    }
 }

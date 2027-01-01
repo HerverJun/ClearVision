@@ -13,16 +13,17 @@ namespace ClearVision.Product.Infrastructure.Logging;
 /// </summary>
 public static class SerilogConfiguration
 {
+    public static string GetLogsDirectoryPath() => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "ClearVision",
+        "Logs");
+
     /// <summary>
     /// 配置 Serilog
     /// </summary>
     public static ILoggerFactory ConfigureSerilog()
     {
-        var logsPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ClearVision",
-            "Logs"
-        );
+        var logsPath = GetLogsDirectoryPath();
 
         Directory.CreateDirectory(logsPath);
 

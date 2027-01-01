@@ -33,6 +33,7 @@ import OperatorIcon from '@/components/ui/OperatorIcon.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectsStore } from '@/stores/projects';
 import { useWorkspaceStore } from '@/stores/workspace';
+import { Capabilities } from '@/lib/permissions';
 import {
   SETTINGS_COMMAND_ENTRIES,
   canAccessSettingsTab,
@@ -158,18 +159,28 @@ const baseEntries = computed<CommandEntry[]>(() => {
       subtitle: '执行单次/连续检测并查看 OK/NG 判定结果',
       keywords: 'inspection run jiance 检测',
       icon: Play,
-      run: () => void router.push({ name: 'inspection' }),
-    },
-    {
+      run: () => void router.push(workspace.currentProject ? { name: 'inspection', query: { projectId: workspace.currentProject.id } } : { name: 'inspection' }),
+    }
+  );
+
+  if (!auth.isAuthenticated || auth.hasCapability(Capabilities.INSPECTION_RESULTS_READ)) {
+    list.push({
       id: 'nav-results',
       group: '页面导航',
       label: '历史追溯',
       subtitle: '查询检测记录、良率趋势、缺陷分布与证据包',
       keywords: 'results history zhuisu 追溯',
       icon: History,
-      run: () => void router.push({ name: 'results' }),
-    },
-    {
+      run: () => void router.push(workspace.currentProject ? { name: 'results', query: { projectId: workspace.currentProject.id } } : { name: 'results' }),
+    });
+  }
+
+  if (
+    !auth.isAuthenticated ||
+    auth.hasCapability(Capabilities.STATION_SENSITIVE_READ) ||
+    auth.hasCapability(Capabilities.STATION_PACKAGES_READ)
+  ) {
+    list.push({
       id: 'nav-stations',
       group: '页面导航',
       label: '工位监控',
@@ -177,44 +188,51 @@ const baseEntries = computed<CommandEntry[]>(() => {
       keywords: 'stations monitor jiankong 监控',
       icon: Server,
       run: () => void router.push({ name: 'stations' }),
-    },
-    {
-      id: 'nav-unsupervised',
-      group: '页面导航',
-      label: '全局无监督模型库',
-      subtitle: '免标注 OK 样本建库（黄金模板 / PatchCore / 颜色分布）与一键上画布',
-      keywords: 'unsupervised model variation patchcore color 模型 无监督 建库 模板',
-      icon: Layers,
-      run: () => void router.push({ name: 'unsupervised' }),
-    },
-    {
-      id: 'nav-ai',
-      group: '页面导航',
-      label: 'AI 视觉流程助手',
-      subtitle: '上传样本图自动搭建与调试视觉流程',
-      keywords: 'ai agent assistant 助手',
-      icon: Bot,
-      run: () => void router.push({ name: 'ai' }),
-    }
-  );
-
-  for (const item of SETTINGS_COMMAND_ENTRIES) {
-    if (auth.isAuthenticated && !canAccessSettingsTab(item.tab, auth.hasCapability)) {
-      continue;
-    }
-    list.push({
-      id: item.id,
-      group: '系统设置',
-      label: item.label,
-      subtitle: item.subtitle,
-      keywords: item.keywords,
-      icon: item.icon,
-      run: () =>
-        void router.push({
-          name: 'settings',
-          query: item.section ? { tab: item.tab, section: item.section } : { tab: item.tab },
-        }),
     });
+  }
+
+  if (!auth.isAuthenticated || auth.canEditProject) {
+    list.push(
+      {
+        id: 'nav-unsupervised',
+        group: '页面导航',
+        label: '全局无监督模型库',
+        subtitle: '免标注 OK 样本建库与一键上画布',
+        keywords: 'unsupervised model variation patchcore color 模型 无监督 建库 模板',
+        icon: Layers,
+        run: () => void router.push({ name: 'unsupervised' }),
+      },
+      {
+        id: 'nav-ai',
+        group: '页面导航',
+        label: 'AI 视觉流程助手',
+        subtitle: '上传样本图自动搭建与调试视觉流程',
+        keywords: 'ai agent assistant 助手',
+        icon: Bot,
+        run: () => void router.push({ name: 'ai' }),
+      }
+    );
+  }
+
+  if (!auth.isAuthenticated || !auth.isReadOnlyRole) {
+    for (const item of SETTINGS_COMMAND_ENTRIES) {
+      if (auth.isAuthenticated && !canAccessSettingsTab(item.tab, auth.hasCapability)) {
+        continue;
+      }
+      list.push({
+        id: item.id,
+        group: '系统设置',
+        label: item.label,
+        subtitle: item.subtitle,
+        keywords: item.keywords,
+        icon: item.icon,
+        run: () =>
+          void router.push({
+            name: 'settings',
+            query: item.section ? { tab: item.tab, section: item.section } : { tab: item.tab },
+          }),
+      });
+    }
   }
 
   for (const proj of projectsStore.projects.slice(0, 12)) {
@@ -239,13 +257,13 @@ const baseEntries = computed<CommandEntry[]>(() => {
     run: () => emit('toggle-theme'),
   });
 
-  if (desktop.isDesktopHost) {
+  if (desktop.isDesktopHost && desktop.isDebug) {
     list.push(
       {
         id: 'desktop-force-reload',
         group: '桌面窗口工具',
         label: '强制刷新（清除缓存）',
-        subtitle: '清除 WebView2 磁盘缓存并重新加载工作台',
+        subtitle: '清除桌面磁盘缓存并重新加载工作台',
         keywords: 'reload refresh cache shuaxin 强制刷新 清缓存',
         icon: RefreshCw,
         shortcut: 'Ctrl+F5',
@@ -258,32 +276,29 @@ const baseEntries = computed<CommandEntry[]>(() => {
       {
         id: 'desktop-clear-cache',
         group: '桌面窗口工具',
-        label: '清除 WebView2 缓存',
+        label: '清除桌面缓存',
         subtitle: '清理本地磁盘资源缓存（不重新加载页面）',
         keywords: 'cache clear huancun 清除缓存',
         icon: Trash2,
         run: () => {
           if (invokeAppAction('clearCache')) {
-            pushToast('已请求清除 WebView2 磁盘缓存', 'success', 2200);
+            pushToast('已请求清除磁盘缓存', 'success', 2200);
           }
         },
-      }
-    );
-
-    if (desktop.isDebug) {
-      list.push({
+      },
+      {
         id: 'desktop-open-devtools',
         group: '桌面窗口工具',
         label: '打开开发者工具',
-        subtitle: '仅调试版可用：启动 WebView2 DevTools',
+        subtitle: '仅调试版可用：启动调试控制台',
         keywords: 'devtools inspect debug kaifazhe 开发者工具 调试',
         icon: Terminal,
         shortcut: 'F12',
         run: () => {
           invokeAppAction('openDevTools');
         },
-      });
-    }
+      }
+    );
   }
 
   return list;

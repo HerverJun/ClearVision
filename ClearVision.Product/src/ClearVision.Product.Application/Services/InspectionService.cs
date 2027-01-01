@@ -4,11 +4,13 @@
 // 生命周期：Scoped（无状态，不保存运行时状态）
 
 using System.Collections;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ClearVision.Product.Application.Analysis;
 using ClearVision.Product.Application.DTOs;
+using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Exceptions;
@@ -49,6 +51,9 @@ public class InspectionService : IInspectionService
     private readonly ProjectSaveCoordinator? _projectSaveCoordinator;
     private readonly IExecutionAdmissionService _executionAdmissionService;
     private readonly IWorkflowArtifactAdmissionGate? _workflowArtifactAdmissionGate;
+    private readonly ICameraManager? _cameraManager;
+    private readonly ITriggerInputService? _triggerInputService;
+    private readonly ISerialPhotoelectricTriggerInputService? _serialPhotoelectricTriggerInputService;
     private readonly ILogger<InspectionService> _logger;
 
     public InspectionService(
@@ -68,7 +73,10 @@ public class InspectionService : IInspectionService
         ProjectSaveCoordinator? projectSaveCoordinator = null,
         IInspectionEvidenceManifestService? evidenceManifestService = null,
         IExecutionAdmissionService? executionAdmissionService = null,
-        IWorkflowArtifactAdmissionGate? workflowArtifactAdmissionGate = null)
+        IWorkflowArtifactAdmissionGate? workflowArtifactAdmissionGate = null,
+        ICameraManager? cameraManager = null,
+        ITriggerInputService? triggerInputService = null,
+        ISerialPhotoelectricTriggerInputService? serialPhotoelectricTriggerInputService = null)
     {
         _resultRepository = resultRepository;
         _projectRepository = projectRepository;
@@ -91,6 +99,9 @@ public class InspectionService : IInspectionService
             coordinator,
             flowExecutionService as IFlowDefinitionValidator);
         _workflowArtifactAdmissionGate = workflowArtifactAdmissionGate;
+        _cameraManager = cameraManager;
+        _triggerInputService = triggerInputService;
+        _serialPhotoelectricTriggerInputService = serialPhotoelectricTriggerInputService;
         _logger = logger;
     }
 
@@ -361,11 +372,13 @@ public class InspectionService : IInspectionService
         var sessionId = snapshot.SessionId;
         var effectiveCameraId = ResolveAuthoritativeExternalCameraBinding(snapshot);
 
-        if (effectiveCameraId != null)
+        var validation = await _flowExecutionService.ValidateSnapshotAsync(snapshot, cancellationToken);
+        if (validation != null)
         {
-            ThrowIfSnapshotValidationRejected(
-                await _flowExecutionService.ValidateSnapshotAsync(snapshot, cancellationToken));
+            ThrowIfSnapshotValidationRejected(validation);
         }
+
+        await EnsureRealtimeDevicesReadyAsync(snapshot, effectiveCameraId, cancellationToken);
 
         _logger.LogInformation(
             "[InspectionService] 请求启动实时检测: ProjectId={ProjectId}, SessionId={SessionId}, CameraId={CameraId}",
@@ -784,7 +797,7 @@ public class InspectionService : IInspectionService
             AnalysisPayloadSerialization.TrySetAnalysisDataJson(result, analysisData, _logger);
             await PersistResultImageAsync(result, cancellationToken);
             await CacheResultImageAsync(result);
-            await _resultRepository.AddAsync(InspectionResultPersistenceSnapshot.WithoutOutputImage(result));
+            await _resultRepository.AddAsync(CreatePersistenceResultSnapshot(result));
             await CaptureEvidenceManifestAsync(result, cancellationToken);
 
             return result;
@@ -798,7 +811,7 @@ public class InspectionService : IInspectionService
             _logger.LogError(ex, "[InspectionService] 检测异常: {ErrorMessage}", ex.Message);
             result.MarkAsError(ex.Message);
             result.SetExecutionTraceability(snapshot, null, sessionId);
-            await _resultRepository.AddAsync(InspectionResultPersistenceSnapshot.WithoutOutputImage(result));
+            await _resultRepository.AddAsync(CreatePersistenceResultSnapshot(result));
             await CaptureEvidenceManifestAsync(result, cancellationToken);
             return result;
         }
@@ -911,7 +924,7 @@ public class InspectionService : IInspectionService
             var result = new InspectionResult(projectId);
             result.MarkAsError($"相机采集或检测失败: {ex.Message}");
             result.SetExecutionTraceability(snapshot, null, sessionId);
-            await _resultRepository.AddAsync(InspectionResultPersistenceSnapshot.WithoutOutputImage(result));
+            await _resultRepository.AddAsync(CreatePersistenceResultSnapshot(result));
             await CaptureEvidenceManifestAsync(result, cancellationToken);
             return result;
         }
@@ -1190,6 +1203,219 @@ public class InspectionService : IInspectionService
         return await _projectRepository.GetByIdFreshAsync(projectId) != null;
     }
 
+    private async Task EnsureRealtimeDevicesReadyAsync(
+        ExecutionSnapshot snapshot,
+        string? externalCameraBindingId,
+        CancellationToken cancellationToken)
+    {
+        var flow = snapshot.CreateExecutionFlow();
+        var enabledAcquisitionNodes = NestedExecutionFlowCatalog.EnumerateEnabledOperators(flow)
+            .Where(op => op.Type == OperatorType.ImageAcquisition)
+            .ToList();
+
+        var validatedBindingIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(externalCameraBindingId))
+        {
+            var externalBinding = FindEnabledCameraBinding(externalCameraBindingId);
+            await ValidateCameraBindingReadyAsync(externalBinding, cancellationToken);
+            validatedBindingIds.Add(externalBinding.Id);
+        }
+
+        foreach (var node in enabledAcquisitionNodes)
+        {
+            if (ImageAcquisitionFlowAnalyzer.IsCameraSource(node))
+            {
+                var nodeCameraId = ImageAcquisitionFlowAnalyzer.GetParameterString(
+                    node,
+                    "CameraId",
+                    "cameraId",
+                    "CameraBindingId");
+                var targetBindingId = !string.IsNullOrWhiteSpace(externalCameraBindingId)
+                    ? externalCameraBindingId
+                    : nodeCameraId;
+
+                if (string.IsNullOrWhiteSpace(targetBindingId))
+                {
+                    ThrowIfAdmissionRejected(ExecutionAdmissionResult.Reject(
+                        "ADMISSION_CAMERA_BINDING_REQUIRED",
+                        $"图像采集节点“{node.Name}”未绑定相机，且未选择实时检测相机。"));
+                }
+
+                if (validatedBindingIds.Add(targetBindingId!))
+                {
+                    var binding = FindEnabledCameraBinding(targetBindingId!);
+                    await ValidateCameraBindingReadyAsync(binding, cancellationToken);
+                }
+
+                continue;
+            }
+
+            if (!ImageAcquisitionFlowAnalyzer.ConsumesRuntimeImageWhenFileSource(flow, node))
+            {
+                var filePath = ImageAcquisitionFlowAnalyzer.GetParameterString(node, "FilePath", "filePath");
+                if (!string.IsNullOrWhiteSpace(filePath) && !File.Exists(filePath) && !Directory.Exists(filePath))
+                {
+                    ThrowIfAdmissionRejected(ExecutionAdmissionResult.Reject(
+                        "ADMISSION_DEVICE_NOT_READY",
+                        $"图像采集节点“{node.Name}”的源路径不存在：{filePath}"));
+                }
+            }
+            else if (string.IsNullOrWhiteSpace(externalCameraBindingId))
+            {
+                ThrowIfAdmissionRejected(ExecutionAdmissionResult.Reject(
+                    "ADMISSION_CAMERA_BINDING_REQUIRED",
+                    $"图像采集节点“{node.Name}”未配置图像文件路径且未绑定外部相机。"));
+            }
+        }
+    }
+
+    private CameraBindingConfig FindEnabledCameraBinding(string cameraBindingId)
+    {
+        var normalized = cameraBindingId.Trim();
+        var config = _configurationService.GetCurrent();
+        var binding = config.Cameras.FirstOrDefault(item =>
+            item.IsEnabled && string.Equals(item.Id, normalized, StringComparison.OrdinalIgnoreCase))
+            ?? _cameraManager?.FindBinding(normalized);
+
+        if (binding == null || !binding.IsEnabled || string.IsNullOrWhiteSpace(binding.SerialNumber))
+        {
+            ThrowIfAdmissionRejected(ExecutionAdmissionResult.Reject(
+                "ADMISSION_CAMERA_BINDING_NOT_FOUND",
+                $"相机绑定“{normalized}”不存在、未启用或未关联设备序列号。"));
+        }
+
+        binding!.Normalize();
+        return binding;
+    }
+
+    private async Task ValidateCameraBindingReadyAsync(
+        CameraBindingConfig binding,
+        CancellationToken cancellationToken)
+    {
+        if (binding.UsesEnterPhotoelectricTrigger() && _triggerInputService is { IsAvailable: false })
+        {
+            ThrowIfAdmissionRejected(ExecutionAdmissionResult.Reject(
+                "ADMISSION_DEVICE_NOT_READY",
+                $"相机“{binding.DisplayName}”配置的回车光电触发输入服务未就绪。"));
+        }
+
+        if (binding.UsesSerialPhotoelectricTrigger() && _serialPhotoelectricTriggerInputService is { IsAvailable: false })
+        {
+            ThrowIfAdmissionRejected(ExecutionAdmissionResult.Reject(
+                "ADMISSION_DEVICE_NOT_READY",
+                $"相机“{binding.DisplayName}”配置的串口光电触发服务（{binding.SerialPhotoelectricPortName}）未就绪。"));
+        }
+
+        if (IsFileCameraBinding(binding))
+        {
+            if (!File.Exists(binding.SerialNumber) && !Directory.Exists(binding.SerialNumber))
+            {
+                ThrowIfAdmissionRejected(ExecutionAdmissionResult.Reject(
+                    "ADMISSION_DEVICE_NOT_READY",
+                    $"文件相机“{binding.DisplayName}”的源路径不存在：{binding.SerialNumber}"));
+            }
+
+            return;
+        }
+
+        if (IsVirtualCameraBinding(binding) &&
+            LooksLikeFilePath(binding.SerialNumber) &&
+            !File.Exists(binding.SerialNumber) &&
+            !Directory.Exists(binding.SerialNumber))
+        {
+            ThrowIfAdmissionRejected(ExecutionAdmissionResult.Reject(
+                "ADMISSION_DEVICE_NOT_READY",
+                $"虚拟相机“{binding.DisplayName}”的源路径不存在：{binding.SerialNumber}"));
+        }
+
+        if (_cameraManager == null)
+        {
+            return;
+        }
+
+        var existing = _cameraManager.GetCamera(binding.SerialNumber) ?? _cameraManager.GetCamera(binding.Id);
+        if (existing != null)
+        {
+            if (!existing.IsConnected)
+            {
+                try
+                {
+                    await existing.ConnectAsync();
+                }
+                catch (Exception ex)
+                {
+                    ThrowIfAdmissionRejected(ExecutionAdmissionResult.Reject(
+                        "ADMISSION_DEVICE_NOT_READY",
+                        $"相机“{binding.DisplayName}”连接失败：{ex.Message}"));
+                }
+            }
+
+            if (!existing.IsConnected)
+            {
+                ThrowIfAdmissionRejected(ExecutionAdmissionResult.Reject(
+                    "ADMISSION_DEVICE_NOT_READY",
+                    $"相机“{binding.DisplayName}”处于未连接状态。"));
+            }
+
+            return;
+        }
+
+        try
+        {
+            await using var lease = await _cameraManager.AcquireByBindingLeaseAsync(binding.Id, cancellationToken);
+            if (!lease.Camera.IsConnected)
+            {
+                await lease.Camera.ConnectAsync();
+            }
+
+            if (!lease.Camera.IsConnected)
+            {
+                ThrowIfAdmissionRejected(ExecutionAdmissionResult.Reject(
+                    "ADMISSION_DEVICE_NOT_READY",
+                    $"相机“{binding.DisplayName}”未连接。"));
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ExecutionAdmissionService.ExecutionAdmissionRejectedException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            ThrowIfAdmissionRejected(ExecutionAdmissionResult.Reject(
+                "ADMISSION_DEVICE_NOT_READY",
+                $"相机“{binding.DisplayName}”未就绪：{ex.Message}"));
+        }
+    }
+
+    private static bool IsFileCameraBinding(CameraBindingConfig binding) =>
+        string.Equals(binding.InterfaceType, "File", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(binding.InterfaceType, "FileCamera", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(binding.Manufacturer, "File", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(binding.Manufacturer, "FileCamera", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsVirtualCameraBinding(CameraBindingConfig binding) =>
+        string.Equals(binding.InterfaceType, "Virtual", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(binding.InterfaceType, "VirtualCamera", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(binding.Manufacturer, "Virtual", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(binding.Manufacturer, "VirtualCamera", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(binding.Manufacturer, "Mock", StringComparison.OrdinalIgnoreCase);
+
+    private static bool LooksLikeFilePath(string value) =>
+        Path.IsPathRooted(value) ||
+        value.Contains(Path.DirectorySeparatorChar) ||
+        value.Contains(Path.AltDirectorySeparatorChar);
+
+    private static InspectionResult CreatePersistenceResultSnapshot(InspectionResult source)
+    {
+        var snapshot = InspectionResultPersistenceSnapshot.WithoutOutputImage(source);
+        snapshot.SetSavedImagePath(source.SavedImagePath);
+        return snapshot;
+    }
+
     private static void ThrowIfAdmissionRejected(ExecutionAdmissionResult admission)
     {
         if (!admission.IsAllowed)
@@ -1422,26 +1648,19 @@ public class InspectionService : IInspectionService
 
         try
         {
-            var capturedAt = DateTime.Now;
-            var dateFolder = capturedAt.ToString("yyyyMMdd");
-            var statusFolder = result.Status switch
-            {
-                InspectionStatus.OK => "OK",
-                InspectionStatus.NG => "NG",
-                _ => "ERROR"
-            };
-
             var extension = InspectionImageFormatDetector.GuessExtension(result.OutputImage);
-            var fileName = $"{result.ProjectId:N}_{result.Id:N}_{capturedAt:HHmmssfff}{extension}";
+            var relativePath = InspectionImagePersistencePolicy.BuildDeterministicRelativePath(result, extension);
+            var platformRelativePath = InspectionImagePersistencePolicy.ToPlatformRelativePath(relativePath);
 
             foreach (var rootPath in InspectionImagePersistencePaths.ResolveImageSaveRoots(storage.ImageSavePath))
             {
-                var targetDir = Path.Combine(rootPath, dateFolder, statusFolder);
-                var targetPath = Path.Combine(targetDir, fileName);
+                var targetPath = Path.Combine(rootPath, platformRelativePath);
+                var targetDir = Path.GetDirectoryName(targetPath)!;
                 try
                 {
                     Directory.CreateDirectory(targetDir);
                     await File.WriteAllBytesAsync(targetPath, result.OutputImage, cancellationToken);
+                    result.SetSavedImagePath(relativePath);
                     _logger.LogDebug("[InspectionService] 检测图像已落盘: {Path}", targetPath);
                     return;
                 }

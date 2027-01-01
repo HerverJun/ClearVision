@@ -82,12 +82,9 @@ describe('Workbench v2.1 upgrades (V4 Teleport/Ctrl+S, V5 drop coords, V6 pixel 
           flow: { operators: [], connections: [] },
         });
       }
-      if (method === 'PUT' && url.endsWith('/projects/proj-t')) {
+      if (method === 'PUT' && url.endsWith('/projects/proj-t/bundle')) {
         putProjectCalls += 1;
-        return jsonResponse({ id: 'proj-t', name: 'TeleportCheck', persistenceRevision: 2 });
-      }
-      if (method === 'PUT' && url.endsWith('/projects/proj-t/flow')) {
-        return jsonResponse({ projectId: 'proj-t', persistenceRevision: 2, flow: { operators: [], connections: [] } });
+        return jsonResponse({ id: 'proj-t', name: 'TeleportCheck', persistenceRevision: 2, flow: { operators: [], connections: [] } });
       }
       return jsonResponse({}, 404);
     });

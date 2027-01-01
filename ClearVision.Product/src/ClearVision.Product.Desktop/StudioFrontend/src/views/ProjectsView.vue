@@ -12,6 +12,7 @@ import UiButton from '@/components/ui/UiButton.vue';
 import UiDataTable, { type UiDataTableColumn } from '@/components/ui/UiDataTable.vue';
 import type { UiSelectOption } from '@/components/ui/UiSelect.vue';
 import CreateProjectDialog from '@/components/projects/CreateProjectDialog.vue';
+import CloneProjectDialog from '@/components/projects/CloneProjectDialog.vue';
 import RenameProjectDialog from '@/components/projects/RenameProjectDialog.vue';
 import DeleteProjectDialog from '@/components/projects/DeleteProjectDialog.vue';
 import ImportProjectDialog from '@/components/projects/ImportProjectDialog.vue';
@@ -60,14 +61,6 @@ const projectTableColumns: readonly UiDataTableColumn<ProjectSummary>[] = [
     cellClass: 'max-w-[220px] xl:max-w-[280px] truncate text-fg-muted',
   },
   {
-    id: 'revision',
-    header: '版本',
-    sortable: true,
-    accessor: (p) => p.persistenceRevision ?? 0,
-    headerClass: 'w-16',
-    cellClass: 'font-mono tabular-nums text-fg-subtle whitespace-nowrap',
-  },
-  {
     id: 'modifiedAt',
     header: '最近修改',
     sortable: true,
@@ -88,6 +81,8 @@ const createDialogOpen = ref(false);
 const templateDialogOpen = ref(false);
 const importDialogOpen = ref(false);
 const demoGuideOpen = ref(false);
+const cloneDialogOpen = ref(false);
+const cloneTarget = ref<ProjectSummary | null>(null);
 const renameDialogOpen = ref(false);
 const renameTarget = ref<ProjectSummary | null>(null);
 const deleteDialogOpen = ref(false);
@@ -97,7 +92,7 @@ const runtimeExportTarget = ref<ProjectSummary | null>(null);
 const exportingProjectId = ref<string | null>(null);
 
 const canEdit = computed(() => !auth.isAuthenticated || auth.canEditProject);
-const canExportRuntime = computed(() => auth.isAdmin);
+const canExportRuntime = computed(() => !auth.isAuthenticated || auth.canEditProject || auth.isAdmin);
 const isTrulyEmpty = computed(
   () => !projectsStore.loadingProjects && projectsStore.projects.length === 0 && !keyword.value.trim()
 );
@@ -191,6 +186,11 @@ function openRenameDialog(project: ProjectSummary): void {
   renameDialogOpen.value = true;
 }
 
+function openCloneDialog(project: ProjectSummary): void {
+  cloneTarget.value = project;
+  cloneDialogOpen.value = true;
+}
+
 function openDeleteDialog(project: ProjectSummary): void {
   deleteTarget.value = project;
   deleteDialogOpen.value = true;
@@ -226,6 +226,10 @@ async function handleImported(payload: { project: ProjectDetail; openAfterImport
   if (payload.openAfterImport) await handleOpen(payload.project.id);
 }
 
+async function handleCloned(payload: { project: ProjectDetail; openAfterClone: boolean }): Promise<void> {
+  if (payload.openAfterClone) await handleOpen(payload.project.id);
+}
+
 function formatDate(raw?: string): string {
   if (!raw) return '--';
   const d = new Date(raw);
@@ -242,12 +246,6 @@ function formatCompactDate(raw?: string): string {
   return d.getFullYear() === new Date().getFullYear()
     ? `${md} ${pad(d.getHours())}:${pad(d.getMinutes())}`
     : `${d.getFullYear()}/${md}`;
-}
-
-function revisionLabel(project: { persistenceRevision?: number; version?: string }): string {
-  return project.persistenceRevision !== undefined
-    ? `v${project.persistenceRevision}`
-    : project.version || 'v1.0';
 }
 
 const gridColumnsClass = computed(() => {
@@ -384,15 +382,6 @@ onMounted(() => {
                 {{ project.description || '—' }}
               </template>
 
-              <template #cell-revision="{ row: project }">
-                <span
-                  class="rounded-full bg-toolbar px-2 py-0.5 text-[11.5px] text-fg-muted"
-                  :data-testid="`project-rev-${project.id}`"
-                >
-                  {{ revisionLabel(project) }}
-                </span>
-              </template>
-
               <template #cell-modifiedAt="{ row: project }">
                 <span class="inline-flex items-center gap-1.5">
                   <Clock class="size-3 text-fg-subtle" />
@@ -404,11 +393,10 @@ onMounted(() => {
                 <ProjectRowActions
                   :project="project"
                   :can-edit="canEdit"
-                  :can-export-runtime="canExportRuntime"
                   :exporting-json="exportingProjectId === project.id"
                   variant="table"
                   @export-json="handleExportSaved"
-                  @export-runtime="openRuntimeExportDialog"
+                  @clone="openCloneDialog"
                   @rename="openRenameDialog"
                   @delete="openDeleteDialog"
                   @open="handleOpen"
@@ -423,16 +411,14 @@ onMounted(() => {
                 :key="project.id"
                 :project="project"
                 :is-current="workspace.currentProject?.id === project.id"
-                :revision-label="revisionLabel(project)"
                 :compact-date="formatCompactDate(project.modifiedAt || project.createdAt)"
                 :full-date="formatDate(project.modifiedAt || project.createdAt)"
                 :enable-layout="filteredProjects.length <= 60"
                 :can-edit="canEdit"
-                :can-export-runtime="canExportRuntime"
                 :exporting-json="exportingProjectId === project.id"
                 @open="handleOpen"
                 @export-json="handleExportSaved"
-                @export-runtime="openRuntimeExportDialog"
+                @clone="openCloneDialog"
                 @rename="openRenameDialog"
                 @delete="openDeleteDialog"
               />
@@ -454,29 +440,31 @@ onMounted(() => {
         <ProjectInspectorPane
           :project="selectedProject"
           :is-current="Boolean(selectedProject && workspace.currentProject?.id === selectedProject.id)"
-          :revision-label="selectedProject ? revisionLabel(selectedProject) : 'v1'"
           :modified-date="selectedProject ? formatDate(selectedProject.modifiedAt || selectedProject.createdAt) : '--'"
           :created-date="selectedProject ? formatDate(selectedProject.createdAt) : '--'"
           :can-edit="canEdit"
           :can-export-runtime="canExportRuntime"
-          :exporting-json="Boolean(selectedProject && exportingProjectId === selectedProject.id)"
           @open="handleOpen"
           @go-inspection="handleGoInspection"
-          @export-json="handleExportSaved"
+          @clone="openCloneDialog"
           @export-runtime="openRuntimeExportDialog"
-          @rename="openRenameDialog"
-          @delete="openDeleteDialog"
         />
       </div>
     </template>
 
     <!-- Management Dialogs -->
     <CreateProjectDialog v-model:open="createDialogOpen" @created="handleCreated" @open-guide="demoGuideOpen = true" />
+    <CloneProjectDialog v-model:open="cloneDialogOpen" :project="cloneTarget" @cloned="handleCloned" />
     <ImportProjectDialog v-model:open="importDialogOpen" @imported="handleImported" />
     <RenameProjectDialog v-model:open="renameDialogOpen" :project="renameTarget" />
     <DeleteProjectDialog v-model:open="deleteDialogOpen" :project="deleteTarget" />
     <DemoGuideDialog v-model:open="demoGuideOpen" />
     <TemplateLibraryDialog v-model:open="templateDialogOpen" mode="create-project" @created="(detail) => handleOpen(detail.id)" />
-    <ExportRuntimePackageDialog v-model:open="runtimeExportOpen" :project-id="runtimeExportTarget?.id ?? null" :project-name="runtimeExportTarget?.name" />
+    <ExportRuntimePackageDialog
+      v-model:open="runtimeExportOpen"
+      :project-id="runtimeExportTarget?.id ?? null"
+      :project-name="runtimeExportTarget?.name"
+      :expected-persistence-revision="runtimeExportTarget?.persistenceRevision ?? null"
+    />
   </div>
 </template>

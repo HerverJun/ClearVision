@@ -110,8 +110,7 @@ public class ModbusCommunicationOperatorTests
     [InlineData(-1, 1, 5000, "ReadHolding", "MODBUS_REGISTER_ADDRESS_OUT_OF_RANGE:")]
     [InlineData(65536, 1, 5000, "ReadHolding", "MODBUS_REGISTER_ADDRESS_OUT_OF_RANGE:")]
     [InlineData(0, 0, 5000, "ReadHolding", "MODBUS_REGISTER_COUNT_OUT_OF_RANGE:")]
-    [InlineData(0, 126, 5000, "ReadHolding", "MODBUS_REGISTER_COUNT_OUT_OF_RANGE:")]
-    [InlineData(0, 2001, 5000, "ReadCoils", "MODBUS_REGISTER_COUNT_OUT_OF_RANGE:")]
+    [InlineData(0, 65536, 5000, "ReadHolding", "MODBUS_REGISTER_COUNT_OUT_OF_RANGE:")]
     [InlineData(0, 1, 99, "ReadHolding", "MODBUS_TIMEOUT_OUT_OF_RANGE:")]
     [InlineData(0, 1, 60001, "ReadHolding", "MODBUS_TIMEOUT_OUT_OF_RANGE:")]
     [InlineData(0, 1, 5000, "InvalidFc", "MODBUS_FUNCTION_CODE_INVALID:")]
@@ -157,17 +156,9 @@ public class ModbusCommunicationOperatorTests
     }
 
     [Fact]
-    public async Task ValidateAndExecute_WriteMultipleExceedingFc16LimitOrBindingMax_ShouldReject()
+    public async Task ValidateAndExecute_ExceedingBindingMaxOrSingleMultiRegister_ShouldReject()
     {
-        var sutWord = CreateSut(dataType: "Word", maxElementCount: 200);
-        var op124 = CreateOperator(functionCode: "WriteMultiple", writeValue: string.Join(",", Enumerable.Range(1, 124)));
-        sutWord.ValidateParameters(op124).IsValid.Should().BeFalse();
-        (await sutWord.ExecuteAsync(op124)).ErrorMessage.Should().StartWith("MODBUS_WRITE_LIMIT_EXCEEDED:");
-
-        // 62 Float elements = 124 registers > FC16 123 limit (profile allows 200 registers so protocol limit fires first)
         var sutFloat = CreateSut(dataType: "Float", maxElementCount: 200);
-        var op62Floats = CreateOperator(functionCode: "WriteMultiple", writeValue: string.Join(",", Enumerable.Range(1, 62).Select(i => $"{i}.5")));
-        (await sutFloat.ExecuteAsync(op62Floats)).ErrorMessage.Should().StartWith("MODBUS_WRITE_LIMIT_EXCEEDED:");
 
         // Exceeds profile MaxElementCount
         var sutBounded = CreateSut(dataType: "Word", maxElementCount: 2);
@@ -177,6 +168,66 @@ public class ModbusCommunicationOperatorTests
         // WriteSingle rejects multi-register DataType
         (await sutFloat.ExecuteAsync(CreateOperator(functionCode: "WriteSingle", writeValue: "1.5")))
             .ErrorMessage.Should().StartWith("MODBUS_INVALID_WRITE_DATA:");
+    }
+
+    [Fact]
+    public void Metadata_ShouldExposeClarifiedWriteFunctionDescriptions()
+    {
+        var metadata = new OperatorFactory().GetMetadata(OperatorType.ModbusCommunication)!;
+        var fcParam = metadata.Parameters.Single(p => p.Name == "FunctionCode");
+        fcParam.Options!.Single(o => o.Value == "WriteSingle").Label.Should().Be("写单个值(线圈05/寄存器06)");
+        fcParam.Options!.Single(o => o.Value == "WriteMultiple").Label.Should().Be("写多个值(线圈15/寄存器16)");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LargeBatchReadAndWrite_ShouldChunkAutomaticallyAcrossProtocolFrames()
+    {
+        await using var server = new InMemoryModbusTcpServer(capacity: 4096);
+        await using var pool = CreateIsolatedPool();
+
+        // 1. 150 个 Float = 300 寄存器（> 123 写上限，> 125 读上限，且单帧 125 会跨 Float 边界）
+        var sutFloat = CreateSut(
+            host: "127.0.0.1",
+            port: server.Port,
+            dataType: "Float",
+            byteOrder: "ABCD",
+            maxElementCount: 1000,
+            addresses: [0],
+            connectionPoolOverride: pool);
+        var floatValues = Enumerable.Range(1, 150).Select(i => i + 0.25f).ToArray();
+        var writeFloats = await sutFloat.ExecuteAsync(
+            CreateOperator(0, 1, "WriteMultiple", string.Join(",", floatValues.Select(v => v.ToString(CultureInfo.InvariantCulture)))));
+        writeFloats.IsSuccess.Should().BeTrue(writeFloats.ErrorMessage);
+        server.RecordedWriteMultipleRegisterQuantities.Should().Equal(123, 123, 54);
+
+        var readFloats = await sutFloat.ExecuteAsync(CreateOperator(0, 150, "ReadHolding"));
+        readFloats.IsSuccess.Should().BeTrue(readFloats.ErrorMessage);
+        server.RecordedReadHoldingQuantities.Should().Equal(125, 125, 50);
+        var decodedFloats = readFloats.OutputData!["Value"].Should().BeOfType<float[]>().Subject;
+        decodedFloats.Should().HaveCount(150);
+        for (var i = 0; i < 150; i++)
+        {
+            decodedFloats[i].Should().BeApproximately(floatValues[i], 1e-4f);
+        }
+
+        // 2. 2100 个线圈（> 1968 写上限，> 2000 读上限）
+        var sutCoils = CreateSut(
+            host: "127.0.0.1",
+            port: server.Port,
+            dataType: "Bool",
+            maxElementCount: 4000,
+            addresses: [0],
+            connectionPoolOverride: pool);
+        var coilValues = Enumerable.Range(0, 2100).Select(i => i % 3 == 0).ToArray();
+        var writeCoils = await sutCoils.ExecuteAsync(
+            CreateOperator(0, 1, "WriteMultiple", string.Join(",", coilValues.Select(v => v ? "1" : "0"))));
+        writeCoils.IsSuccess.Should().BeTrue(writeCoils.ErrorMessage);
+        server.RecordedWriteMultipleCoilQuantities.Should().Equal(1968, 132);
+
+        var readCoils = await sutCoils.ExecuteAsync(CreateOperator(0, 2100, "ReadCoils"));
+        readCoils.IsSuccess.Should().BeTrue(readCoils.ErrorMessage);
+        server.RecordedReadCoilQuantities.Should().Equal(2000, 100);
+        readCoils.OutputData!["Value"].Should().BeOfType<bool[]>().Which.Should().Equal(coilValues);
     }
 
     [Fact]
@@ -435,18 +486,26 @@ public class ModbusCommunicationOperatorTests
         private readonly Task _acceptLoop;
         private int _acceptedConnections, _inFlight, _maxInFlight;
 
-        public InMemoryModbusTcpServer()
+        public InMemoryModbusTcpServer(int capacity = 256)
         {
+            Coils = new bool[capacity];
+            DiscreteInputs = new bool[capacity];
+            HoldingRegisters = new ushort[capacity];
+            InputRegisters = new ushort[capacity];
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
             _acceptLoop = Task.Run(AcceptLoopAsync);
         }
 
         public int Port { get; }
-        public bool[] Coils { get; } = new bool[256];
-        public bool[] DiscreteInputs { get; } = new bool[256];
-        public ushort[] HoldingRegisters { get; } = new ushort[256];
-        public ushort[] InputRegisters { get; } = new ushort[256];
+        public bool[] Coils { get; }
+        public bool[] DiscreteInputs { get; }
+        public ushort[] HoldingRegisters { get; }
+        public ushort[] InputRegisters { get; }
+        public List<ushort> RecordedReadHoldingQuantities { get; } = new();
+        public List<ushort> RecordedReadCoilQuantities { get; } = new();
+        public List<ushort> RecordedWriteMultipleRegisterQuantities { get; } = new();
+        public List<ushort> RecordedWriteMultipleCoilQuantities { get; } = new();
         public int PerRequestDelayMs { get; set; }
         public ushort? SlowAddress { get; set; }
         public int SlowDelayMs { get; set; } = 3000;
@@ -531,6 +590,7 @@ public class ModbusCommunicationOperatorTests
                 {
                     case 0x01 or 0x02:
                     {
+                        if (func == 0x01) RecordedReadCoilQuantities.Add(valOrQty);
                         var src = func == 0x01 ? Coils : DiscreteInputs;
                         if (start + valOrQty > src.Length) return [(byte)(func | 0x80), 0x02];
                         var pdu = new byte[2 + (valOrQty + 7) / 8];
@@ -541,6 +601,7 @@ public class ModbusCommunicationOperatorTests
                     }
                     case 0x03 or 0x04:
                     {
+                        if (func == 0x03) RecordedReadHoldingQuantities.Add(valOrQty);
                         var src = func == 0x03 ? HoldingRegisters : InputRegisters;
                         if (start + valOrQty > src.Length) return [(byte)(func | 0x80), 0x02];
                         var pdu = new byte[2 + valOrQty * 2];
@@ -558,10 +619,12 @@ public class ModbusCommunicationOperatorTests
                         HoldingRegisters[start] = valOrQty;
                         return [0x06, args[0], args[1], args[2], args[3]];
                     case 0x0F:
+                        RecordedWriteMultipleCoilQuantities.Add(valOrQty);
                         if (start + valOrQty > Coils.Length) return [(byte)(func | 0x80), 0x02];
                         for (var i = 0; i < valOrQty; i++) Coils[start + i] = ((args[5 + (i / 8)] >> (i % 8)) & 1) != 0;
                         return [0x0F, args[0], args[1], args[2], args[3]];
                     case 0x10:
+                        RecordedWriteMultipleRegisterQuantities.Add(valOrQty);
                         if (start + valOrQty > HoldingRegisters.Length) return [(byte)(func | 0x80), 0x02];
                         for (var i = 0; i < valOrQty; i++) HoldingRegisters[start + i] = BinaryPrimitives.ReadUInt16BigEndian(args.Slice(5 + i * 2, 2));
                         return [0x10, args[0], args[1], args[2], args[3]];

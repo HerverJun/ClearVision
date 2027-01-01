@@ -22,6 +22,8 @@ param(
 
     [int]$FinsPort = 9600,
 
+    [int]$S7Port = 1102,
+
     [switch]$ReturnExitCode
 )
 
@@ -103,6 +105,7 @@ function Ensure-ModbusPython {
 function Start-VirtualPlcProcesses {
     $modbusWorkdir = Join-Path $repoRoot "tools\virtual-plc\modbus"
     $mcFinsWorkdir = Join-Path $repoRoot "tools\virtual-plc\mc-fins"
+    $s7Workdir = Join-Path $repoRoot "tools\virtual-plc\s7"
     $modbusPython = Ensure-ModbusPython
 
     $modbusProcess = Start-Process `
@@ -131,12 +134,28 @@ function Start-VirtualPlcProcesses {
         -PassThru
     $startedProcesses.Add($mcFinsProcess)
 
+    $s7Process = Start-Process `
+        -FilePath "python" `
+        -ArgumentList @(
+            "virtual_plc_s7.py",
+            "--host", "127.0.0.1",
+            "--port", "$S7Port"
+        ) `
+        -WorkingDirectory $s7Workdir `
+        -WindowStyle Hidden `
+        -PassThru
+    $startedProcesses.Add($s7Process)
+
     Wait-UntilVirtualPlcReady -Name "Modbus" -Probe {
         & (Join-Path $scriptRoot "test-virtual-modbus-plc.ps1") -HostAddress "127.0.0.1" -Port $ModbusPort -UnitId 1 -TimeoutSeconds 2
     }
 
     Wait-UntilVirtualPlcReady -Name "MC/FINS" -Probe {
         & (Join-Path $scriptRoot "test-virtual-mc-fins-plc.ps1") -HostAddress "127.0.0.1" -McPort $McPort -FinsPort $FinsPort -TimeoutSeconds 2
+    }
+
+    Wait-UntilVirtualPlcReady -Name "Siemens S7" -Probe {
+        python (Join-Path $s7Workdir "virtual_plc_s7.py") --probe --host "127.0.0.1" --port $S7Port --timeout 2
     }
 
     $env:CLEARVISION_RUN_VIRTUAL_PLC_TESTS = "1"
@@ -148,6 +167,9 @@ function Start-VirtualPlcProcesses {
     $env:CLEARVISION_VIRTUAL_MC_PORT = "$McPort"
     $env:CLEARVISION_VIRTUAL_FINS_HOST = "127.0.0.1"
     $env:CLEARVISION_VIRTUAL_FINS_PORT = "$FinsPort"
+    $env:CLEARVISION_RUN_VIRTUAL_S7_TESTS = "1"
+    $env:CLEARVISION_VIRTUAL_S7_HOST = "127.0.0.1"
+    $env:CLEARVISION_VIRTUAL_S7_PORT = "$S7Port"
 }
 
 $classifiedRunner = Join-Path $scriptRoot "run-classified-test-gate.ps1"

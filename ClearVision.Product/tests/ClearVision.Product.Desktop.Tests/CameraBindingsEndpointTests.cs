@@ -259,68 +259,34 @@ public class CameraBindingsEndpointTests
     {
         var existingBindings = new List<CameraBindingConfig>
         {
-            new()
-            {
-                Id = "cam-removed",
-                DisplayName = "Removed Camera",
-                SerialNumber = "SN-REMOVED",
-                TriggerMode = "Continuous"
-            },
-            new()
-            {
-                Id = "cam-kept",
-                DisplayName = "Kept Camera",
-                SerialNumber = "SN-KEPT",
-                TriggerMode = "Software"
-            }
+            new() { Id = "cam-removed", DisplayName = "Removed Camera", SerialNumber = "SN-REMOVED", TriggerMode = "Continuous" },
+            new() { Id = "cam-kept", DisplayName = "Kept Camera", SerialNumber = "SN-KEPT", TriggerMode = "Software" }
         };
 
         var cameraManager = Substitute.For<ICameraManager>();
         cameraManager.GetBindings().Returns(existingBindings);
 
         var streamCoordinator = Substitute.For<ICameraFrameStreamCoordinator>();
-        streamCoordinator.SnapshotStreamUsage("cam-removed").Returns(new CameraStreamUsageSnapshot(
-            "cam-removed",
-            false,
-            0,
-            0,
-            0,
-            CameraTriggerMode.Continuous,
-            10));
+        streamCoordinator.SnapshotStreamUsage("cam-removed").Returns(
+            new CameraStreamUsageSnapshot("cam-removed", false, 0, 0, 0, CameraTriggerMode.Continuous, 10));
 
-        var configService = new InMemoryAppConfigAuthority(new AppConfig
-        {
-            Cameras = existingBindings,
-            ActiveCameraId = "cam-removed"
-        });
+        var configService = new InMemoryAppConfigAuthority(new AppConfig { Cameras = existingBindings, ActiveCameraId = "cam-removed" });
 
         await using var host = await CameraBindingsTestHost.CreateAsync(cameraManager, streamCoordinator, configService);
         var response = await host.Client.PutAsJsonAsync("/api/cameras/bindings", new
         {
             expectedRevision = configService.GetCurrent().Revision,
             activeCameraId = "cam-kept",
-            bindings = new[]
-            {
-                new CameraBindingConfig
-                {
-                    Id = "cam-kept",
-                    DisplayName = "Kept Camera",
-                    SerialNumber = "SN-KEPT",
-                    TriggerMode = "Software"
-                }
-            }
+            bindings = new[] { new CameraBindingConfig { Id = "cam-kept", DisplayName = "Kept Camera", SerialNumber = "SN-KEPT", TriggerMode = "Software" } }
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         await cameraManager.Received(1).ApplyBindingsAsync(
-            Arg.Is<List<CameraBindingConfig>>(bindings =>
-                bindings.Count == 1 &&
-                bindings[0].Id == "cam-kept"),
+            Arg.Is<List<CameraBindingConfig>>(bindings => bindings.Count == 1 && bindings[0].Id == "cam-kept"),
             "cam-kept");
         await streamCoordinator.Received(1).ReleaseIdleStreamAsync("cam-removed");
         host.SerialTriggerService.Received(1).ConfigureBindings(
-            Arg.Is<IEnumerable<CameraBindingConfig>>(bindings =>
-                bindings.Count() == 1 && bindings.Single().Id == "cam-kept"));
+            Arg.Is<IEnumerable<CameraBindingConfig>>(bindings => bindings.Count() == 1 && bindings.Single().Id == "cam-kept"));
         var committed = configService.GetCurrent();
         committed.ActiveCameraId.Should().Be("cam-kept");
         committed.Cameras.Should().ContainSingle(binding => binding.Id == "cam-kept");
@@ -330,40 +296,16 @@ public class CameraBindingsEndpointTests
     [Fact]
     public async Task UpdateCameraBindings_WhenPersistFails_ShouldReturnStructuredServiceUnavailableWithoutRuntimeApply()
     {
-        var existing = new CameraBindingConfig
-        {
-            Id = "cam-main",
-            DisplayName = "Main",
-            SerialNumber = "SN-OLD",
-            ExposureTimeUs = 5000
-        };
-        var authority = new InMemoryAppConfigAuthority(new AppConfig
-        {
-            Cameras = [existing],
-            ActiveCameraId = existing.Id
-        })
-        {
-            FailPersist = true
-        };
+        var existing = new CameraBindingConfig { Id = "cam-main", DisplayName = "Main", SerialNumber = "SN-OLD", ExposureTimeUs = 5000 };
+        var authority = new InMemoryAppConfigAuthority(new AppConfig { Cameras = [existing], ActiveCameraId = existing.Id }) { FailPersist = true };
         var cameraManager = Substitute.For<ICameraManager>();
-        await using var host = await CameraBindingsTestHost.CreateAsync(
-            cameraManager,
-            configService: authority);
+        await using var host = await CameraBindingsTestHost.CreateAsync(cameraManager, configService: authority);
 
         using var response = await host.Client.PutAsJsonAsync("/api/cameras/bindings", new
         {
             expectedRevision = 0,
             activeCameraId = "cam-main",
-            bindings = new[]
-            {
-                new CameraBindingConfig
-                {
-                    Id = "cam-main",
-                    DisplayName = "Main",
-                    SerialNumber = "SN-NEW",
-                    ExposureTimeUs = 5000
-                }
-            }
+            bindings = new[] { new CameraBindingConfig { Id = "cam-main", DisplayName = "Main", SerialNumber = "SN-NEW", ExposureTimeUs = 5000 } }
         });
 
         var responseJson = await response.Content.ReadAsStringAsync();
@@ -372,37 +314,18 @@ public class CameraBindingsEndpointTests
         responseJson.Should().Contain("\"configStatus\":\"StorageFailure\"");
         responseJson.Should().Contain("\"hasLastGood\":true");
         authority.GetCurrent().Cameras.Should().ContainSingle(binding => binding.SerialNumber == "SN-OLD");
-        await cameraManager.DidNotReceive().ApplyBindingsAsync(
-            Arg.Any<List<CameraBindingConfig>>(),
-            Arg.Any<string>());
+        await cameraManager.DidNotReceive().ApplyBindingsAsync(Arg.Any<List<CameraBindingConfig>>(), Arg.Any<string>());
     }
 
     [Fact]
     public async Task UpdateCameraBindings_WhenRuntimeApplyFails_ShouldReturn500AndRestorePersistedSnapshot()
     {
-        var existing = new CameraBindingConfig
-        {
-            Id = "cam-main",
-            DisplayName = "Main",
-            SerialNumber = "SN-OLD",
-            ExposureTimeUs = 5000
-        };
-        var authority = new InMemoryAppConfigAuthority(new AppConfig
-        {
-            Cameras = [existing],
-            ActiveCameraId = existing.Id
-        });
+        var existing = new CameraBindingConfig { Id = "cam-main", DisplayName = "Main", SerialNumber = "SN-OLD", ExposureTimeUs = 5000 };
+        var authority = new InMemoryAppConfigAuthority(new AppConfig { Cameras = [existing], ActiveCameraId = existing.Id });
         var cameraManager = Substitute.For<ICameraManager>();
-        cameraManager.ApplyBindingsAsync(
-                Arg.Any<List<CameraBindingConfig>>(),
-                Arg.Any<string>())
-            .Returns(
-                Task.FromException(new InvalidOperationException("injected apply failure")),
-                Task.CompletedTask);
-        await using var host = await CameraBindingsTestHost.CreateAsync(
-            cameraManager,
-            configService: authority,
-            configureDefaultApply: false);
+        cameraManager.ApplyBindingsAsync(Arg.Any<List<CameraBindingConfig>>(), Arg.Any<string>())
+            .Returns(Task.FromException(new InvalidOperationException("injected apply failure")), Task.CompletedTask);
+        await using var host = await CameraBindingsTestHost.CreateAsync(cameraManager, configService: authority, configureDefaultApply: false);
 
         using var response = await host.Client.PutAsJsonAsync("/api/cameras/bindings", new
         {
@@ -482,21 +405,83 @@ public class CameraBindingsEndpointTests
             binding.Id == "cam-current" && binding.HardwareTriggerSource == "Line2");
     }
 
-    private static JsonElement FindById(List<JsonElement> items, string id)
+    [Fact]
+    public async Task GetCameraBindings_WithDuplicateDeviceIds_ShouldReturnListWithOnlineAndConflictMarkers()
     {
-        return items.Single(item => GetProperty(item, "Id", "id").GetString() == id);
+        var cameraManager = Substitute.For<ICameraManager>();
+        cameraManager.GetBindings().Returns(new List<CameraBindingConfig>
+        {
+            new() { Id = "cam-1", DisplayName = "Cam 1", SerialNumber = "SN-DUP", IsEnabled = true },
+            new() { Id = "cam-2", DisplayName = "Cam 2", SerialNumber = "SN-DUP", IsEnabled = true },
+            new() { Id = "cam-3", DisplayName = "Cam 3", SerialNumber = "SN-OK", IsEnabled = true }
+        });
+        cameraManager.EnumerateCamerasAsync().Returns(Task.FromResult<IEnumerable<CameraInfo>>(new[]
+        {
+            new CameraInfo { CameraId = "SN-DUP", Name = "DupA" },
+            new CameraInfo { CameraId = "SN-DUP", Name = "DupB" }
+        }));
+
+        await using var host = await CameraBindingsTestHost.CreateAsync(cameraManager);
+        using var response = await host.Client.GetAsync("/api/cameras/bindings");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var items = doc.RootElement.EnumerateArray().ToList();
+        items.Should().HaveCount(3);
+
+        var cam1 = FindById(items, "cam-1");
+        GetProperty(cam1, "IsOnline", "isOnline").GetBoolean().Should().BeTrue();
+        GetProperty(cam1, "HasDuplicateDeviceId", "hasDuplicateDeviceId").GetBoolean().Should().BeTrue();
+        GetProperty(cam1, "ConflictReason", "conflictReason").GetString().Should().NotBeNullOrWhiteSpace();
+
+        var cam3 = FindById(items, "cam-3");
+        GetProperty(cam3, "IsOnline", "isOnline").GetBoolean().Should().BeFalse();
+        GetProperty(cam3, "HasDuplicateDeviceId", "hasDuplicateDeviceId").GetBoolean().Should().BeFalse();
     }
+
+    [Fact]
+    public async Task DiscoverHikvisionAndHuaray_ShouldReturnUnifiedDevicesAndDiagnostics()
+    {
+        var cameraManager = Substitute.For<ICameraManager>();
+        cameraManager.GetBindings().Returns(new List<CameraBindingConfig>());
+        await using var host = await CameraBindingsTestHost.CreateAsync(cameraManager);
+
+        foreach (var path in new[] { "/api/cameras/discover/huaray", "/api/cameras/discover/hikvision" })
+        {
+            using var res = await host.Client.GetAsync(path);
+            res.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            doc.RootElement.TryGetProperty("devices", out var devices).Should().BeTrue(path);
+            devices.ValueKind.Should().Be(JsonValueKind.Array);
+            doc.RootElement.TryGetProperty("diagnostics", out var diag).Should().BeTrue(path);
+            diag.TryGetProperty("sdkLoaded", out _).Should().BeTrue(path);
+            diag.TryGetProperty("message", out _).Should().BeTrue(path);
+        }
+    }
+
+    [Fact]
+    public async Task SoftTriggerCapture_EmptyBindingId_ShouldReturnUnifiedApiErrorEnvelope()
+    {
+        var cameraManager = Substitute.For<ICameraManager>();
+        await using var host = await CameraBindingsTestHost.CreateAsync(cameraManager);
+        using var response = await host.Client.PostAsJsonAsync("/api/cameras/soft-trigger-capture", new { cameraBindingId = "" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        doc.RootElement.GetProperty("code").GetString().Should().Be("CAMERA_BINDING_ID_REQUIRED");
+        doc.RootElement.GetProperty("message").GetString().Should().Contain("CameraBindingId is required.");
+    }
+
+    private static JsonElement FindById(List<JsonElement> items, string id) =>
+        items.Single(item => GetProperty(item, "Id", "id").GetString() == id);
 
     private static JsonElement GetProperty(JsonElement element, params string[] propertyNames)
     {
         foreach (var propertyName in propertyNames)
         {
             if (element.TryGetProperty(propertyName, out var property))
-            {
                 return property;
-            }
         }
-
         throw new KeyNotFoundException(string.Join(", ", propertyNames));
     }
 
@@ -504,10 +489,7 @@ public class CameraBindingsEndpointTests
     {
         private readonly WebApplication _app;
 
-        private CameraBindingsTestHost(
-            WebApplication app,
-            InMemoryAppConfigAuthority configurationService,
-            ISerialPhotoelectricTriggerInputService serialTriggerService)
+        private CameraBindingsTestHost(WebApplication app, InMemoryAppConfigAuthority configurationService, ISerialPhotoelectricTriggerInputService serialTriggerService)
         {
             _app = app;
             ConfigurationService = configurationService;
@@ -516,9 +498,7 @@ public class CameraBindingsEndpointTests
         }
 
         public HttpClient Client { get; }
-
         public InMemoryAppConfigAuthority ConfigurationService { get; }
-
         public ISerialPhotoelectricTriggerInputService SerialTriggerService { get; }
 
         public static async Task<CameraBindingsTestHost> CreateAsync(
@@ -528,18 +508,10 @@ public class CameraBindingsEndpointTests
             string role = "Admin",
             bool configureDefaultApply = true)
         {
-            var builder = WebApplication.CreateBuilder(new WebApplicationOptions
-            {
-                EnvironmentName = Environments.Development
-            });
-
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
             builder.WebHost.UseTestServer();
             if (configureDefaultApply)
-            {
-                cameraManager.ApplyBindingsAsync(
-                    Arg.Any<List<CameraBindingConfig>>(),
-                    Arg.Any<string>()).Returns(Task.CompletedTask);
-            }
+                cameraManager.ApplyBindingsAsync(Arg.Any<List<CameraBindingConfig>>(), Arg.Any<string>()).Returns(Task.CompletedTask);
             streamCoordinator ??= Substitute.For<ICameraFrameStreamCoordinator>();
             streamCoordinator.ReleaseIdleStreamAsync(Arg.Any<string>()).Returns(Task.CompletedTask);
             var serialTriggerService = Substitute.For<ISerialPhotoelectricTriggerInputService>();
@@ -551,29 +523,16 @@ public class CameraBindingsEndpointTests
             configService ??= new InMemoryAppConfigAuthority(new AppConfig());
             builder.Services.AddSingleton<IConfigurationService>(configService);
             builder.Services.AddSingleton<CameraConfigurationCoordinator>();
-            builder.Services.AddSingleton<Microsoft.Extensions.Logging.ILogger<CameraConfigurationCoordinator>>(
-                NullLogger<CameraConfigurationCoordinator>.Instance);
+            builder.Services.AddSingleton<Microsoft.Extensions.Logging.ILogger<CameraConfigurationCoordinator>>(NullLogger<CameraConfigurationCoordinator>.Instance);
 
-            var aiConfigStore = new AiConfigStore(
-                Options.Create(new AiGenerationOptions
-                {
-                    Provider = "openai",
-                    Model = "gpt-4o-mini",
-                    ApiKey = "test-key"
-                }),
-                NullLogger<AiConfigStore>.Instance);
+            var aiConfigStore = new AiConfigStore(Options.Create(new AiGenerationOptions { Provider = "openai", Model = "gpt-4o-mini", ApiKey = "test-key" }), NullLogger<AiConfigStore>.Instance);
             builder.Services.AddSingleton(aiConfigStore);
             builder.Services.AddSingleton(new AiApiClient(new HttpClient(), aiConfigStore));
 
             var app = builder.Build();
             app.Use(async (context, next) =>
             {
-                context.Items["CurrentUser"] = new UserSession
-                {
-                    UserId = role.ToLowerInvariant(),
-                    Username = role.ToLowerInvariant(),
-                    Role = role
-                };
+                context.Items["CurrentUser"] = new UserSession { UserId = role.ToLowerInvariant(), Username = role.ToLowerInvariant(), Role = role };
                 await next();
             });
             app.MapSettingsEndpoints();

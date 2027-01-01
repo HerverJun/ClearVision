@@ -42,23 +42,17 @@ public static class TriggerInputEndpoints
         {
             if (request.UnsupportedFields is { Count: > 0 })
             {
-                return Results.BadRequest(new
-                {
-                    success = false,
-                    errorCode = "SERIAL_PHOTOELECTRIC_RAW_TARGET_FORBIDDEN",
-                    message = "客户端串口目标或测试参数不能授予硬件访问权限；请仅提交已保存的 CameraBindingId 与 expectedRevision。"
-                });
+                return ApiErrorResults.BadRequest(
+                    "SERIAL_PHOTOELECTRIC_RAW_TARGET_FORBIDDEN",
+                    "客户端串口目标或测试参数不能授予硬件访问权限；请仅提交已保存的 CameraBindingId 与 expectedRevision。");
             }
 
             var bindingId = (request.CameraBindingId ?? string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(bindingId))
             {
-                return Results.BadRequest(new
-                {
-                    success = false,
-                    errorCode = "SERIAL_PHOTOELECTRIC_BINDING_REQUIRED",
-                    message = "CameraBindingId is required."
-                });
+                return ApiErrorResults.BadRequest(
+                    "SERIAL_PHOTOELECTRIC_BINDING_REQUIRED",
+                    "CameraBindingId is required.");
             }
 
             if (!request.ExpectedRevision.HasValue)
@@ -75,47 +69,38 @@ public static class TriggerInputEndpoints
             var config = configRead.Config;
             if (config.Revision != request.ExpectedRevision.Value)
             {
-                return Results.Json(new
-                {
-                    success = false,
-                    errorCode = "SERIAL_PHOTOELECTRIC_BINDING_REVISION_STALE",
-                    message = "串口光电测试绑定已被更新，请刷新配置后重试。",
-                    expectedRevision = request.ExpectedRevision.Value,
-                    actualRevision = config.Revision,
-                    revision = config.Revision
-                }, statusCode: StatusCodes.Status409Conflict);
+                return ApiErrorResults.Conflict(
+                    "SERIAL_PHOTOELECTRIC_BINDING_REVISION_STALE",
+                    "串口光电测试绑定已被更新，请刷新配置后重试。",
+                    new
+                    {
+                        expectedRevision = request.ExpectedRevision.Value,
+                        actualRevision = config.Revision,
+                        revision = config.Revision
+                    });
             }
 
             var binding = (config.Cameras ?? [])
                 .FirstOrDefault(candidate => candidate.Id.Equals(bindingId, StringComparison.OrdinalIgnoreCase));
             if (binding == null)
             {
-                return Results.NotFound(new
-                {
-                    success = false,
-                    errorCode = "SERIAL_PHOTOELECTRIC_BINDING_NOT_FOUND",
-                    message = "CameraBindingId does not reference a saved camera binding."
-                });
+                return ApiErrorResults.NotFound(
+                    "SERIAL_PHOTOELECTRIC_BINDING_NOT_FOUND",
+                    "CameraBindingId does not reference a saved camera binding.");
             }
 
             if (!binding.IsEnabled ||
                 !binding.UsesSerialPhotoelectricTrigger() ||
-                !Regex.IsMatch(
-                    binding.SerialPhotoelectricPortName ?? string.Empty,
-                    "^COM[0-9]+$",
-                    RegexOptions.IgnoreCase) ||
+                !SerialPhotoelectricPortDiscovery.IsSupportedSerialPortName(binding.SerialPhotoelectricPortName) ||
                 binding.SerialPhotoelectricBaudRate <= 0 ||
                 binding.SerialPhotoelectricDebounceMs < CameraSoftwareTriggerSourceExtensions.MinEnterPhotoelectricDebounceMs ||
                 binding.SerialPhotoelectricDebounceMs > CameraSoftwareTriggerSourceExtensions.MaxEnterPhotoelectricDebounceMs ||
                 binding.SerialPhotoelectricTimeoutMs < CameraSoftwareTriggerSourceExtensions.MinEnterPhotoelectricTimeoutMs ||
                 binding.SerialPhotoelectricTimeoutMs > CameraSoftwareTriggerSourceExtensions.MaxEnterPhotoelectricTimeoutMs)
             {
-                return Results.BadRequest(new
-                {
-                    success = false,
-                    errorCode = "SERIAL_PHOTOELECTRIC_BINDING_INVALID",
-                    message = "已保存的相机绑定未启用或不是有效的串口光电触发 profile。"
-                });
+                return ApiErrorResults.BadRequest(
+                    "SERIAL_PHOTOELECTRIC_BINDING_INVALID",
+                    "已保存的相机绑定未启用或不是有效的串口光电触发 profile。");
             }
 
             try
@@ -138,7 +123,7 @@ public static class TriggerInputEndpoints
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { Error = ex.Message });
+                return ApiErrorResults.BadRequest("SERIAL_PHOTOELECTRIC_TEST_FAILED", ex.Message);
             }
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);
@@ -158,7 +143,7 @@ public static class TriggerInputEndpoints
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { Error = ex.Message });
+                return ApiErrorResults.BadRequest("TRIGGER_LEARN_FAILED", ex.Message);
             }
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanOperateHardware);

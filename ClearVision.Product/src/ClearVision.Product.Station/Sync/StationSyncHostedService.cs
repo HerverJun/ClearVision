@@ -73,6 +73,8 @@ public sealed class StationSyncHostedService : BackgroundService
     private readonly Action<RuntimeNormalizedResult> _resultHandler;
     private readonly Action<RuntimeHostSnapshot> _snapshotHandler;
     private readonly Action<string> _logHandler;
+    private readonly Action<RuntimeAlarmNotification> _alarmHandler;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<StationAlarmDto> _pendingAlarms = new();
 
     private System.Threading.Timer? _snapshotDebounceTimer;
     private RuntimeHostSnapshot? _debouncedSnapshotSource;
@@ -145,6 +147,7 @@ public sealed class StationSyncHostedService : BackgroundService
         _resultHandler = HandleResultAvailable;
         _snapshotHandler = HandleSnapshotChanged;
         _logHandler = HandleRuntimeLogMessage;
+        _alarmHandler = HandleRuntimeAlarmRaised;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -157,6 +160,7 @@ public sealed class StationSyncHostedService : BackgroundService
 
         _syncSettingsStore.ConnectionSettingsChanged += HandleConnectionSettingsChanged;
         _hubClient.CommandAvailableReceived += HandleCommandAvailableReceived;
+        _hubClient.IdentityUpdatedReceived += HandleIdentityUpdatedReceived;
         BindRuntimeEvents();
         HandleSnapshotChanged(_runtimeHost.GetSnapshot());
 
@@ -200,6 +204,7 @@ public sealed class StationSyncHostedService : BackgroundService
                             didWork |= await TryReportResultGapAsync(stoppingToken);
                             didWork |= await TryPushPendingCommandResultsAsync(stoppingToken);
                             didWork |= await TryPushPendingResultsAsync(stoppingToken);
+                            didWork |= await TryPushPendingAlarmsAsync(stoppingToken);
                             didWork |= await TryPushHealthAsync(stoppingToken);
                             didWork |= await TryPushPendingLogsAsync(stoppingToken);
                             didWork |= await TryPushHeartbeatAsync(stoppingToken);
@@ -233,6 +238,7 @@ public sealed class StationSyncHostedService : BackgroundService
         finally
         {
             _hubClient.CommandAvailableReceived -= HandleCommandAvailableReceived;
+            _hubClient.IdentityUpdatedReceived -= HandleIdentityUpdatedReceived;
             _syncSettingsStore.ConnectionSettingsChanged -= HandleConnectionSettingsChanged;
             UnbindRuntimeEvents();
             _snapshotDebounceTimer?.Dispose();
@@ -320,11 +326,29 @@ public sealed class StationSyncHostedService : BackgroundService
         SignalSync();
     }
 
+    private void HandleIdentityUpdatedReceived(StationIdentitySyncDto identity)
+    {
+        if (identity == null)
+        {
+            return;
+        }
+
+        _settingsStore.ApplyAuthoritativeIdentity(identity);
+        _logger.LogInformation(
+            "Applied authoritative station identity from Studio. StationId={StationId}, StationName={StationName}, LineName={LineName}",
+            identity.StationId,
+            identity.StationName,
+            identity.LineName);
+        HandleSnapshotChanged(_runtimeHost.GetSnapshot());
+        SignalSync();
+    }
+
     private void BindRuntimeEvents()
     {
         _runtimeHost.ResultAvailable += _resultHandler;
         _runtimeHost.SnapshotChanged += _snapshotHandler;
         _runtimeHost.LogMessage += _logHandler;
+        _runtimeHost.AlarmRaised += _alarmHandler;
     }
 
     private void UnbindRuntimeEvents()
@@ -332,6 +356,55 @@ public sealed class StationSyncHostedService : BackgroundService
         _runtimeHost.ResultAvailable -= _resultHandler;
         _runtimeHost.SnapshotChanged -= _snapshotHandler;
         _runtimeHost.LogMessage -= _logHandler;
+        _runtimeHost.AlarmRaised -= _alarmHandler;
+    }
+
+    private void HandleRuntimeAlarmRaised(RuntimeAlarmNotification notification)
+    {
+        if (!_options.Enabled)
+        {
+            return;
+        }
+
+        var identity = _identityResolver.GetOrCreate();
+        while (_pendingAlarms.Count >= 64 && _pendingAlarms.TryDequeue(out _))
+        {
+        }
+
+        _pendingAlarms.Enqueue(new StationAlarmDto
+        {
+            SchemaVersion = StationSyncContractDefaults.SchemaVersion,
+            StationId = identity.StationId,
+            AlarmId = $"alarm-{Guid.NewGuid():N}"[..24],
+            Severity = notification.IsCritical ? StationOnlineState.Critical : StationOnlineState.Warning,
+            Code = notification.Code,
+            Message = notification.Message,
+            IsActive = true,
+            CreatedAtUtc = notification.OccurredAtUtc,
+            UpdatedAtUtc = notification.OccurredAtUtc,
+            Source = notification.Source ?? "RuntimeHost",
+            RecoveryAction = notification.RecoveryAction
+        });
+        SignalSync();
+    }
+
+    private async Task<bool> TryPushPendingAlarmsAsync(CancellationToken stoppingToken)
+    {
+        var pushed = false;
+        while (_pendingAlarms.TryPeek(out var alarm))
+        {
+            var ack = await _hubClient.ReportAlarmAsync(alarm, stoppingToken);
+            if (ack == null)
+            {
+                MarkUnregistered();
+                break;
+            }
+
+            _pendingAlarms.TryDequeue(out _);
+            pushed = true;
+        }
+
+        return pushed;
     }
 
     private void HandleResultAvailable(RuntimeNormalizedResult result)
@@ -805,6 +878,7 @@ public sealed class StationSyncHostedService : BackgroundService
     private static bool IsLongRunningCommand(StationCommandType commandType)
     {
         return commandType is StationCommandType.DeployPackage
+            or StationCommandType.RollbackPackage
             or StationCommandType.StartRuntime
             or StationCommandType.ReloadPackage
             or StationCommandType.CollectLogs;
@@ -832,6 +906,10 @@ public sealed class StationSyncHostedService : BackgroundService
                 case StationCommandType.DeployPackage:
                     var message = await _packageDeploymentService.DeployAsync(command.PayloadJson, stoppingToken);
                     await ReportCommandAsync(command, StationCommandStatus.Succeeded, 100, message, stoppingToken);
+                    break;
+                case StationCommandType.RollbackPackage:
+                    var rollbackMessage = await _packageDeploymentService.RollbackAsync(stoppingToken);
+                    await ReportCommandAsync(command, StationCommandStatus.Succeeded, 100, rollbackMessage, stoppingToken);
                     break;
                 case StationCommandType.ApplySiteProfile:
                     await ApplySiteProfileAsync(command, stoppingToken);
@@ -899,6 +977,14 @@ public sealed class StationSyncHostedService : BackgroundService
         {
             await _runtimeHost.StartFolderRunAsync(payload.FolderPath, cancellationToken);
             await ReportCommandAsync(command, StationCommandStatus.Succeeded, 100, "Folder runtime started.", cancellationToken);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(payload.ImagePath) &&
+            (_runtimeHost.IsCameraModeLoaded || !string.IsNullOrWhiteSpace(payload.CameraId)))
+        {
+            await _runtimeHost.StartCameraRunAsync(payload.CameraId, cancellationToken);
+            await ReportCommandAsync(command, StationCommandStatus.Succeeded, 100, "Continuous camera runtime started.", cancellationToken);
             return;
         }
 
@@ -1151,7 +1237,7 @@ public sealed class StationSyncHostedService : BackgroundService
             ErrorCode = errorCode,
             ErrorDetail = TruncateWithSuffix(errorDetail, MaxCommandErrorDetailLength),
             StartedAtUtc = status == StationCommandStatus.Running ? now : null,
-            CompletedAtUtc = status is StationCommandStatus.Succeeded or StationCommandStatus.Failed or StationCommandStatus.Rejected ? now : null,
+            CompletedAtUtc = IsTerminalCommandStatus(status) ? now : null,
             ReportedAtUtc = now,
             CreatedAtUtc = now
         };
@@ -2027,6 +2113,8 @@ public sealed class StationSyncHostedService : BackgroundService
         public string? ImagePath { get; set; }
 
         public string? FolderPath { get; set; }
+
+        public string? CameraId { get; set; }
     }
 
     private sealed class CollectLogsPayload

@@ -149,6 +149,7 @@ public enum DetectionOutputFormat
 [OperatorGenerationDependency(typeof(DeepLearningTaskResolver))]
 [OperatorGenerationDependency(typeof(SemanticSegmentationOperator))]
 [OperatorGenerationDependency(typeof(DeepLearningLabelResolver))]
+[OperatorGenerationDependency(typeof(OnnxSessionProviderHelper))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行深度学习推理的输入图像（支持单通道灰度、BGR 或 BGRA 图像，内部自动转换通道与尺寸）。")]
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了检测边界框、分类标签置信度或语义分割伪彩色叠加层的可视化结果图像。")]
 [OutputPort("OriginalImage", "原始图像", PortDataType.Image, Description = "未经任何标注绘制的原始输入图像透传副本，便于下游算子在原图上裁剪 ROI 或做二次测量。")]
@@ -1524,24 +1525,24 @@ public class DeepLearningOperator : OperatorBase
                     return cachedLease;
                 }
 
-                using var sessionOptions = new SessionOptions
-                {
-                    InterOpNumThreads = RuntimeOptions.InterOpThreads,
-                    IntraOpNumThreads = RuntimeOptions.IntraOpThreads,
-                    GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
-                };
-
-                var activeExecutionProvider = "CPU";
-
-                if (useGpu && GpuAvailabilityChecker.IsCudaAvailable)
-                {
-                    if (TryAppendTensorRtExecutionProvider(sessionOptions, gpuDeviceId, out var tensorRtFailureReason))
+                var creation = OnnxSessionProviderHelper.CreateSession(
+                    snapshot.Content,
+                    useGpu ? OnnxExecutionProviderMode.CudaWithFallback : OnnxExecutionProviderMode.Cpu,
+                    gpuDeviceId,
+                    Logger,
+                    createBaseOptions: () => new SessionOptions
                     {
-                        activeExecutionProvider = "TensorRT";
-                        Logger.LogInformation("[DeepLearning] TensorRT execution provider enabled, device ID: {DeviceId}", gpuDeviceId);
-                    }
-                    else
+                        InterOpNumThreads = RuntimeOptions.InterOpThreads,
+                        IntraOpNumThreads = RuntimeOptions.IntraOpThreads,
+                        GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
+                    },
+                    tryAppendTensorRt: (opts, devId) =>
                     {
+                        if (TryAppendTensorRtExecutionProvider(opts, devId, out var tensorRtFailureReason))
+                        {
+                            return true;
+                        }
+
                         if (GpuAvailabilityChecker.IsTensorRtAvailable)
                         {
                             Logger.LogWarning(
@@ -1549,26 +1550,11 @@ public class DeepLearningOperator : OperatorBase
                                 tensorRtFailureReason);
                         }
 
-                        try
-                        {
-                            sessionOptions.AppendExecutionProvider_CUDA(gpuDeviceId);
-                            activeExecutionProvider = "CUDA";
-                            Logger.LogInformation("[DeepLearning] CUDA execution provider enabled, device ID: {DeviceId}", gpuDeviceId);
-                        }
-                        catch (Exception ex)
-                        {
-                            Logger.LogWarning(ex, "[DeepLearning] GPU execution provider enable failed, falling back to CPU");
-                        }
-                    }
-                }
-                else
-                {
-                    Logger.LogInformation("[DeepLearning] Using CPU execution provider");
-                }
+                        return false;
+                    });
 
-                // Construct from the bytes that were hashed so the cache identity and the loaded
-                // graph cannot diverge through a same-path replacement race.
-                var session = new InferenceSession(snapshot.Content, sessionOptions);
+                var activeExecutionProvider = creation.EffectiveProvider;
+                var session = creation.Session;
                 var cacheEntry = new CachedModelSession(session);
 
                 CachedModelSession.ModelSessionLease? createdLease = null;
