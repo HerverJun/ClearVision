@@ -313,7 +313,8 @@ public class InspectionEventEndpointsTests
         using var response = await host.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync();
-        await ReadUntilContainsAsync(stream, "event: stateChanged", TimeSpan.FromSeconds(2));
+        var initialFrame = await ReadUntilContainsAsync(stream, "\n\n", TimeSpan.FromSeconds(2));
+        initialFrame.Should().Contain("event: stateChanged");
 
         sessionCts.Cancel();
 
@@ -325,7 +326,7 @@ public class InspectionEventEndpointsTests
 
     private static async Task<string> ReadUntilContainsAsync(Stream stream, string marker, TimeSpan timeout)
     {
-        var buffer = new byte[512];
+        var buffer = new byte[4096];
         var builder = new StringBuilder();
         using var cts = new CancellationTokenSource(timeout);
 
