@@ -1,7 +1,6 @@
 using System.IO.Compression;
-using System.Reflection;
-using System.Security.Cryptography;
 using System.Text.Json;
+using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Runtime;
 using ClearVision.Product.Runtime.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -9,7 +8,7 @@ using Microsoft.Extensions.Options;
 
 namespace ClearVision.Product.Station.Sync;
 
-public sealed class StationPackageDeploymentService
+public sealed partial class StationPackageDeploymentService
 {
     public const string HttpClientName = "StationPackageDeployment";
     public static readonly TimeSpan DefaultDownloadTimeout = TimeSpan.FromMinutes(5);
@@ -21,6 +20,9 @@ public sealed class StationPackageDeploymentService
     private readonly StationSiteProfileStore _siteProfileStore;
     private readonly ILogger<StationPackageDeploymentService> _logger;
     private readonly IHttpClientFactory? _httpClientFactory;
+    private readonly IConfigurationService? _configurationService;
+    private readonly Action<string, string> _copyDirectory;
+    private readonly Action<string, string> _moveDirectory;
     private readonly Lazy<HttpClient> _fallbackHttpClient = new(() => new HttpClient(CreateHttpMessageHandler())
     {
         Timeout = DefaultDownloadTimeout
@@ -33,7 +35,22 @@ public sealed class StationPackageDeploymentService
         StationLocalSettingsStore settingsStore,
         StationSiteProfileStore siteProfileStore,
         ILogger<StationPackageDeploymentService> logger,
-        IHttpClientFactory? httpClientFactory = null)
+        IHttpClientFactory? httpClientFactory = null,
+        IConfigurationService? configurationService = null)
+        : this(options, runtimeHost, settingsStore, siteProfileStore, logger, httpClientFactory, configurationService, null, null)
+    {
+    }
+
+    internal StationPackageDeploymentService(
+        IOptions<StationSyncOptions> options,
+        RuntimeHost runtimeHost,
+        StationLocalSettingsStore settingsStore,
+        StationSiteProfileStore siteProfileStore,
+        ILogger<StationPackageDeploymentService> logger,
+        IHttpClientFactory? httpClientFactory,
+        IConfigurationService? configurationService,
+        Action<string, string>? copyDirectoryOverride,
+        Action<string, string>? moveDirectoryOverride)
     {
         _options = options.Value;
         _runtimeHost = runtimeHost;
@@ -41,6 +58,9 @@ public sealed class StationPackageDeploymentService
         _siteProfileStore = siteProfileStore;
         _logger = logger;
         _httpClientFactory = httpClientFactory;
+        _configurationService = configurationService;
+        _copyDirectory = copyDirectoryOverride ?? CopyDirectory;
+        _moveDirectory = moveDirectoryOverride ?? Directory.Move;
     }
 
     public static SocketsHttpHandler CreateHttpMessageHandler() => new()
@@ -57,14 +77,9 @@ public sealed class StationPackageDeploymentService
             ?? throw new InvalidOperationException("DeployPackage payload is empty.");
 
         if (string.IsNullOrWhiteSpace(payload.PackageId))
-        {
             throw new InvalidOperationException("DeployPackage payload is missing packageId.");
-        }
-
         if (string.IsNullOrWhiteSpace(payload.DownloadUrl))
-        {
             throw new InvalidOperationException("DeployPackage payload is missing downloadUrl.");
-        }
 
         await _deploymentGate.WaitAsync(cancellationToken);
         try
@@ -79,6 +94,7 @@ public sealed class StationPackageDeploymentService
             Directory.CreateDirectory(archiveRoot);
 
             var downloadPath = Path.Combine(packageRoot, $"{packageFileSegment}.cvpkg.download");
+            var backupStaging = Path.Combine(packageRoot, $".deploy-lkg-{Guid.NewGuid():N}");
             try
             {
                 await DownloadAsync(payload, downloadPath, cancellationToken);
@@ -90,56 +106,75 @@ public sealed class StationPackageDeploymentService
                 var manifest = ValidateExtractedPackage(stagingRoot, runtimeRoot, payload);
 
                 if (_runtimeHost.GetSnapshot().State == RuntimeHostState.Running)
-                {
                     await _runtimeHost.StopAsync(cancellationToken);
-                }
 
-                if (Directory.Exists(activeRoot))
+                var hadPreviousActive = File.Exists(Path.Combine(activeRoot, "package.json"));
+                if (hadPreviousActive)
                 {
-                    ResetDirectory(lastKnownGoodRoot);
-                    CopyDirectory(activeRoot, lastKnownGoodRoot);
+                    _copyDirectory(activeRoot, backupStaging);
+                    ReplaceDirectoryAtomically(backupStaging, lastKnownGoodRoot, packageRoot);
                 }
 
+                var displacedActive = Path.Combine(packageRoot, $".deploy-displaced-{Guid.NewGuid():N}");
+                var activeModified = false;
                 try
                 {
                     var archiveTarget = Path.Combine(archiveRoot, $"{packageFileSegment}-{DateTime.UtcNow:yyyyMMddHHmmssfff}");
-                    if (Directory.Exists(archiveTarget))
-                    {
-                        Directory.Delete(archiveTarget, recursive: true);
-                    }
+                    if (Directory.Exists(archiveTarget)) Directory.Delete(archiveTarget, recursive: true);
 
                     if (Directory.Exists(activeRoot))
                     {
-                        Directory.Move(activeRoot, archiveTarget);
+                        _moveDirectory(activeRoot, displacedActive);
+                        activeModified = true;
+                    }
+                    else
+                    {
+                        activeModified = true;
                     }
 
-                    Directory.Move(runtimeRoot, activeRoot);
+                    _moveDirectory(runtimeRoot, activeRoot);
 
                     if (!File.Exists(Path.Combine(activeRoot, "package.json")))
-                    {
                         throw new InvalidOperationException("Package is missing runtime package.json.");
-                    }
 
                     await LoadPackageWithLocalProfileAsync(activeRoot, cancellationToken);
                     var packageVersion = ResolvePackageVersion(payload, manifest, _runtimeHost.LoadedPackage);
                     _settingsStore.UpdateLastGoodPackage(activeRoot, packageVersion);
+
+                    if (Directory.Exists(displacedActive))
+                    {
+                        try { _moveDirectory(displacedActive, archiveTarget); }
+                        catch { TryDeleteDirectory(displacedActive); }
+                    }
+
                     TrimArchiveDirectories(archiveRoot, MaxRetainedArchiveDirectories);
-                    return $"Package {payload.PackageId} deployed.";
+                    var preflightWarning = BuildDeploymentPreflightWarning(_runtimeHost.LoadedPackage);
+                    return string.IsNullOrEmpty(preflightWarning)
+                        ? $"Package {payload.PackageId} deployed."
+                        : $"Package {payload.PackageId} deployed. {preflightWarning}";
                 }
                 catch
                 {
-                    RollBack(activeRoot, lastKnownGoodRoot);
-                    await TryReloadRolledBackPackageAsync(activeRoot);
+                    if (activeModified)
+                    {
+                        RestoreOriginalActivePackage(
+                            activeRoot,
+                            displacedActive,
+                            hadPreviousActive && Directory.Exists(lastKnownGoodRoot) ? lastKnownGoodRoot : null);
+                        await TryReloadRolledBackPackageAsync(activeRoot);
+                    }
                     throw;
+                }
+                finally
+                {
+                    TryDeleteDirectory(displacedActive);
                 }
             }
             finally
             {
                 TryDelete(downloadPath);
-                if (Directory.Exists(stagingRoot))
-                {
-                    Directory.Delete(stagingRoot, recursive: true);
-                }
+                TryDeleteDirectory(backupStaging);
+                TryDeleteDirectory(stagingRoot);
             }
         }
         finally
@@ -165,81 +200,166 @@ public sealed class StationPackageDeploymentService
             if (_runtimeHost.GetSnapshot().State == RuntimeHostState.Running)
                 await _runtimeHost.StopAsync(cancellationToken);
 
+            var rollbackStaging = Path.Combine(packageRoot, $".rollback-staging-{Guid.NewGuid():N}");
             var preRollbackBackup = Path.Combine(packageRoot, $".pre-rollback-{Guid.NewGuid():N}");
+            var displacedActive = Path.Combine(packageRoot, $".rollback-displaced-{Guid.NewGuid():N}");
             var activeExisted = File.Exists(Path.Combine(activeRoot, "package.json"));
+            var backupCompleted = false;
+            var activeModified = false;
+
             try
             {
-                if (activeExisted) CopyDirectory(activeRoot, preRollbackBackup);
-
-                RollBack(activeRoot, rollbackSource);
-                if (!File.Exists(Path.Combine(activeRoot, "package.json")))
+                // Step 1: 隔离准备并校验目标回滚包（此阶段绝不触碰 activeRoot）
+                _copyDirectory(rollbackSource, rollbackStaging);
+                if (!File.Exists(Path.Combine(rollbackStaging, "package.json")))
                     throw new InvalidOperationException("回退目标运行包缺少 package.json。");
 
+                // Step 2: 完整备份当前可用 activeRoot；若中途异常，backupCompleted=false 且 activeModified=false，原 activeRoot 保持原样
+                if (activeExisted)
+                {
+                    _copyDirectory(activeRoot, preRollbackBackup);
+                    backupCompleted = true;
+                }
+
+                // Step 3: 同卷原子切换 activeRoot -> displacedActive，再将校验完成的 staging 移入 activeRoot
+                if (Directory.Exists(activeRoot))
+                {
+                    _moveDirectory(activeRoot, displacedActive);
+                }
+                activeModified = true;
+                _moveDirectory(rollbackStaging, activeRoot);
+
+                // Step 4: 加载验证并更新持久化元数据
                 await LoadPackageWithLocalProfileAsync(activeRoot, cancellationToken);
                 var loaded = _runtimeHost.LoadedPackage;
                 var packageVersion = loaded?.Manifest.PackageVersion ?? loaded?.Manifest.RuntimeApiVersion;
                 _settingsStore.UpdateLastGoodPackage(activeRoot, packageVersion);
 
-                if (activeExisted && Directory.Exists(preRollbackBackup))
+                // Step 5: 成功后原子更新 last-known-good
+                if (activeExisted && backupCompleted && Directory.Exists(preRollbackBackup))
                 {
-                    ResetDirectory(lastKnownGoodRoot);
-                    CopyDirectory(preRollbackBackup, lastKnownGoodRoot);
+                    ReplaceDirectoryAtomically(preRollbackBackup, lastKnownGoodRoot, packageRoot);
                 }
 
-                return $"已回退至运行包 {loaded?.Manifest.PackageName ?? loaded?.Manifest.PackageId}（{packageVersion ?? "1.0.0"}）。";
+                var preflightWarning = BuildDeploymentPreflightWarning(loaded);
+                var baseMessage = $"已回退至运行包 {loaded?.Manifest.PackageName ?? loaded?.Manifest.PackageId}（{packageVersion ?? "1.0.0"}）。";
+                return string.IsNullOrEmpty(preflightWarning) ? baseMessage : $"{baseMessage} {preflightWarning}";
             }
             catch
             {
-                if (activeExisted && Directory.Exists(preRollbackBackup))
+                // 仅当 activeRoot 已被改动时才执行恢复；备份中途或 staging 阶段失败绝不破坏原 activeRoot
+                if (activeModified && activeExisted)
                 {
-                    RollBack(activeRoot, preRollbackBackup);
+                    RestoreOriginalActivePackage(
+                        activeRoot,
+                        displacedActive,
+                        backupCompleted ? preRollbackBackup : null);
+                    await TryReloadRolledBackPackageAsync(activeRoot);
+                }
+                else if (activeExisted && File.Exists(Path.Combine(activeRoot, "package.json")) && _runtimeHost.LoadedPackage == null)
+                {
                     await TryReloadRolledBackPackageAsync(activeRoot);
                 }
                 throw;
             }
             finally
             {
-                if (Directory.Exists(preRollbackBackup))
-                    try { Directory.Delete(preRollbackBackup, recursive: true); } catch { }
+                TryDeleteDirectory(rollbackStaging);
+                TryDeleteDirectory(displacedActive);
+                TryDeleteDirectory(preRollbackBackup);
             }
         }
-        finally { _deploymentGate.Release(); }
+        finally
+        {
+            _deploymentGate.Release();
+        }
     }
 
-    private static string? ResolveRollbackSourceDirectory(string activeRoot, string lastKnownGoodRoot, string archiveRoot)
+    private void RestoreOriginalActivePackage(string activeRoot, string displacedActive, string? verifiedBackupRoot)
     {
-        var currentPackageId = TryReadPackageId(activeRoot);
-        bool IsDifferentValidPackage(string dir)
+        if (Directory.Exists(displacedActive) && File.Exists(Path.Combine(displacedActive, "package.json")))
         {
-            if (!File.Exists(Path.Combine(dir, "package.json"))) return false;
-            var candidateId = TryReadPackageId(dir);
-            return string.IsNullOrWhiteSpace(currentPackageId) || !string.Equals(candidateId, currentPackageId, StringComparison.OrdinalIgnoreCase);
+            TryDeleteDirectory(activeRoot);
+            try
+            {
+                Directory.Move(displacedActive, activeRoot);
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to move displaced active package back; falling back to copy restore.");
+            }
         }
 
-        if (Directory.Exists(lastKnownGoodRoot) && IsDifferentValidPackage(lastKnownGoodRoot))
-            return lastKnownGoodRoot;
-
-        if (Directory.Exists(archiveRoot))
+        if (!string.IsNullOrWhiteSpace(verifiedBackupRoot) &&
+            Directory.Exists(verifiedBackupRoot) &&
+            File.Exists(Path.Combine(verifiedBackupRoot, "package.json")))
         {
-            var archived = new DirectoryInfo(archiveRoot).EnumerateDirectories()
-                .OrderByDescending(d => d.CreationTimeUtc).ThenByDescending(d => d.LastWriteTimeUtc).ThenByDescending(d => d.Name, StringComparer.Ordinal)
-                .FirstOrDefault(d => IsDifferentValidPackage(d.FullName));
-            if (archived != null) return archived.FullName;
+            RollBack(activeRoot, verifiedBackupRoot);
         }
-
-        return File.Exists(Path.Combine(lastKnownGoodRoot, "package.json")) ? lastKnownGoodRoot : null;
+        else if (!File.Exists(Path.Combine(activeRoot, "package.json")))
+        {
+            TryDeleteDirectory(activeRoot);
+        }
     }
 
-    private static string? TryReadPackageId(string packageDirectory)
+    private static void ReplaceDirectoryAtomically(string verifiedSourceDir, string targetDir, string parentRoot)
     {
-        var packageJson = Path.Combine(packageDirectory, "package.json");
-        if (!File.Exists(packageJson)) return null;
+        var oldTarget = Path.Combine(parentRoot, $".replaced-{Guid.NewGuid():N}");
+        var movedOld = false;
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(packageJson));
-            return doc.RootElement.TryGetProperty("packageId", out var p) || doc.RootElement.TryGetProperty("PackageId", out p) ? p.GetString() : null;
+            if (Directory.Exists(targetDir))
+            {
+                Directory.Move(targetDir, oldTarget);
+                movedOld = true;
+            }
+
+            Directory.Move(verifiedSourceDir, targetDir);
         }
-        catch { return null; }
+        catch
+        {
+            if (movedOld && !Directory.Exists(targetDir) && Directory.Exists(oldTarget))
+            {
+                try { Directory.Move(oldTarget, targetDir); } catch { }
+            }
+            throw;
+        }
+        finally
+        {
+            TryDeleteDirectory(oldTarget);
+        }
+    }
+
+    private string? BuildDeploymentPreflightWarning(RuntimePackage? loadedPackage)
+    {
+        if (loadedPackage == null || _configurationService == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var localConfig = _configurationService.GetCurrent();
+            var preflight = RuntimeDevicePreflightEvaluator.Evaluate(loadedPackage, localConfig, _runtimeHost.ActiveSiteProfile);
+            if (preflight.IsReady)
+            {
+                return null;
+            }
+
+            var summary = RuntimeDevicePreflightEvaluator.FormatCompactSummary(preflight, maxItems: 3);
+            _logger.LogWarning(
+                "Deployed package {PackageId} passed package validation but has {IssueCount} local device/protection preflight warning(s): {Summary}",
+                loadedPackage.Manifest.PackageId,
+                preflight.Issues.Count,
+                summary);
+            return $"[预检提醒({preflight.Issues.Count}项)：{summary}]";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Device preflight evaluation failed after package load.");
+            return null;
+        }
     }
 
     private async Task DownloadAsync(DeployPackagePayload payload, string targetPath, CancellationToken cancellationToken)
@@ -263,9 +383,7 @@ public sealed class StationPackageDeploymentService
     private Uri BuildDownloadUri(string downloadUrl)
     {
         if (string.IsNullOrWhiteSpace(downloadUrl))
-        {
             throw new InvalidOperationException("DeployPackage payload is missing downloadUrl.");
-        }
 
         var trimmed = downloadUrl.Trim();
         var hubUri = new Uri(_options.ResolvedStudioHubUrl, UriKind.Absolute);
@@ -296,159 +414,18 @@ public sealed class StationPackageDeploymentService
         _runtimeHost.SetActiveSiteProfile(profile);
     }
 
-    private static bool IsSameOrigin(Uri expectedOrigin, Uri candidate)
-    {
-        return string.Equals(expectedOrigin.Scheme, candidate.Scheme, StringComparison.OrdinalIgnoreCase) &&
-               string.Equals(expectedOrigin.Host, candidate.Host, StringComparison.OrdinalIgnoreCase) &&
-               expectedOrigin.Port == candidate.Port;
-    }
-
-    private static async Task VerifyHashAsync(string path, string? expectedSha256, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(expectedSha256))
-        {
-            throw new InvalidOperationException("DeployPackage payload is missing sha256.");
-        }
-
-        await using var stream = File.OpenRead(path);
-        var hash = await SHA256.HashDataAsync(stream, cancellationToken);
-        var actual = Convert.ToHexString(hash).ToLowerInvariant();
-        var expected = expectedSha256.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
-            ? expectedSha256["sha256:".Length..]
-            : expectedSha256;
-
-        if (expected.Length != 64 || expected.Any(ch => !Uri.IsHexDigit(ch)))
-        {
-            throw new InvalidOperationException("DeployPackage payload sha256 is invalid.");
-        }
-
-        if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException("Downloaded package hash does not match the Studio manifest.");
-        }
-    }
-
-    private static string SanitizePackageFileSegment(string packageId)
-    {
-        var sanitized = new string(packageId
-            .Trim()
-            .Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or '.' ? ch : '_')
-            .ToArray())
-            .Trim('.');
-
-        if (string.IsNullOrWhiteSpace(sanitized))
-        {
-            throw new InvalidOperationException("DeployPackage payload packageId is invalid.");
-        }
-
-        return sanitized.Length <= 128 ? sanitized : sanitized[..128];
-    }
-
-    private static string ResolveRuntimeRoot(string stagingRoot)
-    {
-        var rootPackageJson = Path.Combine(stagingRoot, "package.json");
-        if (File.Exists(rootPackageJson))
-        {
-            return stagingRoot;
-        }
-
-        var nestedPackage = Path.Combine(stagingRoot, "package");
-        return Directory.Exists(nestedPackage) ? nestedPackage : stagingRoot;
-    }
-
-    private static StationPackageManifestDto ValidateExtractedPackage(string stagingRoot, string runtimeRoot, DeployPackagePayload payload)
-    {
-        var manifestPath = Path.Combine(stagingRoot, "manifest.json");
-        if (!File.Exists(manifestPath))
-        {
-            manifestPath = Path.Combine(runtimeRoot, "manifest.json");
-        }
-
-        if (!File.Exists(manifestPath))
-        {
-            throw new InvalidOperationException("Package manifest is missing.");
-        }
-
-        var manifest = JsonSerializer.Deserialize<StationPackageManifestDto>(
-            File.ReadAllText(manifestPath),
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
-            ?? throw new InvalidOperationException("Package manifest is invalid.");
-
-        if (manifest.SchemaVersion <= 0)
-        {
-            throw new InvalidOperationException("Package manifest schemaVersion is invalid.");
-        }
-
-        if (string.IsNullOrWhiteSpace(manifest.PackageId))
-        {
-            throw new InvalidOperationException("Package manifest packageId is missing.");
-        }
-
-        if (!string.Equals(manifest.PackageId, payload.PackageId, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException("Package manifest packageId does not match deploy payload.");
-        }
-
-        if (!string.IsNullOrWhiteSpace(payload.Sha256) &&
-            !string.IsNullOrWhiteSpace(manifest.Sha256) &&
-            !string.Equals(NormalizeSha256(payload.Sha256), NormalizeSha256(manifest.Sha256), StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException("Package manifest sha256 does not match deploy payload.");
-        }
-
-        if (!IsStationVersionSupported(manifest.MinStationVersion))
-        {
-            throw new InvalidOperationException($"Package requires Station version {manifest.MinStationVersion} or newer.");
-        }
-
-        return manifest;
-    }
-
-    private static string? ResolvePackageVersion(
-        DeployPackagePayload payload,
-        StationPackageManifestDto manifest,
-        RuntimePackage? loadedPackage)
-    {
-        if (!string.IsNullOrWhiteSpace(payload.PackageVersion))
-        {
-            return payload.PackageVersion.Trim();
-        }
-
-        if (!string.IsNullOrWhiteSpace(manifest.PackageVersion))
-        {
-            return manifest.PackageVersion.Trim();
-        }
-
-        var runtimeApiVersion = loadedPackage?.Manifest.RuntimeApiVersion;
-        return string.IsNullOrWhiteSpace(runtimeApiVersion) ? null : runtimeApiVersion.Trim();
-    }
-
     private async Task TryReloadRolledBackPackageAsync(string activeRoot)
     {
-        if (!File.Exists(Path.Combine(activeRoot, "package.json")))
-        {
-            return;
-        }
-
-        try
-        {
-            await LoadPackageWithLocalProfileAsync(activeRoot, CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to reload rolled-back runtime package from {ActiveRoot}.", activeRoot);
-        }
+        if (!File.Exists(Path.Combine(activeRoot, "package.json"))) return;
+        try { await LoadPackageWithLocalProfileAsync(activeRoot, CancellationToken.None); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Failed to reload rolled-back runtime package from {ActiveRoot}.", activeRoot); }
     }
 
     private void TrimArchiveDirectories(string archiveRoot, int maxRetained)
     {
         try
         {
-            if (!Directory.Exists(archiveRoot) || maxRetained <= 0)
-            {
-                return;
-            }
-
+            if (!Directory.Exists(archiveRoot) || maxRetained <= 0) return;
             var directories = new DirectoryInfo(archiveRoot)
                 .EnumerateDirectories()
                 .OrderByDescending(dir => dir.CreationTimeUtc)
@@ -459,107 +436,13 @@ public sealed class StationPackageDeploymentService
 
             foreach (var directory in directories)
             {
-                try
-                {
-                    directory.Delete(recursive: true);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to remove expired package archive directory {ArchiveDirectory}.", directory.FullName);
-                }
+                try { directory.Delete(recursive: true); }
+                catch (Exception ex) { _logger.LogWarning(ex, "Failed to remove expired package archive directory {ArchiveDirectory}.", directory.FullName); }
             }
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to trim package archive directory {ArchiveRoot}.", archiveRoot);
         }
-    }
-
-    private static bool IsStationVersionSupported(string? minStationVersion)
-    {
-        if (string.IsNullOrWhiteSpace(minStationVersion))
-        {
-            return true;
-        }
-
-        var current = typeof(StationPackageDeploymentService).Assembly.GetName().Version ?? new Version(0, 1, 0);
-        return TryParseVersion(minStationVersion, out var minimum) && current >= minimum;
-    }
-
-    private static bool TryParseVersion(string value, out Version version)
-    {
-        var normalized = value.Split('-', '+')[0];
-        return Version.TryParse(normalized, out version!);
-    }
-
-    private static string NormalizeSha256(string value)
-    {
-        return value.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
-            ? value["sha256:".Length..]
-            : value;
-    }
-
-    private static void RollBack(string activeRoot, string lastKnownGoodRoot)
-    {
-        if (Directory.Exists(activeRoot))
-        {
-            Directory.Delete(activeRoot, recursive: true);
-        }
-
-        if (!Directory.Exists(lastKnownGoodRoot))
-        {
-            return;
-        }
-
-        CopyDirectory(lastKnownGoodRoot, activeRoot);
-    }
-
-    private static void ResetDirectory(string path)
-    {
-        if (Directory.Exists(path))
-        {
-            Directory.Delete(path, recursive: true);
-        }
-
-        Directory.CreateDirectory(path);
-    }
-
-    private static void CopyDirectory(string source, string target)
-    {
-        Directory.CreateDirectory(target);
-        foreach (var sourcePath in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-        {
-            var relativePath = Path.GetRelativePath(source, sourcePath);
-            var targetPath = Path.Combine(target, relativePath);
-            Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
-            File.Copy(sourcePath, targetPath, overwrite: true);
-        }
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch
-        {
-        }
-    }
-
-    private sealed class DeployPackagePayload
-    {
-        public string PackageId { get; set; } = string.Empty;
-
-        public string? PackageName { get; set; }
-
-        public string? PackageVersion { get; set; }
-
-        public string DownloadUrl { get; set; } = string.Empty;
-
-        public string? Sha256 { get; set; }
     }
 }

@@ -377,6 +377,7 @@ public sealed class StationRegistryService
     {
         var now = DateTimeOffset.UtcNow;
         var updated = _centralStore?.AcknowledgeAlarm(stationId, alarmId, acknowledgedBy, note);
+        StoredStationRegistryEvent? alarmEvent = null;
         lock (_syncRoot)
         {
             var index = _alarmBuffer.FindIndex(item =>
@@ -395,11 +396,16 @@ public sealed class StationRegistryService
             {
                 _alarmBuffer[index] = updated;
             }
+
+            if (updated != null)
+            {
+                alarmEvent = CreateEventLocked("stationAlarm", updated);
+            }
         }
 
-        if (updated != null)
+        if (alarmEvent != null)
         {
-            PublishEvents([CreateEventLocked("stationAlarm", updated)]);
+            PublishEvents([alarmEvent]);
         }
 
         return updated;

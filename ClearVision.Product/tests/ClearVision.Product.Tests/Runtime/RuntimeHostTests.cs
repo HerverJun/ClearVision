@@ -521,6 +521,63 @@ public sealed class RuntimeHostTests : IDisposable
         fallbackResolved.ConsecutiveFailureStopThreshold.Should().Be(0);
     }
 
+    [Fact]
+    public void DevicePreflightEvaluator_ShouldValidateProtectionStopPlcConfigAndWritePermission()
+    {
+        RuntimeDevicePreflightEvaluator.EvaluateProtectionStopPlc(new RuntimeProfile(), new AppConfig()).IsReady.Should().BeTrue();
+
+        var halfConfigured = RuntimeDevicePreflightEvaluator.EvaluateProtectionStopPlc(
+            new RuntimeProfile { ProtectionStopPlcProfileId = "plc-s7", ProtectionStopPlcAddress = "" },
+            new AppConfig());
+        halfConfigured.IsReady.Should().BeFalse();
+        halfConfigured.Issues.Should().Contain(i => i.Code == "PROTECTION_STOP_PLC_CONFIG_INCOMPLETE");
+
+        var readOnlyConfig = new AppConfig();
+        readOnlyConfig.ExecutionResources.PlcProfiles.Add(new PlcExecutionResourceProfile
+        {
+            Id = "plc-s7",
+            Name = "S7",
+            Protocol = ExecutionPlcProtocols.SiemensS7,
+            Enabled = true,
+            Host = "127.0.0.1",
+            Port = 102,
+            Bindings = [new PlcExecutionResourceBinding { Address = "DB1.DBW10", DataType = "Word", CanRead = true, CanWrite = false }]
+        });
+        var readOnlyRes = RuntimeDevicePreflightEvaluator.EvaluateProtectionStopPlc(
+            new RuntimeProfile { ProtectionStopPlcProfileId = "plc-s7", ProtectionStopPlcAddress = "DB1.DBW10" },
+            readOnlyConfig);
+        readOnlyRes.IsReady.Should().BeFalse();
+        readOnlyRes.Issues.Should().Contain(i => i.Code == "PROTECTION_STOP_PLC_WRITE_NOT_ALLOWED");
+
+        readOnlyConfig.ExecutionResources.PlcProfiles[0].Bindings[0].CanWrite = true;
+        RuntimeDevicePreflightEvaluator.EvaluateProtectionStopPlc(
+            new RuntimeProfile { ProtectionStopPlcProfileId = "plc-s7", ProtectionStopPlcAddress = "DB1.DBW10" },
+            readOnlyConfig).IsReady.Should().BeTrue();
+
+        var modbusConfig = new AppConfig();
+        modbusConfig.ExecutionResources.PlcProfiles.Add(new PlcExecutionResourceProfile
+        {
+            Id = "plc-mb",
+            Name = "Modbus",
+            Protocol = ExecutionPlcProtocols.ModbusTcp,
+            Enabled = true,
+            Host = "127.0.0.1",
+            Port = 502,
+            Bindings = [new PlcExecutionResourceBinding { Address = "100", DataType = "Word", CanRead = true, CanWrite = true, AllowedFunctionCodes = ["ReadHolding"] }]
+        });
+        RuntimeDevicePreflightEvaluator.EvaluateProtectionStopPlc(
+            new RuntimeProfile { ProtectionStopPlcProfileId = "plc-mb", ProtectionStopPlcAddress = "D100" },
+            modbusConfig).Issues.Should().Contain(i => i.Code == "PROTECTION_STOP_PLC_ADDRESS_INVALID");
+        RuntimeDevicePreflightEvaluator.EvaluateProtectionStopPlc(
+            new RuntimeProfile { ProtectionStopPlcProfileId = "plc-mb", ProtectionStopPlcAddress = "100" },
+            modbusConfig).Issues.Should().Contain(i => i.Code == "PROTECTION_STOP_PLC_FUNCTION_CODE_NOT_ALLOWED");
+
+        modbusConfig.ExecutionResources.PlcProfiles[0].Bindings[0].AllowedFunctionCodes.Add("WriteSingle");
+        RuntimeDevicePreflightEvaluator.EvaluateProtectionStopPlc(
+            new RuntimeProfile { ProtectionStopPlcProfileId = "plc-mb", ProtectionStopPlcAddress = "100" },
+            modbusConfig).IsReady.Should().BeTrue();
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root))

@@ -15,7 +15,7 @@ namespace ClearVision.Product.Runtime;
 /// Pure-managed extractor and evaluator for logical camera, PLC and TCP profile
 /// requirements declared in a RuntimePackage against local Station AppConfig.
 /// </summary>
-public static class RuntimeDevicePreflightEvaluator
+public static partial class RuntimeDevicePreflightEvaluator
 {
     private const int MaxSubGraphDepth = NestedExecutionFlowCatalog.MaximumNestingDepth;
 
@@ -206,7 +206,18 @@ public static class RuntimeDevicePreflightEvaluator
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(localConfig);
-        return Evaluate(GetOrExtractRequirements(package, activeSiteProfile), localConfig);
+        var baseResult = Evaluate(GetOrExtractRequirements(package, activeSiteProfile), localConfig);
+        var protectionIssues = new List<RuntimeDevicePreflightIssue>();
+        EvaluateProtectionStopPlcCore(package.RuntimeProfile, localConfig, protectionIssues);
+        if (protectionIssues.Count == 0)
+        {
+            return baseResult;
+        }
+
+        var merged = new List<RuntimeDevicePreflightIssue>(baseResult.Issues.Count + protectionIssues.Count);
+        merged.AddRange(baseResult.Issues);
+        merged.AddRange(protectionIssues);
+        return new RuntimeDevicePreflightResult(false, merged);
     }
 
     /// <summary>

@@ -456,16 +456,25 @@ public sealed class StationPackageStore
             : $"1.0.{Math.Max(0, runtimeManifest.SourceProjectRevision)}";
         if (existingVersions.Count == 0) return candidate;
 
-        var maxPatch = existingVersions
-            .Select(v => Version.TryParse(v, out var parsed) ? Math.Max(0, parsed.Build) : 0)
-            .DefaultIfEmpty(0)
-            .Max();
-        if (Version.TryParse(candidate, out var candidateVer) && candidateVer.Build > maxPatch)
+        var maxVersion = existingVersions
+            .Select(v => Version.TryParse(v, out var parsed)
+                ? new Version(Math.Max(0, parsed.Major), Math.Max(0, parsed.Minor), Math.Max(0, parsed.Build))
+                : new Version(1, 0, 0))
+            .DefaultIfEmpty(new Version(1, 0, 0))
+            .Max()!;
+        if (Version.TryParse(candidate, out var candidateVer))
         {
-            return candidate;
+            var normalizedCandidate = new Version(
+                Math.Max(0, candidateVer.Major),
+                Math.Max(0, candidateVer.Minor),
+                Math.Max(0, candidateVer.Build));
+            if (normalizedCandidate > maxVersion)
+            {
+                return candidate;
+            }
         }
 
-        return $"1.0.{maxPatch + 1}";
+        return $"{maxVersion.Major}.{maxVersion.Minor}.{maxVersion.Build + 1}";
     }
 
     private void CleanupExcessTestPackages(int maxRetained)

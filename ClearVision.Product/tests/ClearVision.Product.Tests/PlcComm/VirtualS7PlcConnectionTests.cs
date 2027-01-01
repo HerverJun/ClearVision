@@ -9,7 +9,7 @@ namespace ClearVision.Product.Tests.PlcComm;
 [Trait("Category", "VirtualPLC")]
 public class VirtualS7PlcConnectionTests
 {
-    [Theory]
+    [VirtualS7Theory]
     [InlineData("S7-200Smart", 0, 1)]
     [InlineData("S7-1200", 0, 1)]
     [InlineData("S7-300", 0, 2)]
@@ -19,11 +19,6 @@ public class VirtualS7PlcConnectionTests
         int rack,
         int slot)
     {
-        if (!ShouldRunVirtualS7Tests())
-        {
-            return;
-        }
-
         using var client = PlcClientFactory.CreateFromConnectionString(
             $"S7://{GetS7Host()}:{GetS7Port()}?cpu={cpuQuery}&rack={rack}&slot={slot}");
         client.ConnectTimeout = 3000;
@@ -45,14 +40,9 @@ public class VirtualS7PlcConnectionTests
         }
     }
 
-    [Fact]
+    [VirtualS7Fact]
     public async Task SiemensS7Client_ShouldReadAndWrite_V_DB_M_I_Q_And_String_OnVirtualPlc()
     {
-        if (!ShouldRunVirtualS7Tests())
-        {
-            return;
-        }
-
         using var client = (SiemensS7Client)PlcClientFactory.CreateFromConnectionString(
             $"S7://{GetS7Host()}:{GetS7Port()}?cpu=S7-200Smart&rack=0&slot=1");
         client.ConnectTimeout = 3000;
@@ -120,6 +110,28 @@ public class VirtualS7PlcConnectionTests
         finally
         {
             await client.DisconnectAsync();
+        }
+    }
+
+    private sealed class VirtualS7FactAttribute : FactAttribute
+    {
+        public VirtualS7FactAttribute()
+        {
+            if (!ShouldRunVirtualS7Tests())
+            {
+                Skip = "Set CLEARVISION_RUN_VIRTUAL_S7_TESTS=1 with virtual_plc_s7.py running to execute virtual S7 tests.";
+            }
+        }
+    }
+
+    private sealed class VirtualS7TheoryAttribute : TheoryAttribute
+    {
+        public VirtualS7TheoryAttribute()
+        {
+            if (!ShouldRunVirtualS7Tests())
+            {
+                Skip = "Set CLEARVISION_RUN_VIRTUAL_S7_TESTS=1 with virtual_plc_s7.py running to execute virtual S7 tests.";
+            }
         }
     }
 
