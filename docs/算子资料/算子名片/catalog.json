@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-31T16:53:30.5566901+08:00",
-  "generationFingerprint": "04780F2AA677719ED05D4E00EAA98A5F6F9F065ED13B01A70ABEE83A19AB5F88",
+  "generatedAt": "2027-01-01T12:12:46.0165535+08:00",
+  "generationFingerprint": "D8306F67CA3C493413F5C3383F739BEFAE3F0B67C0F4DB0263F62E2A073C4734",
   "totalCount": 162,
   "population": {
     "enumTotal": 167,
@@ -73724,6 +73724,81 @@
           ]
         },
         {
+          "name": "PoseMode",
+          "displayName": "引导维度模式",
+          "dataType": "enum",
+          "description": "Pose6D 要求 X/Y/Z/Rx/Ry/Rz 六轴全部有效输入；Planar2D 要求 X/Y 必选输入，其余输出轴需连线或显式配置固定轴值。",
+          "defaultValue": "Pose6D",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "Pose6D",
+              "label": "完整6D引导"
+            },
+            {
+              "value": "Planar2D",
+              "label": "平面2D引导(固定轴)"
+            }
+          ]
+        },
+        {
+          "name": "RequireSeq",
+          "displayName": "强制有效序号",
+          "dataType": "bool",
+          "description": "为 true（默认）时要求提供或提取到非空 Seq，缺失时直接报错阻断输出，防止机器人侧无法防旧周期复用。",
+          "defaultValue": "true",
+          "min": null,
+          "max": null,
+          "isRequired": false,
+          "options": null
+        },
+        {
+          "name": "FixedZ",
+          "displayName": "固定 Z 值",
+          "dataType": "string",
+          "description": "Planar2D 模式下当 Z 端口未连线时使用的显式固定 Z 数值（留空表示不允许静默补零）。",
+          "defaultValue": "",
+          "min": null,
+          "max": null,
+          "isRequired": false,
+          "options": null
+        },
+        {
+          "name": "FixedRx",
+          "displayName": "固定 Rx 值",
+          "dataType": "string",
+          "description": "Planar2D 模式下当 Rx 端口未连线时使用的显式固定 Rx 数值（留空表示不允许静默补零）。",
+          "defaultValue": "",
+          "min": null,
+          "max": null,
+          "isRequired": false,
+          "options": null
+        },
+        {
+          "name": "FixedRy",
+          "displayName": "固定 Ry 值",
+          "dataType": "string",
+          "description": "Planar2D 模式下当 Ry 端口未连线时使用的显式固定 Ry 数值（留空表示不允许静默补零）。",
+          "defaultValue": "",
+          "min": null,
+          "max": null,
+          "isRequired": false,
+          "options": null
+        },
+        {
+          "name": "FixedRz",
+          "displayName": "固定 Rz 值",
+          "dataType": "string",
+          "description": "Planar2D 模式下当 Rz 端口未连线时使用的显式固定 Rz 数值（留空表示不允许静默补零）。",
+          "defaultValue": "",
+          "min": null,
+          "max": null,
+          "isRequired": false,
+          "options": null
+        },
+        {
           "name": "CustomTemplate",
           "displayName": "自定义模板",
           "dataType": "string",
@@ -73836,6 +73911,182 @@
           "satisfiedByInputPorts": null
         },
         {
+          "parameter": "FixedRx",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "PoseMode",
+                "comparison": "not-equals",
+                "value": "Planar2D"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "ROBOT_POSE_FORMAT_PLANAR2D_FIXED_AXIS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "PoseMode",
+                "comparison": "not-equals",
+                "value": "Planar2D"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "PoseMode",
+                "comparison": "not-equals",
+                "value": "Planar2D"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "FixedRy",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "PoseMode",
+                "comparison": "not-equals",
+                "value": "Planar2D"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "ROBOT_POSE_FORMAT_PLANAR2D_FIXED_AXIS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "PoseMode",
+                "comparison": "not-equals",
+                "value": "Planar2D"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "PoseMode",
+                "comparison": "not-equals",
+                "value": "Planar2D"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "FixedRz",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "PoseMode",
+                "comparison": "not-equals",
+                "value": "Planar2D"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "ROBOT_POSE_FORMAT_PLANAR2D_FIXED_AXIS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "PoseMode",
+                "comparison": "not-equals",
+                "value": "Planar2D"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "PoseMode",
+                "comparison": "not-equals",
+                "value": "Planar2D"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "FixedZ",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "PoseMode",
+                "comparison": "not-equals",
+                "value": "Planar2D"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "ROBOT_POSE_FORMAT_PLANAR2D_FIXED_AXIS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "PoseMode",
+                "comparison": "not-equals",
+                "value": "Planar2D"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "PoseMode",
+                "comparison": "not-equals",
+                "value": "Planar2D"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
           "parameter": "RequestRawText",
           "requiredPolicy": "optional",
           "requiredWhen": null,
@@ -73865,7 +74116,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.OperatorValueConverter",
         "type:ClearVision.Product.Infrastructure.Operators.RobotPoseFormatCore"
       ],
-      "generationFingerprint": "056FAD3BB4370AA6FD748090A96135D77B79F8755EDA86085EF2A187B6362178",
+      "generationFingerprint": "8E02D2DA436A71A3A39CFA4EE7A814FE9DE2005D5BFC3339080D7F9587E41F87",
       "docPath": "docs/算子资料/算子名片/RobotPoseFormat.md"
     },
     {

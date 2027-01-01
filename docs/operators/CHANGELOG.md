@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-31 16:53:30 +08:00`
+> 生成时间 / Generated At: `2027-01-01 12:12:46 +08:00`
 > 算子总数 / Total Operators: **162**
 
 ## 当前版本快照 / Current Snapshot
@@ -3194,6 +3194,12 @@
 | `1.0.0` | `2026-03-15T14:24:43.1972535+08:00` | `ED19595D838D` | `legacy-source-only` |
 | `1.0.0` | `2026-03-04T11:07:12.6855371+08:00` | `F230E925DC3A` | `legacy-source-only` |
 | `1.0.0` | `2026-02-26T21:18:02.8071504+08:00` | `CD53E822B204` | `legacy-source-only` |
+
+### OperatorType.RobotPoseFormat / 机器人位姿格式化
+| 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
+|------|------|------|------|
+| `1.0.0` | `2027-01-01T12:12:46.0165535+08:00` | `8E02D2DA436A` | `operator-runtime-metadata-v2` |
+| `1.0.0` | `2026-12-31T15:52:05.4730649+08:00` | `056FAD3BB437` | `operator-runtime-metadata-v2` |
 
 ### OperatorType.RoiManager / ROI裁剪与掩膜
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |

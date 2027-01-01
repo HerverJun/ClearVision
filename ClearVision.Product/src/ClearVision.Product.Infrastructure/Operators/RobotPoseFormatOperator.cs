@@ -23,7 +23,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [AlgorithmInfo(
     Name = "工业机器人 6D 位姿报文拼装与失败安全应答",
     CoreApi = "RobotPoseFormatCore（Seq 透传/分隔符提取 + InvariantCulture 固定精度格式化 + 失败安全 NG 模板）",
-    ImplementationStrategy = "对声明输入端口执行大小写不敏感归一化并优先读取 Seq，若未连线则按 SeqDelimiter 与 SeqTokenIndex 从 RequestRawText（如 TRIG,1024）零代码提取 Seq；当 IsSuccess=false 或未提供有效成功标志时，忽略位姿数值并按 FailureReplyTemplate 强制输出带 Seq 的安全 NG 报文；当 IsSuccess=true 时校验有限数值并按 Precision（0..6）及 CSV/JSON/Custom 模板单次扫描输出目标报文。",
+    ImplementationStrategy = "对声明输入端口执行大小写不敏感归一化并优先读取 Seq，若未连线则按 SeqDelimiter 与 SeqTokenIndex 从 RequestRawText（如 TRIG,1024）零代码提取 Seq；RequireSeq=true（默认）时若无有效非空 Seq 则直接阻断输出；当 IsSuccess=false 或未提供有效成功标志时，忽略位姿数值并按 FailureReplyTemplate 强制输出带 Seq 的安全 NG 报文；当 IsSuccess=true 时按 PoseMode 严格校验位姿完整度（Pose6D 要求 6 轴输入齐全，Planar2D 要求 X/Y 齐全且其余被输出轴具备输入或显式 Fixed* 参数），绝不将缺失输入静默补零为有效 OK 运动报文。",
     TimeComplexity = "O(L)，L 为模板与请求报文长度",
     TypicalLatency = "< 0.05 ms",
     SpaceComplexity = "O(L)",
@@ -40,6 +40,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     KnownLimitations = new[]
     {
         "IsSuccess 未连线时按 Fail-Safe 策略默认视作 false 并输出 FailureReplyTemplate。",
+        "默认 RequireSeq=true 与 PoseMode=Pose6D（Fail-Closed）：缺少有效 Seq 或缺失任一必需位姿轴时算子直接报错，严禁生成默认零坐标 OK 报文；二维引导请显式切换 PoseMode=Planar2D 并配置固定轴值或自定义 2D 模板。",
         "JSON 模式在 IsSuccess=false 时仍按 FailureReplyTemplate 输出，如需 JSON 格式失败报文请同步修改 FailureReplyTemplate。"
     }
 )]
@@ -61,6 +62,12 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("Seq", "序号", PortDataType.String, Description = "透传或提取得到的请求序号字符串（用于防旧帧复用校验）。")]
 [OutputPort("IsSuccess", "是否成功", PortDataType.Boolean, Description = "本次格式化输出是否为有效定位结果（false 表示已输出安全 NG 报文）。")]
 [OperatorParam("TemplateMode", "模板模式", "enum", DefaultValue = RobotPoseFormatCore.DefaultTemplateMode, Options = new[] { "CSV|CSV逗号报文", "JSON|JSON对象报文", "Custom|自定义模板" }, Description = "成功定位时的报文格式：CSV 输出 {Seq},OK,{X},{Y},{Z},{Rx},{Ry},{Rz}；JSON 输出结构化 JSON；Custom 使用 CustomTemplate。")]
+[OperatorParam("PoseMode", "引导维度模式", "enum", DefaultValue = RobotPoseFormatCore.DefaultPoseMode, Options = new[] { "Pose6D|完整6D引导", "Planar2D|平面2D引导(固定轴)" }, Description = "Pose6D 要求 X/Y/Z/Rx/Ry/Rz 六轴全部有效输入；Planar2D 要求 X/Y 必选输入，其余输出轴需连线或显式配置固定轴值。")]
+[OperatorParam("RequireSeq", "强制有效序号", "bool", DefaultValue = true, IsRequired = false, Description = "为 true（默认）时要求提供或提取到非空 Seq，缺失时直接报错阻断输出，防止机器人侧无法防旧周期复用。")]
+[OperatorParam("FixedZ", "固定 Z 值", "string", DefaultValue = "", IsRequired = false, Description = "Planar2D 模式下当 Z 端口未连线时使用的显式固定 Z 数值（留空表示不允许静默补零）。")]
+[OperatorParam("FixedRx", "固定 Rx 值", "string", DefaultValue = "", IsRequired = false, Description = "Planar2D 模式下当 Rx 端口未连线时使用的显式固定 Rx 数值（留空表示不允许静默补零）。")]
+[OperatorParam("FixedRy", "固定 Ry 值", "string", DefaultValue = "", IsRequired = false, Description = "Planar2D 模式下当 Ry 端口未连线时使用的显式固定 Ry 数值（留空表示不允许静默补零）。")]
+[OperatorParam("FixedRz", "固定 Rz 值", "string", DefaultValue = "", IsRequired = false, Description = "Planar2D 模式下当 Rz 端口未连线时使用的显式固定 Rz 数值（留空表示不允许静默补零）。")]
 [OperatorParam("CustomTemplate", "自定义模板", "string", DefaultValue = RobotPoseFormatCore.DefaultCustomTemplate, Description = "Custom 模式下的报文模板，支持 {Seq}、{Status}、{IsSuccess}、{X}~{Rz} 及格式符（如 {X:F2}）。")]
 [OperatorParam("Precision", "小数精度", "int", DefaultValue = RobotPoseFormatCore.DefaultPrecision, Min = RobotPoseFormatCore.MinPrecision, Max = RobotPoseFormatCore.MaxPrecision, Description = "位姿数值小数位数（0..6，默认 3）。")]
 [OperatorParam("FailureReplyTemplate", "失败安全报文模板", "string", DefaultValue = RobotPoseFormatCore.DefaultFailureReplyTemplate, Description = "IsSuccess=false 时强制输出的安全应答报文模板（默认 {Seq},NG,0,0,0,0,0,0）。")]
@@ -73,6 +80,30 @@ namespace ClearVision.Product.Infrastructure.Operators;
     HiddenWhenAll = new[] { "TemplateMode!=Custom" },
     IgnoredWhenAll = new[] { "TemplateMode!=Custom" },
     ReasonCode = "ROBOT_POSE_FORMAT_CUSTOM_TEMPLATE_ONLY")]
+[OperatorParameterRule(
+    "FixedZ",
+    DisabledWhenAll = new[] { "PoseMode!=Planar2D" },
+    HiddenWhenAll = new[] { "PoseMode!=Planar2D" },
+    IgnoredWhenAll = new[] { "PoseMode!=Planar2D" },
+    ReasonCode = "ROBOT_POSE_FORMAT_PLANAR2D_FIXED_AXIS")]
+[OperatorParameterRule(
+    "FixedRx",
+    DisabledWhenAll = new[] { "PoseMode!=Planar2D" },
+    HiddenWhenAll = new[] { "PoseMode!=Planar2D" },
+    IgnoredWhenAll = new[] { "PoseMode!=Planar2D" },
+    ReasonCode = "ROBOT_POSE_FORMAT_PLANAR2D_FIXED_AXIS")]
+[OperatorParameterRule(
+    "FixedRy",
+    DisabledWhenAll = new[] { "PoseMode!=Planar2D" },
+    HiddenWhenAll = new[] { "PoseMode!=Planar2D" },
+    IgnoredWhenAll = new[] { "PoseMode!=Planar2D" },
+    ReasonCode = "ROBOT_POSE_FORMAT_PLANAR2D_FIXED_AXIS")]
+[OperatorParameterRule(
+    "FixedRz",
+    DisabledWhenAll = new[] { "PoseMode!=Planar2D" },
+    HiddenWhenAll = new[] { "PoseMode!=Planar2D" },
+    IgnoredWhenAll = new[] { "PoseMode!=Planar2D" },
+    ReasonCode = "ROBOT_POSE_FORMAT_PLANAR2D_FIXED_AXIS")]
 [OperatorParameterRule(
     "RequestRawText",
     RequiredPolicy = OperatorParameterRequiredPolicy.Optional,

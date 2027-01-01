@@ -4247,7 +4247,13 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         return op.Type is not (
             OperatorType.VariableRead or
             OperatorType.VariableWrite or
-            OperatorType.VariableIncrement);
+            OperatorType.VariableIncrement or
+            OperatorType.TcpCommunication or
+            OperatorType.SerialCommunication or
+            OperatorType.SiemensS7Communication or
+            OperatorType.MitsubishiMcCommunication or
+            OperatorType.OmronFinsCommunication or
+            OperatorType.ModbusCommunication);
     }
 
     private void TrimDebugCacheUnderLock((Guid DebugSessionId, Guid OperatorId) protectedKey)

@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-31 16:53:30 +08:00`
+> 生成时间 / Generated At: `2027-01-01 12:12:46 +08:00`
 > 算子总数 / Total Operators: **162**
 
 ## 分类统计 / Category Summary
@@ -234,7 +234,7 @@
 | `OperatorType.MitsubishiMcCommunication` | 三菱MC通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 10 | `2.0.0` | 基于自研 PlcComm 协议栈与统一连接池的三菱 MC 协议 PLC 受控读写 | [MitsubishiMcCommunication](./MitsubishiMcCommunication.md) |
 | `OperatorType.ModbusCommunication` | Modbus TCP通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 6 | `2.0.0` | 基于 KeyedConnectionPool 统一连接池与 IByteTransform 字节序编解码的异步 Modbus TCP 通信 | [ModbusCommunication](./ModbusCommunication.md) |
 | `OperatorType.OmronFinsCommunication` | 欧姆龙FINS通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 10 | `2.0.0` | 基于自研 PlcComm 协议栈与统一连接池的欧姆龙 FINS/TCP 受控通信 | [OmronFinsCommunication](./OmronFinsCommunication.md) |
-| `OperatorType.RobotPoseFormat` | 机器人位姿格式化 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 9 | 3 | 7 | `1.0.0` | 工业机器人 6D 位姿报文拼装与失败安全应答 | [RobotPoseFormat](./RobotPoseFormat.md) |
+| `OperatorType.RobotPoseFormat` | 机器人位姿格式化 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 9 | 3 | 13 | `1.0.0` | 工业机器人 6D 位姿报文拼装与失败安全应答 | [RobotPoseFormat](./RobotPoseFormat.md) |
 | `OperatorType.SerialCommunication` | 串口通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 10 | `2.0.0` | 基于 KeyedConnectionPool 独占租约与单调超时预算/定界符截断拼包的 RS-232/485 串口通信 | [SerialCommunication](./SerialCommunication.md) |
 | `OperatorType.SiemensS7Communication` | 西门子S7通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 10 | `2.0.0` | 基于自研 PlcComm 协议栈与统一连接池的西门子 S7 ISO-on-TCP 受控通信 | [SiemensS7Communication](./SiemensS7Communication.md) |
 | `OperatorType.TcpCommunication` | TCP通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 12 | `2.0.0` | 基于全局 TCP 设备管理器的 Profile 化收发通信 | [TcpCommunication](./TcpCommunication.md) |

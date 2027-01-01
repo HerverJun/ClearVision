@@ -13,7 +13,13 @@ public readonly record struct RobotPoseFormatParameters(
     string FailureReplyTemplate,
     string RequestRawText,
     string SeqDelimiter,
-    int SeqTokenIndex);
+    int SeqTokenIndex,
+    string PoseMode = RobotPoseFormatCore.DefaultPoseMode,
+    bool RequireSeq = true,
+    double? FixedZ = null,
+    double? FixedRx = null,
+    double? FixedRy = null,
+    double? FixedRz = null);
 
 public readonly record struct RobotPoseFormatResult(
     string FormattedText,
@@ -38,6 +44,8 @@ public static class RobotPoseFormatCore
     public const string RzPortName = "Rz";
 
     public const string DefaultTemplateMode = "CSV";
+    public const string DefaultPoseMode = "Pose6D";
+    public const string Planar2DPoseMode = "Planar2D";
     public const string DefaultCustomTemplate = "{Seq},OK,{X},{Y},{Z},{Rx},{Ry},{Rz}";
     public const int DefaultPrecision = 3;
     public const int MinPrecision = 0;
@@ -60,6 +68,7 @@ public static class RobotPoseFormatCore
     ];
 
     private static readonly string[] ValidTemplateModes = ["CSV", "JSON", "Custom"];
+    private static readonly string[] ValidPoseModes = [DefaultPoseMode, Planar2DPoseMode];
 
     private static readonly Regex TemplatePlaceholderPattern = new(
         @"\{(?<key>Seq|Status|IsSuccess|X|Y|Z|Rx|Ry|Rz)(?::(?<format>[^}]+))?\}",
@@ -81,12 +90,35 @@ public static class RobotPoseFormatCore
             return false;
         }
 
-        var rawMode = GetStringParameter(@operator, "TemplateMode", DefaultTemplateMode).Trim();
+        var rawMode = NormalizeEnumOption(GetStringParameter(@operator, "TemplateMode", DefaultTemplateMode));
         var matchedMode = ValidTemplateModes.FirstOrDefault(
             m => string.Equals(m, rawMode, StringComparison.OrdinalIgnoreCase));
         if (matchedMode is null)
         {
             error = $"TemplateMode 必须是以下之一: {string.Join(", ", ValidTemplateModes)}";
+            return false;
+        }
+
+        var rawPoseMode = NormalizeEnumOption(GetStringParameter(@operator, "PoseMode", DefaultPoseMode));
+        var matchedPoseMode = ValidPoseModes.FirstOrDefault(
+            m => string.Equals(m, rawPoseMode, StringComparison.OrdinalIgnoreCase));
+        if (matchedPoseMode is null)
+        {
+            error = $"PoseMode 必须是以下之一: {string.Join(", ", ValidPoseModes)}";
+            return false;
+        }
+
+        if (!TryGetBoolParameter(@operator, "RequireSeq", defaultValue: true, out var requireSeq))
+        {
+            error = "RequireSeq 必须是布尔值。";
+            return false;
+        }
+
+        if (!TryGetOptionalDoubleParameter(@operator, "FixedZ", out var fixedZ, out error) ||
+            !TryGetOptionalDoubleParameter(@operator, "FixedRx", out var fixedRx, out error) ||
+            !TryGetOptionalDoubleParameter(@operator, "FixedRy", out var fixedRy, out error) ||
+            !TryGetOptionalDoubleParameter(@operator, "FixedRz", out var fixedRz, out error))
+        {
             return false;
         }
 
@@ -132,7 +164,13 @@ public static class RobotPoseFormatCore
             failureTemplate,
             requestRawText,
             seqDelimiter,
-            seqTokenIndex);
+            seqTokenIndex,
+            matchedPoseMode,
+            requireSeq,
+            fixedZ,
+            fixedRx,
+            fixedRy,
+            fixedRz);
         return true;
     }
 
@@ -192,12 +230,16 @@ public static class RobotPoseFormatCore
             return true;
         }
 
-        if (!TryReadAxis(inputs, XPortName, out var x, out error) ||
-            !TryReadAxis(inputs, YPortName, out var y, out error) ||
-            !TryReadAxis(inputs, ZPortName, out var z, out error) ||
-            !TryReadAxis(inputs, RxPortName, out var rx, out error) ||
-            !TryReadAxis(inputs, RyPortName, out var ry, out error) ||
-            !TryReadAxis(inputs, RzPortName, out var rz, out error))
+        if (!TryResolveValidatedAxes(
+                parameters,
+                inputs,
+                out var x,
+                out var y,
+                out var z,
+                out var rx,
+                out var ry,
+                out var rz,
+                out error))
         {
             return false;
         }
@@ -300,6 +342,12 @@ public static class RobotPoseFormatCore
 
         if (string.IsNullOrWhiteSpace(rawRequest))
         {
+            if (parameters.RequireSeq)
+            {
+                error = "缺少有效请求序号 Seq，已阻止输出无序号机器人引导报文（请连接 Seq 或 RequestRawText，或仅在无序号协议下关闭 RequireSeq）。";
+                return false;
+            }
+
             return true;
         }
 
@@ -312,143 +360,190 @@ public static class RobotPoseFormatCore
         }
 
         seq = tokens[parameters.SeqTokenIndex].Trim();
+        if (parameters.RequireSeq && string.IsNullOrEmpty(seq))
+        {
+            error = $"从请求报文 '{trimmedRequest}' 索引 {parameters.SeqTokenIndex} 提取的 Seq 为空，已阻止输出无序号机器人引导报文。";
+            return false;
+        }
+
         return true;
     }
 
-    private static bool TryReadAxis(
-        IReadOnlyDictionary<string, object> inputs,
-        string portName,
-        out double value,
-        out string error)
+    private static bool TryResolveValidatedAxes(
+        in RobotPoseFormatParameters parameters, IReadOnlyDictionary<string, object> inputs,
+        out double x, out double y, out double z, out double rx, out double ry, out double rz, out string error)
     {
+        x = y = z = rx = ry = rz = 0.0;
+        error = string.Empty;
+        if (!TryReadAxisInput(inputs, XPortName, out var hasX, out x, out error) ||
+            !TryReadAxisInput(inputs, YPortName, out var hasY, out y, out error) ||
+            !TryReadAxisInput(inputs, ZPortName, out var hasZ, out z, out error) ||
+            !TryReadAxisInput(inputs, RxPortName, out var hasRx, out rx, out error) ||
+            !TryReadAxisInput(inputs, RyPortName, out var hasRy, out ry, out error) ||
+            !TryReadAxisInput(inputs, RzPortName, out var hasRz, out rz, out error))
+            return false;
+
+        var isPlanar2D = string.Equals(parameters.PoseMode, Planar2DPoseMode, StringComparison.OrdinalIgnoreCase);
+        var referencedAxes = ResolveOutputAxisSet(parameters);
+        var missing = new List<string>();
+        if (!hasX) missing.Add(XPortName);
+        if (!hasY) missing.Add(YPortName);
+
+        if (!isPlanar2D)
+        {
+            if (!hasZ) missing.Add(ZPortName);
+            if (!hasRx) missing.Add(RxPortName);
+            if (!hasRy) missing.Add(RyPortName);
+            if (!hasRz) missing.Add(RzPortName);
+            if (missing.Count > 0)
+            {
+                error = $"Pose6D 引导模式下缺少必需位姿输入端口: {string.Join(", ", missing)}，已阻止输出默认零坐标 OK 报文（若为平面固定轴引导请切换 PoseMode=Planar2D 并显式配置固定轴值）。";
+                return false;
+            }
+            return true;
+        }
+
+        ResolvePlanarOptionalAxis(ZPortName, hasZ, ref z, parameters.FixedZ, referencedAxes, missing);
+        ResolvePlanarOptionalAxis(RxPortName, hasRx, ref rx, parameters.FixedRx, referencedAxes, missing);
+        ResolvePlanarOptionalAxis(RyPortName, hasRy, ref ry, parameters.FixedRy, referencedAxes, missing);
+        ResolvePlanarOptionalAxis(RzPortName, hasRz, ref rz, parameters.FixedRz, referencedAxes, missing);
+        if (missing.Count > 0)
+        {
+            error = $"Planar2D 引导模式下缺少必需定位轴或固定轴配置: {string.Join(", ", missing)}，已阻止生成含未定义零值的 OK 报文。";
+            return false;
+        }
+        return true;
+    }
+
+    private static void ResolvePlanarOptionalAxis(
+        string portName, bool hasInput, ref double value, double? fixedValue,
+        HashSet<string> referencedAxes, List<string> missingInputs)
+    {
+        if (hasInput) return;
+        if (fixedValue.HasValue) { value = fixedValue.Value; return; }
+        if (referencedAxes.Contains(portName)) missingInputs.Add($"{portName}(未连线且未配置 Fixed{portName})");
+    }
+
+    private static HashSet<string> ResolveOutputAxisSet(in RobotPoseFormatParameters parameters)
+    {
+        if (!string.Equals(parameters.TemplateMode, "Custom", StringComparison.OrdinalIgnoreCase))
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase) { XPortName, YPortName, ZPortName, RxPortName, RyPortName, RzPortName };
+
+        var axes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { XPortName, YPortName };
+        foreach (Match match in TemplatePlaceholderPattern.Matches(parameters.CustomTemplate))
+        {
+            var key = match.Groups["key"].Value;
+            if (key.Equals(ZPortName, StringComparison.OrdinalIgnoreCase) ||
+                key.Equals(RxPortName, StringComparison.OrdinalIgnoreCase) ||
+                key.Equals(RyPortName, StringComparison.OrdinalIgnoreCase) ||
+                key.Equals(RzPortName, StringComparison.OrdinalIgnoreCase))
+                axes.Add(key);
+        }
+        return axes;
+    }
+
+    private static bool TryReadAxisInput(
+        IReadOnlyDictionary<string, object> inputs, string portName,
+        out bool hasInput, out double value, out string error)
+    {
+        hasInput = false;
         value = 0.0;
         error = string.Empty;
-
-        if (!inputs.TryGetValue(portName, out var raw) || raw is null)
-        {
-            return true;
-        }
-
+        if (!inputs.TryGetValue(portName, out var raw) || raw is null) return true;
         var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(raw);
-        if (unwrapped is null)
-        {
-            return true;
-        }
-
+        if (unwrapped is null || (unwrapped is string s && string.IsNullOrWhiteSpace(s))) return true;
         if (!Calibration.Pose3DRotationMath.TryConvertFiniteDouble(unwrapped, out value))
         {
             error = $"输入端口 '{portName}' 必须是有限数值。";
             return false;
         }
-
+        hasInput = true;
         return true;
     }
 
     private static bool TryRenderTemplate(
-        string template,
-        string seq,
-        string status,
-        bool isSuccess,
-        double x,
-        double y,
-        double z,
-        double rx,
-        double ry,
-        double rz,
-        int precision,
-        out string rendered,
-        out string error)
+        string template, string seq, string status, bool isSuccess,
+        double x, double y, double z, double rx, double ry, double rz,
+        int precision, out string rendered, out string error)
     {
         error = string.Empty;
         var defaultFormat = $"F{precision}";
         string? formatError = null;
-
         rendered = TemplatePlaceholderPattern.Replace(template, match =>
         {
-            if (formatError is not null)
-            {
-                return match.Value;
-            }
-
+            if (formatError is not null) return match.Value;
             var key = match.Groups["key"].Value.ToLowerInvariant();
             var customFormat = match.Groups["format"].Success ? match.Groups["format"].Value : null;
-
             switch (key)
             {
-                case "seq":
-                    return seq;
-                case "status":
-                    return status;
-                case "issuccess":
-                    return isSuccess ? "true" : "false";
+                case "seq": return seq;
+                case "status": return status;
+                case "issuccess": return isSuccess ? "true" : "false";
                 case "x" or "y" or "z" or "rx" or "ry" or "rz":
-                    var val = key switch
-                    {
-                        "x" => x,
-                        "y" => y,
-                        "z" => z,
-                        "rx" => rx,
-                        "ry" => ry,
-                        _ => rz
-                    };
+                    var val = key switch { "x" => x, "y" => y, "z" => z, "rx" => rx, "ry" => ry, _ => rz };
                     var fmt = string.IsNullOrEmpty(customFormat) ? defaultFormat : customFormat;
-                    try
-                    {
-                        return val.ToString(fmt, CultureInfo.InvariantCulture);
-                    }
-                    catch (FormatException ex)
-                    {
-                        formatError = $"无效的格式说明符 '{fmt}': {ex.Message}";
-                        return match.Value;
-                    }
-                default:
-                    return match.Value;
+                    try { return val.ToString(fmt, CultureInfo.InvariantCulture); }
+                    catch (FormatException ex) { formatError = $"无效的格式说明符 '{fmt}': {ex.Message}"; return match.Value; }
+                default: return match.Value;
             }
         });
+        if (formatError is not null) { rendered = string.Empty; error = formatError; return false; }
+        return true;
+    }
 
-        if (formatError is not null)
+    private static string NormalizeEnumOption(string raw)
+    {
+        var trimmed = raw.Trim();
+        var sep = trimmed.IndexOf('|', StringComparison.Ordinal);
+        return sep >= 0 ? trimmed[..sep].Trim() : trimmed;
+    }
+
+    private static object? FindUnwrappedParameterValue(Operator @operator, string name)
+    {
+        var parameter = @operator.Parameters.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        return parameter is null ? null : OperatorScalarInputHelper.UnwrapJsonScalar(parameter.GetValue());
+    }
+
+    private static bool TryGetBoolParameter(Operator @operator, string name, bool defaultValue, out bool value)
+    {
+        value = defaultValue;
+        var raw = FindUnwrappedParameterValue(@operator, name);
+        if (raw is null || (raw is string text && string.IsNullOrWhiteSpace(text))) return true;
+        return OperatorValueConverter.TryParseIndustrialBoolean(raw, out value);
+    }
+
+    private static bool TryGetOptionalDoubleParameter(Operator @operator, string name, out double? value, out string error)
+    {
+        value = null;
+        error = string.Empty;
+        var raw = FindUnwrappedParameterValue(@operator, name);
+        if (raw is null || (raw is string text && string.IsNullOrWhiteSpace(text))) return true;
+        if (!Calibration.Pose3DRotationMath.TryConvertFiniteDouble(raw, out var parsed))
         {
-            rendered = string.Empty;
-            error = formatError;
+            error = $"参数 '{name}' 必须是有限数值或留空。";
             return false;
         }
-
+        value = parsed;
         return true;
     }
 
     private static string GetStringParameter(Operator @operator, string name, string defaultValue)
     {
-        var parameter = @operator.Parameters.FirstOrDefault(
-            p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        var parameter = @operator.Parameters.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
         return parameter?.GetValue()?.ToString() ?? defaultValue;
     }
 
     private static bool TryGetIntParameter(Operator @operator, string name, int defaultValue, out int value)
     {
         value = defaultValue;
-        var parameter = @operator.Parameters.FirstOrDefault(
-            p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
-        if (parameter is null)
-        {
-            return true;
-        }
-
-        var raw = OperatorScalarInputHelper.UnwrapJsonScalar(parameter.GetValue());
+        var raw = FindUnwrappedParameterValue(@operator, name);
         switch (raw)
         {
-            case null:
-                return true;
-            case int i:
-                value = i;
-                return true;
-            case long l when l >= int.MinValue && l <= int.MaxValue:
-                value = (int)l;
-                return true;
-            case string s when int.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed):
-                value = parsed;
-                return true;
-            default:
-                return false;
+            case null: return true;
+            case int i: value = i; return true;
+            case long l when l >= int.MinValue && l <= int.MaxValue: value = (int)l; return true;
+            case string s when int.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed): value = parsed; return true;
+            default: return false;
         }
     }
 }

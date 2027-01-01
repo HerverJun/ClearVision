@@ -29,10 +29,10 @@
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：对声明输入端口执行大小写不敏感归一化并优先读取 Seq，若未连线则按 SeqDelimiter 与 SeqTokenIndex 从 RequestRawText（如 TRIG,1024）零代码提取 Seq；当 IsSuccess=false 或未提供有效成功标志时，忽略位姿数值并按 FailureReplyTemplate 强制输出带 Seq 的安全 NG 报文；当 IsSuccess=true 时校验有限数值并按 Precision（0..6）及 CSV/JSON/Custom 模板单次扫描输出目标报文。
+- 核心实现策略：对声明输入端口执行大小写不敏感归一化并优先读取 Seq，若未连线则按 SeqDelimiter 与 SeqTokenIndex 从 RequestRawText（如 TRIG,1024）零代码提取 Seq；RequireSeq=true（默认）时若无有效非空 Seq 则直接阻断输出；当 IsSuccess=false 或未提供有效成功标志时，忽略位姿数值并按 FailureReplyTemplate 强制输出带 Seq 的安全 NG 报文；当 IsSuccess=true 时按 PoseMode 严格校验位姿完整度（Pose6D 要求 6 轴输入齐全，Planar2D 要求 X/Y 齐全且其余被输出轴具备输入或显式 Fixed* 参数），绝不将缺失输入静默补零为有效 OK 运动报文。
 - 先校验必填输入：`IsSuccess`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Seq`、`RequestRawText`、`X`、`Y`、`Z`、`Rx`、`Ry`、`Rz`。
-- 参数解析覆盖 7 个当前元数据字段，默认值、范围和枚举项以参数表为准。
+- 参数解析覆盖 13 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
@@ -45,6 +45,12 @@
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
 | `TemplateMode` | 模板模式 | `enum` | CSV | CSV/CSV逗号报文；JSON/JSON对象报文；Custom/自定义模板 | Yes | 成功定位时的报文格式：CSV 输出 {Seq},OK,{X},{Y},{Z},{Rx},{Ry},{Rz}；JSON 输出结构化 JSON；Custom 使用 CustomTemplate。 |
+| `PoseMode` | 引导维度模式 | `enum` | Pose6D | Pose6D/完整6D引导；Planar2D/平面2D引导(固定轴) | Yes | Pose6D 要求 X/Y/Z/Rx/Ry/Rz 六轴全部有效输入；Planar2D 要求 X/Y 必选输入，其余输出轴需连线或显式配置固定轴值。 |
+| `RequireSeq` | 强制有效序号 | `bool` | true | - | No | 为 true（默认）时要求提供或提取到非空 Seq，缺失时直接报错阻断输出，防止机器人侧无法防旧周期复用。 |
+| `FixedZ` | 固定 Z 值 | `string` | "" | - | No | Planar2D 模式下当 Z 端口未连线时使用的显式固定 Z 数值（留空表示不允许静默补零）。 |
+| `FixedRx` | 固定 Rx 值 | `string` | "" | - | No | Planar2D 模式下当 Rx 端口未连线时使用的显式固定 Rx 数值（留空表示不允许静默补零）。 |
+| `FixedRy` | 固定 Ry 值 | `string` | "" | - | No | Planar2D 模式下当 Ry 端口未连线时使用的显式固定 Ry 数值（留空表示不允许静默补零）。 |
+| `FixedRz` | 固定 Rz 值 | `string` | "" | - | No | Planar2D 模式下当 Rz 端口未连线时使用的显式固定 Rz 数值（留空表示不允许静默补零）。 |
 | `CustomTemplate` | 自定义模板 | `string` | {Seq},OK,{X},{Y},{Z},{Rx},{Ry},{Rz} | - | Yes | Custom 模式下的报文模板，支持 {Seq}、{Status}、{IsSuccess}、{X}~{Rz} 及格式符（如 {X:F2}）。 |
 | `Precision` | 小数精度 | `int` | 3 | [0, 6] | Yes | 位姿数值小数位数（0..6，默认 3）。 |
 | `FailureReplyTemplate` | 失败安全报文模板 | `string` | {Seq},NG,0,0,0,0,0,0 | - | Yes | IsSuccess=false 时强制输出的安全应答报文模板（默认 {Seq},NG,0,0,0,0,0,0）。 |
@@ -78,6 +84,10 @@
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
 | `CustomTemplate` | metadata; - | visible: -; hidden: ALL(TemplateMode != Custom) | enabled: -; disabled: ALL(TemplateMode != Custom) | ALL(TemplateMode != Custom) | - | - | `ROBOT_POSE_FORMAT_CUSTOM_TEMPLATE_ONLY` |
+| `FixedRx` | metadata; - | visible: -; hidden: ALL(PoseMode != Planar2D) | enabled: -; disabled: ALL(PoseMode != Planar2D) | ALL(PoseMode != Planar2D) | - | - | `ROBOT_POSE_FORMAT_PLANAR2D_FIXED_AXIS` |
+| `FixedRy` | metadata; - | visible: -; hidden: ALL(PoseMode != Planar2D) | enabled: -; disabled: ALL(PoseMode != Planar2D) | ALL(PoseMode != Planar2D) | - | - | `ROBOT_POSE_FORMAT_PLANAR2D_FIXED_AXIS` |
+| `FixedRz` | metadata; - | visible: -; hidden: ALL(PoseMode != Planar2D) | enabled: -; disabled: ALL(PoseMode != Planar2D) | ALL(PoseMode != Planar2D) | - | - | `ROBOT_POSE_FORMAT_PLANAR2D_FIXED_AXIS` |
+| `FixedZ` | metadata; - | visible: -; hidden: ALL(PoseMode != Planar2D) | enabled: -; disabled: ALL(PoseMode != Planar2D) | ALL(PoseMode != Planar2D) | - | - | `ROBOT_POSE_FORMAT_PLANAR2D_FIXED_AXIS` |
 | `RequestRawText` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | RequestRawText | `ROBOT_POSE_FORMAT_REQUEST_RAW_TEXT` |
 
 ### 输出条件 / Output Conditions
@@ -86,7 +96,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`056FAD3BB4370AA6FD748090A96135D77B79F8755EDA86085EF2A187B6362178`
+- 组合指纹 (Generation Fingerprint)：`8E02D2DA436A71A3A39CFA4EE7A814FE9DE2005D5BFC3339080D7F9587E41F87`
 - `type:ClearVision.Product.Infrastructure.Calibration.Pose3DInputParser`
 - `type:ClearVision.Product.Infrastructure.Calibration.Pose3DRotationMath`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
@@ -116,11 +126,12 @@
 
 ## 已知限制 / Known Limitations
 1. IsSuccess 未连线时按 Fail-Safe 策略默认视作 false 并输出 FailureReplyTemplate。
-2. JSON 模式在 IsSuccess=false 时仍按 FailureReplyTemplate 输出，如需 JSON 格式失败报文请同步修改 FailureReplyTemplate。
-3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+2. 默认 RequireSeq=true 与 PoseMode=Pose6D（Fail-Closed）：缺少有效 Seq 或缺失任一必需位姿轴时算子直接报错，严禁生成默认零坐标 OK 报文；二维引导请显式切换 PoseMode=Planar2D 并配置固定轴值或自定义 2D 模板。
+3. JSON 模式在 IsSuccess=false 时仍按 FailureReplyTemplate 输出，如需 JSON 格式失败报文请同步修改 FailureReplyTemplate。
+4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2027-01-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
