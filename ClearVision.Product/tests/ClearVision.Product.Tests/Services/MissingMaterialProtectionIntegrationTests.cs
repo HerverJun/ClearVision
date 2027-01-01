@@ -327,19 +327,24 @@ public sealed class MissingMaterialProtectionIntegrationTests
         {
             captured = await RunPrimaryWorkerAsync(
                 stream, "cam-pri-resume",
-                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 3 },
+                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 4 },
                 cts.Token);
         });
 
         await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-pri-resume").PendingFrameWaiters > 0, TimeSpan.FromSeconds(10));
-        // FrameDifferenceArrivalDetector 需要基线帧 + 间隔 > CooldownMs(1200ms) 的帧差信号才会触发到达并重置缺料计时器
-        camera.EmitPngFrame(0);
-        await Task.Delay(300);
-        camera.EmitPngFrame(255);
-        await Task.Delay(1400);
-        camera.EmitPngFrame(0);
-        await Task.Delay(1600);
-        workerTask.IsCompleted.Should().BeFalse("two real arrival signals separated by >1200ms must reset the 3s missing-material timer");
+        // FrameDifferenceArrivalDetector CooldownMs=1200ms；持续以 400ms 间隔发送黑白交替 32x32 帧超过 4.5s（大于 4s 阈值），
+        // 既可保证每隔 ~1.2s 触发真实到达信号重置缺料计时器，又能抗住 2 核高并发 CI 调度抖动。
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        byte intensity = 0;
+        while (sw.Elapsed < TimeSpan.FromMilliseconds(4500))
+        {
+            camera.EmitPngFrame(intensity);
+            intensity = intensity == 0 ? (byte)255 : (byte)0;
+            await Task.Delay(400);
+        }
+
+        workerTask.IsCompleted.Should().BeFalse(
+            $"continuous arrival signals over {sw.Elapsed.TotalSeconds:F1}s must keep resetting the 4s timer (captured={captured?.StopReasonCode}:{captured?.StopReasonMessage})");
 
         await cts.CancelAsync();
         await workerTask.WaitAsync(TimeSpan.FromSeconds(10));
