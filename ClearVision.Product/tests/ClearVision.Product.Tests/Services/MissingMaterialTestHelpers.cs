@@ -91,12 +91,13 @@ internal sealed class SilentIndustrialCamera : IIndustrialCamera
 
     public void EmitPngFrame(byte intensity)
     {
-        using var mat = new Mat(16, 16, MatType.CV_8UC1, new Scalar(intensity));
+        // FrameDifferenceArrivalDetector 默认 MinChangePixels = 500，因此使用 32x32 (1024 px) 图像确保真实触发到达信号。
+        using var mat = new Mat(32, 32, MatType.CV_8UC1, new Scalar(intensity));
         FrameReceived?.Invoke(this, new CameraFrameReceivedEventArgs
         {
             ImageData = mat.ToBytes(".png"),
-            Width = 16,
-            Height = 16
+            Width = 32,
+            Height = 32
         });
     }
 

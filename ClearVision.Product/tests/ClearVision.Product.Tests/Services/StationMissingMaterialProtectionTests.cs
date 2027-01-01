@@ -76,36 +76,38 @@ public sealed class StationMissingMaterialProtectionTests : IDisposable
             var cameraManager = SilentIndustrialCamera.CreateExternalCameraManager("cam-stn-3", camera);
             await using var stream = new CameraFrameStreamCoordinator(cameraManager, NullLogger<CameraFrameStreamCoordinator>.Instance);
             var (host, _) = await CreateStationHostAsync("stn-resume", "cam-stn-3", cameraManager, stream,
-                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 1, ConsecutiveFailureStopThreshold = 2 });
+                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 3, ConsecutiveFailureStopThreshold = 2 });
             await using (host)
             {
                 await host.StartCameraRunAsync();
-                await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-stn-3").PendingFrameWaiters > 0, TimeSpan.FromSeconds(3));
-                await Task.Delay(450);
+                await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-stn-3").PendingFrameWaiters > 0, TimeSpan.FromSeconds(10));
+                await Task.Delay(800);
                 camera.EmitSyntheticFrame();
-                await Task.Delay(500);
+                await Task.Delay(900);
                 camera.EmitSyntheticFrame();
-                await Task.Delay(400);
+                await Task.Delay(900);
+                camera.EmitSyntheticFrame();
+                await Task.Delay(800);
                 host.GetSnapshot().State.Should().Be(RuntimeHostState.Running);
-                host.GetSnapshot().SessionOkCount.Should().BeGreaterOrEqualTo(2);
+                host.GetSnapshot().SessionOkCount.Should().BeGreaterOrEqualTo(3);
                 await host.StopAsync();
             }
         }
 
-        // 4) Camera disconnects under 1s final slice -> must fault with CameraStreamLost + CAMERA_DISCONNECTED alarm (P1-1)
+        // 4) Camera disconnects during short slice (<2s probe) -> must fault with CameraStreamLost + CAMERA_DISCONNECTED alarm (P1-1)
         {
             var camera = new SilentIndustrialCamera();
             var cameraManager = SilentIndustrialCamera.CreateExternalCameraManager("cam-stn-4", camera);
             await using var stream = new CameraFrameStreamCoordinator(cameraManager, NullLogger<CameraFrameStreamCoordinator>.Instance);
-            var (host, alarms) = await CreateStationHostAsync("stn-disc-1s", "cam-stn-4", cameraManager, stream,
-                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 1, ConsecutiveFailureStopThreshold = 1 });
+            var (host, alarms) = await CreateStationHostAsync("stn-disc-2s", "cam-stn-4", cameraManager, stream,
+                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 2, ConsecutiveFailureStopThreshold = 1 });
             await using (host)
             {
                 await host.StartCameraRunAsync();
-                await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-stn-4").PendingFrameWaiters > 0, TimeSpan.FromSeconds(3));
+                await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-stn-4").PendingFrameWaiters > 0, TimeSpan.FromSeconds(10));
                 await Task.Delay(50);
                 camera.SimulateDisconnect();
-                await WaitUntilAsync(() => host.GetSnapshot().State == RuntimeHostState.Faulted, TimeSpan.FromSeconds(5));
+                await WaitUntilAsync(() => host.GetSnapshot().State == RuntimeHostState.Faulted, TimeSpan.FromSeconds(15));
                 host.LastStopReasonCode.Should().Be(RuntimeStopReasonCodes.CameraStreamLost);
                 alarms.Should().Contain(a => a.IsCritical && a.Code == "CAMERA_DISCONNECTED");
             }

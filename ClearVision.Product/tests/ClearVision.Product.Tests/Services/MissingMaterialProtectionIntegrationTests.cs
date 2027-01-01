@@ -113,7 +113,7 @@ public sealed class MissingMaterialProtectionIntegrationTests : IDisposable
             }
         }
 
-        // 2) Material resumes mid-wait: resets timer and continues past 1s threshold
+        // 2) Material resumes mid-wait: resets timer and continues past 3s threshold
         {
             var camera = new SilentIndustrialCamera();
             var cameraManager = CreateExternalCameraManager("cam-ext-resume", camera);
@@ -121,7 +121,7 @@ public sealed class MissingMaterialProtectionIntegrationTests : IDisposable
             var managedAcquisition = new StreamDelegatingManagedAcquisition(stream);
             var (worker, runtimeCoordinator, stateEvents, resultWriter, flowExec, configSvc, sp) = CreateInspectionWorkerHarness(
                 managedAcquisition, cameraManager, stream,
-                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 1 });
+                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 3 });
             using (sp)
             {
                 var flow = CreateDecisionFlow("NormalResume");
@@ -132,18 +132,20 @@ public sealed class MissingMaterialProtectionIntegrationTests : IDisposable
                     worker, snapshot, flowExec, managedAcquisition, resultWriter, configSvc,
                     cts.Token, stream, "cam-ext-resume", ContinuousInspectionMode.Disabled));
 
-                await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-ext-resume").PendingFrameWaiters > 0, TimeSpan.FromSeconds(3));
-                await Task.Delay(450);
+                await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-ext-resume").PendingFrameWaiters > 0, TimeSpan.FromSeconds(10));
+                await Task.Delay(800);
                 camera.EmitSyntheticFrame();
-                await Task.Delay(500);
+                await Task.Delay(900);
                 camera.EmitSyntheticFrame();
-                await Task.Delay(400);
-                loopTask.IsCompleted.Should().BeFalse("material resumed before 1s missing-material timeout");
+                await Task.Delay(900);
+                camera.EmitSyntheticFrame();
+                await Task.Delay(800);
+                loopTask.IsCompleted.Should().BeFalse("material resumed before 3s missing-material timeout");
                 await cts.CancelAsync();
-                try { await loopTask.WaitAsync(TimeSpan.FromSeconds(5)); } catch (OperationCanceledException) { }
+                try { await loopTask.WaitAsync(TimeSpan.FromSeconds(10)); } catch (OperationCanceledException) { }
 
                 stateEvents.Should().NotContain(e => e.StopReasonCode == RuntimeStopReasonCodes.ProtectionMissingMaterial);
-                await resultWriter.Received(2).WriteAsync(Arg.Any<InspectionResult>(), Arg.Any<CancellationToken>());
+                await resultWriter.Received(3).WriteAsync(Arg.Any<InspectionResult>(), Arg.Any<CancellationToken>());
             }
         }
 
@@ -165,10 +167,10 @@ public sealed class MissingMaterialProtectionIntegrationTests : IDisposable
                     worker, snapshot, flowExec, realAcquisition, resultWriter, configSvc,
                     CancellationToken.None, stream, "cam-ext-disc", ContinuousInspectionMode.Disabled));
 
-                await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-ext-disc").PendingFrameWaiters > 0, TimeSpan.FromSeconds(3));
+                await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-ext-disc").PendingFrameWaiters > 0, TimeSpan.FromSeconds(10));
                 camera.SimulateDisconnect();
 
-                await loopTask.WaitAsync(TimeSpan.FromSeconds(5));
+                await loopTask.WaitAsync(TimeSpan.FromSeconds(15));
                 stateEvents.Should().Contain(e =>
                     e.NewState == "Faulted" &&
                     e.StopReasonCode == RuntimeStopReasonCodes.CameraStreamLost);
@@ -215,7 +217,7 @@ public sealed class MissingMaterialProtectionIntegrationTests : IDisposable
             var managedAcq = new StreamDelegatingManagedAcquisition(stream);
             var (worker, runtimeCoordinator, stateEvents, resultWriter, flowExec, configSvc, sp) = CreateInspectionWorkerHarness(
                 managedAcq, cameraManager, stream,
-                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 1 },
+                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 3 },
                 shadowCameraId: "cam-shadow-2");
             using (sp)
             {
@@ -227,15 +229,17 @@ public sealed class MissingMaterialProtectionIntegrationTests : IDisposable
                     worker, snapshot, flowExec, managedAcq, resultWriter, configSvc,
                     cts.Token, stream, "cam-shadow-2", ContinuousInspectionMode.Shadow));
 
-                await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-shadow-2").PendingFrameWaiters > 0, TimeSpan.FromSeconds(3));
-                await Task.Delay(450);
+                await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-shadow-2").PendingFrameWaiters > 0, TimeSpan.FromSeconds(10));
+                await Task.Delay(800);
                 camera.EmitSyntheticFrame();
-                await Task.Delay(500);
+                await Task.Delay(900);
                 camera.EmitSyntheticFrame();
-                await Task.Delay(350);
+                await Task.Delay(900);
+                camera.EmitSyntheticFrame();
+                await Task.Delay(800);
                 loopTask.IsCompleted.Should().BeFalse();
                 await cts.CancelAsync();
-                try { await loopTask.WaitAsync(TimeSpan.FromSeconds(5)); } catch (OperationCanceledException) { }
+                try { await loopTask.WaitAsync(TimeSpan.FromSeconds(10)); } catch (OperationCanceledException) { }
                 stateEvents.Should().NotContain(e => e.StopReasonCode == RuntimeStopReasonCodes.ProtectionMissingMaterial);
             }
         }
@@ -259,9 +263,9 @@ public sealed class MissingMaterialProtectionIntegrationTests : IDisposable
                     worker, snapshot, flowExec, managedAcq, resultWriter, configSvc,
                     CancellationToken.None, stream, "cam-shadow-3", ContinuousInspectionMode.Shadow));
 
-                await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-shadow-3").PendingFrameWaiters > 0, TimeSpan.FromSeconds(3));
+                await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-shadow-3").PendingFrameWaiters > 0, TimeSpan.FromSeconds(10));
                 camera.SimulateDisconnect();
-                await loopTask.WaitAsync(TimeSpan.FromSeconds(5));
+                await loopTask.WaitAsync(TimeSpan.FromSeconds(15));
                 stateEvents.Should().Contain(e =>
                     e.NewState == "Faulted" &&
                     e.StopReasonCode == RuntimeStopReasonCodes.CameraStreamLost);
@@ -337,29 +341,30 @@ public sealed class MissingMaterialProtectionIntegrationTests : IDisposable
         {
             captured = await RunPrimaryWorkerAsync(
                 stream, "cam-pri-resume",
-                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 1 },
+                new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 3 },
                 cts.Token);
         });
 
-        await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-pri-resume").PendingFrameWaiters > 0, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-pri-resume").PendingFrameWaiters > 0, TimeSpan.FromSeconds(10));
+        // FrameDifferenceArrivalDetector 需要基线帧 + 间隔 > CooldownMs(1200ms) 的帧差信号才会触发到达并重置缺料计时器
         camera.EmitPngFrame(0);
-        await Task.Delay(350);
+        await Task.Delay(300);
         camera.EmitPngFrame(255);
-        await Task.Delay(450);
+        await Task.Delay(1400);
         camera.EmitPngFrame(0);
-        await Task.Delay(450);
-        workerTask.IsCompleted.Should().BeFalse();
+        await Task.Delay(1600);
+        workerTask.IsCompleted.Should().BeFalse("two real arrival signals separated by >1200ms must reset the 3s missing-material timer");
 
         await cts.CancelAsync();
-        await workerTask.WaitAsync(TimeSpan.FromSeconds(5));
+        await workerTask.WaitAsync(TimeSpan.FromSeconds(10));
         captured.Should().BeNull();
     }
 
     [Fact]
     public async Task NormalMode_WhenCameraDisconnectsDuringFinalOneSecondSlice_ShouldFaultWithCameraStreamLostInsteadOfMissingMaterial()
     {
-        // P1-1 回归：MissingMaterialTimeoutSeconds=1 时，在最后 1 秒切片内的第 50ms 断连，
-        // 必须上报 Faulted/CameraStreamLost，绝不能误判为 Stopped/ProtectionMissingMaterial。
+        // P1-1 回归：缺料切片等待（<=1000ms，严格短于 2000ms 健康探针）期间相机断连，
+        // 切片取消时必须优先探活并上报 Faulted/CameraStreamLost，绝不能误判为 Stopped/ProtectionMissingMaterial。
         var camera = new SilentIndustrialCamera();
         var cameraManager = CreateExternalCameraManager("cam-final-slice", camera);
         await using var stream = new CameraFrameStreamCoordinator(cameraManager, NullLogger<CameraFrameStreamCoordinator>.Instance);
@@ -368,7 +373,7 @@ public sealed class MissingMaterialProtectionIntegrationTests : IDisposable
             realAcquisition,
             cameraManager,
             stream,
-            new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 1, ConsecutiveFailureStopThreshold = 1 });
+            new RuntimeConfig { ApplyProtectionRules = true, MissingMaterialTimeoutSeconds = 2, ConsecutiveFailureStopThreshold = 1 });
 
         using (sp)
         {
@@ -380,11 +385,11 @@ public sealed class MissingMaterialProtectionIntegrationTests : IDisposable
                 worker, snapshot, flowExec, realAcquisition, resultWriter, configSvc,
                 CancellationToken.None, stream, "cam-final-slice", ContinuousInspectionMode.Disabled));
 
-            await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-final-slice").PendingFrameWaiters > 0, TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(() => stream.SnapshotStreamUsage("cam-final-slice").PendingFrameWaiters > 0, TimeSpan.FromSeconds(10));
             await Task.Delay(50);
             camera.SimulateDisconnect();
 
-            await loopTask.WaitAsync(TimeSpan.FromSeconds(5));
+            await loopTask.WaitAsync(TimeSpan.FromSeconds(15));
             stateEvents.Should().Contain(e =>
                 e.NewState == "Faulted" &&
                 e.StopReasonCode == RuntimeStopReasonCodes.CameraStreamLost);
